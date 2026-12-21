@@ -1,0 +1,445 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import shlex
+import tempfile
+import tomllib
+from collections.abc import Sequence
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from sift_eval import __version__
+from sift_eval.models import (
+    DEFAULT_IGNORE_GLOBS,
+    DEFAULT_MAX_DIFF_BYTES,
+    CheckSpec,
+    ConfigSpec,
+    GradeRecord,
+    GraderSpec,
+    RunRecord,
+    SuiteSpec,
+    TaskSpec,
+)
+
+_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\Z")
+_DEFAULT_LAYERS: dict[str, str] = {
+    "diff_guard": "behavior",
+    "test_truth": "outcome",
+    "command": "outcome",
+    "exec": "outcome",
+    "trajectory": "behavior",
+    "output": "outcome",
+    "decision_model": "outcome",
+}
+_DEFAULT_NEEDS_WORKSPACE: dict[str, bool] = {
+    "diff_guard": False,
+    "test_truth": True,
+    "command": True,
+    "exec": False,
+    "trajectory": False,
+    "output": False,
+    "decision_model": False,
+}
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def make_trial_id() -> str:
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return f"{ts}-{secrets.token_hex(3)}"
+
+
+def slugify_model(model: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", model.strip()).strip("_") or "model"
+
+
+def make_config_slug(
+    config_name: str, default_model: str | None, model_override: str | None
+) -> str:
+    if model_override and model_override != default_model:
+        return f"{config_name}@{slugify_model(model_override)}"
+    return config_name
+
+
+def _validate_name(name: str, kind: str) -> str:
+    if not name or name in {".", ".."} or not _NAME_RE.match(name):
+        raise ValueError(f"Invalid {kind} name: {name!r}")
+    return name
+
+
+def _resolve_rel_path(raw: str, base_file: Path) -> Path:
+    p = Path(raw)
+    if p.is_absolute():
+        return p.resolve()
+    return (base_file.parent / p).resolve()
+
+
+def _resolve_executable_ref(raw: str, base_file: Path) -> str:
+    try:
+        tokens = shlex.split(raw)
+    except ValueError:
+        return raw
+    if not tokens:
+        return raw
+    if "/" in tokens[0] or tokens[0].startswith("."):
+        tokens[0] = str(_resolve_rel_path(tokens[0], base_file))
+    return shlex.join(tokens)
+
+
+def _resolve_workspace_ref(raw: str, base_file: Path) -> str:
+    direct = _resolve_rel_path(raw, base_file)
+    if direct.is_dir():
+        return str(direct)
+    if "@" in raw:
+        path_part, ref = raw.rsplit("@", 1)
+        return f"{_resolve_rel_path(path_part, base_file)}@{ref}"
+    return str(direct)
+
+
+def _load_toml(path: Path) -> dict[str, Any]:
+    with path.open("rb") as f:
+        data = tomllib.load(f)
+    if not isinstance(data, dict):
+        raise ValueError(f"Expected TOML table in {path}")
+    return data
+
+
+def _parse_task(raw: dict[str, Any], source_path: Path) -> TaskSpec:
+    raw_name = raw.get("name")
+    if not isinstance(raw_name, str):
+        raise ValueError(f"Invalid task name: {raw_name!r}")
+    name = _validate_name(raw_name, "task")
+    raw_prompt = raw.get("prompt")
+    prompt = "" if raw_prompt is None else str(raw_prompt)
+    workspace_raw = raw.get("workspace")
+    workspace = (
+        _resolve_workspace_ref(str(workspace_raw), source_path)
+        if workspace_raw is not None
+        else None
+    )
+    overlay_raw = raw.get("overlay")
+    overlay = (
+        _resolve_rel_path(str(overlay_raw), source_path)
+        if overlay_raw is not None
+        else None
+    )
+    known = {"name", "prompt", "workspace", "immutable_paths", "overlay", "tags", "expected"}
+    extra = {k: v for k, v in raw.items() if k not in known}
+    return TaskSpec(
+        name=name,
+        prompt=prompt,
+        workspace=workspace,
+        immutable_paths=tuple(str(p) for p in raw.get("immutable_paths", [])),
+        overlay=overlay,
+        tags=tuple(str(t) for t in raw.get("tags", [])),
+        expected=dict(raw.get("expected", {})),
+        source_path=source_path,
+        extra=extra,
+    )
+
+
+def _parse_config(raw: dict[str, Any], source_path: Path) -> ConfigSpec:
+    name = _validate_name(str(raw.get("name") or source_path.stem), "config")
+    runner_raw = raw.get("runner")
+    runner = (
+        _resolve_executable_ref(str(runner_raw), source_path)
+        if runner_raw is not None
+        else None
+    )
+    sandbox_raw = raw.get("sandbox")
+    sandbox = (
+        _resolve_rel_path(str(sandbox_raw), source_path)
+        if sandbox_raw is not None
+        else None
+    )
+    ignore = raw.get("ignore_globs")
+    ignore_globs = (
+        tuple(str(g) for g in ignore) if ignore is not None else DEFAULT_IGNORE_GLOBS
+    )
+    return ConfigSpec(
+        name=name,
+        runner=runner,
+        model=str(raw["model"]) if raw.get("model") is not None else None,
+        sandbox=sandbox,
+        trace_parser=str(raw.get("trace_parser", "none")),
+        timeout_secs=float(raw.get("timeout_secs", 300.0)),
+        max_diff_bytes=int(raw.get("max_diff_bytes", DEFAULT_MAX_DIFF_BYTES)),
+        inherit_env=bool(raw.get("inherit_env", True)),
+        passthrough_env=tuple(str(k) for k in raw.get("passthrough_env", [])),
+        ignore_globs=ignore_globs,
+        env={str(k): str(v) for k, v in raw.get("env", {}).items()},
+        source_path=source_path,
+    )
+
+
+def _parse_grader(raw: dict[str, Any], source_path: Path) -> GraderSpec:
+    name = _validate_name(str(raw.get("name") or source_path.stem), "grader")
+    checks: list[CheckSpec] = []
+    seen_check_names: set[str] = set()
+    for idx, entry in enumerate(raw.get("checks", [])):
+        if not isinstance(entry, dict):
+            raise ValueError(f"Check #{idx} in {source_path} must be a table")
+        ctype = str(entry.get("type", ""))
+        if not ctype:
+            raise ValueError(f"Check #{idx} in {source_path} missing 'type'")
+        cname = _validate_name(str(entry.get("name") or f"{ctype}_{idx}"), "check")
+        if cname in seen_check_names:
+            raise ValueError(f"Duplicate check name {cname!r} in {source_path}")
+        seen_check_names.add(cname)
+
+        layer = str(entry.get("layer") or _DEFAULT_LAYERS.get(ctype, "outcome"))
+        required = bool(entry.get("required", False))
+        needs_workspace = bool(
+            entry.get("needs_workspace", _DEFAULT_NEEDS_WORKSPACE.get(ctype, False))
+        )
+        use_sandbox = bool(entry.get("use_sandbox", True))
+        timeout_secs = float(entry.get("timeout_secs", 120.0))
+
+        reserved = {
+            "name",
+            "type",
+            "layer",
+            "required",
+            "needs_workspace",
+            "use_sandbox",
+            "timeout_secs",
+        }
+        cfg = {k: v for k, v in entry.items() if k not in reserved}
+        if ctype == "exec" and "cmd" in cfg and isinstance(cfg["cmd"], str):
+            cfg["cmd"] = _resolve_executable_ref(cfg["cmd"], source_path)
+
+        checks.append(
+            CheckSpec(
+                name=cname,
+                type=ctype,
+                layer=layer,
+                required=required,
+                needs_workspace=needs_workspace,
+                use_sandbox=use_sandbox,
+                timeout_secs=timeout_secs,
+                config=cfg,
+            )
+        )
+    return GraderSpec(name=name, checks=tuple(checks), source_path=source_path)
+
+
+def load_suite(
+    suite_dir: Path, *, runs_dir_override: Path | None = None
+) -> SuiteSpec:
+    root = suite_dir.resolve()
+    eval_toml = root / "eval.toml"
+    if not eval_toml.is_file():
+        raise FileNotFoundError(f"Missing eval.toml in {root}")
+    meta = _load_toml(eval_toml)
+    suite_name = _validate_name(str(meta.get("name") or root.name), "suite")
+    description = str(meta.get("description", ""))
+    default_config = str(meta.get("default_config", "default"))
+    default_grader = str(meta.get("default_grader", "default"))
+    if runs_dir_override is not None:
+        runs_dir = runs_dir_override.resolve()
+    else:
+        runs_dir = _resolve_rel_path(str(meta.get("runs_dir", "runs")), eval_toml)
+
+    tasks: dict[str, TaskSpec] = {}
+    tasks_dir = root / "tasks"
+    if tasks_dir.is_dir():
+        for path in sorted(tasks_dir.iterdir()):
+            if path.suffix == ".toml":
+                spec = _parse_task(_load_toml(path), path)
+                if spec.name in tasks:
+                    raise ValueError(f"Duplicate task name {spec.name!r} in {path}")
+                tasks[spec.name] = spec
+            elif path.suffix == ".jsonl":
+                for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                    stripped = line.strip()
+                    if not stripped:
+                        continue
+                    row = json.loads(stripped)
+                    if not isinstance(row, dict):
+                        raise ValueError(f"Expected JSON object at {path}:{line_no}")
+                    spec = _parse_task(row, path)
+                    if spec.name in tasks:
+                        raise ValueError(f"Duplicate task name {spec.name!r} at {path}:{line_no}")
+                    tasks[spec.name] = spec
+
+    configs: dict[str, ConfigSpec] = {}
+    configs_dir = root / "configs"
+    if configs_dir.is_dir():
+        for path in sorted(configs_dir.glob("*.toml")):
+            cfg = _parse_config(_load_toml(path), path)
+            if cfg.name in configs:
+                raise ValueError(f"Duplicate config name {cfg.name!r} in {path}")
+            configs[cfg.name] = cfg
+
+    graders: dict[str, GraderSpec] = {}
+    graders_dir = root / "graders"
+    if graders_dir.is_dir():
+        for path in sorted(graders_dir.glob("*.toml")):
+            grd = _parse_grader(_load_toml(path), path)
+            if grd.name in graders:
+                raise ValueError(f"Duplicate grader name {grd.name!r} in {path}")
+            graders[grd.name] = grd
+
+    return SuiteSpec(
+        name=suite_name,
+        description=description,
+        root_dir=root,
+        default_config=default_config,
+        default_grader=default_grader,
+        runs_dir=runs_dir,
+        tasks=tasks,
+        configs=configs,
+        graders=graders,
+    )
+
+
+def atomic_write_json(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(data, indent=2, sort_keys=True) + "\n"
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def write_trace_jsonl(path: Path, events: Sequence[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [json.dumps(e, separators=(",", ":"), sort_keys=True) for e in events]
+    path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+
+
+def read_trace_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    events: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if stripped:
+            events.append(json.loads(stripped))
+    return events
+
+
+def run_dir_for(
+    runs_dir: Path, suite: str, task: str, config_slug: str, trial_id: str
+) -> Path:
+    return runs_dir / suite / task / config_slug / trial_id
+
+
+def discover_runs(
+    runs_dir: Path,
+    suite: str,
+    *,
+    tasks: Sequence[str] | None = None,
+    configs: Sequence[str] | None = None,
+) -> tuple[list[tuple[Path, RunRecord]], int]:
+    suite_root = runs_dir / suite
+    if not suite_root.is_dir():
+        return [], 0
+    task_filter = set(tasks) if tasks is not None else None
+    config_filter = set(configs) if configs is not None else None
+
+    found: list[tuple[Path, RunRecord]] = []
+    incomplete = 0
+    for task_dir in sorted(suite_root.iterdir()):
+        if not task_dir.is_dir():
+            continue
+        if task_filter is not None and task_dir.name not in task_filter:
+            continue
+        for cfg_dir in sorted(task_dir.iterdir()):
+            if not cfg_dir.is_dir():
+                continue
+            if config_filter is not None and cfg_dir.name not in config_filter:
+                # Also match base config name before '@'
+                base_name = cfg_dir.name.split("@", 1)[0]
+                if base_name not in config_filter:
+                    continue
+            for trial_dir in sorted(cfg_dir.iterdir()):
+                if not trial_dir.is_dir():
+                    continue
+                run_json = trial_dir / "run.json"
+                if not run_json.is_file():
+                    incomplete += 1
+                    continue
+                data = json.loads(run_json.read_text(encoding="utf-8"))
+                found.append((trial_dir, RunRecord.from_dict(data)))
+    return found, incomplete
+
+
+def read_grade(run_dir: Path, grader_name: str) -> GradeRecord | None:
+    grade_json = run_dir / "grades" / grader_name / "grade.json"
+    if not grade_json.is_file():
+        return None
+    data = json.loads(grade_json.read_text(encoding="utf-8"))
+    return GradeRecord.from_dict(data)
+
+
+def write_grade_to_dir(grade_dir: Path, grader_spec: GraderSpec, grade: GradeRecord) -> Path:
+    grade_dir.mkdir(parents=True, exist_ok=True)
+    atomic_write_json(grade_dir / "grader.json", grader_spec.to_dict())
+    grade_path = grade_dir / "grade.json"
+    atomic_write_json(grade_path, grade.to_dict())
+    return grade_path
+
+
+def write_grade(run_dir: Path, grader_spec: GraderSpec, grade: GradeRecord) -> Path:
+    return write_grade_to_dir(run_dir / "grades" / grader_spec.name, grader_spec, grade)
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def compute_grader_hash(
+    grader: GraderSpec,
+    *,
+    task_overlay: Path | None = None,
+    version: str | None = None,
+) -> tuple[str, dict[str, Any]]:
+    exec_scripts: dict[str, str] = {}
+    for chk in grader.checks:
+        if chk.type == "exec":
+            cmd = chk.config.get("cmd")
+            if isinstance(cmd, str):
+                try:
+                    tokens = shlex.split(cmd)
+                except ValueError:
+                    continue
+                if tokens:
+                    p = Path(tokens[0])
+                    if p.is_file():
+                        exec_scripts[str(p)] = _sha256_file(p)
+
+    overlay_files: dict[str, str] = {}
+    if task_overlay is not None and task_overlay.is_dir():
+        for fpath in sorted(task_overlay.rglob("*")):
+            if fpath.is_file():
+                rel = fpath.relative_to(task_overlay).as_posix()
+                overlay_files[rel] = _sha256_file(fpath)
+
+    hash_inputs: dict[str, Any] = {
+        "grader": grader.to_dict(),
+        "sift_version": version or __version__,
+        "exec_scripts": exec_scripts,
+        "overlay_files": overlay_files,
+    }
+    canonical = json.dumps(hash_inputs, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    digest = hashlib.sha256(canonical).hexdigest()
+    return digest, hash_inputs

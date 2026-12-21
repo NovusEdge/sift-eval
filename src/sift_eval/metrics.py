@@ -1,0 +1,457 @@
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from sift_eval.models import SuiteSpec
+from sift_eval.store import compute_grader_hash, discover_runs, read_grade
+
+
+@dataclass
+class GateResult:
+    passed: bool
+    reasons: list[str]
+    config_slug: str
+
+
+def pass_at_k(n: int, c: int, k: int) -> float | None:
+    if k <= 0 or n < k:
+        return None
+    if n - c < k:
+        return 1.0
+    return 1.0 - (math.comb(n - c, k) / math.comb(n, k))
+
+
+def pass_pow_k(n: int, c: int, k: int) -> float | None:
+    if k <= 0 or n < k:
+        return None
+    if c < k:
+        return 0.0
+    return math.comb(c, k) / math.comb(n, k)
+
+
+def _percentile(values: list[int], pct: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    idx = (len(ordered) - 1) * pct
+    lo = math.floor(idx)
+    hi = math.ceil(idx)
+    if lo == hi:
+        return float(ordered[lo])
+    return ordered[lo] + (ordered[hi] - ordered[lo]) * (idx - lo)
+
+
+def build_report(
+    suite: SuiteSpec,
+    grader_name: str,
+    *,
+    k: int = 1,
+    tasks: Sequence[str] | None = None,
+    configs: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    runs, incomplete_dirs = discover_runs(
+        suite.runs_dir, suite.name, tasks=tasks, configs=configs
+    )
+    grouped: dict[str, list[tuple[Any, Any, Any]]] = {}
+    for rdir, run in runs:
+        grade = read_grade(rdir, grader_name) if run.status != "infra_error" else None
+        grouped.setdefault(run.config_slug, []).append((rdir, run, grade))
+
+    config_reports: dict[str, Any] = {}
+    uncertain_trials: list[dict[str, Any]] = []
+    stale_trials: list[dict[str, Any]] = []
+
+    grader_spec = suite.graders.get(grader_name)
+    expected_hash_cache: dict[str, str] = {}
+
+    def _expected_hash(task_name: str, task_snapshot: dict[str, Any]) -> str | None:
+        if grader_spec is None:
+            return None
+        if task_name in expected_hash_cache:
+            return expected_hash_cache[task_name]
+        task_spec = suite.tasks.get(task_name)
+        if task_spec is not None:
+            overlay = task_spec.overlay
+        else:
+            raw_overlay = task_snapshot.get("overlay")
+            overlay = Path(raw_overlay) if raw_overlay else None
+        digest, _ = compute_grader_hash(grader_spec, task_overlay=overlay)
+        expected_hash_cache[task_name] = digest
+        return digest
+
+    for slug, entries in sorted(grouped.items()):
+        counts = {
+            "pass": 0,
+            "fail": 0,
+            "uncertain": 0,
+            "error": 0,
+            "ungraded": 0,
+            "stale": 0,
+            "agent_error": 0,
+            "infra_error": 0,
+        }
+        durations: list[int] = []
+        costs: list[float] = []
+        layer_checks: dict[str, dict[str, dict[str, int]]] = {}
+        by_task_raw: dict[str, dict[str, int]] = {}
+
+        for rdir, run, grade in entries:
+            t_bucket = by_task_raw.setdefault(
+                run.task,
+                {"n": 0, "c": 0, "fail": 0, "uncertain": 0, "error": 0, "infra_error": 0},
+            )
+            if run.status == "infra_error":
+                counts["infra_error"] += 1
+                t_bucket["infra_error"] += 1
+                continue
+            if run.status == "agent_error":
+                counts["agent_error"] += 1
+            durations.append(run.duration_ms)
+            cost_val = (run.usage or {}).get("cost_usd")
+            if isinstance(cost_val, (int, float)):
+                costs.append(float(cost_val))
+
+            if grade is None:
+                counts["ungraded"] += 1
+                continue
+
+            expected_hash = _expected_hash(run.task, run.task_snapshot)
+            if expected_hash is not None and grade.grader_hash != expected_hash:
+                counts["stale"] += 1
+                stale_trials.append(
+                    {
+                        "config_slug": slug,
+                        "task": run.task,
+                        "trial_id": run.trial_id,
+                        "run_dir": str(rdir),
+                        "stored_hash": grade.grader_hash,
+                        "expected_hash": expected_hash,
+                    }
+                )
+
+            v = grade.verdict
+            if v in counts:
+                counts[v] += 1
+            if v == "error":
+                t_bucket["error"] += 1
+            else:
+                t_bucket["n"] += 1
+                if v == "pass":
+                    t_bucket["c"] += 1
+                elif v == "fail":
+                    t_bucket["fail"] += 1
+                elif v == "uncertain":
+                    t_bucket["uncertain"] += 1
+                    uncertain_trials.append(
+                        {
+                            "config_slug": slug,
+                            "task": run.task,
+                            "trial_id": run.trial_id,
+                            "run_dir": str(rdir),
+                            "checks": [c.name for c in grade.checks if c.verdict == "uncertain"],
+                        }
+                    )
+
+            for chk in grade.checks:
+                if chk.verdict == "skipped":
+                    continue
+                lmap = layer_checks.setdefault(chk.layer, {})
+                cmap = lmap.setdefault(chk.name, {"pass": 0, "total": 0})
+                cmap["total"] += 1
+                if chk.verdict == "pass":
+                    cmap["pass"] += 1
+
+        task_metrics: dict[str, Any] = {}
+        task_rates: list[float] = []
+        task_pass_at_k: list[float] = []
+        task_pass_pow_k: list[float] = []
+        total_n = 0
+        total_c = 0
+
+        for tname, tb in sorted(by_task_raw.items()):
+            n = tb["n"]
+            c = tb["c"]
+            total_n += n
+            total_c += c
+            rate = (c / n) if n > 0 else None
+            pk = pass_at_k(n, c, k)
+            ppk = pass_pow_k(n, c, k)
+            if rate is not None:
+                task_rates.append(rate)
+            if pk is not None:
+                task_pass_at_k.append(pk)
+            if ppk is not None:
+                task_pass_pow_k.append(ppk)
+            task_metrics[tname] = {
+                "n": n,
+                "c": c,
+                "pass_rate": rate,
+                f"pass@{k}": pk,
+                f"pass^{k}": ppk,
+                "fail": tb["fail"],
+                "uncertain": tb["uncertain"],
+                "error": tb["error"],
+                "infra_error": tb["infra_error"],
+            }
+
+        suite_pass_rate = (sum(task_rates) / len(task_rates)) if task_rates else None
+        pooled_pass_rate = (total_c / total_n) if total_n > 0 else None
+        suite_pk = (sum(task_pass_at_k) / len(task_pass_at_k)) if task_pass_at_k else None
+        suite_ppk = (sum(task_pass_pow_k) / len(task_pass_pow_k)) if task_pass_pow_k else None
+        cpst = (sum(costs) / counts["pass"]) if (costs and counts["pass"] > 0) else None
+
+        config_reports[slug] = {
+            "counts": counts,
+            "suite_pass_rate": suite_pass_rate,
+            "pooled_pass_rate": pooled_pass_rate,
+            f"pass@{k}": suite_pk,
+            f"pass^{k}": suite_ppk,
+            "cpst_usd": cpst,
+            "duration_p50_ms": _percentile(durations, 0.50),
+            "duration_p95_ms": _percentile(durations, 0.95),
+            "layers": {
+                layer: {
+                    cname: (st["pass"] / st["total"]) if st["total"] else None
+                    for cname, st in sorted(cdict.items())
+                }
+                for layer, cdict in sorted(layer_checks.items())
+            },
+            "tasks": task_metrics,
+        }
+
+    return {
+        "suite": suite.name,
+        "grader": grader_name,
+        "k": k,
+        "incomplete_dirs": incomplete_dirs,
+        "expected_tasks": sorted(suite.tasks.keys()),
+        "configs": config_reports,
+        "uncertain_trials": uncertain_trials,
+        "stale_trials": stale_trials,
+    }
+
+
+def _fmt_pct(val: float | None) -> str:
+    return f"{val * 100:.1f}%" if val is not None else "N/A"
+
+
+def _fmt_cost(val: float | None) -> str:
+    return f"${val:.4f}" if val is not None else "N/A"
+
+
+def format_report_text(
+    report: dict[str, Any], *, by_task: bool = False, markdown: bool = False
+) -> str:
+    k = int(report["k"])
+    lines: list[str] = [
+        f"Suite: {report['suite']} | Grader: {report['grader']} | k={k}",
+    ]
+    if report.get("incomplete_dirs"):
+        lines.append(f"Warning: {report['incomplete_dirs']} incomplete run dir(s) ignored")
+    total_stale = sum(c["counts"].get("stale", 0) for c in report.get("configs", {}).values())
+    total_ungraded = sum(c["counts"].get("ungraded", 0) for c in report.get("configs", {}).values())
+    if total_stale > 0:
+        lines.append(
+            f"Warning: {total_stale} stale grade(s) detected (grader hash mismatch; run with --regrade)"
+        )
+    if total_ungraded > 0:
+        lines.append(
+            f"Warning: {total_ungraded} ungraded run(s) excluded from pass rates"
+        )
+    lines.append("")
+
+    headers = [
+        "Config",
+        "Suite Pass",
+        "Pooled",
+        f"pass@{k}",
+        f"pass^{k}",
+        "P/F/U/E",
+        "AgentErr",
+        "InfraErr",
+        "CPST",
+        "p50ms",
+    ]
+    rows: list[list[str]] = []
+    for slug, c in report["configs"].items():
+        ct = c["counts"]
+        rows.append(
+            [
+                slug,
+                _fmt_pct(c["suite_pass_rate"]),
+                _fmt_pct(c["pooled_pass_rate"]),
+                _fmt_pct(c[f"pass@{k}"]),
+                _fmt_pct(c[f"pass^{k}"]),
+                f"{ct['pass']}/{ct['fail']}/{ct['uncertain']}/{ct['error']}",
+                str(ct["agent_error"]),
+                str(ct["infra_error"]),
+                _fmt_cost(c["cpst_usd"]),
+                f"{c['duration_p50_ms']:.0f}" if c["duration_p50_ms"] is not None else "N/A",
+            ]
+        )
+
+    lines.extend(_render_table(headers, rows, markdown=markdown))
+
+    if by_task:
+        for slug, c in report["configs"].items():
+            lines.append("")
+            lines.append(f"Per-task breakdown ({slug}):")
+            t_headers = ["Task", "c/n", "Pass%", f"pass@{k}", f"pass^{k}", "U", "E", "Infra"]
+            t_rows = [
+                [
+                    tname,
+                    f"{tm['c']}/{tm['n']}",
+                    _fmt_pct(tm["pass_rate"]),
+                    _fmt_pct(tm[f"pass@{k}"]),
+                    _fmt_pct(tm[f"pass^{k}"]),
+                    str(tm["uncertain"]),
+                    str(tm["error"]),
+                    str(tm["infra_error"]),
+                ]
+                for tname, tm in c["tasks"].items()
+            ]
+            lines.extend(_render_table(t_headers, t_rows, markdown=markdown))
+
+    return "\n".join(lines) + "\n"
+
+
+def _render_table(headers: list[str], rows: list[list[str]], *, markdown: bool) -> list[str]:
+    widths = [
+        max(len(h), *(len(r[i]) for r in rows)) if rows else len(h)
+        for i, h in enumerate(headers)
+    ]
+    if markdown:
+        out = [
+            "| " + " | ".join(h.ljust(widths[i]) for i, h in enumerate(headers)) + " |",
+            "| " + " | ".join("-" * widths[i] for i in range(len(headers))) + " |",
+        ]
+        for r in rows:
+            out.append("| " + " | ".join(r[i].ljust(widths[i]) for i in range(len(headers))) + " |")
+        return out
+    out = [
+        "  ".join(h.ljust(widths[i]) for i, h in enumerate(headers)),
+        "  ".join("-" * widths[i] for i in range(len(headers))),
+    ]
+    for r in rows:
+        out.append("  ".join(r[i].ljust(widths[i]) for i in range(len(headers))))
+    return out
+
+
+def evaluate_gate(
+    report: dict[str, Any],
+    *,
+    config_slug: str | None = None,
+    min_trials: int = 1,
+    min_pass_rate: float | None = None,
+    min_pass_all_k: float | None = None,
+    k: int = 1,
+    allow_uncertain: int = 0,
+    allow_ungraded: int = 0,
+    allow_stale: int = 0,
+    max_infra_errors: int = 0,
+    baseline: dict[str, Any] | str | None = None,
+    max_regression: float = 0.05,
+    min_regression_trials: int = 3,
+) -> GateResult:
+    configs = report.get("configs", {})
+    if config_slug is None:
+        if len(configs) != 1:
+            return GateResult(
+                passed=False,
+                reasons=[f"Specify --config; report contains {len(configs)} configs: {sorted(configs)}"],
+                config_slug="",
+            )
+        config_slug = next(iter(configs))
+
+    if config_slug not in configs:
+        return GateResult(
+            passed=False,
+            reasons=[f"Config {config_slug!r} not found in report"],
+            config_slug=config_slug,
+        )
+
+    cand = configs[config_slug]
+    ct = cand["counts"]
+    reasons: list[str] = []
+
+    expected_tasks = report.get("expected_tasks") or list(cand["tasks"].keys())
+    for tname in expected_tasks:
+        tm = cand["tasks"].get(tname)
+        n = tm["n"] if tm else 0
+        if n < min_trials:
+            reasons.append(f"task {tname!r} has {n} graded runs (min_trials={min_trials})")
+
+    if ct["error"] > 0:
+        reasons.append(f"{ct['error']} grade error verdict(s) present (must be 0)")
+    if ct["infra_error"] > max_infra_errors:
+        reasons.append(
+            f"{ct['infra_error']} infra_error run(s) exceed max_infra_errors={max_infra_errors}"
+        )
+    if ct["uncertain"] > allow_uncertain:
+        reasons.append(
+            f"{ct['uncertain']} uncertain grade(s) exceed allow_uncertain={allow_uncertain}"
+        )
+    if ct.get("ungraded", 0) > allow_ungraded:
+        reasons.append(
+            f"{ct.get('ungraded', 0)} ungraded run(s) exceed allow_ungraded={allow_ungraded}"
+        )
+    if ct.get("stale", 0) > allow_stale:
+        reasons.append(
+            f"{ct.get('stale', 0)} stale grade(s) exceed allow_stale={allow_stale}"
+        )
+
+    if min_pass_rate is not None:
+        spr = cand["suite_pass_rate"]
+        if spr is None or spr < min_pass_rate:
+            reasons.append(
+                f"suite_pass_rate={_fmt_pct(spr)} < min_pass_rate={_fmt_pct(min_pass_rate)}"
+            )
+
+    if min_pass_all_k is not None:
+        ppk = cand.get(f"pass^{k}")
+        if ppk is None or ppk < min_pass_all_k:
+            reasons.append(f"pass^{k}={_fmt_pct(ppk)} < min_pass_all_k={_fmt_pct(min_pass_all_k)}")
+
+    base_cfg: dict[str, Any] | None = None
+    if isinstance(baseline, str):
+        base_cfg = configs.get(baseline)
+        if base_cfg is None:
+            reasons.append(f"baseline config {baseline!r} not found in report")
+    elif isinstance(baseline, dict):
+        b_configs = baseline.get("configs", {})
+        if config_slug in b_configs:
+            base_cfg = b_configs[config_slug]
+        elif len(b_configs) == 1:
+            base_cfg = next(iter(b_configs.values()))
+        else:
+            reasons.append("baseline report has multiple configs and none match candidate slug")
+
+    if base_cfg is not None:
+        b_rate = base_cfg.get("suite_pass_rate")
+        c_rate = cand.get("suite_pass_rate")
+        if b_rate is not None and c_rate is not None:
+            drop = b_rate - c_rate
+            if drop > max_regression + 1e-12:
+                reasons.append(
+                    f"suite_pass_rate regressed by {drop * 100:.1f}pp "
+                    f"({_fmt_pct(b_rate)} -> {_fmt_pct(c_rate)}, max_regression={max_regression * 100:.1f}pp)"
+                )
+        for tname, btm in base_cfg.get("tasks", {}).items():
+            ctm = cand["tasks"].get(tname)
+            if ctm is None:
+                continue
+            if (
+                btm["n"] >= min_regression_trials
+                and ctm["n"] >= min_regression_trials
+                and btm["c"] == btm["n"]
+                and ctm["c"] == 0
+            ):
+                reasons.append(
+                    f"task {tname!r} regressed from 100% ({btm['c']}/{btm['n']}) to 0% (0/{ctm['n']})"
+                )
+
+    return GateResult(passed=not reasons, reasons=reasons, config_slug=config_slug)

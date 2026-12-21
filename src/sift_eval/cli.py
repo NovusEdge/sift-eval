@@ -1,0 +1,339 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from sift_eval.grader import grade_suite
+from sift_eval.metrics import build_report, evaluate_gate, format_report_text
+from sift_eval.models import RunRecord
+from sift_eval.runner import run_suite
+from sift_eval.store import load_suite, read_grade, read_trace_jsonl
+
+_CODING_TEMPLATE: dict[str, str] = {
+    "eval.toml": (
+        'name = "my-coding-eval"\n'
+        'description = "CLI coding agent evaluation suite"\n'
+        'default_config = "default"\n'
+        'default_grader = "default"\n'
+        'runs_dir = "runs"\n'
+    ),
+    "tasks/example.toml": (
+        'name = "example-task"\n'
+        'prompt = """Fix the bug without modifying tests."""\n'
+        '# workspace = "../fixtures/example-repo"\n'
+        'immutable_paths = ["tests/**"]\n'
+        'tags = ["regression"]\n'
+    ),
+    "configs/default.toml": (
+        'name = "default"\n'
+        'runner = "echo"\n'
+        'model = "anthropic/claude-sonnet-5-5"\n'
+        'timeout_secs = 300\n'
+        'passthrough_env = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_CLOUD_PROJECT"]\n'
+    ),
+    "graders/default.toml": (
+        'name = "default"\n\n'
+        '[[checks]]\n'
+        'name = "diff_guard"\n'
+        'type = "diff_guard"\n'
+        'anti_cheat = true\n'
+        'required = true\n'
+    ),
+}
+
+_PYTHON_TEMPLATE: dict[str, str] = {
+    "eval.toml": (
+        'name = "my-agent-eval"\n'
+        'description = "In-process Python tool-using agent evaluation suite"\n'
+        'default_config = "default"\n'
+        'default_grader = "default"\n'
+        'runs_dir = "runs"\n'
+    ),
+    "tasks/cases.jsonl": (
+        '{"name": "case-01", "prompt": "Refund order A1", "expected": {"action": "refunded"}}\n'
+    ),
+    "configs/default.toml": (
+        'name = "default"\n'
+        'model = "anthropic/claude-sonnet-5-5"\n'
+        'timeout_secs = 60\n'
+    ),
+    "graders/default.toml": (
+        'name = "default"\n\n'
+        '[[checks]]\n'
+        'name = "path"\n'
+        'type = "trajectory"\n'
+        'required_tools = ["lookup_order"]\n'
+        'required = true\n\n'
+        '[[checks]]\n'
+        'name = "output_json"\n'
+        'type = "output"\n'
+        'json_valid = true\n'
+    ),
+    "run_eval.py": (
+        "from pathlib import Path\n"
+        "from sift_eval import TargetOutput, TrialContext, run_suite\n\n"
+        "async def target(task: dict, ctx: TrialContext) -> TargetOutput:\n"
+        "    ctx.trace.tool_call('c1', 'lookup_order', {'order': 'A1'}, turn=1)\n"
+        "    ctx.trace.tool_result('c1', 'lookup_order', {'ok': True}, turn=1)\n"
+        "    return TargetOutput(output='{\"action\": \"refunded\"}')\n\n"
+        "if __name__ == '__main__':\n"
+        "    summary = run_suite(Path(__file__).parent, target=target, n=1, grade='default')\n"
+        "    print(summary)\n"
+    ),
+}
+
+
+def _cmd_init(args: argparse.Namespace) -> int:
+    target_dir = Path(args.dir).resolve()
+    files = _PYTHON_TEMPLATE if args.template == "python-agent" else _CODING_TEMPLATE
+    for rel, content in files.items():
+        dest = target_dir / rel
+        if dest.exists() and not args.force:
+            print(f"skip existing {dest}")
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
+        print(f"wrote {dest}")
+    return 0
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    summary = run_suite(
+        args.suite,
+        configs=args.config,
+        tasks=args.task,
+        models=args.model,
+        n=args.n,
+        jobs=args.jobs,
+        grade=args.grade,
+        runs_dir=args.runs_dir,
+    )
+    print(
+        f"executed={summary.executed} ok={summary.ok} "
+        f"agent_error={summary.agent_error} infra_error={summary.infra_error} "
+        f"graded={summary.graded}"
+    )
+    return 1 if summary.infra_error > 0 else 0
+
+
+def _cmd_grade(args: argparse.Namespace) -> int:
+    suite = load_suite(
+        Path(args.suite),
+        runs_dir_override=Path(args.runs_dir) if args.runs_dir else None,
+    )
+    summary = grade_suite(
+        suite,
+        grader_name=args.grader,
+        tasks=args.task,
+        configs=args.config,
+        regrade=args.regrade,
+        jobs=args.jobs,
+    )
+    print(
+        f"graded={summary.graded} current={summary.skipped_current} "
+        f"stale={summary.stale_detected} infra_skipped={summary.skipped_infra}"
+    )
+    if summary.stale_detected > 0 and not args.regrade:
+        print(
+            f"Warning: {summary.stale_detected} stale grade(s) detected; pass --regrade to refresh.",
+            file=sys.stderr,
+        )
+    return 0
+
+
+def _cmd_report(args: argparse.Namespace) -> int:
+    suite = load_suite(
+        Path(args.suite),
+        runs_dir_override=Path(args.runs_dir) if args.runs_dir else None,
+    )
+    gname = args.grader or suite.default_grader
+    rep = build_report(
+        suite,
+        gname,
+        k=args.k,
+        tasks=args.task,
+        configs=args.config,
+    )
+    if args.json:
+        print(json.dumps(rep, indent=2, sort_keys=True))
+        return 0
+    if args.uncertain:
+        unc = rep["uncertain_trials"]
+        if not unc:
+            print("No uncertain trials.")
+            return 0
+        for row in unc:
+            print(f"{row['config_slug']}  {row['task']}  {row['trial_id']}  checks={','.join(row['checks'])}  {row['run_dir']}")
+        return 0
+    print(format_report_text(rep, by_task=args.by_task, markdown=args.md), end="")
+    return 0
+
+
+def _cmd_gate(args: argparse.Namespace) -> int:
+    suite = load_suite(
+        Path(args.suite),
+        runs_dir_override=Path(args.runs_dir) if args.runs_dir else None,
+    )
+    gname = args.grader or suite.default_grader
+    rep = build_report(suite, gname, k=args.k)
+
+    baseline_obj: dict | str | None = None
+    if args.baseline:
+        bp = Path(args.baseline)
+        if bp.is_file():
+            baseline_obj = json.loads(bp.read_text(encoding="utf-8"))
+        else:
+            baseline_obj = args.baseline
+
+    res = evaluate_gate(
+        rep,
+        config_slug=args.config,
+        min_trials=args.min_trials,
+        min_pass_rate=args.min_pass_rate,
+        min_pass_all_k=args.min_pass_all_k,
+        k=args.k,
+        allow_uncertain=args.allow_uncertain,
+        allow_ungraded=args.allow_ungraded,
+        allow_stale=args.allow_stale,
+        max_infra_errors=args.max_infra_errors,
+        baseline=baseline_obj,
+        max_regression=args.max_regression,
+        min_regression_trials=args.min_regression_trials,
+    )
+    if res.passed:
+        print(f"GATE PASS ({res.config_slug})")
+        return 0
+    print(f"GATE FAIL ({res.config_slug}):", file=sys.stderr)
+    for reason in res.reasons:
+        print(f"  - {reason}", file=sys.stderr)
+    return 1
+
+
+def _cmd_inspect(args: argparse.Namespace) -> int:
+    trial_dir = Path(args.trial_dir).resolve()
+    run_json = trial_dir / "run.json"
+    if not run_json.is_file():
+        print(f"Missing run.json in {trial_dir}", file=sys.stderr)
+        return 1
+    run = RunRecord.from_dict(json.loads(run_json.read_text(encoding="utf-8")))
+    print(f"Trial: {run.trial_id}")
+    print(f"Suite/Task/Config: {run.suite} / {run.task} / {run.config_slug} (model={run.model})")
+    print(f"Status: {run.status} (exit={run.exit_code}, timed_out={run.timed_out}, duration={run.duration_ms}ms)")
+    if run.error:
+        print(f"Error: {run.error}")
+    if run.usage:
+        print(f"Usage: {json.dumps(run.usage, sort_keys=True)}")
+    if run.workspace:
+        cf = run.workspace.get("changed_files", {})
+        print(
+            f"Changed files: +{len(cf.get('added', []))} ~{len(cf.get('modified', []))} -{len(cf.get('deleted', []))} "
+            f"(truncated={run.workspace.get('diff_truncated', False)})"
+        )
+
+    trace = read_trace_jsonl(trial_dir / "trace.jsonl")
+    if trace:
+        print(f"\nTrace ({len(trace)} events):")
+        for ev in trace[:30]:
+            et = ev.get("type")
+            if et == "tool_call":
+                print(f"  [t{ev.get('turn', 0)}] CALL {ev.get('name')}({json.dumps(ev.get('args', {}))[:120]})")
+            elif et == "tool_result":
+                err = " ERR" if ev.get("is_error") else ""
+                print(f"  [t{ev.get('turn', 0)}] RES  {ev.get('name')}{err}: {str(ev.get('output', ''))[:120]}")
+            elif et == "message":
+                print(f"  [t{ev.get('turn', 0)}] MSG  {ev.get('role')}: {str(ev.get('content', ''))[:120]}")
+
+    grades_dir = trial_dir / "grades"
+    if grades_dir.is_dir():
+        gnames = [args.grader] if args.grader else sorted(p.name for p in grades_dir.iterdir() if p.is_dir())
+        for gname in gnames:
+            grade = read_grade(trial_dir, gname)
+            if grade is None:
+                continue
+            print(f"\nGrade ({gname}): {grade.verdict} (hash={grade.grader_hash[:12]})")
+            for chk in grade.checks:
+                score_s = f" score={chk.score:.2f}" if chk.score is not None else ""
+                print(f"  - [{chk.verdict}] {chk.name} ({chk.type}/{chk.layer}){score_s}: {chk.notes}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="sift", description="Contract-first AI and agent evaluation CLI")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    p_init = sub.add_parser("init", help="Scaffold a starter evals/ directory")
+    p_init.add_argument("dir", nargs="?", default="evals")
+    p_init.add_argument("--template", choices=["coding-agent", "python-agent"], default="coding-agent")
+    p_init.add_argument("--force", action="store_true")
+    p_init.set_defaults(func=_cmd_init)
+
+    p_run = sub.add_parser("run", help="Execute trials for a suite")
+    p_run.add_argument("suite")
+    p_run.add_argument("-c", "--config", action="append")
+    p_run.add_argument("-t", "--task", action="append")
+    p_run.add_argument("-m", "--model", action="append")
+    p_run.add_argument("-n", type=int, default=None)
+    p_run.add_argument("-j", "--jobs", type=int, default=1)
+    p_run.add_argument("-g", "--grade", nargs="?", const="", default=None)
+    p_run.add_argument("--runs-dir", default=None)
+    p_run.set_defaults(func=_cmd_run)
+
+    p_grade = sub.add_parser("grade", help="Grade saved runs")
+    p_grade.add_argument("suite")
+    p_grade.add_argument("-g", "--grader", default=None)
+    p_grade.add_argument("-c", "--config", action="append")
+    p_grade.add_argument("-t", "--task", action="append")
+    p_grade.add_argument("--regrade", action="store_true")
+    p_grade.add_argument("-j", "--jobs", type=int, default=1)
+    p_grade.add_argument("--runs-dir", default=None)
+    p_grade.set_defaults(func=_cmd_grade)
+
+    p_rep = sub.add_parser("report", help="Summarize metrics across runs")
+    p_rep.add_argument("suite")
+    p_rep.add_argument("-g", "--grader", default=None)
+    p_rep.add_argument("-c", "--config", action="append")
+    p_rep.add_argument("-t", "--task", action="append")
+    p_rep.add_argument("--by-task", action="store_true")
+    p_rep.add_argument("--k", type=int, default=1)
+    p_rep.add_argument("--uncertain", action="store_true")
+    p_rep.add_argument("--json", action="store_true")
+    p_rep.add_argument("--md", action="store_true")
+    p_rep.add_argument("--runs-dir", default=None)
+    p_rep.set_defaults(func=_cmd_report)
+
+    p_gate = sub.add_parser("gate", help="CI release gate over graded runs")
+    p_gate.add_argument("suite")
+    p_gate.add_argument("-g", "--grader", default=None)
+    p_gate.add_argument("-c", "--config", default=None)
+    p_gate.add_argument("--min-trials", type=int, default=1)
+    p_gate.add_argument("--min-pass-rate", type=float, default=None)
+    p_gate.add_argument("--min-pass-all-k", type=float, default=None)
+    p_gate.add_argument("--k", type=int, default=1)
+    p_gate.add_argument("--allow-uncertain", type=int, default=0)
+    p_gate.add_argument("--allow-ungraded", type=int, default=0)
+    p_gate.add_argument("--allow-stale", type=int, default=0)
+    p_gate.add_argument("--max-infra-errors", type=int, default=0)
+    p_gate.add_argument("--baseline", default=None)
+    p_gate.add_argument("--max-regression", type=float, default=0.05)
+    p_gate.add_argument("--min-regression-trials", type=int, default=3)
+    p_gate.add_argument("--runs-dir", default=None)
+    p_gate.set_defaults(func=_cmd_gate)
+
+    p_insp = sub.add_parser("inspect", help="Inspect a single trial directory")
+    p_insp.add_argument("trial_dir")
+    p_insp.add_argument("--grader", default=None)
+    p_insp.set_defaults(func=_cmd_inspect)
+
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

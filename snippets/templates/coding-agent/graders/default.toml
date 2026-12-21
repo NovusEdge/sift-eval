@@ -1,0 +1,7 @@
+name = "default"
+
+[[checks]]
+name = "diff_guard"
+type = "diff_guard"
+anti_cheat = true
+required = true

@@ -1,0 +1,672 @@
+from __future__ import annotations
+
+import asyncio
+import inspect
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import time
+import traceback
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from sift_eval.adapters.trace_parsers import parse_agent_output
+from sift_eval.grader import grade_run
+from sift_eval.models import (
+    EX_TEMPFAIL,
+    SCHEMA_VERSION,
+    ConfigSpec,
+    InfraError,
+    RunRecord,
+    SuiteSpec,
+    TargetOutput,
+    TaskSpec,
+    TraceRecorder,
+    TrialContext,
+)
+from sift_eval.proc import build_sandbox_argv, run_process
+from sift_eval.store import (
+    atomic_write_json,
+    discover_runs,
+    load_suite,
+    make_config_slug,
+    make_trial_id,
+    run_dir_for,
+    utc_now_iso,
+    write_trace_jsonl,
+)
+from sift_eval.workspace import (
+    ProvisionedWorkspace,
+    WorkspaceError,
+    capture_diff,
+    provision_workspace,
+)
+
+
+@dataclass
+class RunSummary:
+    executed: int
+    ok: int
+    agent_error: int
+    infra_error: int
+    graded: int
+    runs: list[tuple[Path, RunRecord]]
+
+
+def _build_runner_env(
+    suite: SuiteSpec,
+    task: TaskSpec,
+    cfg: ConfigSpec,
+    *,
+    model: str | None,
+    trial_id: str,
+    run_dir: Path,
+    workspace: Path | None,
+) -> dict[str, str]:
+    if cfg.inherit_env:
+        env = dict(os.environ)
+    else:
+        env = {}
+        if "PATH" in os.environ:
+            env["PATH"] = os.environ["PATH"]
+        for key in cfg.passthrough_env:
+            if key in os.environ:
+                env[key] = os.environ[key]
+    env.update(cfg.env)
+    env["SIFT_SUITE"] = suite.name
+    env["SIFT_TASK"] = task.name
+    env["SIFT_CONFIG"] = cfg.name
+    env["SIFT_MODEL"] = model or ""
+    env["SIFT_PROMPT"] = task.prompt
+    env["SIFT_TRIAL"] = trial_id
+    env["SIFT_RUN_DIR"] = str(run_dir)
+    if workspace is not None:
+        env["SIFT_WORKSPACE"] = str(workspace)
+    else:
+        env.pop("SIFT_WORKSPACE", None)
+    forward_keys = list(dict.fromkeys([*cfg.passthrough_env, *cfg.env.keys()]))
+    if forward_keys:
+        env["SIFT_PASSTHROUGH_ENV"] = ",".join(forward_keys)
+    else:
+        env.pop("SIFT_PASSTHROUGH_ENV", None)
+    env["SIFT_TASK_JSON"] = json.dumps(task.to_dict(), sort_keys=True)
+    env["SIFT_CONFIG_JSON"] = json.dumps(cfg.to_dict(), sort_keys=True)
+    return env
+
+
+def _build_schedule(
+    suite: SuiteSpec,
+    task_specs: list[TaskSpec],
+    pairs: list[tuple[ConfigSpec, str | None, str]],
+    *,
+    n: int | None,
+) -> list[tuple[TaskSpec, ConfigSpec, str | None, str]]:
+    existing_runs, _ = discover_runs(suite.runs_dir, suite.name)
+    counts: dict[tuple[str, str], int] = {}
+    for _, r in existing_runs:
+        if r.status in ("ok", "agent_error"):
+            key = (r.task, r.config_slug)
+            counts[key] = counts.get(key, 0) + 1
+
+    shortfalls: list[tuple[TaskSpec, ConfigSpec, str | None, str, int]] = []
+    for cfg, model, slug in pairs:
+        for task in task_specs:
+            if n is None:
+                need = 1
+            else:
+                have = counts.get((task.name, slug), 0)
+                need = max(0, n - have)
+            if need > 0:
+                shortfalls.append((task, cfg, model, slug, need))
+
+    # Round-robin passes so partial execution stays balanced across tasks
+    schedule: list[tuple[TaskSpec, ConfigSpec, str | None, str]] = []
+    max_passes = max((s[4] for s in shortfalls), default=0)
+    for pass_idx in range(max_passes):
+        for task, cfg, model, slug, need in shortfalls:
+            if pass_idx < need:
+                schedule.append((task, cfg, model, slug))
+    return schedule
+
+
+def _finalize_workspace_diff(
+    ws: ProvisionedWorkspace | None,
+    run_dir: Path,
+    *,
+    status: str,
+    max_diff_bytes: int,
+) -> tuple[dict[str, Any] | None, str | None]:
+    if ws is None:
+        return None, None
+    empty_meta = {
+        "source": ws.source,
+        "baseline_tree_sha": ws.baseline_tree_sha,
+        "changed_files": {"added": [], "modified": [], "deleted": []},
+        "has_diff": False,
+        "diff_truncated": False,
+    }
+    if status == "infra_error":
+        return empty_meta, None
+    try:
+        captured = capture_diff(
+            ws.path,
+            max_diff_bytes=max_diff_bytes,
+            baseline_ref=ws.baseline_commit_sha,
+        )
+    except (subprocess.CalledProcessError, OSError) as exc:
+        if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
+            stderr_text = (
+                exc.stderr.decode("utf-8", "replace").strip()
+                if isinstance(exc.stderr, bytes)
+                else str(exc.stderr).strip()
+            )
+            detail = f": {stderr_text}" if stderr_text else ""
+        else:
+            detail = f": {exc}"
+        return empty_meta, f"Workspace diff capture failed (corrupted or deleted .git){detail}"
+    if captured.patch_bytes:
+        (run_dir / "diff.patch").write_bytes(captured.patch_bytes)
+    return (
+        {
+            "source": ws.source,
+            "baseline_tree_sha": ws.baseline_tree_sha,
+            "changed_files": captured.changed_files,
+            "has_diff": captured.has_diff,
+            "diff_truncated": captured.truncated,
+        },
+        None,
+    )
+
+
+def _write_infra_error_record(
+    suite: SuiteSpec,
+    task: TaskSpec,
+    cfg: ConfigSpec,
+    model: str | None,
+    slug: str,
+    trial_id: str,
+    run_dir: Path,
+    started_at: str,
+    t0: float,
+    *,
+    ws: ProvisionedWorkspace | None,
+    error: str,
+) -> tuple[Path, RunRecord]:
+    ws_meta, _ = _finalize_workspace_diff(
+        ws, run_dir, status="infra_error", max_diff_bytes=cfg.max_diff_bytes
+    )
+    rec = RunRecord(
+        schema_version=SCHEMA_VERSION,
+        suite=suite.name,
+        task=task.name,
+        config=cfg.name,
+        config_slug=slug,
+        model=model,
+        trial_id=trial_id,
+        started_at=started_at,
+        finished_at=utc_now_iso(),
+        duration_ms=int((time.monotonic() - t0) * 1000),
+        status="infra_error",
+        exit_code=EX_TEMPFAIL,
+        timed_out=False,
+        error=error,
+        usage=None,
+        workspace=ws_meta,
+        task_snapshot=task.to_dict(),
+        config_snapshot=cfg.to_dict(),
+    )
+    atomic_write_json(run_dir / "run.json", rec.to_dict())
+    return run_dir, rec
+
+
+def _execute_subprocess_trial(
+    suite: SuiteSpec,
+    task: TaskSpec,
+    cfg: ConfigSpec,
+    model: str | None,
+    slug: str,
+) -> tuple[Path, RunRecord]:
+    trial_id = make_trial_id()
+    run_dir = run_dir_for(suite.runs_dir, suite.name, task.name, slug, trial_id)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "artifacts").mkdir(exist_ok=True)
+    started_at = utc_now_iso()
+    t0 = time.monotonic()
+
+    ws: ProvisionedWorkspace | None = None
+    try:
+        if task.workspace:
+            ws = provision_workspace(task.workspace, ignore_globs=cfg.ignore_globs)
+    except WorkspaceError as exc:
+        return _write_infra_error_record(
+            suite,
+            task,
+            cfg,
+            model,
+            slug,
+            trial_id,
+            run_dir,
+            started_at,
+            t0,
+            ws=None,
+            error=str(exc),
+        )
+
+    try:
+        if not cfg.runner:
+            raise InfraError(
+                f"Config {cfg.name!r} has no 'runner' and no Python target was supplied"
+            )
+        try:
+            raw_cmd = shlex.split(cfg.runner)
+        except ValueError as exc:
+            return _write_infra_error_record(
+                suite,
+                task,
+                cfg,
+                model,
+                slug,
+                trial_id,
+                run_dir,
+                started_at,
+                t0,
+                ws=ws,
+                error=f"Invalid runner command: {exc}",
+            )
+        if not raw_cmd:
+            return _write_infra_error_record(
+                suite,
+                task,
+                cfg,
+                model,
+                slug,
+                trial_id,
+                run_dir,
+                started_at,
+                t0,
+                ws=ws,
+                error="Invalid runner command: empty command",
+            )
+
+        cwd = ws.path if ws is not None else run_dir
+        if cfg.sandbox is not None:
+            argv = build_sandbox_argv(
+                cfg.sandbox,
+                mode="runner",
+                workspace=cwd,
+                run_dir=run_dir,
+                cmd=raw_cmd,
+            )
+        else:
+            argv = raw_cmd
+
+        env = _build_runner_env(
+            suite,
+            task,
+            cfg,
+            model=model,
+            trial_id=trial_id,
+            run_dir=run_dir,
+            workspace=ws.path if ws is not None else None,
+        )
+        try:
+            proc = run_process(argv, cwd=cwd, env=env, timeout_secs=cfg.timeout_secs)
+        except OSError as exc:
+            return _write_infra_error_record(
+                suite,
+                task,
+                cfg,
+                model,
+                slug,
+                trial_id,
+                run_dir,
+                started_at,
+                t0,
+                ws=ws,
+                error=f"Failed to execute runner: {exc}",
+            )
+        finished_at = utc_now_iso()
+
+        if proc.timed_out:
+            status = "agent_error"
+            error = f"runner timed out after {cfg.timeout_secs}s"
+        elif proc.exit_code == 0:
+            status = "ok"
+            error = None
+        elif proc.exit_code == EX_TEMPFAIL:
+            status = "infra_error"
+            error = proc.stderr.strip()[:500] or "runner exited with EX_TEMPFAIL (75)"
+        else:
+            status = "agent_error"
+            error = proc.stderr.strip()[:500] or f"runner exited with code {proc.exit_code}"
+
+        warnings: list[str] = []
+        output_text = proc.stdout
+        usage: dict[str, Any] | None = None
+
+        usage_file = run_dir / "usage.json"
+        if usage_file.is_file():
+            try:
+                parsed_u = json.loads(usage_file.read_text(encoding="utf-8"))
+                if isinstance(parsed_u, dict):
+                    usage = parsed_u
+                else:
+                    warnings.append("invalid usage.json: expected JSON object")
+            except json.JSONDecodeError as exc:
+                warnings.append(f"invalid usage.json: {exc.msg}")
+
+        trace_file = run_dir / "trace.jsonl"
+        if cfg.trace_parser != "none" and not trace_file.is_file() and output_text:
+            parsed_out, events, parsed_usage, parse_warnings = parse_agent_output(
+                cfg.trace_parser, output_text
+            )
+            warnings.extend(parse_warnings)
+            output_text = parsed_out
+            if events:
+                write_trace_jsonl(trace_file, events)
+            if usage is None and parsed_usage is not None:
+                usage = parsed_usage
+
+        (run_dir / "output.txt").write_text(output_text, encoding="utf-8")
+        if proc.stderr:
+            (run_dir / "stderr.txt").write_text(proc.stderr, encoding="utf-8")
+
+        ws_meta, diff_error = _finalize_workspace_diff(
+            ws, run_dir, status=status, max_diff_bytes=cfg.max_diff_bytes
+        )
+        if diff_error is not None:
+            status = "agent_error"
+            error = f"{error}; {diff_error}" if error else diff_error
+        rec = RunRecord(
+            schema_version=SCHEMA_VERSION,
+            suite=suite.name,
+            task=task.name,
+            config=cfg.name,
+            config_slug=slug,
+            model=model,
+            trial_id=trial_id,
+            started_at=started_at,
+            finished_at=finished_at,
+            duration_ms=proc.duration_ms,
+            status=status,
+            exit_code=proc.exit_code,
+            timed_out=proc.timed_out,
+            error=error,
+            usage=usage,
+            workspace=ws_meta,
+            task_snapshot=task.to_dict(),
+            config_snapshot=cfg.to_dict(),
+            warnings=warnings,
+        )
+        atomic_write_json(run_dir / "run.json", rec.to_dict())
+        return run_dir, rec
+    finally:
+        if ws is not None:
+            shutil.rmtree(ws.path, ignore_errors=True)
+
+
+async def _execute_python_trial(
+    suite: SuiteSpec,
+    task: TaskSpec,
+    cfg: ConfigSpec,
+    model: str | None,
+    slug: str,
+    target: Callable[[dict[str, Any], TrialContext], Any],
+) -> tuple[Path, RunRecord]:
+    trial_id = make_trial_id()
+    run_dir = run_dir_for(suite.runs_dir, suite.name, task.name, slug, trial_id)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    artifacts_dir = run_dir / "artifacts"
+    artifacts_dir.mkdir(exist_ok=True)
+    started_at = utc_now_iso()
+    t0 = time.monotonic()
+
+    ws: ProvisionedWorkspace | None = None
+    try:
+        if task.workspace:
+            ws = provision_workspace(task.workspace, ignore_globs=cfg.ignore_globs)
+    except WorkspaceError as exc:
+        return _write_infra_error_record(
+            suite,
+            task,
+            cfg,
+            model,
+            slug,
+            trial_id,
+            run_dir,
+            started_at,
+            t0,
+            ws=None,
+            error=str(exc),
+        )
+
+    try:
+        trace_rec = TraceRecorder()
+        ctx = TrialContext(
+            trial_id=trial_id,
+            run_dir=run_dir,
+            artifacts_dir=artifacts_dir,
+            workspace=ws.path if ws is not None else None,
+            config=cfg.to_dict(),
+            model=model,
+            trace=trace_rec,
+        )
+        status = "ok"
+        error: str | None = None
+        timed_out = False
+        output_text = ""
+        usage: dict[str, Any] | None = None
+        events: list[dict[str, Any]] = []
+        stderr_text = ""
+
+        try:
+            if inspect.iscoroutinefunction(target):
+                res = await asyncio.wait_for(target(task.to_dict(), ctx), timeout=cfg.timeout_secs)
+            else:
+                # asyncio.to_thread cannot cancel a running sync thread; timed-out sync targets
+                # are abandoned in the background while the trial is recorded as agent_error.
+                res = await asyncio.wait_for(
+                    asyncio.to_thread(target, task.to_dict(), ctx),
+                    timeout=cfg.timeout_secs,
+                )
+                if inspect.isawaitable(res):
+                    res = await asyncio.wait_for(res, timeout=cfg.timeout_secs)
+            if isinstance(res, TargetOutput):
+                output_text = res.output
+                status = (
+                    res.status if res.status in ("ok", "agent_error", "infra_error") else "ok"
+                )
+                error = res.error
+                usage = res.usage or trace_rec.summary_usage()
+                events = list(res.trace) if res.trace else list(trace_rec.events)
+                for fname, content in res.artifacts.items():
+                    apath = artifacts_dir / fname
+                    apath.parent.mkdir(parents=True, exist_ok=True)
+                    if isinstance(content, bytes):
+                        apath.write_bytes(content)
+                    else:
+                        apath.write_text(str(content), encoding="utf-8")
+            else:
+                output_text = str(res)
+                events = list(trace_rec.events)
+                usage = trace_rec.summary_usage()
+        except InfraError as exc:
+            status = "infra_error"
+            error = str(exc)
+            stderr_text = traceback.format_exc()
+            events = list(trace_rec.events)
+            usage = trace_rec.summary_usage()
+        except asyncio.TimeoutError:
+            status = "agent_error"
+            timed_out = True
+            error = f"target timed out after {cfg.timeout_secs}s"
+            stderr_text = error
+            events = list(trace_rec.events)
+            usage = trace_rec.summary_usage()
+        except Exception as exc:
+            status = "agent_error"
+            error = f"{type(exc).__name__}: {exc}"
+            stderr_text = traceback.format_exc()
+            events = list(trace_rec.events)
+            usage = trace_rec.summary_usage()
+
+        finished_at = utc_now_iso()
+        duration_ms = int((time.monotonic() - t0) * 1000)
+        (run_dir / "output.txt").write_text(output_text, encoding="utf-8")
+        if stderr_text:
+            (run_dir / "stderr.txt").write_text(stderr_text, encoding="utf-8")
+        if events:
+            write_trace_jsonl(run_dir / "trace.jsonl", events)
+
+        ws_meta, diff_error = _finalize_workspace_diff(
+            ws, run_dir, status=status, max_diff_bytes=cfg.max_diff_bytes
+        )
+        if diff_error is not None:
+            status = "agent_error"
+            error = f"{error}; {diff_error}" if error else diff_error
+        rec = RunRecord(
+            schema_version=SCHEMA_VERSION,
+            suite=suite.name,
+            task=task.name,
+            config=cfg.name,
+            config_slug=slug,
+            model=model,
+            trial_id=trial_id,
+            started_at=started_at,
+            finished_at=finished_at,
+            duration_ms=duration_ms,
+            status=status,
+            exit_code=0 if status == "ok" else (EX_TEMPFAIL if status == "infra_error" else 1),
+            timed_out=timed_out,
+            error=error,
+            usage=usage,
+            workspace=ws_meta,
+            task_snapshot=task.to_dict(),
+            config_snapshot=cfg.to_dict(),
+        )
+        atomic_write_json(run_dir / "run.json", rec.to_dict())
+        return run_dir, rec
+    finally:
+        if ws is not None:
+            shutil.rmtree(ws.path, ignore_errors=True)
+
+
+def run_suite(
+    suite_dir: Path | str,
+    *,
+    config: str | None = None,
+    configs: Sequence[str] | None = None,
+    tasks: Sequence[str] | None = None,
+    models: Sequence[str] | None = None,
+    n: int | None = None,
+    jobs: int = 1,
+    grade: str | None = None,
+    runs_dir: Path | str | None = None,
+    target: Callable[[dict[str, Any], TrialContext], Any] | None = None,
+) -> RunSummary:
+    if config is not None and configs is not None:
+        raise ValueError("Pass either 'config' or 'configs', not both")
+    suite = load_suite(
+        Path(suite_dir),
+        runs_dir_override=Path(runs_dir) if runs_dir is not None else None,
+    )
+    selected_tasks = (
+        [suite.tasks[t] for t in tasks] if tasks else list(suite.tasks.values())
+    )
+    cfg_names = (
+        [config]
+        if config is not None
+        else (list(configs) if configs else [suite.default_config])
+    )
+    selected_configs: list[ConfigSpec] = []
+    for cname in cfg_names:
+        if cname in suite.configs:
+            selected_configs.append(suite.configs[cname])
+        elif target is not None:
+            selected_configs.append(ConfigSpec(name=cname))
+        else:
+            raise KeyError(f"Unknown config {cname!r} in suite {suite.name!r}")
+
+    pairs: list[tuple[ConfigSpec, str | None, str]] = []
+    for cfg in selected_configs:
+        if models:
+            for m in models:
+                pairs.append((cfg, m, make_config_slug(cfg.name, cfg.model, m)))
+        else:
+            pairs.append((cfg, cfg.model, cfg.name))
+
+    grader = None
+    if grade is not None:
+        gname = suite.default_grader if grade == "" else grade
+        if gname not in suite.graders:
+            raise KeyError(f"Unknown grader {gname!r} in suite {suite.name!r}")
+        grader = suite.graders[gname]
+
+    schedule = _build_schedule(suite, selected_tasks, pairs, n=n)
+    results: list[tuple[Path, RunRecord]] = []
+    graded_count = 0
+
+    def _maybe_grade(rdir: Path, rec: RunRecord, task: TaskSpec, cfg: ConfigSpec) -> int:
+        if grader is None or rec.status == "infra_error":
+            return 0
+        grade_run(
+            rdir,
+            rec,
+            task,
+            grader,
+            sandbox=cfg.sandbox,
+            passthrough_env=cfg.passthrough_env,
+            config_env=cfg.env,
+        )
+        return 1
+
+    if target is not None:
+
+        async def _run_all_async() -> list[tuple[Path, RunRecord, TaskSpec, ConfigSpec]]:
+            sem = asyncio.Semaphore(max(1, jobs))
+
+            async def _wrapped(item: tuple[TaskSpec, ConfigSpec, str | None, str]):
+                task, cfg, model, slug = item
+                async with sem:
+                    rdir, rec = await _execute_python_trial(suite, task, cfg, model, slug, target)
+                    return rdir, rec, task, cfg
+
+            return list(await asyncio.gather(*(_wrapped(it) for it in schedule)))
+
+        done_items = asyncio.run(_run_all_async())
+        for rdir, rec, task, cfg in done_items:
+            results.append((rdir, rec))
+            graded_count += _maybe_grade(rdir, rec, task, cfg)
+    elif jobs <= 1:
+        for task, cfg, model, slug in schedule:
+            rdir, rec = _execute_subprocess_trial(suite, task, cfg, model, slug)
+            results.append((rdir, rec))
+            graded_count += _maybe_grade(rdir, rec, task, cfg)
+    else:
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            fut_map = {
+                pool.submit(_execute_subprocess_trial, suite, task, cfg, model, slug): (task, cfg)
+                for task, cfg, model, slug in schedule
+            }
+            for fut in as_completed(fut_map):
+                task, cfg = fut_map[fut]
+                rdir, rec = fut.result()
+                results.append((rdir, rec))
+                graded_count += _maybe_grade(rdir, rec, task, cfg)
+
+    ok_c = sum(1 for _, r in results if r.status == "ok")
+    ae_c = sum(1 for _, r in results if r.status == "agent_error")
+    ie_c = sum(1 for _, r in results if r.status == "infra_error")
+    return RunSummary(
+        executed=len(results),
+        ok=ok_c,
+        agent_error=ae_c,
+        infra_error=ie_c,
+        graded=graded_count,
+        runs=results,
+    )

@@ -1,0 +1,378 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+SCHEMA_VERSION = 1
+EX_TEMPFAIL = 75
+DEFAULT_MAX_DIFF_BYTES = 10 * 1024 * 1024
+DEFAULT_IGNORE_GLOBS: tuple[str, ...] = (
+    ".git",
+    "__pycache__",
+    ".venv",
+    "node_modules",
+    ".pytest_cache",
+)
+
+VALID_RUN_STATUSES = frozenset({"ok", "agent_error", "infra_error"})
+VALID_VERDICTS = frozenset({"pass", "fail", "uncertain", "error", "skipped"})
+VALID_LAYERS = frozenset({"outcome", "behavior", "runtime"})
+
+
+class InfraError(Exception):
+    """Raised by Python targets or setup steps to mark a trial as infra_error."""
+
+
+@dataclass(frozen=True)
+class TaskSpec:
+    name: str
+    prompt: str
+    workspace: str | None = None
+    immutable_paths: tuple[str, ...] = ()
+    overlay: Path | None = None
+    tags: tuple[str, ...] = ()
+    expected: dict[str, Any] = field(default_factory=dict)
+    source_path: Path | None = None
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        data: dict[str, Any] = {
+            "name": self.name,
+            "prompt": self.prompt,
+            "workspace": self.workspace,
+            "immutable_paths": list(self.immutable_paths),
+            "overlay": str(self.overlay) if self.overlay is not None else None,
+            "tags": list(self.tags),
+            "expected": self.expected,
+        }
+        if self.extra:
+            data["extra"] = self.extra
+        return data
+
+
+@dataclass(frozen=True)
+class ConfigSpec:
+    name: str
+    runner: str | None = None
+    model: str | None = None
+    sandbox: Path | None = None
+    trace_parser: str = "none"
+    timeout_secs: float = 300.0
+    max_diff_bytes: int = DEFAULT_MAX_DIFF_BYTES
+    inherit_env: bool = True
+    passthrough_env: tuple[str, ...] = ()
+    ignore_globs: tuple[str, ...] = DEFAULT_IGNORE_GLOBS
+    env: dict[str, str] = field(default_factory=dict)
+    source_path: Path | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "runner": self.runner,
+            "model": self.model,
+            "sandbox": str(self.sandbox) if self.sandbox is not None else None,
+            "trace_parser": self.trace_parser,
+            "timeout_secs": self.timeout_secs,
+            "max_diff_bytes": self.max_diff_bytes,
+            "inherit_env": self.inherit_env,
+            "passthrough_env": list(self.passthrough_env),
+            "ignore_globs": list(self.ignore_globs),
+            "env_keys": sorted(self.env.keys()),
+        }
+
+
+@dataclass(frozen=True)
+class CheckSpec:
+    name: str
+    type: str
+    layer: str
+    required: bool = False
+    needs_workspace: bool = False
+    use_sandbox: bool = True
+    timeout_secs: float = 120.0
+    config: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "type": self.type,
+            "layer": self.layer,
+            "required": self.required,
+            "needs_workspace": self.needs_workspace,
+            "use_sandbox": self.use_sandbox,
+            "timeout_secs": self.timeout_secs,
+            "config": self.config,
+        }
+
+
+@dataclass(frozen=True)
+class GraderSpec:
+    name: str
+    checks: tuple[CheckSpec, ...] = ()
+    source_path: Path | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "checks": [c.to_dict() for c in self.checks],
+        }
+
+
+@dataclass(frozen=True)
+class SuiteSpec:
+    name: str
+    description: str
+    root_dir: Path
+    default_config: str
+    default_grader: str
+    runs_dir: Path
+    tasks: dict[str, TaskSpec]
+    configs: dict[str, ConfigSpec]
+    graders: dict[str, GraderSpec]
+
+
+class TraceRecorder:
+    """In-memory recorder emitting canonical 4-event trace.jsonl dicts."""
+
+    def __init__(self) -> None:
+        self.events: list[dict[str, Any]] = []
+
+    def message(self, role: str, content: Any, *, turn: int = 1) -> None:
+        self.events.append(
+            {"type": "message", "role": role, "content": content, "turn": turn}
+        )
+
+    def tool_call(
+        self, call_id: str, name: str, args: dict[str, Any], *, turn: int = 1
+    ) -> None:
+        self.events.append(
+            {
+                "type": "tool_call",
+                "id": call_id,
+                "name": name,
+                "args": args,
+                "turn": turn,
+            }
+        )
+
+    def tool_result(
+        self,
+        call_id: str,
+        name: str,
+        output: Any,
+        *,
+        is_error: bool = False,
+        ms: int | None = None,
+        turn: int = 1,
+    ) -> None:
+        event: dict[str, Any] = {
+            "type": "tool_result",
+            "id": call_id,
+            "name": name,
+            "output": output,
+            "is_error": is_error,
+            "turn": turn,
+        }
+        if ms is not None:
+            event["ms"] = ms
+        self.events.append(event)
+
+    def usage(
+        self,
+        *,
+        model: str | None = None,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+        cost_usd: float | None = None,
+    ) -> None:
+        event: dict[str, Any] = {
+            "type": "usage",
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+        }
+        if model is not None:
+            event["model"] = model
+        if cost_usd is not None:
+            event["cost_usd"] = cost_usd
+        self.events.append(event)
+
+    def summary_usage(self) -> dict[str, Any] | None:
+        usage_events = [e for e in self.events if e.get("type") == "usage"]
+        if not usage_events:
+            return None
+        in_tok = sum(int(e.get("input_tokens", 0) or 0) for e in usage_events)
+        out_tok = sum(int(e.get("output_tokens", 0) or 0) for e in usage_events)
+        costs = [float(e["cost_usd"]) for e in usage_events if e.get("cost_usd") is not None]
+        out: dict[str, Any] = {"input_tokens": in_tok, "output_tokens": out_tok}
+        if costs:
+            out["cost_usd"] = round(sum(costs), 10)
+        return out
+
+
+@dataclass
+class TargetOutput:
+    output: str
+    trace: list[dict[str, Any]] = field(default_factory=list)
+    usage: dict[str, Any] | None = None
+    artifacts: dict[str, bytes | str] = field(default_factory=dict)
+    status: str = "ok"
+    error: str | None = None
+
+
+@dataclass
+class TrialContext:
+    trial_id: str
+    run_dir: Path
+    artifacts_dir: Path
+    workspace: Path | None
+    config: dict[str, Any]
+    model: str | None
+    trace: TraceRecorder
+
+
+@dataclass
+class RunRecord:
+    schema_version: int
+    suite: str
+    task: str
+    config: str
+    config_slug: str
+    model: str | None
+    trial_id: str
+    started_at: str
+    finished_at: str
+    duration_ms: int
+    status: str
+    exit_code: int | None
+    timed_out: bool
+    error: str | None
+    usage: dict[str, Any] | None
+    workspace: dict[str, Any] | None
+    task_snapshot: dict[str, Any]
+    config_snapshot: dict[str, Any]
+    warnings: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            "suite": self.suite,
+            "task": self.task,
+            "config": self.config,
+            "config_slug": self.config_slug,
+            "model": self.model,
+            "trial_id": self.trial_id,
+            "started_at": self.started_at,
+            "finished_at": self.finished_at,
+            "duration_ms": self.duration_ms,
+            "status": self.status,
+            "exit_code": self.exit_code,
+            "timed_out": self.timed_out,
+            "error": self.error,
+            "usage": self.usage,
+            "workspace": self.workspace,
+            "task_snapshot": self.task_snapshot,
+            "config_snapshot": self.config_snapshot,
+            "warnings": list(self.warnings),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> RunRecord:
+        return cls(
+            schema_version=int(data.get("schema_version", SCHEMA_VERSION)),
+            suite=str(data["suite"]),
+            task=str(data["task"]),
+            config=str(data["config"]),
+            config_slug=str(data["config_slug"]),
+            model=data.get("model"),
+            trial_id=str(data["trial_id"]),
+            started_at=str(data["started_at"]),
+            finished_at=str(data["finished_at"]),
+            duration_ms=int(data["duration_ms"]),
+            status=str(data["status"]),
+            exit_code=data.get("exit_code"),
+            timed_out=bool(data.get("timed_out", False)),
+            error=data.get("error"),
+            usage=data.get("usage"),
+            workspace=data.get("workspace"),
+            task_snapshot=dict(data.get("task_snapshot", {})),
+            config_snapshot=dict(data.get("config_snapshot", {})),
+            warnings=list(data.get("warnings", [])),
+        )
+
+
+@dataclass
+class CheckResult:
+    name: str
+    type: str
+    layer: str
+    verdict: str
+    score: float | None = None
+    metrics: dict[str, Any] = field(default_factory=dict)
+    notes: str = ""
+    details: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "type": self.type,
+            "layer": self.layer,
+            "verdict": self.verdict,
+            "score": self.score,
+            "metrics": dict(self.metrics),
+            "notes": self.notes,
+            "details": dict(self.details),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> CheckResult:
+        return cls(
+            name=str(data["name"]),
+            type=str(data["type"]),
+            layer=str(data["layer"]),
+            verdict=str(data["verdict"]),
+            score=data.get("score"),
+            metrics=dict(data.get("metrics", {})),
+            notes=str(data.get("notes", "")),
+            details=dict(data.get("details", {})),
+        )
+
+
+@dataclass
+class GradeRecord:
+    schema_version: int
+    grader: str
+    grader_hash: str
+    hash_inputs: dict[str, Any]
+    verdict: str
+    graded_at: str
+    run_status: str
+    checks: list[CheckResult]
+    checker_errors: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            "grader": self.grader,
+            "grader_hash": self.grader_hash,
+            "hash_inputs": dict(self.hash_inputs),
+            "verdict": self.verdict,
+            "graded_at": self.graded_at,
+            "run_status": self.run_status,
+            "checks": [c.to_dict() for c in self.checks],
+            "checker_errors": list(self.checker_errors),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> GradeRecord:
+        return cls(
+            schema_version=int(data.get("schema_version", SCHEMA_VERSION)),
+            grader=str(data["grader"]),
+            grader_hash=str(data["grader_hash"]),
+            hash_inputs=dict(data.get("hash_inputs", {})),
+            verdict=str(data["verdict"]),
+            graded_at=str(data["graded_at"]),
+            run_status=str(data["run_status"]),
+            checks=[CheckResult.from_dict(c) for c in data.get("checks", [])],
+            checker_errors=list(data.get("checker_errors", [])),
+        )

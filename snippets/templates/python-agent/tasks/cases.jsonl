@@ -1,0 +1,1 @@
+{"name": "case-01", "prompt": "Refund order A1", "expected": {"action": "refunded"}}

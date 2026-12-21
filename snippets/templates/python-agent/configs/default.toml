@@ -1,0 +1,3 @@
+name = "default"
+model = "anthropic/claude-sonnet-5-5"
+timeout_secs = 60
