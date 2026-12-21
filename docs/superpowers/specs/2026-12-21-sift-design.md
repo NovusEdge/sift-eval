@@ -25,7 +25,7 @@ Rejected alternatives evaluated before designing `sift`:
 
 - **Decoupled execution and grading:** Trials write immutable run directories on disk (`run.json`, `output.txt`, `trace.jsonl`, `diff.patch`). Graders run separately (`sift grade` / `--regrade`) so new checks iterate at $0 agent inference cost.
 - **Deterministic and contract-first verification:** Push grading out of prose judges into hard checks: test-runner output truth parsing (catching hidden skips/todos), git-diff anti-cheat and immutable-path guards (inspired by Rattle / `open-rattle`), external AST/contract verifiers (such as `ael check`), and pure-code trajectory invariants.
-- **System-1 Decision Models over prose LLM judges:** Replace free-text LLM-as-a-judge prompts with atomic typed questions (`noul`/boolean, `choice`, `score`) via the OpenRouter Decisions API (or any compatible System-One endpoint), returning calibrated probabilities and explicit uncertainty bands (`pass`, `fail`, `uncertain`, `error`).
+- **System-1 Decision Models over prose LLM judges:** Replace free-text LLM-as-a-judge prompts with atomic typed questions (`noul`/boolean, `choice`, `score`) via Google Vertex AI Decisions (`gemini-decision-2` using `gcloud`), local Ollama (`pplx-decider` / `pplx-decider-flash`), or any System-One-compatible HTTP endpoint, returning calibrated probabilities and explicit uncertainty bands (`pass`, `fail`, `uncertain`, `error`).
 - **Accurate outcome classification:** Agent timeouts and non-zero exits are classified as `agent_error` (never dropped from pass rates), while reserved harness failures (`exit 75` / `EX_TEMPFAIL` or `InfraError`) are isolated as `infra_error`.
 - **CLI first, live local web UI later:** Immutable, atomically written JSON/JSONL records on disk serve as the sole source of truth so a future `sift serve` UI can read existing runs with zero schema changes.
 
@@ -124,6 +124,7 @@ runs/<suite>/<task>/<config_slug>/<trial_id>/
 ```
 
 **Naming and atomicity rules:**
+
 - `<config_slug>` is `<config>` when using the config's default model, or `<config>@<slugified-model>` when overridden via `-m MODEL`, preventing collisions across model sweeps.
 - `<trial_id>` is `YYYYMMDDTHHMMSSZ-<6-char-hex>` (timestamp-sortable and safe under concurrency).
 - `run.json` and `grade.json` are written **last** via same-directory temp file + `os.replace`. Incomplete directories lacking `run.json` are ignored by `grade`, `report`, and `gate` (with an incomplete count surfaced in diagnostics).
@@ -225,6 +226,7 @@ Any executable can serve as a Runner. Core runs it with `cwd = <trial_workspace>
 - `SIFT_TASK_JSON`, `SIFT_CONFIG_JSON` (full serialized JSON objects)
 
 **Exit and output rules:**
+
 - `stdout` → `output.txt`; `stderr` → `stderr.txt`.
 - Exit `0` → `status = "ok"`.
 - Exit `75` (`EX_TEMPFAIL`) → `status = "infra_error"`. Runners should exit `75` on transient harness/auth/network failures (such as missing credentials, HTTP 429/503, or sandbox failure).
@@ -264,6 +266,7 @@ run_suite("evals/", target=target, config="haiku-v2", n=3, grade="default")
 ```
 
 **`TrialContext` dataclass contract:**
+
 - `trial_id: str`
 - `run_dir: Path`
 - `artifacts_dir: Path`
@@ -300,6 +303,7 @@ Every check returns a structured `CheckResult` with one of four active verdicts 
 Each check records `name`, `type`, `layer` (`"outcome"` | `"behavior"` | `"runtime"`), `verdict`, optional `score` (`0.0..1.0`), `metrics` (`dict[str, float | int | bool]`), `notes` (`str`), and `details` (`dict`).
 
 **Execution and combination (`all_pass`):**
+
 - Checks run sequentially in declared order (cheap deterministic gates first, workspace tests next, decision models last).
 - If a check with `required = true` returns `fail` or `error`, remaining checks are recorded as `skipped`.
 - Overall grade verdict precedence:
@@ -310,6 +314,7 @@ Each check records `name`, `type`, `layer` (`"outcome"` | `"behavior"` | `"runti
 
 **Complete staleness hash (`grader_hash`):**
 `grader_hash` is the SHA-256 of a canonical JSON object combining:
+
 1. Resolved `grader.json` spec
 2. `sift_eval.__version__`
 3. SHA-256 of every local `exec` checker script file referenced by the grader
@@ -363,19 +368,20 @@ Both `grader_hash` and `hash_inputs` are saved in `grade.json`. Editing an `exec
 1. **`decision_model`** (`layer = "outcome"`, `needs_workspace = false`)
    - If `"diff"` is listed in `state_fields` and `workspace.diff_truncated == true`, returns `"error"`.
    - Assembles a bounded `state` string from declared `state_fields` (any ordered subset of `["prompt", "output", "diff", "trace_summary", "expected"]`, default `max_state_chars = 32000` with deterministic head+tail truncation marker).
-   - Sends a single HTTP `POST` (stdlib `urllib.request`) containing `model`, `state`, and 1-50 atomic typed `questions`:
-     - **Provider presets (verified wire format):**
-       - `openrouter` *(default)*: `POST https://openrouter.ai/api/v1/decisions`, Bearer auth from `api_key_env` (default `OPENROUTER_API_KEY`). Supports System One models such as `typesafe/jev-1.14`, `cloudflare/clef-flash`, `inception/mercury-decide`, and `liquid/d1.2`.
-       - `custom`: explicit `endpoint` URL + `api_key_env` speaking the same `{model, state, questions} -> {answers, usage}` JSON contract.
-     - **Per-question evaluation rules (matching OpenRouter's Decisions response schema):**
+   - Sends a single HTTP `POST` (stdlib `urllib.request`) containing `model`, the bounded context, and 1-50 atomic typed `questions`:
+     - **Provider presets (verified wire formats; all share the exact same `questions` and `answers` schema):**
+       - `vertex`: Google Cloud Vertex AI Decisions API (`gemini-decision-2`), posting `{"model", "input", "questions"}` to `https://{host}/v1beta1/projects/{project}/locations/{location}/decisions` (`location` defaults to `"global"` with `aiplatform.googleapis.com`; `"us"`/`"eu"` use `aiplatform.{us,eu}.rep.googleapis.com`). Resolves `project` from config or `GOOGLE_CLOUD_PROJECT`, authenticates with `Authorization: Bearer <token>` (from `access_token_env` if set, otherwise `gcloud auth print-access-token`), and sends `X-Goog-User-Project: <project>`. Checks `prompt_feedback.block_reason` and fails closed as `"error"` when blocked.
+       - `ollama`: local Ollama System One endpoint (`POST http://localhost:11434/v1/systemone`, overridable via `endpoint`), posting `{"model", "state", "questions"}` with no API key required (e.g., `pplx-decider` or `pplx-decider-flash`).
+       - `system_one`: any compatible HTTP Decisions / System One endpoint via explicit `endpoint` URL and optional `api_key_env` (e.g., OpenRouter `https://openrouter.ai/api/v1/decisions` or a self-hosted server), posting `{"model", "state", "questions"}`.
+     - **Per-question evaluation rules (shared across `vertex`, `ollama`, and `system_one`):**
        - **`boolean` (wire type `noul`):** reads `answer["noul"]` (`P(true) ∈ [0, 1]`). `≥ pass_above` (default `0.80`) → `pass`; `≤ fail_below` (default `0.20`) → `fail`; strictly between → `uncertain`.
        - **`choice` (wire type `choice`):** reads `answer["choice"]` and its probability `p = answer["probabilities"][choice]` (falling back to `answer.get("confidence")`). If `p` is missing → `error`. If `choice in expected` and `p ≥ min_confidence` (default `0.75`) → `pass`; if `choice not in expected` and `p ≥ min_confidence` → `fail`; else → `uncertain`.
        - **`score` (wire type `score`):** sends ordered `criteria` list (`0 .. len-1`); reads continuous expected value `answer["score"]` and `conf = answer.get("confidence")` (defaulting to `max(answer["probabilities"].values())` if omitted). `score ≥ pass_above` with `conf ≥ min_confidence` (default `0.75`) → `pass`; `score ≤ fail_below` (or `score < pass_above` when `fail_below` is omitted) with `conf ≥ min_confidence` → `fail`; else → `uncertain`.
-       - **`refusal` or missing answer key:** always fails closed as `"error"` (never silent pass).
+       - **`refusal`, safety block (`prompt_feedback.block_reason`), or missing answer key:** always fails closed as `"error"` (never silent pass).
    - **Multi-question combination within one `decision_model` check:**
      - Uses the same precedence as `all_pass`: any question `error` → `error`; else any `fail` → `fail`; else any `uncertain` → `uncertain`; else `pass`.
      - Check `score` is the minimum per-question probability/confidence, and `details.questions` stores every question's verdict, raw answer, and probabilities.
-   - **Failure semantics:** HTTP errors, timeouts, missing API keys, or malformed JSON always yield `"error"`. Raw response is saved under `grades/<grader>/artifacts/<check>.json`, and API `usage.cost` is recorded in `metrics.judge_cost_usd`.
+   - **Failure semantics:** HTTP errors, timeouts, missing auth/project config, or malformed JSON always yield `"error"`. Raw response is saved under `grades/<grader>/artifacts/<check>.json`, and reported token usage / `usage.cost` (when returned) is recorded in `metrics`.
 
 ---
 
@@ -411,6 +417,7 @@ sift inspect TRIAL_DIR [--grader GRADER]
 ```
 
 **`sift gate` exit rules (exits `0` if all hold, `1` otherwise with exact failure reasons):**
+
 1. Every targeted task has at least `--min-trials` (default `1`) graded non-`infra_error` runs.
 2. Zero grade `"error"` verdicts across targeted runs.
 3. `infra_error` count ≤ `--max-infra-errors` (default `0`).
@@ -445,7 +452,7 @@ own-eval/
 │   │   ├── command.py              # generic external command verifier (ael, open-rattle, linters)
 │   │   ├── trajectory.py           # trace.jsonl invariants & budgets
 │   │   ├── output.py               # contains, regex, json_valid, json_subset
-│   │   └── decision_model.py       # OpenRouter Decisions + custom System-One HTTP client
+│   │   └── decision_model.py       # Vertex AI Decisions, Ollama, and System-One HTTP client
 │   └── adapters/
 │       ├── pydantic_ai.py          # duck-typed Pydantic AI result -> TargetOutput
 │       └── trace_parsers.py        # best-effort CLI agent JSONL parsers (pi, claude, codex)
@@ -485,7 +492,7 @@ All automated tests run completely offline without real LLM API keys or network 
 4. **Diff guard & anti-cheat (`test_diff_guard.py`):** immutable path globs across add/modify/delete; added `+` lines with `it.skip`, `@pytest.mark.skip`, `@ts-ignore`, `# type: ignore`, `except: pass` fail while identical patterns on untouched context lines pass; `diff_truncated == true` → `"error"`.
 5. **Test truth parsers (`test_test_truth.py`):** captured real-format stdout fixtures for `pytest`, `vitest`, `jest`, `cargo test`, `go test -v` covering normal pass, exit `0` with `skipped > 0` → `fail`, vacuous `0 passed` → `fail`, `min_passed` regression → `fail`, and unparseable output → `error`.
 6. **Trajectory, output & Pydantic adapter (`test_trajectory_output.py`, `test_pydantic_adapter.py`):** required/forbidden tools, `ordered_pairs`, arg matching, cost/step budgets, missing `trace.jsonl` → `error`, duck-typed Pydantic AI message conversion, and `InfraError` vs generic exception status mapping.
-7. **Decision model (`test_decision_model.py`):** local stdlib `http.server` stub verifying OpenRouter `/api/v1/decisions` and `custom` payloads, `noul`/`choice`/`score` threshold math (`pass`, `fail`, `uncertain`), multi-question combination precedence, `refusal` / missing key / HTTP 500 / malformed JSON → `error`, and `diff_truncated == true` → `error`.
+7. **Decision model (`test_decision_model.py`):** local stdlib `http.server` stub verifying `vertex` (`input`, `X-Goog-User-Project`, `prompt_feedback.block_reason`), `ollama` (`state`, no auth), and `system_one` payloads, `noul`/`choice`/`score` threshold math (`pass`, `fail`, `uncertain`), multi-question combination precedence, `refusal` / safety block / missing key / HTTP 500 / malformed JSON → `error`, and `diff_truncated == true` → `error`.
 8. **Metrics & CI gate (`test_metrics_gate.py`):** unweighted mean of per-task pass rates vs pooled pass rate, exact combinatorial `pass@k` & `pass^k`, `n < k` → `N/A`, CPST with 0 passes → `N/A`, `agent_error` in denominator vs `infra_error` excluded, and `sift gate` thresholds plus `--max-regression` / `--min-regression-trials` anti-flapping behavior.
 9. **End-to-end CLI (`test_cli_e2e.py`):** runs mock CLI coding agent (host runner + mock sandbox wrapper verifying `--mode runner` vs `--mode checker` and env forwarding) and Python in-process agent through `init` → `run -n 3 -g` → `grade --regrade` → `report` → `gate` → `inspect`.
 
