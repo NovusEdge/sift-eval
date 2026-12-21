@@ -45,13 +45,15 @@ def check_output(check: CheckSpec, ctx: CheckContext) -> CheckResult:
 
     need_json = bool(check.config.get("json_valid", False)) or "json_subset" in check.config
     parsed: Any = None
+    json_ok = False
     if need_json:
         try:
             parsed = json.loads(text)
+            json_ok = True
         except json.JSONDecodeError as exc:
             reasons.append(f"invalid JSON: {exc.msg}")
 
-    if "json_subset" in check.config and parsed is not None:
+    if "json_subset" in check.config and json_ok:
         if not _is_subset(check.config["json_subset"], parsed):
             reasons.append("parsed JSON did not satisfy json_subset")
 

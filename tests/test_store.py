@@ -5,6 +5,7 @@ import pytest
 
 from sift_eval.models import SCHEMA_VERSION, CheckResult, GradeRecord, RunRecord
 from sift_eval.store import (
+    _validate_name,
     atomic_write_json,
     compute_grader_hash,
     discover_runs,
@@ -150,3 +151,64 @@ def test_discover_runs_ignores_incomplete_dirs_and_writes_grades_atomically(tmp_
     loaded = read_grade(rdir, "default")
     assert loaded == grade
     assert (rdir / "grades" / "default" / "grader.json").exists()
+
+
+@pytest.mark.parametrize("bad_name", ["", ".", "..", "foo\n", "a/b", "bad name"])
+def test_validate_name_rejects_invalid_names_dots_and_newlines(bad_name: str):
+    with pytest.raises(ValueError, match="Invalid task name"):
+        _validate_name(bad_name, "task")
+
+
+def test_discover_runs_empty_filter_lists_return_empty(tmp_path: Path):
+    suite_dir = _create_sample_suite(tmp_path / "evals")
+    suite = load_suite(suite_dir)
+    tid = make_trial_id()
+    rdir = run_dir_for(suite.runs_dir, suite.name, "t1", "base", tid)
+    rdir.mkdir(parents=True)
+    run = RunRecord(
+        schema_version=SCHEMA_VERSION,
+        suite=suite.name,
+        task="t1",
+        config="base",
+        config_slug="base",
+        model=None,
+        trial_id=tid,
+        started_at="2026-12-21T00:00:00Z",
+        finished_at="2026-12-21T00:00:01Z",
+        duration_ms=100,
+        status="ok",
+        exit_code=0,
+        timed_out=False,
+        error=None,
+        usage=None,
+        workspace=None,
+        task_snapshot={"name": "t1"},
+        config_snapshot={"name": "base"},
+    )
+    atomic_write_json(rdir / "run.json", run.to_dict())
+
+    found_all, _ = discover_runs(suite.runs_dir, suite.name)
+    assert len(found_all) == 1
+
+    found_no_tasks, inc_tasks = discover_runs(suite.runs_dir, suite.name, tasks=[])
+    assert found_no_tasks == []
+    assert inc_tasks == 0
+
+    found_no_configs, inc_configs = discover_runs(suite.runs_dir, suite.name, configs=[])
+    assert found_no_configs == []
+    assert inc_configs == 0
+
+
+def test_jsonl_null_name_rejected_and_null_prompt_coerced(tmp_path: Path):
+    suite_dir = _create_sample_suite(tmp_path / "evals")
+    (suite_dir / "tasks" / "bulk.jsonl").write_text(
+        json.dumps({"name": "t_null_prompt", "prompt": None}) + "\n"
+    )
+    suite = load_suite(suite_dir)
+    assert suite.tasks["t_null_prompt"].prompt == ""
+
+    (suite_dir / "tasks" / "bad.jsonl").write_text(
+        json.dumps({"name": None, "prompt": "p"}) + "\n"
+    )
+    with pytest.raises(ValueError, match="Invalid task name"):
+        load_suite(suite_dir)

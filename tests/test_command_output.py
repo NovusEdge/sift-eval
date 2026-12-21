@@ -1,10 +1,13 @@
 import sys
 from pathlib import Path
 
-from sift_eval.checkers import CheckContext, run_builtin_check
+import pytest
+
+import sift_eval.checkers as checkers
+from sift_eval.checkers import CheckContext, register_checker, run_builtin_check
 from sift_eval.checkers.command import check_command
 from sift_eval.checkers.output import check_output
-from sift_eval.models import SCHEMA_VERSION, CheckSpec, RunRecord, TaskSpec
+from sift_eval.models import SCHEMA_VERSION, CheckResult, CheckSpec, RunRecord, TaskSpec
 
 
 def _ctx(tmp_path: Path, output_text: str) -> CheckContext:
@@ -107,3 +110,57 @@ def test_run_builtin_check_dispatch_and_unknown(tmp_path: Path):
     )
     assert unknown.verdict == "error"
     assert "Unknown checker type" in unknown.notes
+
+
+def test_register_checker_before_first_dispatch_loads_builtins_and_preserves_custom(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(checkers, "_REGISTRY", {})
+    monkeypatch.setattr(checkers, "_LOADED", False)
+
+    def _custom_checker(check: CheckSpec, _ctx: CheckContext) -> CheckResult:
+        return CheckResult(
+            name=check.name,
+            type=check.type,
+            layer=check.layer,
+            verdict="pass",
+            score=1.0,
+            notes="custom-ran",
+        )
+
+    register_checker("custom_type", _custom_checker)
+    register_checker("diff_guard", _custom_checker)
+
+    ctx = _ctx(tmp_path, "hello world")
+    builtin_res = run_builtin_check(
+        CheckSpec(name="out", type="output", layer="outcome", config={"contains": "hello"}),
+        ctx,
+    )
+    assert builtin_res.verdict == "pass"
+
+    custom_res = run_builtin_check(
+        CheckSpec(name="cust", type="custom_type", layer="outcome"),
+        ctx,
+    )
+    assert custom_res.verdict == "pass"
+    assert custom_res.notes == "custom-ran"
+
+    override_res = run_builtin_check(
+        CheckSpec(name="dg", type="diff_guard", layer="behavior"),
+        ctx,
+    )
+    assert override_res.verdict == "pass"
+    assert override_res.notes == "custom-ran"
+
+
+def test_output_checker_json_null_fails_json_subset(tmp_path: Path):
+    ctx = _ctx(tmp_path, "null")
+    chk = CheckSpec(
+        name="out_null",
+        type="output",
+        layer="outcome",
+        config={"json_subset": {"action": "refunded"}},
+    )
+    res = check_output(chk, ctx)
+    assert res.verdict == "fail"
+    assert "parsed JSON did not satisfy json_subset" in res.notes

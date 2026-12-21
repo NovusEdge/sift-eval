@@ -25,7 +25,7 @@ from sift_eval.models import (
     TaskSpec,
 )
 
-_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\Z")
 _DEFAULT_LAYERS: dict[str, str] = {
     "diff_guard": "behavior",
     "test_truth": "outcome",
@@ -68,7 +68,7 @@ def make_config_slug(
 
 
 def _validate_name(name: str, kind: str) -> str:
-    if not name or not _NAME_RE.match(name):
+    if not name or name in {".", ".."} or not _NAME_RE.match(name):
         raise ValueError(f"Invalid {kind} name: {name!r}")
     return name
 
@@ -102,8 +102,12 @@ def _load_toml(path: Path) -> dict[str, Any]:
 
 
 def _parse_task(raw: dict[str, Any], source_path: Path) -> TaskSpec:
-    name = _validate_name(str(raw.get("name", "")), "task")
-    prompt = str(raw.get("prompt", ""))
+    raw_name = raw.get("name")
+    if not isinstance(raw_name, str):
+        raise ValueError(f"Invalid task name: {raw_name!r}")
+    name = _validate_name(raw_name, "task")
+    raw_prompt = raw.get("prompt")
+    prompt = "" if raw_prompt is None else str(raw_prompt)
     workspace_raw = raw.get("workspace")
     workspace = (
         _resolve_workspace_ref(str(workspace_raw), source_path)
@@ -335,8 +339,8 @@ def discover_runs(
     suite_root = runs_dir / suite
     if not suite_root.is_dir():
         return [], 0
-    task_filter = set(tasks) if tasks else None
-    config_filter = set(configs) if configs else None
+    task_filter = set(tasks) if tasks is not None else None
+    config_filter = set(configs) if configs is not None else None
 
     found: list[tuple[Path, RunRecord]] = []
     incomplete = 0

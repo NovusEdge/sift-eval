@@ -22,6 +22,7 @@ class CheckContext:
 CheckerFn = Callable[[CheckSpec, CheckContext], CheckResult]
 
 _REGISTRY: dict[str, CheckerFn] = {}
+_LOADED: bool = False
 
 
 def register_checker(name: str, fn: CheckerFn) -> None:
@@ -29,17 +30,19 @@ def register_checker(name: str, fn: CheckerFn) -> None:
 
 
 def _ensure_loaded() -> None:
-    if _REGISTRY:
+    global _LOADED
+    if _LOADED:
         return
     from sift_eval.checkers.command import check_command
     from sift_eval.checkers.diff_guard import check_diff_guard
     from sift_eval.checkers.output import check_output
     from sift_eval.checkers.test_truth import check_test_truth
 
-    register_checker("diff_guard", check_diff_guard)
-    register_checker("test_truth", check_test_truth)
-    register_checker("command", check_command)
-    register_checker("output", check_output)
+    _REGISTRY.setdefault("diff_guard", check_diff_guard)
+    _REGISTRY.setdefault("test_truth", check_test_truth)
+    _REGISTRY.setdefault("command", check_command)
+    _REGISTRY.setdefault("output", check_output)
+    _LOADED = True
 
 
 def run_builtin_check(check: CheckSpec, ctx: CheckContext) -> CheckResult:

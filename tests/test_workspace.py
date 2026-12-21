@@ -108,3 +108,27 @@ def test_capture_diff_truncation_flag(tmp_path: Path):
         assert len(diff.patch_bytes) == 100
     finally:
         shutil.rmtree(ws.path, ignore_errors=True)
+
+
+def test_provision_workspace_bypasses_gpgsign_and_hooks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    fixture = _make_fixture_repo(tmp_path / "fixture")
+    hooks_dir = tmp_path / "hooks"
+    hooks_dir.mkdir()
+    pre_commit = hooks_dir / "pre-commit"
+    pre_commit.write_text("#!/bin/sh\necho 'hook blocked' >&2\nexit 1\n")
+    pre_commit.chmod(0o755)
+
+    gitconfig = tmp_path / "gitconfig"
+    gitconfig.write_text(
+        f"[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = /nonexistent-gpg-bin\n[core]\n\thooksPath = {hooks_dir}\n"
+    )
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+    ws = provision_workspace(str(fixture), ignore_globs=("node_modules",))
+    try:
+        assert len(ws.baseline_tree_sha) == 40
+    finally:
+        shutil.rmtree(ws.path, ignore_errors=True)

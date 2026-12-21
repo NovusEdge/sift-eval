@@ -110,7 +110,7 @@ def _init_clean_baseline(ws_dir: Path, ignore_globs: Sequence[str]) -> str:
         exclude_file.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
 
         _git(["add", "-A"], cwd=ws_dir)
-        _git(["commit", "-q", "--allow-empty", "-m", "baseline"], cwd=ws_dir)
+        _git(["commit", "-q", "--no-gpg-sign", "--no-verify", "--allow-empty", "-m", "baseline"], cwd=ws_dir)
         tree_res = _git(["rev-parse", "HEAD^{tree}"], cwd=ws_dir)
         return tree_res.stdout.decode("utf-8").strip()
     except subprocess.CalledProcessError as exc:
