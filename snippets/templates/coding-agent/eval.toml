@@ -1,0 +1,5 @@
+name = "my-coding-eval"
+description = "CLI coding agent evaluation suite"
+default_config = "default"
+default_grader = "default"
+runs_dir = "runs"

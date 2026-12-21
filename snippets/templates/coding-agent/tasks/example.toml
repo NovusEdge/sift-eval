@@ -1,0 +1,5 @@
+name = "example-task"
+prompt = """Fix the bug without modifying tests."""
+# workspace = "../fixtures/example-repo"
+immutable_paths = ["tests/**"]
+tags = ["regression"]

@@ -1,0 +1,5 @@
+name = "my-agent-eval"
+description = "In-process Python tool-using agent evaluation suite"
+default_config = "default"
+default_grader = "default"
+runs_dir = "runs"

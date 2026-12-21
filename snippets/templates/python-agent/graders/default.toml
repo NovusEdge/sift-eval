@@ -1,0 +1,12 @@
+name = "default"
+
+[[checks]]
+name = "path"
+type = "trajectory"
+required_tools = ["lookup_order"]
+required = true
+
+[[checks]]
+name = "output_json"
+type = "output"
+json_valid = true
