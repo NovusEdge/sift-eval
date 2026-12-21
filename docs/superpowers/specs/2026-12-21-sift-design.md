@@ -91,9 +91,9 @@ When `workspace` is set, the trial always uses `clean_git` isolation (Section 3.
 
 ```toml
 name = "pi-sonnet"
-runner = "../runners/run-pi.sh"             # executable path (omitted when invoked via Python API)
+runner = "../runners/run-pi.py"             # executable path (omitted when invoked via Python API)
 model = "anthropic/claude-sonnet-5-5"       # optional default model (overridable with -m)
-sandbox = "../sandboxes/docker.sh"          # optional wrapper executable
+sandbox = "../sandboxes/docker.py"          # optional wrapper executable
 trace_parser = "pi"                         # "none" (default) | "pi" | "claude" | "codex"
 timeout_secs = 300                          # per-trial runner timeout
 max_diff_bytes = 10485760                   # 10 MiB cap for diff.patch
@@ -229,9 +229,9 @@ Any executable can serve as a Runner. Core launches it in its own process group 
 
 - `stdout` → `output.txt`; `stderr` → `stderr.txt`.
 - Exit `0` → `status = "ok"`.
-- Exit `75` (`EX_TEMPFAIL`) → `status = "infra_error"`. Bundled runner snippets (`snippets/runners/run-{pi,claude,codex}.sh`) are required to perform a pre-flight check (binary on `PATH`, required auth env/credentials present) and translate known auth/rate-limit/network failures (HTTP 401/403/429/502/503, DNS/connection errors, missing API key or expired OAuth) into exit `75`, leaving model/turn-limit non-zero exits untouched.
+- Exit `75` (`EX_TEMPFAIL`) → `status = "infra_error"`. Bundled runner snippets (`snippets/runners/run-{pi,claude,codex}.py`, stdlib-only Python that runs on Linux, macOS and Windows) are required to perform a pre-flight check (binary on `PATH`, required auth env/credentials present) and translate known auth/rate-limit/network failures (HTTP 401/403/429/502/503, DNS/connection errors, missing API key or expired OAuth) into exit `75`, leaving model/turn-limit non-zero exits untouched. They pass `SIFT_PROMPT` to the agent CLI on stdin, never in argv, because on Windows the npm-installed CLIs are `.cmd` shims and `cmd.exe` would re-parse the prompt. An unset `SIFT_PROMPT` exits `2`.
 - Any other non-zero exit code, or exceeding `timeout_secs` → `status = "agent_error"` (with `timed_out = true` on timeout).
-- **Timeout termination (shared by runners and all subprocess checkers):** core launches every subprocess (runners, `test_truth`, `command`, `exec`) in its own process group (`start_new_session=True`). On timeout, core sends `SIGTERM` to the entire process group (`os.killpg(pid, SIGTERM)`), waits a 5-second grace window so wrappers (such as `docker.sh`) can stop child containers, and then sends `SIGKILL` to the process group if still alive.
+- **Timeout termination (shared by runners and all subprocess checkers):** core launches every subprocess (runners, `test_truth`, `command`, `exec`) in its own process group (`start_new_session=True` on POSIX, `CREATE_NEW_PROCESS_GROUP` on Windows). On timeout, core sends `SIGTERM` to the entire process group (`os.killpg(pid, SIGTERM)`; `CTRL_BREAK_EVENT` on Windows), waits a 5-second grace window so wrappers (such as `docker.py`) can stop child containers, and then sends `SIGKILL` to the process group if still alive (`taskkill /T /F` on Windows). Argv whose first element is a `.py` file runs under the current interpreter on Windows, which has no shebang support.
 - If `trace_parser` is set (`"pi"`, `"claude"`, or `"codex"`) and the runner did not already write `trace.jsonl`, core runs a best-effort parser to extract `trace.jsonl`, final text output, and `usage`, recording a warning in `run.json` rather than failing if an upstream CLI log format changes.
 
 ### 3.3 Pluggable Sandbox Wrapper Seam (Host / Docker / Nix)
@@ -245,8 +245,8 @@ Core stays free of container SDKs by exposing one optional `sandbox` wrapper exe
 - Core passes all `SIFT_*` variables, `[env]` entries, and `SIFT_PASSTHROUGH_ENV` (comma-separated variable names from `config.passthrough_env`, such as `ANTHROPIC_API_KEY,OPENAI_API_KEY,OPENROUTER_API_KEY,GOOGLE_CLOUD_PROJECT`) into the wrapper's environment.
 - When `sandbox` is set, both the Runner (`--mode runner`) and workspace-dependent Checkers (`--mode checker`, unless `use_sandbox = false` on the check) run through the wrapper so test/contract verifiers share the exact same toolchain as the agent.
 - The repository ships two portable starter snippets under `snippets/sandboxes/`:
-  - `docker.sh`: launches an ephemeral named container (`--rm --label sift.managed=true --name "sift-${SIFT_TRIAL}-${MODE}-$$"`, `--user $(id -u):$(id -g)` so host diff capture can read/delete files cleanly), bind-mounts workspace and run dir, explicitly forwards all `SIFT_*` vars, `[env]` keys, and every set variable in `SIFT_PASSTHROUGH_ENV` via `-e`, applies CPU/memory caps, and passes **`--network=none` only when `--mode checker`** (never for `--mode runner`, which needs network access for model APIs). Runs `docker run` in the background with `wait` and traps `TERM INT EXIT` to execute `docker rm -f "$CONTAINER_NAME"`. Also supports `--cleanup` (or sweeping stale `sift.managed=true` containers older than timeout) so a slow daemon interrupted by `SIGKILL` never leaves permanent orphans.
-  - `nix-develop.sh`: wraps execution with `nix develop <flake> --command ...` for hermetic toolchains without container overhead.
+  - `docker.py`: launches an ephemeral named container (`--rm --label sift.managed=true --name "sift-${SIFT_TRIAL}-${MODE}-<pid>"`, `--user <uid>:<gid>` on POSIX so host diff capture can read/delete files cleanly), bind-mounts workspace and run dir, explicitly forwards all `SIFT_*` vars, `[env]` keys, and every set variable in `SIFT_PASSTHROUGH_ENV` via `-e`, applies CPU/memory caps, and passes **`--network=none` only when `--mode checker`** (never for `--mode runner`, which needs network access for model APIs). Waits on `docker run` as a child process and handles `SIGTERM`, `SIGINT`, `SIGBREAK` (Windows) and normal exit by running `docker rm -f <container>`. Also supports `--cleanup` (or sweeping stale `sift.managed=true` containers older than timeout) so a slow daemon interrupted by `SIGKILL` never leaves permanent orphans.
+  - `nix-develop.py`: wraps execution with `nix develop <flake> --command ...` for hermetic toolchains without container overhead.
 
 ### 3.4 Thin Python In-Process Adapter (Pydantic AI & Custom Tool Loops)
 
@@ -460,12 +460,12 @@ own-eval/
 │       └── trace_parsers.py        # best-effort CLI agent JSONL parsers (pi, claude, codex)
 ├── snippets/                       # standalone copy-pasteable scripts for any repo
 │   ├── sandboxes/
-│   │   ├── docker.sh
-│   │   └── nix-develop.sh
+│   │   ├── docker.py
+│   │   └── nix-develop.py
 │   ├── runners/
-│   │   ├── run-pi.sh
-│   │   ├── run-claude.sh
-│   │   └── run-codex.sh
+│   │   ├── run-pi.py
+│   │   ├── run-claude.py
+│   │   └── run-codex.py
 │   └── templates/
 │       ├── coding-agent/
 │       └── python-agent/
@@ -503,6 +503,6 @@ All automated tests run completely offline without real LLM API keys or network 
 ## 8. Future Extensions (Post-v1)
 
 - **`sift serve`:** Live local HTTP UI reading directly from `runs/` via `store.py`, displaying diffs, trace timelines, decision-model probability bars, and optional human annotation sidecars (`grades/_human/<reviewer>.json`).
-- **Incus sandbox snippet (`snippets/sandboxes/incus.sh`):** Full container/VM isolation using the exact same `--mode/--workspace/--run-dir` wrapper protocol.
+- **Incus sandbox snippet (`snippets/sandboxes/incus.py`):** Full container/VM isolation using the exact same `--mode/--workspace/--run-dir` wrapper protocol.
 - **Pairwise A/B checker:** Order-swapped win/lose/tie comparison across two configs on the same task.
 - **Native `ael` / `open-rattle` preset checkers:** Thin structured JSON parsers on top of `command` once their `--json` output schemas stabilize across versions.

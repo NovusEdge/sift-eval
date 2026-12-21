@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Portable sift runner for Pi coding agent CLI (cross-OS).
+
+Exits 75 (EX_TEMPFAIL) on missing binary or transient auth/rate-limit/network errors.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+EX_TEMPFAIL = 75
+TRANSIENT_RE = re.compile(
+    r"((HTTP[/ ]+(1\.[01] )?|status[_ ]?(code)?[ :=]+|error[_ ]?(code)?[ :=]+)"
+    r"(401|403|429|502|503)\b|rate[_ -]?limit|too many requests|overloaded_error|"
+    r"invalid[_ -]?api[_ -]?key|authentication[_ -]?error|unauthorized|"
+    r"oauth.{0,20}(expired|invalid|failed)|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|"
+    r"could not resolve host)",
+    re.IGNORECASE,
+)
+
+
+def _extract_terminal_errors(stdout: str) -> str:
+    last_asst_err = None
+    top_errors: list[dict] = []
+    for line in stdout.splitlines():
+        s = line.strip()
+        if not s.startswith("{"):
+            continue
+        try:
+            obj = json.loads(s)
+        except Exception:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        t = obj.get("type")
+        if t == "error":
+            top_errors.append(obj)
+        elif t == "message_end":
+            msg = obj.get("message")
+            if isinstance(msg, dict) and msg.get("role") == "assistant":
+                if msg.get("stopReason") == "error" and msg.get("errorMessage") is not None:
+                    last_asst_err = msg["errorMessage"]
+                else:
+                    last_asst_err = None
+    out: list[str] = []
+    if last_asst_err is not None:
+        out.append(json.dumps(last_asst_err))
+    for err in top_errors:
+        for k in ("error", "message"):
+            if err.get(k) is not None:
+                out.append(json.dumps(err[k]))
+    return "\n".join(out)
+
+
+def main() -> int:
+    prompt = os.environ.get("SIFT_PROMPT")
+    if prompt is None:
+        print("SIFT_PROMPT is not set", file=sys.stderr)
+        return 2
+
+    pi_bin = shutil.which("pi")
+    if not pi_bin:
+        print("pi not found on PATH", file=sys.stderr)
+        return EX_TEMPFAIL
+
+    args = [pi_bin, "--mode", "json", "--no-session", "-p"]
+    model = os.environ.get("SIFT_MODEL", "").strip()
+    if model:
+        args.extend(["--model", model])
+
+    # The prompt goes on stdin: on Windows the CLI is an npm .cmd shim, and cmd.exe
+    # re-parses argv, so quotes, % or & in a prompt would be mangled or executed.
+    res = subprocess.run(
+        args,
+        input=prompt,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if res.stdout:
+        sys.stdout.write(res.stdout)
+        sys.stdout.flush()
+    if res.stderr:
+        sys.stderr.write(res.stderr)
+        sys.stderr.flush()
+
+    if res.returncode != 0:
+        if TRANSIENT_RE.search(res.stderr):
+            return EX_TEMPFAIL
+        term_err = _extract_terminal_errors(res.stdout)
+        if term_err and TRANSIENT_RE.search(term_err):
+            return EX_TEMPFAIL
+    return res.returncode
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

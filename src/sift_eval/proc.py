@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Mapping, Sequence
@@ -41,16 +42,45 @@ def build_sandbox_argv(
     ]
 
 
-def _kill_process_group(pid: int, sig: int) -> None:
+def _kill_process_group(proc: subprocess.Popen[bytes], sig: int) -> None:
+    if os.name == "nt":
+        _kill_windows_tree(proc, graceful=sig == signal.SIGTERM)
+        return
     try:
-        os.killpg(pid, sig)
+        os.killpg(proc.pid, sig)
     except ProcessLookupError:
         pass
     except PermissionError:
         try:
-            os.kill(pid, sig)
+            os.kill(proc.pid, sig)
         except ProcessLookupError:
             pass
+
+
+def _kill_windows_tree(proc: subprocess.Popen[bytes], *, graceful: bool) -> None:
+    # TerminateProcess (proc.terminate/kill) ends only the direct child, which would
+    # orphan the node process behind an npm .cmd shim and skip docker.py's cleanup.
+    # CTRL_BREAK_EVENT reaches the whole group made by CREATE_NEW_PROCESS_GROUP and
+    # lets wrappers clean up; taskkill /T is the hard stop for the whole tree.
+    if graceful:
+        try:
+            proc.send_signal(signal.CTRL_BREAK_EVENT)
+        except OSError:
+            pass
+        return
+    subprocess.run(
+        ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+
+
+def _normalize_argv(argv: Sequence[str]) -> list[str]:
+    cmd = list(argv)
+    if os.name == "nt" and cmd and cmd[0].lower().endswith(".py"):
+        return [sys.executable, *cmd]
+    return cmd
 
 
 def run_process(
@@ -74,31 +104,38 @@ def run_process(
             stdin_f.flush()
             stdin_f.seek(0)
 
+        popen_kwargs: dict[str, object] = {}
+        if os.name == "posix":
+            popen_kwargs["start_new_session"] = True
+        else:
+            popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+
         proc = subprocess.Popen(
-            list(argv),
+            _normalize_argv(argv),
             cwd=str(cwd),
             env=dict(env) if env is not None else None,
             stdin=stdin_f if stdin_f is not None else subprocess.DEVNULL,
             stdout=stdout_f,
             stderr=stderr_f,
-            start_new_session=True,
+            **popen_kwargs,  # type: ignore[arg-type]
         )
         timed_out = False
         try:
             proc.wait(timeout=timeout_secs)
         except subprocess.TimeoutExpired:
             timed_out = True
-            _kill_process_group(proc.pid, signal.SIGTERM)
+            _kill_process_group(proc, signal.SIGTERM)
             try:
                 proc.wait(timeout=grace_secs)
             except subprocess.TimeoutExpired:
-                _kill_process_group(proc.pid, signal.SIGKILL)
+                _kill_process_group(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
                 try:
                     proc.wait(timeout=5.0)
                 except subprocess.TimeoutExpired:
                     pass
         else:
-            _kill_process_group(proc.pid, signal.SIGTERM)
+            if os.name == "posix":
+                _kill_process_group(proc, signal.SIGTERM)
 
         stdout_f.seek(0)
         stderr_f.seek(0)
