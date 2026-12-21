@@ -401,6 +401,92 @@ def test_runner_scripts_pass_required_flags_and_tight_exit_75_detection(tmp_path
         assert "line 429 failed" in res_bare.stdout
         assert "line 401 failed" in res_bare.stderr
 
+    # (c) Auth/rate-limit strings inside tool outputs/transcripts must NOT trigger exit 75;
+    # only terminal error/result events trigger exit 75.
+    transcript_cases = [
+        (
+            "run-claude.sh",
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "type": "user",
+                            "message": {
+                                "content": [
+                                    {
+                                        "type": "tool_result",
+                                        "content": "HTTP 429 rate_limit_error too many requests unauthorized",
+                                    }
+                                ]
+                            },
+                        }
+                    ),
+                    json.dumps({"type": "result", "is_error": True, "result": "unit tests failed"}),
+                ]
+            ),
+            json.dumps({"type": "result", "is_error": True, "result": "HTTP 429 rate_limit_error"}),
+        ),
+        (
+            "run-codex.sh",
+            json.dumps(
+                {
+                    "type": "item.completed",
+                    "item": {
+                        "type": "command_execution",
+                        "aggregated_output": "HTTP 429 rate_limit_error unauthorized too many requests",
+                    },
+                }
+            ),
+            json.dumps({"type": "turn.failed", "error": {"message": "HTTP 429 rate limit exceeded"}}),
+        ),
+        (
+            "run-pi.sh",
+            "\n".join(
+                [
+                    json.dumps(
+                        {
+                            "type": "message_end",
+                            "message": {
+                                "role": "toolResult",
+                                "content": "HTTP 429 rate_limit_error unauthorized too many requests",
+                            },
+                        }
+                    ),
+                    json.dumps(
+                        {
+                            "type": "message_end",
+                            "message": {"role": "assistant", "stopReason": "stop", "content": []},
+                        }
+                    ),
+                ]
+            ),
+            json.dumps(
+                {
+                    "type": "message_end",
+                    "message": {
+                        "role": "assistant",
+                        "stopReason": "error",
+                        "errorMessage": "HTTP 429 rate_limit_error",
+                    },
+                }
+            ),
+        ),
+    ]
+    for runner_name, transcript_only_stdout, terminal_err_stdout in transcript_cases:
+        runner_path = str(REPO_ROOT / "snippets" / "runners" / runner_name)
+
+        env_tr = dict(base_env)
+        env_tr["FAKE_RC"] = "1"
+        env_tr["FAKE_STDOUT"] = transcript_only_stdout
+        res_tr = subprocess.run([runner_path], env=env_tr, capture_output=True, text=True)
+        assert res_tr.returncode == 1, f"{runner_name} falsely matched tool output as exit 75"
+
+        env_term = dict(base_env)
+        env_term["FAKE_RC"] = "1"
+        env_term["FAKE_STDOUT"] = terminal_err_stdout
+        res_term = subprocess.run([runner_path], env=env_term, capture_output=True, text=True)
+        assert res_term.returncode == 75, f"{runner_name} missed terminal error event exit 75"
+
 
 def test_cli_regrade_preserves_previous_grade_on_unexpected_exception(
     tmp_path: Path, monkeypatch

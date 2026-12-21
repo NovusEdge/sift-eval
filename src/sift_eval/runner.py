@@ -468,6 +468,8 @@ async def _execute_python_trial(
             if inspect.iscoroutinefunction(target):
                 res = await asyncio.wait_for(target(task.to_dict(), ctx), timeout=cfg.timeout_secs)
             else:
+                # asyncio.to_thread cannot cancel a running sync thread; timed-out sync targets
+                # are abandoned in the background while the trial is recorded as agent_error.
                 res = await asyncio.wait_for(
                     asyncio.to_thread(target, task.to_dict(), ctx),
                     timeout=cfg.timeout_secs,
