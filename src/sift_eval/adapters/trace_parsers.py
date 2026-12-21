@@ -71,10 +71,11 @@ def parse_agent_output(
                         continue
                     btype = block.get("type")
                     if btype == "tool_use":
+                        raw_inp = block.get("input")
                         rec.tool_call(
                             str(block.get("id", "")),
                             str(block.get("name", "")),
-                            block.get("input") if isinstance(block.get("input"), dict) else {},
+                            raw_inp if isinstance(raw_inp, dict) else {},
                             turn=turn,
                         )
                     elif btype == "text":
@@ -111,6 +112,8 @@ def parse_agent_output(
     elif kind == "codex":
         for row in rows:
             rtype = str(row.get("type", ""))
+            if rtype == "item.started":
+                continue
             raw_item = row.get("item")
             item: dict[str, Any] = raw_item if isinstance(raw_item, dict) else row
             itype = str(item.get("type", ""))
@@ -167,12 +170,11 @@ def parse_agent_output(
                                 last_text = txt
                                 rec.message("assistant", txt, turn=turn)
                         elif block.get("type") == "toolCall":
+                            raw_pi_args = block.get("arguments")
                             rec.tool_call(
                                 str(block.get("id", "")),
                                 str(block.get("name", "")),
-                                block.get("arguments")
-                                if isinstance(block.get("arguments"), dict)
-                                else {},
+                                raw_pi_args if isinstance(raw_pi_args, dict) else {},
                                 turn=turn,
                             )
                     raw_u = msg.get("usage")

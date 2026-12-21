@@ -1,6 +1,5 @@
 import json
 import os
-import shutil
 import stat
 import subprocess
 import sys
@@ -79,18 +78,18 @@ def test_cli_full_lifecycle_init_run_grade_regrade_report_gate_inspect(tmp_path:
     assert "fix-add" in inspected and "pass" in inspected
 
 
-def test_shell_snippets_pass_bash_syntax_and_exit_75_translation(tmp_path: Path):
-    shell_files = [
-        REPO_ROOT / "snippets" / "sandboxes" / "docker.sh",
-        REPO_ROOT / "snippets" / "sandboxes" / "nix-develop.sh",
-        REPO_ROOT / "snippets" / "runners" / "run-pi.sh",
-        REPO_ROOT / "snippets" / "runners" / "run-claude.sh",
-        REPO_ROOT / "snippets" / "runners" / "run-codex.sh",
+def test_python_snippets_pass_syntax_and_exit_75_translation(tmp_path: Path):
+    snippet_files = [
+        REPO_ROOT / "snippets" / "sandboxes" / "docker.py",
+        REPO_ROOT / "snippets" / "sandboxes" / "nix-develop.py",
+        REPO_ROOT / "snippets" / "runners" / "run-pi.py",
+        REPO_ROOT / "snippets" / "runners" / "run-claude.py",
+        REPO_ROOT / "snippets" / "runners" / "run-codex.py",
     ]
-    for sf in shell_files:
+    for sf in snippet_files:
         assert sf.is_file(), f"Missing snippet {sf}"
         assert os.access(sf, os.X_OK), f"Snippet not executable: {sf}"
-        res = subprocess.run(["bash", "-n", str(sf)], capture_output=True, text=True)
+        res = subprocess.run([sys.executable, "-m", "py_compile", str(sf)], capture_output=True, text=True)
         assert res.returncode == 0, f"Syntax error in {sf}: {res.stderr}"
 
     # Verify bundled runner translates HTTP 429 rate-limit exit 1 -> exit 75 (EX_TEMPFAIL)
@@ -106,7 +105,7 @@ def test_shell_snippets_pass_bash_syntax_and_exit_75_translation(tmp_path: Path)
     env["SIFT_PROMPT"] = "hello"
     env["SIFT_RUN_DIR"] = str(tmp_path)
     res = subprocess.run(
-        [str(REPO_ROOT / "snippets" / "runners" / "run-claude.sh")],
+        [sys.executable, str(REPO_ROOT / "snippets" / "runners" / "run-claude.py")],
         env=env,
         capture_output=True,
         text=True,
@@ -142,7 +141,8 @@ def test_docker_sandbox_preserves_exit_codes_across_cleanup_trap(tmp_path: Path)
         env["FAKE_DOCKER_RC"] = str(code)
         res = subprocess.run(
             [
-                str(REPO_ROOT / "snippets" / "sandboxes" / "docker.sh"),
+                sys.executable,
+                str(REPO_ROOT / "snippets" / "sandboxes" / "docker.py"),
                 "--mode",
                 "runner",
                 "--workspace",
@@ -167,7 +167,8 @@ def test_docker_sandbox_preserves_exit_codes_across_cleanup_trap(tmp_path: Path)
     env_no_img.pop("SIFT_DOCKER_IMAGE", None)
     res_no_img = subprocess.run(
         [
-            str(REPO_ROOT / "snippets" / "sandboxes" / "docker.sh"),
+            sys.executable,
+            str(REPO_ROOT / "snippets" / "sandboxes" / "docker.py"),
             "--mode",
             "runner",
             "--workspace",
@@ -234,8 +235,7 @@ def test_cli_gate_exposes_allow_ungraded_and_allow_stale(tmp_path: Path):
 def test_docker_sandbox_exits_75_when_docker_missing_and_handles_multiline_prompt(
     tmp_path: Path,
 ):
-    docker_sh = REPO_ROOT / "snippets" / "sandboxes" / "docker.sh"
-    bash_bin = shutil.which("bash") or "/bin/bash"
+    docker_py = REPO_ROOT / "snippets" / "sandboxes" / "docker.py"
     empty_bin = tmp_path / "empty_bin"
     empty_bin.mkdir()
     ws = tmp_path / "ws"
@@ -246,8 +246,8 @@ def test_docker_sandbox_exits_75_when_docker_missing_and_handles_multiline_promp
     # (a) Missing docker binary -> exit 75 (EX_TEMPFAIL)
     res_missing = subprocess.run(
         [
-            bash_bin,
-            str(docker_sh),
+            sys.executable,
+            str(docker_py),
             "--mode",
             "runner",
             "--workspace",
@@ -266,7 +266,7 @@ def test_docker_sandbox_exits_75_when_docker_missing_and_handles_multiline_promp
     assert "docker not found" in res_missing.stderr
 
     res_cleanup_missing = subprocess.run(
-        [bash_bin, str(docker_sh), "--cleanup"],
+        [sys.executable, str(docker_py), "--cleanup"],
         env={"PATH": str(empty_bin)},
         capture_output=True,
         text=True,
@@ -295,7 +295,8 @@ def test_docker_sandbox_exits_75_when_docker_missing_and_handles_multiline_promp
 
     res_multi = subprocess.run(
         [
-            str(docker_sh),
+            sys.executable,
+            str(docker_py),
             "--mode",
             "runner",
             "--workspace",
@@ -324,12 +325,14 @@ def test_runner_scripts_pass_required_flags_and_tight_exit_75_detection(tmp_path
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     args_log = tmp_path / "args.log"
+    stdin_log = tmp_path / "stdin.log"
 
     for name in ("claude", "codex", "pi"):
         script = fake_bin / name
         script.write_text(
             "#!/usr/bin/env bash\n"
             f"printf '%s\\n' \"$@\" > {str(args_log)!r}\n"
+            f"cat > {str(stdin_log)!r}\n"
             "if [[ -n \"${FAKE_STDOUT:-}\" ]]; then printf '%s\\n' \"$FAKE_STDOUT\"; fi\n"
             "if [[ -n \"${FAKE_STDERR:-}\" ]]; then printf '%s\\n' \"$FAKE_STDERR\" >&2; fi\n"
             "exit \"${FAKE_RC:-0}\"\n"
@@ -346,7 +349,7 @@ def test_runner_scripts_pass_required_flags_and_tight_exit_75_detection(tmp_path
     env_claude = dict(base_env)
     env_claude["SIFT_CLAUDE_ALLOWED_TOOLS"] = "Read,Edit"
     res = subprocess.run(
-        [str(REPO_ROOT / "snippets" / "runners" / "run-claude.sh")],
+        [sys.executable, str(REPO_ROOT / "snippets" / "runners" / "run-claude.py")],
         env=env_claude,
         capture_output=True,
         text=True,
@@ -359,7 +362,7 @@ def test_runner_scripts_pass_required_flags_and_tight_exit_75_detection(tmp_path
     assert claude_args[claude_args.index("--allowedTools") + 1] == "Read,Edit"
 
     res = subprocess.run(
-        [str(REPO_ROOT / "snippets" / "runners" / "run-codex.sh")],
+        [sys.executable, str(REPO_ROOT / "snippets" / "runners" / "run-codex.py")],
         env=base_env,
         capture_output=True,
         text=True,
@@ -372,7 +375,7 @@ def test_runner_scripts_pass_required_flags_and_tight_exit_75_detection(tmp_path
     assert "--full-auto" not in codex_args
 
     res = subprocess.run(
-        [str(REPO_ROOT / "snippets" / "runners" / "run-pi.sh")],
+        [sys.executable, str(REPO_ROOT / "snippets" / "runners" / "run-pi.py")],
         env=base_env,
         capture_output=True,
         text=True,
@@ -381,14 +384,29 @@ def test_runner_scripts_pass_required_flags_and_tight_exit_75_detection(tmp_path
     pi_args = args_log.read_text(encoding="utf-8").splitlines()
     assert "--no-session" in pi_args
 
+    # The prompt travels on stdin, never argv, and a missing SIFT_PROMPT is a config error.
+    tricky_prompt = 'say "hi" & echo %PATH%'
+    for runner_name in ("run-claude.py", "run-codex.py", "run-pi.py"):
+        runner_path = str(REPO_ROOT / "snippets" / "runners" / runner_name)
+        env_prompt = dict(base_env, SIFT_PROMPT=tricky_prompt)
+        res = subprocess.run([sys.executable, runner_path], env=env_prompt, capture_output=True, text=True)
+        assert res.returncode == 0
+        assert stdin_log.read_text(encoding="utf-8") == tricky_prompt
+        assert tricky_prompt not in args_log.read_text(encoding="utf-8")
+
+        env_no_prompt = {k: v for k, v in base_env.items() if k != "SIFT_PROMPT"}
+        res = subprocess.run([sys.executable, runner_path], env=env_no_prompt, capture_output=True, text=True)
+        assert res.returncode == 2
+        assert "SIFT_PROMPT is not set" in res.stderr
+
     # (b) Stdout JSON rate_limit_error with exit 1 -> exit 75, and bare "429" -> stays exit 1
-    for runner_name in ("run-claude.sh", "run-codex.sh", "run-pi.sh"):
+    for runner_name in ("run-claude.py", "run-codex.py", "run-pi.py"):
         runner_path = str(REPO_ROOT / "snippets" / "runners" / runner_name)
 
         env_rl = dict(base_env)
         env_rl["FAKE_RC"] = "1"
         env_rl["FAKE_STDOUT"] = '{"type":"error","error":{"type":"rate_limit_error"}}'
-        res_rl = subprocess.run([runner_path], env=env_rl, capture_output=True, text=True)
+        res_rl = subprocess.run([sys.executable, runner_path], env=env_rl, capture_output=True, text=True)
         assert res_rl.returncode == 75, f"{runner_name} should exit 75 on stdout rate_limit_error"
         assert "rate_limit_error" in res_rl.stdout
 
@@ -396,7 +414,7 @@ def test_runner_scripts_pass_required_flags_and_tight_exit_75_detection(tmp_path
         env_bare["FAKE_RC"] = "1"
         env_bare["FAKE_STDOUT"] = "line 429 failed"
         env_bare["FAKE_STDERR"] = "test assertion at line 401 failed"
-        res_bare = subprocess.run([runner_path], env=env_bare, capture_output=True, text=True)
+        res_bare = subprocess.run([sys.executable, runner_path], env=env_bare, capture_output=True, text=True)
         assert res_bare.returncode == 1, f"{runner_name} must not exit 75 on bare 429/401"
         assert "line 429 failed" in res_bare.stdout
         assert "line 401 failed" in res_bare.stderr
@@ -405,7 +423,7 @@ def test_runner_scripts_pass_required_flags_and_tight_exit_75_detection(tmp_path
     # only terminal error/result events trigger exit 75.
     transcript_cases = [
         (
-            "run-claude.sh",
+            "run-claude.py",
             "\n".join(
                 [
                     json.dumps(
@@ -427,7 +445,7 @@ def test_runner_scripts_pass_required_flags_and_tight_exit_75_detection(tmp_path
             json.dumps({"type": "result", "is_error": True, "result": "HTTP 429 rate_limit_error"}),
         ),
         (
-            "run-codex.sh",
+            "run-codex.py",
             json.dumps(
                 {
                     "type": "item.completed",
@@ -440,7 +458,7 @@ def test_runner_scripts_pass_required_flags_and_tight_exit_75_detection(tmp_path
             json.dumps({"type": "turn.failed", "error": {"message": "HTTP 429 rate limit exceeded"}}),
         ),
         (
-            "run-pi.sh",
+            "run-pi.py",
             "\n".join(
                 [
                     json.dumps(
@@ -478,13 +496,13 @@ def test_runner_scripts_pass_required_flags_and_tight_exit_75_detection(tmp_path
         env_tr = dict(base_env)
         env_tr["FAKE_RC"] = "1"
         env_tr["FAKE_STDOUT"] = transcript_only_stdout
-        res_tr = subprocess.run([runner_path], env=env_tr, capture_output=True, text=True)
+        res_tr = subprocess.run([sys.executable, runner_path], env=env_tr, capture_output=True, text=True)
         assert res_tr.returncode == 1, f"{runner_name} falsely matched tool output as exit 75"
 
         env_term = dict(base_env)
         env_term["FAKE_RC"] = "1"
         env_term["FAKE_STDOUT"] = terminal_err_stdout
-        res_term = subprocess.run([runner_path], env=env_term, capture_output=True, text=True)
+        res_term = subprocess.run([sys.executable, runner_path], env=env_term, capture_output=True, text=True)
         assert res_term.returncode == 75, f"{runner_name} missed terminal error event exit 75"
 
 

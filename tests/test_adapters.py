@@ -102,9 +102,20 @@ def test_trace_parsers_handle_claude_codex_pi_and_soft_fallback():
     assert usage is not None and usage["cost_usd"] == 0.05
     assert warnings == []
 
-    # Codex JSONL
+    # Codex JSONL (including item.started which should not duplicate item.completed)
     codex_jsonl = "\n".join(
         [
+            json.dumps(
+                {
+                    "type": "item.started",
+                    "item": {
+                        "id": "cmd1",
+                        "type": "command_execution",
+                        "command": "pytest",
+                        "aggregated_output": "",
+                    },
+                }
+            ),
             json.dumps(
                 {
                     "type": "item.completed",
@@ -133,7 +144,8 @@ def test_trace_parsers_handle_claude_codex_pi_and_soft_fallback():
     )
     c_text, c_events, c_usage, c_warnings = parse_agent_output("codex", codex_jsonl)
     assert c_text == "Codex done."
-    assert any(e["type"] == "tool_call" and e["args"] == {"command": "pytest"} for e in c_events)
+    codex_calls = [e for e in c_events if e["type"] == "tool_call" and e["args"] == {"command": "pytest"}]
+    assert len(codex_calls) == 1
     assert any(e["type"] == "tool_result" and e["is_error"] is False for e in c_events)
     assert c_usage == {"input_tokens": 30, "output_tokens": 15}
     assert c_warnings == []
