@@ -405,9 +405,7 @@ def serve_suite(
 
 
 def _render_dashboard_html(suite_name: str) -> str:
-    return _DASHBOARD_TEMPLATE.replace("__SUITE_NAME__", html.escape(suite_name)).replace(
-        "__DARK_THEME_VARS__", _DARK_THEME_VARS
-    )
+    return _DASHBOARD_TEMPLATE.replace("__SUITE_NAME__", html.escape(suite_name))
 
 
 _DARK_THEME_VARS = """    --bg: #0f141c;
@@ -1184,4 +1182,4 @@ __DARK_THEME_VARS__
 </script>
 </body>
 </html>
-"""
+""".replace("__DARK_THEME_VARS__", _DARK_THEME_VARS)
