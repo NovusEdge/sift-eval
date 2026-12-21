@@ -33,7 +33,7 @@ _CODING_TEMPLATE: dict[str, str] = {
         'runner = "echo"\n'
         'model = "anthropic/claude-sonnet-5-5"\n'
         'timeout_secs = 300\n'
-        'passthrough_env = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_CLOUD_PROJECT"]\n'
+        'passthrough_env = ["HOME", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_CLOUD_PROJECT"]\n'
     ),
     "graders/default.toml": (
         'name = "default"\n\n'

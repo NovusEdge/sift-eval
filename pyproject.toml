@@ -6,8 +6,27 @@ build-backend = "hatchling.build"
 name = "sift-eval"
 version = "0.1.0"
 description = "Portable, contract-first AI and agent evaluation framework"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Aliasgar Khimani", email = "novusedge0@gmail.com" }]
 requires-python = ">=3.11"
 dependencies = []
+keywords = ["ai", "agents", "evaluation", "benchmarks", "llm", "testing"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Testing",
+]
+
+[project.urls]
+Homepage = "https://github.com/NovusEdge/sift-eval"
+Repository = "https://github.com/NovusEdge/sift-eval"
+Issues = "https://github.com/NovusEdge/sift-eval/issues"
 
 [project.scripts]
 sift = "sift_eval.cli:main"

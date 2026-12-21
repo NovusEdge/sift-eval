@@ -2,4 +2,4 @@ name = "default"
 runner = "echo"
 model = "anthropic/claude-sonnet-5-5"
 timeout_secs = 300
-passthrough_env = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_CLOUD_PROJECT"]
+passthrough_env = ["HOME", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_CLOUD_PROJECT"]

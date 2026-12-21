@@ -216,6 +216,13 @@ def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     total = counts["passed"] + counts["failed"] + counts["skipped"] + counts["todo"]
     quality = (counts["passed"] / total) if total > 0 else 0.0
     ok = not reasons
+    if ok:
+        score = quality
+    elif proc.exit_code != 0 and counts["failed"] == 0:
+        # Non-zero exit with 0 parsed test failures usually means a build/import/crash error.
+        score = 0.0
+    else:
+        score = min(quality, 0.999999)
 
     metrics = {**counts, "exit_code": proc.exit_code}
     summary = (
@@ -227,7 +234,7 @@ def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         type=check.type,
         layer=check.layer,
         verdict="pass" if ok else "fail",
-        score=quality if ok else min(quality, 0.999999),
+        score=score,
         metrics=metrics,
         notes=summary if ok else f"{summary} ({'; '.join(reasons)})",
         details={"log": str(log_path), "reasons": reasons},

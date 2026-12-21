@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to `sift-eval` (`sift`) are documented in this file.
+
+## [0.1.0] - 2026-12-21
+
+### Added
+- **Core engine** (`sift_eval`, Python 3.11+ stdlib only, zero runtime dependencies):
+  - Contract-first TOML/JSONL suite loading (`eval.toml`, `tasks/`, `configs/`, `graders/`) and immutable `runs/` artifact storage with atomic writes and SHA-256 `grader_hash` staleness tracking (including `exec` script and `overlay` manifests).
+  - Isolated `clean_git` workspaces with CoW copy, `@<ref>` historical checkout, agent commit & untracked-file diff capture, verified baseline tree re-materialization, and grading-only `overlay` injection.
+  - Subprocess & in-process Python (`run_suite(..., target=...)`) runners with process-group timeout termination, 3-state status (`ok`/`agent_error`/`infra_error`), exit-75 transient retry exclusion, and round-robin `-n` top-up.
+  - Ordered short-circuit grading pipeline with 4-state verdicts (`pass`/`fail`/`uncertain`/`error`), atomic staged `--regrade`, and `exec` checker bridge.
+- **Built-in checkers:** `diff_guard` (immutable paths + added-line anti-cheat), `test_truth` (`pytest`/`vitest`/`jest`/`cargo`/`go`), `command`, `output`, `trajectory`, and `decision_model` (Vertex AI `gemini-decision-2`, Ollama `pplx-decider-flash`, generic System One).
+- **Adapters:** duck-typed Pydantic AI (`from_pydantic_result`) and CLI JSONL trace parsers (`pi`, `claude`, `codex`).
+- **Metrics, gating, A/B & web UI:**
+  - Unweighted per-task & pooled pass rates, exact combinatorial `pass@k`/`pass^k`, CPST, p50/p95 duration, and fail-closed `sift gate`.
+  - Order-swapped pairwise A/B comparison (`sift compare`) with position-bias detection.
+  - Local stdlib web UI (`sift serve`) with live summary, filterable trials + Uncertain Queue, colored diffs, trace timelines, decision-model probability bars, and atomic human review sidecars (`grades/_human/<reviewer>.json`).
+- **Cross-OS Python snippets:** standalone `.py` runners (`run-pi.py`, `run-claude.py`, `run-codex.py`) and sandbox wrappers (`docker.py`, `incus.py`, `nix-develop.py`), plus starter templates (`coding-agent`, `python-agent`).

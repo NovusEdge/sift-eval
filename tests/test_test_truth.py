@@ -123,6 +123,24 @@ def test_test_truth_fails_on_hidden_skips_and_errors_on_unparseable(tmp_path: Pa
     assert res_ok.verdict == "pass"
     assert res_ok.score == 1.0
 
+    # Non-zero exit with 0 failed tests (e.g. second Go package build failure) -> fail with score 0.0
+    chk_build_fail = CheckSpec(
+        name="ut_build_fail",
+        type="test_truth",
+        layer="outcome",
+        needs_workspace=True,
+        config={
+            "framework": "go",
+            "cmd": (
+                f"{sys.executable} -c "
+                "\"import sys; print('--- PASS: TestA (0.00s)\\nFAIL\\tpkg/b [build failed]'); sys.exit(1)\""
+            ),
+        },
+    )
+    res_bf = check_test_truth(chk_build_fail, ctx)
+    assert res_bf.verdict == "fail"
+    assert res_bf.score == 0.0
+
 
 def test_test_truth_malformed_quotes_missing_binary_and_env_isolation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
