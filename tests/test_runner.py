@@ -1,0 +1,247 @@
+import asyncio
+import os
+import stat
+import sys
+from pathlib import Path
+
+from sift_eval import InfraError, TargetOutput, TrialContext, run_suite
+from sift_eval.store import discover_runs, read_grade
+
+
+def _make_suite(tmp_path: Path, runner_code: str, *, timeout_secs: float = 10.0) -> Path:
+    suite = tmp_path / "evals"
+    (suite / "tasks").mkdir(parents=True)
+    (suite / "configs").mkdir()
+    (suite / "graders").mkdir()
+    fx = tmp_path / "fixture"
+    fx.mkdir()
+    (fx / "a.txt").write_text("base\n")
+
+    runner = suite / "run.py"
+    runner.write_text(f"#!{sys.executable}\n{runner_code}\n")
+    runner.chmod(runner.stat().st_mode | stat.S_IEXEC)
+
+    (suite / "eval.toml").write_text(
+        'name = "demo"\ndefault_config = "default"\ndefault_grader = "default"\n'
+    )
+    (suite / "tasks" / "t1.toml").write_text(f'name = "t1"\nprompt = "p1"\nworkspace = "{fx}"\n')
+    (suite / "tasks" / "t2.toml").write_text(f'name = "t2"\nprompt = "p2"\nworkspace = "{fx}"\n')
+    (suite / "configs" / "default.toml").write_text(
+        f'name = "default"\nrunner = "../run.py"\ntimeout_secs = {timeout_secs}\ninherit_env = false\npassthrough_env = ["KEEP_ME"]\n'
+    )
+    (suite / "graders" / "default.toml").write_text(
+        'name = "default"\n[[checks]]\nname = "out"\ntype = "output"\ncontains = "done"\n'
+    )
+    return suite
+
+
+def test_runner_exit_codes_diff_on_agent_error_and_top_up(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("KEEP_ME", "yes")
+    monkeypatch.setenv("DROP_ME", "no")
+
+    # Writes a file, checks env filtering, exits 0 for t1 and 1 (agent_error) for t2
+    code = (
+        "import os, pathlib, sys\n"
+        "assert os.environ.get('KEEP_ME') == 'yes'\n"
+        "assert 'DROP_ME' not in os.environ\n"
+        "pathlib.Path('edited.txt').write_text(os.environ['SIFT_TASK'])\n"
+        "print('done')\n"
+        "sys.exit(0 if os.environ['SIFT_TASK'] == 't1' else 1)\n"
+    )
+    suite = _make_suite(tmp_path, code)
+    summary = run_suite(suite, n=2, grade="default")
+    assert summary.executed == 4
+    assert summary.ok == 2
+    assert summary.agent_error == 2
+    assert summary.infra_error == 0
+
+    runs, _ = discover_runs(suite / "runs", "demo")
+    t2_runs = [(d, r) for d, r in runs if r.task == "t2"]
+    assert len(t2_runs) == 2
+    for d, r in t2_runs:
+        # Diff captured even on agent_error!
+        assert "edited.txt" in r.workspace["changed_files"]["added"]
+        assert (d / "diff.patch").is_file()
+        # Graded as fail even though output check passed
+        g = read_grade(d, "default")
+        assert g is not None and g.verdict == "fail"
+
+    # Top-up to n=2 again is a no-op
+    summary2 = run_suite(suite, n=2)
+    assert summary2.executed == 0
+
+
+def test_runner_exit_75_is_infra_error_and_excluded_from_n(tmp_path: Path):
+    suite = _make_suite(tmp_path, "import sys; print('rate limit', file=sys.stderr); sys.exit(75)")
+    summary = run_suite(suite, tasks=["t1"], n=1, grade="default")
+    assert summary.infra_error == 1
+    assert summary.graded == 0
+    runs, _ = discover_runs(suite / "runs", "demo")
+    assert runs[0][1].status == "infra_error"
+    assert runs[0][1].error == "rate limit"
+    assert read_grade(runs[0][0], "default") is None
+
+    # Because infra_error is excluded from -n counts, top-up to n=1 still schedules a run
+    summary2 = run_suite(suite, tasks=["t1"], n=1)
+    assert summary2.executed == 1
+
+
+def test_python_in_process_async_targets_isolated_workspaces_and_infra_error(tmp_path: Path):
+    suite = _make_suite(tmp_path, "pass")
+    orig_cwd = os.getcwd()
+    seen_workspaces: list[Path] = []
+
+    async def target(task: dict, ctx: TrialContext) -> TargetOutput:
+        assert ctx.workspace is not None
+        seen_workspaces.append(ctx.workspace)
+        (ctx.workspace / "py_out.txt").write_text(task["name"])
+        ctx.trace.tool_call("c1", "write", {"file": "py_out.txt"}, turn=1)
+        await asyncio.sleep(0.02)
+        if task["name"] == "t2":
+            raise InfraError("upstream down")
+        return TargetOutput(
+            output="done",
+            usage={"input_tokens": 10, "output_tokens": 5, "cost_usd": 0.001},
+        )
+
+    summary = run_suite(suite, target=target, n=2, jobs=2, grade="default")
+    assert os.getcwd() == orig_cwd
+    assert len(set(seen_workspaces)) == len(seen_workspaces)
+    assert summary.ok == 2
+    assert summary.infra_error == 2
+
+
+def test_runner_timeout_is_agent_error_with_diff_captured(tmp_path: Path):
+    code = (
+        "import pathlib, time\n"
+        "pathlib.Path('partial.txt').write_text('wip\\n')\n"
+        "print('done', flush=True)\n"
+        "time.sleep(5)\n"
+    )
+    suite = _make_suite(tmp_path, code, timeout_secs=0.3)
+    summary = run_suite(suite, tasks=["t1"], n=1, grade="default")
+    assert summary.executed == 1
+    assert summary.agent_error == 1
+    assert summary.ok == 0
+    assert summary.infra_error == 0
+    assert summary.graded == 1
+
+    rdir, rec = summary.runs[0]
+    assert rec.status == "agent_error"
+    assert rec.timed_out is True
+    assert rec.workspace is not None
+    assert "partial.txt" in rec.workspace["changed_files"]["added"]
+    assert (rdir / "diff.patch").is_file()
+    g = read_grade(rdir, "default")
+    assert g is not None and g.verdict == "fail"
+
+
+def test_runner_round_robin_ordering_across_tasks(tmp_path: Path):
+    order_log = tmp_path / "order.log"
+    code = (
+        "import os, pathlib\n"
+        f"with open({str(order_log)!r}, 'a', encoding='utf-8') as f:\n"
+        "    f.write(os.environ['SIFT_TASK'] + '\\n')\n"
+        "print('done')\n"
+    )
+    suite = _make_suite(tmp_path, code)
+    summary = run_suite(suite, n=3, jobs=1)
+    assert summary.executed == 6
+    assert summary.ok == 6
+    recorded = order_log.read_text(encoding="utf-8").splitlines()
+    assert recorded == ["t1", "t2", "t1", "t2", "t1", "t2"]
+
+
+def test_runner_missing_binary_is_infra_error(tmp_path: Path):
+    suite = _make_suite(tmp_path, "pass")
+    (suite / "configs" / "default.toml").write_text(
+        'name = "default"\nrunner = "./does-not-exist-runner"\ntimeout_secs = 5.0\n'
+    )
+    summary = run_suite(suite, tasks=["t1"], n=1, grade="default")
+    assert summary.executed == 1
+    assert summary.infra_error == 1
+    assert summary.ok == 0
+    assert summary.agent_error == 0
+    assert summary.graded == 0
+
+    rdir, rec = summary.runs[0]
+    assert rec.status == "infra_error"
+    assert rec.exit_code == 75
+    assert rec.error
+    assert read_grade(rdir, "default") is None
+
+
+def test_runner_no_ambient_env_leak_and_captures_committed_diff(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("SIFT_WORKSPACE", "/ambient/leaked/workspace")
+    monkeypatch.setenv("SIFT_PASSTHROUGH_ENV", "AMBIENT_LEAK")
+
+    code = (
+        "import os, pathlib, subprocess\n"
+        "assert 'SIFT_PASSTHROUGH_ENV' not in os.environ\n"
+        "if os.environ['SIFT_TASK'] == 'no_ws':\n"
+        "    assert 'SIFT_WORKSPACE' not in os.environ\n"
+        "else:\n"
+        "    pathlib.Path('committed.txt').write_text('agent commit\\n')\n"
+        "    subprocess.run(['git', 'add', 'committed.txt'], check=True)\n"
+        "    subprocess.run(['git', 'commit', '-q', '--no-gpg-sign', '-m', 'agent'], check=True)\n"
+        "    subprocess.run(['git', 'update-ref', '-d', 'refs/sift/baseline'], check=True)\n"
+        "print('done')\n"
+    )
+    suite = _make_suite(tmp_path, code)
+    (suite / "tasks" / "no_ws.toml").write_text('name = "no_ws"\nprompt = "p"\n')
+    (suite / "configs" / "default.toml").write_text(
+        'name = "default"\nrunner = "../run.py"\ntimeout_secs = 10.0\ninherit_env = true\n'
+    )
+
+    summary = run_suite(suite, tasks=["no_ws", "t1"], n=1)
+    assert summary.executed == 2
+    assert summary.ok == 2
+
+    by_task = {rec.task: (rdir, rec) for rdir, rec in summary.runs}
+    assert by_task["no_ws"][1].workspace is None
+    t1_dir, t1_rec = by_task["t1"]
+    assert t1_rec.workspace is not None
+    assert "committed.txt" in t1_rec.workspace["changed_files"]["added"]
+    assert (t1_dir / "diff.patch").is_file()
+
+
+def test_runner_malformed_command_is_infra_error(tmp_path: Path):
+    suite = _make_suite(tmp_path, "pass")
+    (suite / "configs" / "default.toml").write_text(
+        'name = "default"\nrunner = \'python -c "unterminated\'\ntimeout_secs = 5.0\n'
+    )
+    summary = run_suite(suite, tasks=["t1"], n=1, grade="default")
+    assert summary.executed == 1
+    assert summary.infra_error == 1
+    assert summary.graded == 0
+    _, rec = summary.runs[0]
+    assert rec.status == "infra_error"
+    assert rec.exit_code == 75
+    assert rec.error and "Invalid runner command" in rec.error
+
+
+def test_runner_sandbox_wrapping(tmp_path: Path):
+    suite = _make_suite(tmp_path, "print('done')")
+    sandbox = suite / "fake_sandbox.py"
+    sandbox.write_text(
+        f"#!{sys.executable}\n"
+        "import subprocess, sys\n"
+        "argv = sys.argv[1:]\n"
+        "assert argv[0] == '--mode' and argv[1] == 'runner'\n"
+        "assert argv[2] == '--workspace'\n"
+        "assert argv[4] == '--run-dir'\n"
+        "sep = argv.index('--')\n"
+        "sys.exit(subprocess.call(argv[sep + 1:]))\n"
+    )
+    sandbox.chmod(sandbox.stat().st_mode | stat.S_IEXEC)
+    (suite / "configs" / "default.toml").write_text(
+        'name = "default"\nrunner = "../run.py"\nsandbox = "../fake_sandbox.py"\ntimeout_secs = 10.0\n'
+    )
+    summary = run_suite(suite, tasks=["t1"], n=1, grade="default")
+    assert summary.executed == 1
+    assert summary.ok == 1
+    assert summary.graded == 1
+    rdir, _ = summary.runs[0]
+    g = read_grade(rdir, "default")
+    assert g is not None and g.verdict == "pass"
+
