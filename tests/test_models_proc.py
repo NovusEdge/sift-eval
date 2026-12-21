@@ -139,3 +139,49 @@ def test_build_sandbox_argv():
         "pytest",
         "-q",
     ]
+
+
+def test_run_process_background_child_holding_fds_does_not_timeout(tmp_path: Path):
+    res = run_process(
+        ["sh", "-c", "sleep 30 & echo done"],
+        cwd=tmp_path,
+        timeout_secs=3,
+        grace_secs=1,
+    )
+    assert res.exit_code == 0
+    assert res.timed_out is False
+    assert res.stdout.strip() == "done"
+    assert res.duration_ms < 2000
+
+
+def test_run_process_sigterm_ignoring_child_escalates_to_sigkill(tmp_path: Path):
+    script = (
+        "import signal, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "print('started', flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    started = time.monotonic()
+    res = run_process(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        timeout_secs=0.3,
+        grace_secs=0.2,
+    )
+    elapsed = time.monotonic() - started
+    assert res.timed_out is True
+    assert res.exit_code != 0
+    assert "started" in res.stdout
+    assert elapsed < 3.0
+
+
+def test_run_process_stdin_text_file_backed(tmp_path: Path):
+    res = run_process(
+        [sys.executable, "-c", "import sys; print(sys.stdin.read().upper(), end='')"],
+        cwd=tmp_path,
+        stdin_text="hello world",
+        timeout_secs=5,
+    )
+    assert res.exit_code == 0
+    assert res.timed_out is False
+    assert res.stdout == "HELLO WORLD"

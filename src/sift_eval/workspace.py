@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -25,6 +26,7 @@ class MaterializeError(Exception):
 class ProvisionedWorkspace:
     path: Path
     baseline_tree_sha: str
+    baseline_commit_sha: str
     source: str
 
 
@@ -37,9 +39,14 @@ class CapturedDiff:
 
 
 def _git(args: Sequence[str], cwd: Path, *, check: bool = True, input_bytes: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+    env = dict(os.environ)
+    env["GIT_CONFIG_GLOBAL"] = "/dev/null"
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["GIT_TERMINAL_PROMPT"] = "0"
     return subprocess.run(
         ["git", *args],
         cwd=str(cwd),
+        env=env,
         input=input_bytes,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -77,6 +84,10 @@ def _copy_dir_cow(src: Path, dst: Path) -> None:
 
 
 def _populate_from_source(source: str, dst: Path) -> None:
+    src_path = Path(source)
+    if src_path.is_dir():
+        _copy_dir_cow(src_path, dst)
+        return
     if "@" in source:
         repo_part, ref = source.rsplit("@", 1)
         repo_path = Path(repo_part)
@@ -91,18 +102,16 @@ def _populate_from_source(source: str, dst: Path) -> None:
         with tarfile.open(fileobj=BytesIO(res.stdout), mode="r:") as tf:
             tf.extractall(path=dst, filter="data")
     else:
-        src_path = Path(source)
-        if not src_path.is_dir():
-            raise WorkspaceError(f"Workspace directory not found: {src_path}")
-        _copy_dir_cow(src_path, dst)
+        raise WorkspaceError(f"Workspace directory not found: {src_path}")
 
 
-def _init_clean_baseline(ws_dir: Path, ignore_globs: Sequence[str]) -> str:
+def _init_clean_baseline(ws_dir: Path, ignore_globs: Sequence[str]) -> tuple[str, str]:
     try:
         _git(["init", "-q"], cwd=ws_dir)
         _git(["config", "user.name", "sift"], cwd=ws_dir)
         _git(["config", "user.email", "sift@local"], cwd=ws_dir)
         _git(["config", "core.autocrlf", "false"], cwd=ws_dir)
+        _git(["config", "core.excludesFile", os.devnull], cwd=ws_dir)
 
         exclude_file = ws_dir / ".git" / "info" / "exclude"
         exclude_file.parent.mkdir(parents=True, exist_ok=True)
@@ -112,7 +121,11 @@ def _init_clean_baseline(ws_dir: Path, ignore_globs: Sequence[str]) -> str:
         _git(["add", "-A"], cwd=ws_dir)
         _git(["commit", "-q", "--no-gpg-sign", "--no-verify", "--allow-empty", "-m", "baseline"], cwd=ws_dir)
         tree_res = _git(["rev-parse", "HEAD^{tree}"], cwd=ws_dir)
-        return tree_res.stdout.decode("utf-8").strip()
+        commit_res = _git(["rev-parse", "HEAD"], cwd=ws_dir)
+        tree_sha = tree_res.stdout.decode("utf-8").strip()
+        commit_sha = commit_res.stdout.decode("utf-8").strip()
+        _git(["update-ref", "refs/sift/baseline", commit_sha], cwd=ws_dir)
+        return tree_sha, commit_sha
     except subprocess.CalledProcessError as exc:
         msg = exc.stderr.decode("utf-8", "replace").strip()
         raise WorkspaceError(f"Failed initializing baseline git repo: {msg}") from exc
@@ -125,16 +138,32 @@ def provision_workspace(
     ws_dir = Path(tempfile.mkdtemp(prefix="sift-ws-"))
     try:
         _populate_from_source(source, ws_dir)
-        tree_sha = _init_clean_baseline(ws_dir, ignore_globs)
-        return ProvisionedWorkspace(path=ws_dir, baseline_tree_sha=tree_sha, source=source)
+        tree_sha, commit_sha = _init_clean_baseline(ws_dir, ignore_globs)
+        return ProvisionedWorkspace(
+            path=ws_dir,
+            baseline_tree_sha=tree_sha,
+            baseline_commit_sha=commit_sha,
+            source=source,
+        )
     except Exception:
         shutil.rmtree(ws_dir, ignore_errors=True)
         raise
 
 
-def capture_diff(workspace_dir: Path, *, max_diff_bytes: int) -> CapturedDiff:
+def capture_diff(
+    workspace_dir: Path,
+    *,
+    max_diff_bytes: int,
+    baseline_ref: str | None = None,
+) -> CapturedDiff:
+    if baseline_ref is not None:
+        ref = baseline_ref
+    else:
+        chk = _git(["rev-parse", "--verify", "-q", "refs/sift/baseline"], cwd=workspace_dir, check=False)
+        ref = "refs/sift/baseline" if chk.returncode == 0 else "HEAD"
+
     _git(["add", "-N", "."], cwd=workspace_dir)
-    status_res = _git(["status", "--porcelain=v1", "-z"], cwd=workspace_dir)
+    status_res = _git(["diff", "--name-status", "-z", ref], cwd=workspace_dir)
 
     added: list[str] = []
     modified: list[str] = []
@@ -143,27 +172,33 @@ def capture_diff(workspace_dir: Path, *, max_diff_bytes: int) -> CapturedDiff:
     tokens = status_res.stdout.split(b"\x00")
     i = 0
     while i < len(tokens):
-        entry = tokens[i]
+        status_b = tokens[i]
         i += 1
-        if not entry:
+        if not status_b:
             continue
-        xy = entry[:2].decode("utf-8", "replace")
-        path_str = entry[3:].decode("utf-8", "replace")
-        if xy[0] in ("R", "C") and i < len(tokens):
+        status = status_b.decode("utf-8", "replace")
+        if status.startswith(("R", "C")):
+            if i + 1 >= len(tokens):
+                break
             old_path = tokens[i].decode("utf-8", "replace")
-            i += 1
-            if xy[0] == "R":
+            new_path = tokens[i + 1].decode("utf-8", "replace")
+            i += 2
+            if status.startswith("R"):
                 deleted.append(old_path)
-            added.append(path_str)
+            added.append(new_path)
             continue
-        if "D" in xy:
-            deleted.append(path_str)
-        elif "?" in xy or "A" in xy:
+        if i >= len(tokens):
+            break
+        path_str = tokens[i].decode("utf-8", "replace")
+        i += 1
+        if status == "A":
             added.append(path_str)
+        elif status == "D":
+            deleted.append(path_str)
         else:
             modified.append(path_str)
 
-    diff_res = _git(["diff", "HEAD", "--binary"], cwd=workspace_dir)
+    diff_res = _git(["diff", ref, "--binary"], cwd=workspace_dir)
     raw_patch = diff_res.stdout
     truncated = len(raw_patch) > max_diff_bytes
     patch_bytes = raw_patch[:max_diff_bytes] if truncated else raw_patch

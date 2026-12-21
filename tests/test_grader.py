@@ -491,3 +491,158 @@ def test_run_builtin_check_dispatches_trajectory_and_decision_model(
         ctx,
     )
     assert dm_res.verdict == "pass"
+
+
+def test_exec_sandbox_wrapping_respects_use_sandbox_flag(tmp_path: Path):
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    (fixture / "hello.txt").write_text("hi\n", encoding="utf-8")
+
+    ws = provision_workspace(str(fixture), ignore_globs=())
+    diff = capture_diff(ws.path, max_diff_bytes=1024 * 1024)
+    import shutil
+
+    shutil.rmtree(ws.path, ignore_errors=True)
+
+    rdir, run = _make_run(
+        tmp_path,
+        workspace={
+            "source": str(fixture),
+            "baseline_tree_sha": ws.baseline_tree_sha,
+            "diff_truncated": False,
+        },
+    )
+    (rdir / "diff.patch").write_bytes(diff.patch_bytes)
+
+    sandbox_log = tmp_path / "sandbox_args.json"
+    sandbox_script = tmp_path / "fake_sandbox.py"
+    sandbox_script.write_text(
+        f"#!{sys.executable}\n"
+        "import json, subprocess, sys\n"
+        "args = sys.argv[1:]\n"
+        f"open({str(sandbox_log)!r}, 'w').write(json.dumps(args))\n"
+        "sep = args.index('--')\n"
+        "cmd = args[sep + 1:]\n"
+        "raise SystemExit(subprocess.call(cmd))\n"
+    )
+    sandbox_script.chmod(sandbox_script.stat().st_mode | stat.S_IEXEC)
+
+    task = TaskSpec(name="t1", prompt="p")
+    grader = GraderSpec(
+        name="sandbox_grader",
+        checks=(
+            CheckSpec(
+                name="sandboxed",
+                type="exec",
+                layer="outcome",
+                needs_workspace=True,
+                use_sandbox=True,
+                config={"cmd": f"{sys.executable} -c \"print('ok')\""},
+            ),
+            CheckSpec(
+                name="unsandboxed",
+                type="exec",
+                layer="outcome",
+                needs_workspace=True,
+                use_sandbox=False,
+                config={"cmd": f"{sys.executable} -c \"print('ok')\""},
+            ),
+        ),
+    )
+
+    grade, action = grade_run(rdir, run, task, grader, sandbox=sandbox_script)
+    assert action == "graded"
+    assert grade.verdict == "pass"
+    logged = json.loads(sandbox_log.read_text())
+    assert logged[:2] == ["--mode", "checker"]
+    assert "--workspace" in logged
+    assert "--run-dir" in logged
+    assert "--" in logged
+
+    # Running only use_sandbox=False must not invoke the sandbox wrapper
+    sandbox_log.unlink()
+    grader_unsandboxed = GraderSpec(
+        name="unsandboxed_only",
+        checks=(grader.checks[1],),
+    )
+    grade2, _ = grade_run(rdir, run, task, grader_unsandboxed, sandbox=sandbox_script)
+    assert grade2.verdict == "pass"
+    assert not sandbox_log.exists()
+
+
+def test_exec_error_handling_and_ambient_env_scrubbing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("SIFT_WORKSPACE", "/leaked/workspace")
+    monkeypatch.setenv("SIFT_PASSTHROUGH_ENV", "LEAKED_KEY")
+
+    bad_json_metrics = tmp_path / "bad_metrics.py"
+    bad_json_metrics.write_text(
+        f"#!{sys.executable}\n"
+        "import json\n"
+        "print(json.dumps({'verdict': 'pass', 'metrics': 'bad'}))\n"
+    )
+    bad_json_metrics.chmod(bad_json_metrics.stat().st_mode | stat.S_IEXEC)
+
+    bad_json_details = tmp_path / "bad_details.py"
+    bad_json_details.write_text(
+        f"#!{sys.executable}\n"
+        "import json\n"
+        "print(json.dumps({'verdict': 'pass', 'details': [1, 2]}))\n"
+    )
+    bad_json_details.chmod(bad_json_details.stat().st_mode | stat.S_IEXEC)
+
+    env_probe = tmp_path / "env_probe.py"
+    env_probe.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os\n"
+        "assert 'SIFT_WORKSPACE' not in os.environ\n"
+        "assert 'SIFT_PASSTHROUGH_ENV' not in os.environ\n"
+        "print(json.dumps({'verdict': 'pass'}))\n"
+    )
+    env_probe.chmod(env_probe.stat().st_mode | stat.S_IEXEC)
+
+    rdir, run = _make_run(tmp_path, output="hello")
+    task = TaskSpec(name="t1", prompt="p")
+    grader = GraderSpec(
+        name="err_grader",
+        checks=(
+            CheckSpec(name="non_str_cmd", type="exec", layer="outcome", config={"cmd": 123}),
+            CheckSpec(name="bad_shlex", type="exec", layer="outcome", config={"cmd": "echo 'unterminated"}),
+            CheckSpec(
+                name="missing_bin",
+                type="exec",
+                layer="outcome",
+                config={"cmd": "/nonexistent-sift-checker-binary-xyz"},
+            ),
+            CheckSpec(
+                name="bad_metrics",
+                type="exec",
+                layer="outcome",
+                config={"cmd": str(bad_json_metrics)},
+            ),
+            CheckSpec(
+                name="bad_details",
+                type="exec",
+                layer="outcome",
+                config={"cmd": str(bad_json_details)},
+            ),
+            CheckSpec(
+                name="clean_env",
+                type="exec",
+                layer="outcome",
+                config={"cmd": str(env_probe)},
+            ),
+        ),
+    )
+
+    grade, action = grade_run(rdir, run, task, grader)
+    assert action == "graded"
+    by_name = {c.name: c for c in grade.checks}
+    assert by_name["non_str_cmd"].verdict == "error"
+    assert by_name["bad_shlex"].verdict == "error"
+    assert by_name["missing_bin"].verdict == "error"
+    assert by_name["bad_metrics"].verdict == "error"
+    assert by_name["bad_details"].verdict == "error"
+    assert by_name["clean_env"].verdict == "pass"
+    assert grade.verdict == "error"

@@ -212,3 +212,18 @@ def test_jsonl_null_name_rejected_and_null_prompt_coerced(tmp_path: Path):
     )
     with pytest.raises(ValueError, match="Invalid task name"):
         load_suite(suite_dir)
+
+
+def test_resolve_workspace_ref_prefers_existing_dir_with_at_sign(tmp_path: Path):
+    suite_dir = _create_sample_suite(tmp_path / "evals")
+    at_dir = suite_dir / "fixtures" / "tool@v2"
+    at_dir.mkdir(parents=True)
+    (suite_dir / "tasks" / "t_at.toml").write_text(
+        'name = "t_at"\nprompt = "p"\nworkspace = "../fixtures/tool@v2"\n'
+    )
+    (suite_dir / "tasks" / "t_ref.toml").write_text(
+        'name = "t_ref"\nprompt = "p"\nworkspace = "../fixtures/repo@HEAD"\n'
+    )
+    suite = load_suite(suite_dir)
+    assert suite.tasks["t_at"].workspace == str(at_dir.resolve())
+    assert suite.tasks["t_ref"].workspace == f"{(suite_dir / 'fixtures' / 'repo').resolve()}@HEAD"

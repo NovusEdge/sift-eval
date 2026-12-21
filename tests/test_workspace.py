@@ -130,5 +130,82 @@ def test_provision_workspace_bypasses_gpgsign_and_hooks(
     ws = provision_workspace(str(fixture), ignore_globs=("node_modules",))
     try:
         assert len(ws.baseline_tree_sha) == 40
+        assert len(ws.baseline_commit_sha) == 40
+    finally:
+        shutil.rmtree(ws.path, ignore_errors=True)
+
+
+def test_agent_commits_are_captured_in_diff_and_materialized(tmp_path: Path):
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    (fixture / "a.txt").write_text("original\n")
+
+    ws = provision_workspace(str(fixture), ignore_globs=())
+    try:
+        assert len(ws.baseline_commit_sha) == 40
+        # Agent edits a.txt, adds b.txt, and commits both
+        (ws.path / "a.txt").write_text("updated\n")
+        (ws.path / "b.txt").write_text("brand new\n")
+        subprocess.run(["git", "add", "b.txt"], cwd=ws.path, check=True)
+        subprocess.run(["git", "commit", "-qam", "agent fix"], cwd=ws.path, check=True)
+
+        diff = capture_diff(ws.path, max_diff_bytes=1024 * 1024)
+        assert diff.has_diff is True
+        assert diff.truncated is False
+        assert diff.changed_files == {
+            "added": ["b.txt"],
+            "modified": ["a.txt"],
+            "deleted": [],
+        }
+        assert b"updated" in diff.patch_bytes
+        assert b"brand new" in diff.patch_bytes
+    finally:
+        shutil.rmtree(ws.path, ignore_errors=True)
+
+    patch_path = tmp_path / "diff.patch"
+    patch_path.write_bytes(diff.patch_bytes)
+    mat = materialize_for_grading(str(fixture), ws.baseline_tree_sha, (), patch_path)
+    try:
+        assert (mat / "a.txt").read_text() == "updated\n"
+        assert (mat / "b.txt").read_text() == "brand new\n"
+    finally:
+        shutil.rmtree(mat, ignore_errors=True)
+
+
+def test_fixture_directory_containing_at_sign_provisions_as_directory(tmp_path: Path):
+    fixture = tmp_path / "tool@v2"
+    fixture.mkdir()
+    (fixture / "main.py").write_text("print('ok')\n")
+
+    ws = provision_workspace(str(fixture), ignore_globs=())
+    try:
+        assert (ws.path / "main.py").read_text() == "print('ok')\n"
+    finally:
+        shutil.rmtree(ws.path, ignore_errors=True)
+
+
+def test_global_gitignore_is_ignored_in_baseline_and_diff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    (fixture / "keep.txt").write_text("keep\n")
+    (fixture / "base.secret").write_text("base secret\n")
+
+    global_ignore = tmp_path / "global_ignore"
+    global_ignore.write_text("*.secret\n")
+    gitconfig = tmp_path / "gitconfig"
+    gitconfig.write_text(f"[core]\n\texcludesFile = {global_ignore}\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
+
+    ws = provision_workspace(str(fixture), ignore_globs=())
+    try:
+        tracked = subprocess.check_output(["git", "ls-files"], cwd=ws.path, text=True).splitlines()
+        assert "base.secret" in tracked
+
+        (ws.path / "foo.secret").write_text("agent secret\n")
+        diff = capture_diff(ws.path, max_diff_bytes=1024 * 1024)
+        assert diff.changed_files["added"] == ["foo.secret"]
+        assert b"foo.secret" in diff.patch_bytes
     finally:
         shutil.rmtree(ws.path, ignore_errors=True)

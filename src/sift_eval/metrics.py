@@ -3,10 +3,11 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from sift_eval.models import SuiteSpec
-from sift_eval.store import discover_runs, read_grade
+from sift_eval.store import compute_grader_hash, discover_runs, read_grade
 
 
 @dataclass
@@ -62,6 +63,25 @@ def build_report(
 
     config_reports: dict[str, Any] = {}
     uncertain_trials: list[dict[str, Any]] = []
+    stale_trials: list[dict[str, Any]] = []
+
+    grader_spec = suite.graders.get(grader_name)
+    expected_hash_cache: dict[str, str] = {}
+
+    def _expected_hash(task_name: str, task_snapshot: dict[str, Any]) -> str | None:
+        if grader_spec is None:
+            return None
+        if task_name in expected_hash_cache:
+            return expected_hash_cache[task_name]
+        task_spec = suite.tasks.get(task_name)
+        if task_spec is not None:
+            overlay = task_spec.overlay
+        else:
+            raw_overlay = task_snapshot.get("overlay")
+            overlay = Path(raw_overlay) if raw_overlay else None
+        digest, _ = compute_grader_hash(grader_spec, task_overlay=overlay)
+        expected_hash_cache[task_name] = digest
+        return digest
 
     for slug, entries in sorted(grouped.items()):
         counts = {
@@ -70,6 +90,7 @@ def build_report(
             "uncertain": 0,
             "error": 0,
             "ungraded": 0,
+            "stale": 0,
             "agent_error": 0,
             "infra_error": 0,
         }
@@ -97,6 +118,20 @@ def build_report(
             if grade is None:
                 counts["ungraded"] += 1
                 continue
+
+            expected_hash = _expected_hash(run.task, run.task_snapshot)
+            if expected_hash is not None and grade.grader_hash != expected_hash:
+                counts["stale"] += 1
+                stale_trials.append(
+                    {
+                        "config_slug": slug,
+                        "task": run.task,
+                        "trial_id": run.trial_id,
+                        "run_dir": str(rdir),
+                        "stored_hash": grade.grader_hash,
+                        "expected_hash": expected_hash,
+                    }
+                )
 
             v = grade.verdict
             if v in counts:
@@ -196,6 +231,7 @@ def build_report(
         "expected_tasks": sorted(suite.tasks.keys()),
         "configs": config_reports,
         "uncertain_trials": uncertain_trials,
+        "stale_trials": stale_trials,
     }
 
 
@@ -216,6 +252,16 @@ def format_report_text(
     ]
     if report.get("incomplete_dirs"):
         lines.append(f"Warning: {report['incomplete_dirs']} incomplete run dir(s) ignored")
+    total_stale = sum(c["counts"].get("stale", 0) for c in report.get("configs", {}).values())
+    total_ungraded = sum(c["counts"].get("ungraded", 0) for c in report.get("configs", {}).values())
+    if total_stale > 0:
+        lines.append(
+            f"Warning: {total_stale} stale grade(s) detected (grader hash mismatch; run with --regrade)"
+        )
+    if total_ungraded > 0:
+        lines.append(
+            f"Warning: {total_ungraded} ungraded run(s) excluded from pass rates"
+        )
     lines.append("")
 
     headers = [
@@ -304,6 +350,8 @@ def evaluate_gate(
     min_pass_all_k: float | None = None,
     k: int = 1,
     allow_uncertain: int = 0,
+    allow_ungraded: int = 0,
+    allow_stale: int = 0,
     max_infra_errors: int = 0,
     baseline: dict[str, Any] | str | None = None,
     max_regression: float = 0.05,
@@ -346,6 +394,14 @@ def evaluate_gate(
     if ct["uncertain"] > allow_uncertain:
         reasons.append(
             f"{ct['uncertain']} uncertain grade(s) exceed allow_uncertain={allow_uncertain}"
+        )
+    if ct.get("ungraded", 0) > allow_ungraded:
+        reasons.append(
+            f"{ct.get('ungraded', 0)} ungraded run(s) exceed allow_ungraded={allow_ungraded}"
+        )
+    if ct.get("stale", 0) > allow_stale:
+        reasons.append(
+            f"{ct.get('stale', 0)} stale grade(s) exceed allow_stale={allow_stale}"
         )
 
     if min_pass_rate is not None:

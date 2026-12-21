@@ -87,10 +87,13 @@ def _resolve_executable_ref(raw: str, base_file: Path) -> str:
 
 
 def _resolve_workspace_ref(raw: str, base_file: Path) -> str:
+    direct = _resolve_rel_path(raw, base_file)
+    if direct.is_dir():
+        return str(direct)
     if "@" in raw:
         path_part, ref = raw.rsplit("@", 1)
         return f"{_resolve_rel_path(path_part, base_file)}@{ref}"
-    return str(_resolve_rel_path(raw, base_file))
+    return str(direct)
 
 
 def _load_toml(path: Path) -> dict[str, Any]:

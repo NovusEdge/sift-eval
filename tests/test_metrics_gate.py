@@ -3,7 +3,7 @@ from pathlib import Path
 
 from sift_eval.metrics import build_report, evaluate_gate, format_report_text, pass_at_k, pass_pow_k
 from sift_eval.models import SCHEMA_VERSION, CheckResult, GradeRecord, GraderSpec, RunRecord
-from sift_eval.store import atomic_write_json, load_suite, run_dir_for, write_grade
+from sift_eval.store import atomic_write_json, compute_grader_hash, load_suite, run_dir_for, write_grade
 
 
 def test_combinatorial_pass_at_k_and_pass_pow_k():
@@ -29,6 +29,7 @@ def _seed_trial(
     verdict: str | None,
     cost: float = 0.01,
     duration_ms: int = 100,
+    grader_hash: str | None = None,
 ):
     rdir = run_dir_for(suite_runs, suite_name, task, slug, tid)
     rdir.mkdir(parents=True)
@@ -54,17 +55,23 @@ def _seed_trial(
     )
     atomic_write_json(rdir / "run.json", run.to_dict())
     if verdict is not None:
+        default_grader = GraderSpec(name="default")
+        resolved_hash = (
+            grader_hash
+            if grader_hash is not None
+            else compute_grader_hash(default_grader)[0]
+        )
         g = GradeRecord(
             schema_version=SCHEMA_VERSION,
             grader="default",
-            grader_hash="h",
+            grader_hash=resolved_hash,
             hash_inputs={},
             verdict=verdict,
             graded_at="2026-12-21T00:00:02Z",
             run_status=status,
             checks=[CheckResult(name="c1", type="output", layer="outcome", verdict=verdict)],
         )
-        write_grade(rdir, GraderSpec(name="default"), g)
+        write_grade(rdir, default_grader, g)
 
 
 def test_report_unweighted_mean_cpst_and_gate_anti_flapping(tmp_path: Path):
@@ -159,3 +166,73 @@ def test_format_markdown_and_gate_thresholds_and_dict_baseline(tmp_path: Path):
     assert res_thresh.passed is False
     assert any("suite_pass_rate=" in r for r in res_thresh.reasons)
     assert any("pass^2=" in r for r in res_thresh.reasons)
+
+
+def test_stale_grades_reported_warned_and_fail_gate_by_default(tmp_path: Path):
+    sdir = tmp_path / "evals"
+    (sdir / "tasks").mkdir(parents=True)
+    (sdir / "configs").mkdir()
+    (sdir / "graders").mkdir()
+    (sdir / "eval.toml").write_text('name = "demo"\n')
+    (sdir / "tasks" / "t1.toml").write_text('name = "t1"\nprompt = "p1"\n')
+    (sdir / "graders" / "default.toml").write_text('name = "default"\n')
+    suite = load_suite(sdir)
+
+    _seed_trial(
+        suite.runs_dir,
+        "demo",
+        "t1",
+        "cand",
+        "c-stale",
+        status="ok",
+        verdict="pass",
+        grader_hash="outdated-hash",
+    )
+
+    rep = build_report(suite, "default", k=1)
+    assert rep["configs"]["cand"]["counts"]["stale"] == 1
+    assert len(rep["stale_trials"]) == 1
+    stale_entry = rep["stale_trials"][0]
+    assert stale_entry["config_slug"] == "cand"
+    assert stale_entry["task"] == "t1"
+    assert stale_entry["trial_id"] == "c-stale"
+    assert stale_entry["stored_hash"] == "outdated-hash"
+    assert stale_entry["expected_hash"] != "outdated-hash"
+
+    text = format_report_text(rep)
+    assert "stale" in text.lower()
+
+    gate_fail = evaluate_gate(rep, config_slug="cand", min_trials=1)
+    assert gate_fail.passed is False
+    assert any("stale" in r for r in gate_fail.reasons)
+
+    gate_allow = evaluate_gate(rep, config_slug="cand", min_trials=1, allow_stale=1)
+    assert gate_allow.passed is True
+
+
+def test_ungraded_runs_warned_and_fail_gate_even_when_min_trials_met(tmp_path: Path):
+    sdir = tmp_path / "evals"
+    (sdir / "tasks").mkdir(parents=True)
+    (sdir / "configs").mkdir()
+    (sdir / "graders").mkdir()
+    (sdir / "eval.toml").write_text('name = "demo"\n')
+    (sdir / "tasks" / "t1.toml").write_text('name = "t1"\nprompt = "p1"\n')
+    (sdir / "graders" / "default.toml").write_text('name = "default"\n')
+    suite = load_suite(sdir)
+
+    _seed_trial(suite.runs_dir, "demo", "t1", "cand", "c-graded", status="ok", verdict="pass")
+    _seed_trial(suite.runs_dir, "demo", "t1", "cand", "c-ungraded", status="ok", verdict=None)
+
+    rep = build_report(suite, "default", k=1)
+    assert rep["configs"]["cand"]["counts"]["ungraded"] == 1
+    assert rep["configs"]["cand"]["tasks"]["t1"]["n"] == 1
+
+    text = format_report_text(rep)
+    assert "ungraded" in text.lower()
+
+    gate_fail = evaluate_gate(rep, config_slug="cand", min_trials=1)
+    assert gate_fail.passed is False
+    assert any("ungraded" in r for r in gate_fail.reasons)
+
+    gate_allow = evaluate_gate(rep, config_slug="cand", min_trials=1, allow_ungraded=1)
+    assert gate_allow.passed is True
