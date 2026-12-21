@@ -8,7 +8,9 @@ from pathlib import Path
 from sift_eval.grader import grade_suite
 from sift_eval.metrics import build_report, evaluate_gate, format_report_text
 from sift_eval.models import RunRecord
+from sift_eval.pairwise import compare_configs, format_pairwise_text
 from sift_eval.runner import run_suite
+from sift_eval.serve import serve_suite
 from sift_eval.store import load_suite, read_grade, read_trace_jsonl
 
 _CODING_TEMPLATE: dict[str, str] = {
@@ -259,6 +261,50 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_compare(args: argparse.Namespace) -> int:
+    suite = load_suite(Path(args.suite), runs_dir_override=args.runs_dir)
+    judge_cfg: dict[str, object] = {"provider": args.provider}
+    if args.model:
+        judge_cfg["model"] = args.model
+    if args.project:
+        judge_cfg["project"] = args.project
+    if args.location:
+        judge_cfg["location"] = args.location
+    if args.endpoint:
+        judge_cfg["endpoint"] = args.endpoint
+    if args.api_key_env:
+        judge_cfg["api_key_env"] = args.api_key_env
+    if args.access_token_env:
+        judge_cfg["access_token_env"] = args.access_token_env
+
+    fields = [f.strip() for f in args.fields.split(",") if f.strip()]
+    report = compare_configs(
+        suite,
+        config_a=args.config_a,
+        config_b=args.config_b,
+        judge_config=judge_cfg,
+        tasks=args.task,
+        fields=fields,
+        min_confidence=args.min_confidence,
+        max_pairs_per_task=args.max_pairs,
+        timeout_secs=args.timeout_secs,
+    )
+    if args.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        print(format_pairwise_text(report))
+    return 0
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    return serve_suite(
+        Path(args.suite),
+        host=args.host,
+        port=args.port,
+        grader=args.grader,
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sift", description="Contract-first AI and agent evaluation CLI")
     sub = p.add_subparsers(dest="command", required=True)
@@ -325,6 +371,33 @@ def build_parser() -> argparse.ArgumentParser:
     p_insp.add_argument("trial_dir")
     p_insp.add_argument("--grader", default=None)
     p_insp.set_defaults(func=_cmd_inspect)
+
+    p_cmp = sub.add_parser("compare", help="Order-swapped pairwise A/B comparison across two configs")
+    p_cmp.add_argument("suite")
+    p_cmp.add_argument("--config-a", required=True)
+    p_cmp.add_argument("--config-b", required=True)
+    p_cmp.add_argument("-t", "--task", action="append")
+    p_cmp.add_argument("--provider", choices=["vertex", "ollama", "system_one"], default="ollama")
+    p_cmp.add_argument("--model", default=None)
+    p_cmp.add_argument("--project", default=None)
+    p_cmp.add_argument("--location", default="global")
+    p_cmp.add_argument("--endpoint", default=None)
+    p_cmp.add_argument("--api-key-env", default=None)
+    p_cmp.add_argument("--access-token-env", default=None)
+    p_cmp.add_argument("--fields", default="prompt,diff,output")
+    p_cmp.add_argument("--min-confidence", type=float, default=0.70)
+    p_cmp.add_argument("--max-pairs", type=int, default=None)
+    p_cmp.add_argument("--timeout-secs", type=float, default=120.0)
+    p_cmp.add_argument("--json", action="store_true")
+    p_cmp.add_argument("--runs-dir", default=None)
+    p_cmp.set_defaults(func=_cmd_compare)
+
+    p_srv = sub.add_parser("serve", help="Start local web UI inspecting runs/")
+    p_srv.add_argument("suite")
+    p_srv.add_argument("--host", default="127.0.0.1")
+    p_srv.add_argument("--port", type=int, default=8765)
+    p_srv.add_argument("-g", "--grader", default=None)
+    p_srv.set_defaults(func=_cmd_serve)
 
     return p
 

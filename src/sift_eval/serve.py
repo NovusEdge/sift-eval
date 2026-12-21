@@ -1,0 +1,1198 @@
+from __future__ import annotations
+
+import html
+import json
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, cast
+
+from sift_eval.metrics import build_report
+from sift_eval.models import RunRecord
+from sift_eval.store import (
+    _validate_name,
+    atomic_write_json,
+    discover_runs,
+    load_suite,
+    read_grade,
+    read_trace_jsonl,
+    run_dir_for,
+    utc_now_iso,
+)
+
+_MAX_ANNOTATE_BODY_BYTES = 64 * 1024
+_VALID_HUMAN_VERDICTS = frozenset({"pass", "fail", "uncertain"})
+
+
+def _validate_config_slug(slug: str) -> str:
+    if "@" in slug:
+        base, model = slug.split("@", 1)
+        _validate_name(base, "config")
+        _validate_name(model, "model")
+        return slug
+    return _validate_name(slug, "config_slug")
+
+
+def _validate_trial_segments(task: str, config_slug: str, trial_id: str) -> tuple[str, str, str]:
+    return (
+        _validate_name(task, "task"),
+        _validate_config_slug(config_slug),
+        _validate_name(trial_id, "trial_id"),
+    )
+
+
+def _read_text_if_exists(path: Path) -> str:
+    if not path.is_file():
+        return ""
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def _read_human_annotations(trial_dir: Path) -> dict[str, dict[str, Any]]:
+    human_dir = trial_dir / "grades" / "_human"
+    if not human_dir.is_dir():
+        return {}
+    annotations: dict[str, dict[str, Any]] = {}
+    for path in sorted(human_dir.glob("*.json")):
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(data, dict):
+            key = str(data.get("reviewer") or path.stem)
+            annotations[key] = data
+    return annotations
+
+
+def _count_human_annotations(trial_dir: Path) -> int:
+    return len(_read_human_annotations(trial_dir))
+
+
+def _resolve_trial_dir(
+    runs_dir: Path, suite_name: str, task: str, config_slug: str, trial_id: str
+) -> Path:
+    suite_root = (runs_dir / suite_name).resolve()
+    trial_dir = run_dir_for(runs_dir, suite_name, task, config_slug, trial_id).resolve()
+    if not trial_dir.is_relative_to(suite_root):
+        raise ValueError("Trial path escapes suite runs directory")
+    return trial_dir
+
+
+class _SiftHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        suite_dir: Path,
+        grader: str | None,
+    ) -> None:
+        self.suite_dir = suite_dir
+        self.grader = grader
+        super().__init__(server_address, _SiftRequestHandler)
+
+
+class _SiftRequestHandler(BaseHTTPRequestHandler):
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+    def _send_bytes(
+        self, status: int, content_type: str, payload: bytes, *, no_store: bool = False
+    ) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(payload)))
+        if no_store:
+            self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def _send_json(self, status: int, data: Any) -> None:
+        payload = json.dumps(data, indent=2, sort_keys=True).encode("utf-8")
+        self._send_bytes(status, "application/json; charset=utf-8", payload, no_store=True)
+
+    def _send_error_json(self, status: int, message: str) -> None:
+        self._send_json(status, {"error": message})
+
+    def _load_context(self) -> tuple[Any, str]:
+        srv = cast(_SiftHTTPServer, self.server)
+        suite = load_suite(srv.suite_dir)
+        grader_name = srv.grader or suite.default_grader
+        return suite, grader_name
+
+    def do_GET(self) -> None:
+        parsed = urllib.parse.urlsplit(self.path)
+        raw_path = parsed.path
+        query = urllib.parse.parse_qs(parsed.query, keep_blank_values=False)
+
+        try:
+            if raw_path == "/":
+                suite, _ = self._load_context()
+                body = _render_dashboard_html(suite.name).encode("utf-8")
+                self._send_bytes(200, "text/html; charset=utf-8", body, no_store=True)
+                return
+
+            if raw_path == "/api/summary":
+                self._handle_summary()
+                return
+
+            if raw_path == "/api/trials":
+                self._handle_trials(query)
+                return
+
+            if raw_path.startswith("/api/trial/"):
+                segments = raw_path.split("/")
+                # Expected: ["", "api", "trial", task, config_slug, trial_id]
+                if len(segments) != 6:
+                    if any(urllib.parse.unquote(s) in {".", ".."} for s in segments):
+                        self._send_error_json(400, "Invalid trial path")
+                    else:
+                        self._send_error_json(404, "Not found")
+                    return
+                raw_task = urllib.parse.unquote(segments[3])
+                raw_cfg = urllib.parse.unquote(segments[4])
+                raw_tid = urllib.parse.unquote(segments[5])
+                self._handle_trial_detail(raw_task, raw_cfg, raw_tid)
+                return
+
+            self._send_error_json(404, "Not found")
+        except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
+            self._send_error_json(500, f"Internal server error: {exc}")
+
+    def do_POST(self) -> None:
+        parsed = urllib.parse.urlsplit(self.path)
+        raw_path = parsed.path
+
+        try:
+            if raw_path.startswith("/api/trial/"):
+                segments = raw_path.split("/")
+                # Expected: ["", "api", "trial", task, config_slug, trial_id, "annotate"]
+                if len(segments) == 7 and segments[6] == "annotate":
+                    raw_task = urllib.parse.unquote(segments[3])
+                    raw_cfg = urllib.parse.unquote(segments[4])
+                    raw_tid = urllib.parse.unquote(segments[5])
+                    self._handle_annotate(raw_task, raw_cfg, raw_tid)
+                    return
+                if any(urllib.parse.unquote(s) in {".", ".."} for s in segments):
+                    self._send_error_json(400, "Invalid trial path")
+                    return
+            self._send_error_json(404, "Not found")
+        except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
+            self._send_error_json(500, f"Internal server error: {exc}")
+
+    def _handle_summary(self) -> None:
+        suite, grader_name = self._load_context()
+        report = build_report(suite, grader_name=grader_name)
+        task_names = set(suite.tasks.keys())
+        for cfg_report in report["configs"].values():
+            task_names.update(cfg_report.get("tasks", {}).keys())
+        payload = {
+            **report,
+            "suite": suite.name,
+            "grader": grader_name,
+            "tasks": sorted(task_names),
+            "configs": report["configs"],
+        }
+        self._send_json(200, payload)
+
+    def _handle_trials(self, query: dict[str, list[str]]) -> None:
+        suite, grader_name = self._load_context()
+        task_filter = (query.get("task") or [""])[0].strip() or None
+        config_filter = (query.get("config") or [""])[0].strip() or None
+        verdict_filter = (query.get("verdict") or [""])[0].strip() or None
+        status_filter = (query.get("status") or [""])[0].strip() or None
+
+        runs, _ = discover_runs(
+            suite.runs_dir,
+            suite.name,
+            tasks=[task_filter] if task_filter else None,
+            configs=[config_filter] if config_filter else None,
+        )
+
+        items: list[dict[str, Any]] = []
+        for trial_dir, run in runs:
+            if status_filter is not None and run.status != status_filter:
+                continue
+            grade = read_grade(trial_dir, grader_name) if run.status != "infra_error" else None
+            verdict = grade.verdict if grade is not None else "ungraded"
+            if verdict_filter is not None and verdict != verdict_filter:
+                continue
+            raw_cost = (run.usage or {}).get("cost_usd")
+            cost_usd = (
+                float(raw_cost)
+                if isinstance(raw_cost, (int, float)) and not isinstance(raw_cost, bool)
+                else None
+            )
+            items.append(
+                {
+                    "task": run.task,
+                    "config": run.config,
+                    "config_slug": run.config_slug,
+                    "trial_id": run.trial_id,
+                    "status": run.status,
+                    "verdict": verdict,
+                    "duration_ms": run.duration_ms,
+                    "cost_usd": cost_usd,
+                    "started_at": run.started_at,
+                    "human_annotations_count": _count_human_annotations(trial_dir),
+                }
+            )
+
+        items.sort(
+            key=lambda it: (it["started_at"], it["task"], it["config_slug"], it["trial_id"]),
+            reverse=True,
+        )
+        self._send_json(200, items)
+
+    def _handle_trial_detail(self, raw_task: str, raw_cfg: str, raw_tid: str) -> None:
+        try:
+            task, config_slug, trial_id = _validate_trial_segments(raw_task, raw_cfg, raw_tid)
+        except ValueError as exc:
+            self._send_error_json(400, str(exc))
+            return
+
+        suite, grader_name = self._load_context()
+        try:
+            trial_dir = _resolve_trial_dir(
+                suite.runs_dir, suite.name, task, config_slug, trial_id
+            )
+        except ValueError as exc:
+            self._send_error_json(400, str(exc))
+            return
+
+        run_json = trial_dir / "run.json"
+        if not run_json.is_file():
+            self._send_error_json(404, "Trial not found")
+            return
+
+        run = RunRecord.from_dict(json.loads(run_json.read_text(encoding="utf-8")))
+        grade = read_grade(trial_dir, grader_name) if run.status != "infra_error" else None
+
+        payload = {
+            "run": run.to_dict(),
+            "grade": grade.to_dict() if grade is not None else None,
+            "diff": _read_text_if_exists(trial_dir / "diff.patch"),
+            "output": _read_text_if_exists(trial_dir / "output.txt"),
+            "stderr": _read_text_if_exists(trial_dir / "stderr.txt"),
+            "trace": read_trace_jsonl(trial_dir / "trace.jsonl"),
+            "human_annotations": _read_human_annotations(trial_dir),
+        }
+        self._send_json(200, payload)
+
+    def _handle_annotate(self, raw_task: str, raw_cfg: str, raw_tid: str) -> None:
+        try:
+            task, config_slug, trial_id = _validate_trial_segments(raw_task, raw_cfg, raw_tid)
+        except ValueError as exc:
+            self._send_error_json(400, str(exc))
+            return
+
+        raw_len = self.headers.get("Content-Length")
+        if raw_len is None:
+            self._send_error_json(400, "Missing Content-Length header")
+            return
+        try:
+            content_length = int(raw_len)
+        except ValueError:
+            self._send_error_json(400, "Invalid Content-Length header")
+            return
+        if content_length < 0:
+            self._send_error_json(400, "Invalid Content-Length header")
+            return
+        if content_length > _MAX_ANNOTATE_BODY_BYTES:
+            self._send_error_json(413, "Request body exceeds 64KB limit")
+            return
+
+        suite, _ = self._load_context()
+        try:
+            trial_dir = _resolve_trial_dir(
+                suite.runs_dir, suite.name, task, config_slug, trial_id
+            )
+        except ValueError as exc:
+            self._send_error_json(400, str(exc))
+            return
+
+        if not (trial_dir / "run.json").is_file():
+            self._send_error_json(404, "Trial not found")
+            return
+
+        raw_body = self.rfile.read(content_length)
+        try:
+            data = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            self._send_error_json(400, f"Malformed JSON body: {exc}")
+            return
+
+        if not isinstance(data, dict):
+            self._send_error_json(400, "Expected JSON object body")
+            return
+
+        reviewer_raw = data.get("reviewer")
+        if not isinstance(reviewer_raw, str):
+            self._send_error_json(400, "Field 'reviewer' must be a string")
+            return
+        try:
+            reviewer = _validate_name(reviewer_raw, "reviewer")
+        except ValueError as exc:
+            self._send_error_json(400, str(exc))
+            return
+
+        verdict = data.get("verdict")
+        if not isinstance(verdict, str) or verdict not in _VALID_HUMAN_VERDICTS:
+            self._send_error_json(
+                400, "Field 'verdict' must be one of: pass, fail, uncertain"
+            )
+            return
+
+        notes = data.get("notes", "")
+        if notes is None:
+            notes = ""
+        if not isinstance(notes, str):
+            self._send_error_json(400, "Field 'notes' must be a string")
+            return
+
+        annotation = {
+            "reviewer": reviewer,
+            "verdict": verdict,
+            "notes": notes,
+            "annotated_at": utc_now_iso(),
+        }
+        human_dir = (trial_dir / "grades" / "_human").resolve()
+        target = (human_dir / f"{reviewer}.json").resolve()
+        if not target.is_relative_to(human_dir):
+            self._send_error_json(400, "Invalid reviewer path")
+            return
+
+        atomic_write_json(target, annotation)
+        self._send_json(200, annotation)
+
+
+def create_server(
+    suite_dir: Path,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    grader: str | None = None,
+) -> ThreadingHTTPServer:
+    resolved_dir = Path(suite_dir).resolve()
+    load_suite(resolved_dir)
+    return _SiftHTTPServer((host, port), resolved_dir, grader)
+
+
+def serve_suite(
+    suite_dir: Path,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    grader: str | None = None,
+) -> int:
+    server = create_server(suite_dir, host=host, port=port, grader=grader)
+    bound_host, bound_port = server.server_address[:2]
+    print(f"sift serve listening on http://{bound_host}:{bound_port}/", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+def _render_dashboard_html(suite_name: str) -> str:
+    return _DASHBOARD_TEMPLATE.replace("__SUITE_NAME__", html.escape(suite_name))
+
+
+_DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sift — __SUITE_NAME__</title>
+<style>
+  :root {
+    --bg: #f7f8fa;
+    --surface: #ffffff;
+    --surface-alt: #f0f2f6;
+    --border: #d8dde6;
+    --text: #1b2230;
+    --muted: #5a6578;
+    --accent: #2563eb;
+    --accent-soft: #dbeafe;
+    --pass-bg: #dcfce7;
+    --pass-fg: #166534;
+    --fail-bg: #fee2e2;
+    --fail-fg: #991b1b;
+    --uncertain-bg: #fef3c7;
+    --uncertain-fg: #92400e;
+    --error-bg: #f3e8ff;
+    --error-fg: #6b21a8;
+    --ungraded-bg: #e5e7eb;
+    --ungraded-fg: #374151;
+    --diff-add-bg: #e6ffec;
+    --diff-add-fg: #116329;
+    --diff-del-bg: #ffebe9;
+    --diff-del-fg: #82071e;
+    --diff-hunk-bg: #ddf4ff;
+    --diff-hunk-fg: #0550ae;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f141c;
+      --surface: #161d27;
+      --surface-alt: #1d2633;
+      --border: #2b3648;
+      --text: #e6edf3;
+      --muted: #8b98a9;
+      --accent: #60a5fa;
+      --accent-soft: #1e3a5f;
+      --pass-bg: #123824;
+      --pass-fg: #6ee7b7;
+      --fail-bg: #45181c;
+      --fail-fg: #fca5a5;
+      --uncertain-bg: #422c0c;
+      --uncertain-fg: #fcd34d;
+      --error-bg: #321847;
+      --error-fg: #d8b4fe;
+      --ungraded-bg: #26303f;
+      --ungraded-fg: #cbd5e1;
+      --diff-add-bg: #122e1f;
+      --diff-add-fg: #7ee787;
+      --diff-del-bg: #3a171b;
+      --diff-del-fg: #ffa198;
+      --diff-hunk-bg: #162b45;
+      --diff-hunk-fg: #79c0ff;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f141c;
+    --surface: #161d27;
+    --surface-alt: #1d2633;
+    --border: #2b3648;
+    --text: #e6edf3;
+    --muted: #8b98a9;
+    --accent: #60a5fa;
+    --accent-soft: #1e3a5f;
+    --pass-bg: #123824;
+    --pass-fg: #6ee7b7;
+    --fail-bg: #45181c;
+    --fail-fg: #fca5a5;
+    --uncertain-bg: #422c0c;
+    --uncertain-fg: #fcd34d;
+    --error-bg: #321847;
+    --error-fg: #d8b4fe;
+    --ungraded-bg: #26303f;
+    --ungraded-fg: #cbd5e1;
+    --diff-add-bg: #122e1f;
+    --diff-add-fg: #7ee787;
+    --diff-del-bg: #3a171b;
+    --diff-del-fg: #ffa198;
+    --diff-hunk-bg: #162b45;
+    --diff-hunk-fg: #79c0ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .meta-line {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  main {
+    padding: 16px 20px 32px;
+    max-width: 1600px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+  }
+  .card h2 {
+    margin: 0 0 10px;
+    font-size: 14px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  label.inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  select, input, textarea, button {
+    font: inherit;
+    color: var(--text);
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 9px;
+  }
+  button {
+    cursor: pointer;
+    font-weight: 500;
+  }
+  button:hover {
+    border-color: var(--accent);
+  }
+  button.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+  button.primary {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  th {
+    color: var(--muted);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  tbody tr.clickable { cursor: pointer; }
+  tbody tr.clickable:hover { background: var(--surface-alt); }
+  tbody tr.selected { background: var(--accent-soft); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+  }
+  .badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+  .v-pass { background: var(--pass-bg); color: var(--pass-fg); }
+  .v-fail { background: var(--fail-bg); color: var(--fail-fg); }
+  .v-uncertain { background: var(--uncertain-bg); color: var(--uncertain-fg); }
+  .v-error { background: var(--error-bg); color: var(--error-fg); }
+  .v-ungraded, .v-skipped { background: var(--ungraded-bg); color: var(--ungraded-fg); }
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(420px, 1fr) minmax(460px, 1.25fr);
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 1050px) {
+    .workspace { grid-template-columns: 1fr; }
+  }
+  .table-wrap {
+    overflow-x: auto;
+    max-height: 72vh;
+    overflow-y: auto;
+  }
+  .detail-section {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .detail-section h3 {
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .kv-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 8px;
+  }
+  .kv {
+    background: var(--surface-alt);
+    border-radius: 6px;
+    padding: 6px 8px;
+  }
+  .kv .k { font-size: 11px; color: var(--muted); }
+  .kv .v { font-size: 13px; font-weight: 500; word-break: break-word; }
+  .check-card {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 9px 10px;
+    margin-bottom: 8px;
+    background: var(--surface-alt);
+  }
+  .check-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .prob-list { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; }
+  .prob-row {
+    display: grid;
+    grid-template-columns: minmax(110px, 160px) 1fr 48px;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .prob-track {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--border);
+    overflow: hidden;
+  }
+  .prob-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 999px;
+  }
+  .prob-fill.high { background: var(--pass-fg); }
+  .prob-fill.mid { background: var(--uncertain-fg); }
+  .prob-fill.low { background: var(--fail-fg); }
+  pre.code-box {
+    margin: 0;
+    padding: 10px;
+    border-radius: 6px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    overflow-x: auto;
+    max-height: 320px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .diff-box {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: auto;
+    max-height: 340px;
+    background: var(--surface-alt);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .diff-line {
+    padding: 0 10px;
+    white-space: pre;
+    min-width: max-content;
+  }
+  .diff-add { background: var(--diff-add-bg); color: var(--diff-add-fg); }
+  .diff-del { background: var(--diff-del-bg); color: var(--diff-del-fg); }
+  .diff-hunk { background: var(--diff-hunk-bg); color: var(--diff-hunk-fg); font-weight: 600; }
+  .diff-hdr { color: var(--muted); font-weight: 600; }
+  .trace-item {
+    border-left: 3px solid var(--border);
+    padding: 5px 10px;
+    margin-bottom: 6px;
+    background: var(--surface-alt);
+    border-radius: 0 6px 6px 0;
+    font-size: 12px;
+  }
+  .trace-item.err { border-left-color: var(--fail-fg); }
+  .trace-item.tool { border-left-color: var(--accent); }
+  .annot-item {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    background: var(--surface-alt);
+  }
+  .annot-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .annot-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .annot-row input { flex: 1; min-width: 140px; }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="suite-title">sift — __SUITE_NAME__</h1>
+    <div id="suite-meta" class="meta-line">Loading suite summary...</div>
+  </div>
+  <div class="filters">
+    <button id="btn-refresh" type="button">Refresh</button>
+    <button id="btn-theme" type="button">Theme</button>
+  </div>
+</header>
+<main>
+  <section class="card">
+    <h2>Suite Summary</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Config</th>
+            <th class="num">Suite Pass</th>
+            <th class="num">Pooled</th>
+            <th class="num" id="th-passk">pass@1</th>
+            <th class="num">P/F/U/E</th>
+            <th class="num">CPST</th>
+            <th class="num">p50ms</th>
+          </tr>
+        </thead>
+        <tbody id="summary-body">
+          <tr><td colspan="7" class="muted">Loading...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card filters">
+    <label class="inline">Task
+      <select id="filter-task"><option value="">All tasks</option></select>
+    </label>
+    <label class="inline">Config
+      <select id="filter-config"><option value="">All configs</option></select>
+    </label>
+    <label class="inline">Verdict
+      <select id="filter-verdict">
+        <option value="">All verdicts</option>
+        <option value="pass">pass</option>
+        <option value="fail">fail</option>
+        <option value="uncertain">uncertain</option>
+        <option value="error">error</option>
+        <option value="ungraded">ungraded</option>
+      </select>
+    </label>
+    <button id="btn-uncertain" type="button">Uncertain Queue</button>
+    <label class="inline">
+      <input id="toggle-autorefresh" type="checkbox"> Auto-refresh (3s)
+    </label>
+  </section>
+
+  <div class="workspace">
+    <section class="card">
+      <h2 id="trials-heading">Trials</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Task</th>
+              <th>Config</th>
+              <th>Trial ID</th>
+              <th>Status</th>
+              <th>Verdict</th>
+              <th class="num">Duration</th>
+              <th class="num">Cost</th>
+            </tr>
+          </thead>
+          <tbody id="trials-body">
+            <tr><td colspan="7" class="muted">Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" id="detail-pane">
+      <h2>Trial Detail</h2>
+      <p class="muted">Select a trial from the table to inspect checks, diff, trace, output, and annotations.</p>
+    </section>
+  </div>
+</main>
+<script>
+(() => {
+  const state = {
+    selected: null,
+    timer: null,
+    summary: null,
+  };
+
+  const el = (id) => document.getElementById(id);
+
+  function esc(val) {
+    return String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function fmtPct(v) {
+    return typeof v === "number" ? (v * 100).toFixed(1) + "%" : "N/A";
+  }
+
+  function fmtCost(v) {
+    return typeof v === "number" ? "$" + v.toFixed(4) : "N/A";
+  }
+
+  function fmtMs(v) {
+    return typeof v === "number" ? Math.round(v) + " ms" : "N/A";
+  }
+
+  function badge(verdict) {
+    const v = verdict || "ungraded";
+    return '<span class="badge v-' + esc(v) + '">' + esc(v) + '</span>';
+  }
+
+  function syncSelectOptions(selectEl, values, placeholder) {
+    const prev = selectEl.value;
+    selectEl.innerHTML = '<option value="">' + esc(placeholder) + '</option>' +
+      values.map((v) => '<option value="' + esc(v) + '">' + esc(v) + '</option>').join("");
+    if (values.includes(prev)) selectEl.value = prev;
+  }
+
+  function renderSummary(summary) {
+    state.summary = summary;
+    const k = summary.k ?? 1;
+    el("suite-title").textContent = "sift — " + summary.suite;
+    const warnParts = [];
+    if (summary.incomplete_dirs) warnParts.push(summary.incomplete_dirs + " incomplete");
+    if ((summary.stale_trials || []).length) warnParts.push(summary.stale_trials.length + " stale");
+    el("suite-meta").textContent =
+      "Grader: " + summary.grader +
+      " | Uncertain: " + (summary.uncertain_trials || []).length +
+      (warnParts.length ? " | Warnings: " + warnParts.join(", ") : "");
+    el("th-passk").textContent = "pass@" + k;
+
+    const configs = summary.configs || {};
+    const slugs = Object.keys(configs);
+    syncSelectOptions(el("filter-task"), summary.tasks || [], "All tasks");
+    syncSelectOptions(el("filter-config"), slugs, "All configs");
+
+    const tbody = el("summary-body");
+    if (!slugs.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="muted">No runs discovered yet.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = slugs.map((slug) => {
+      const c = configs[slug];
+      const ct = c.counts || {};
+      const pfue = [ct.pass || 0, ct.fail || 0, ct.uncertain || 0, ct.error || 0].join("/");
+      return "<tr>" +
+        '<td class="mono">' + esc(slug) + "</td>" +
+        '<td class="num">' + esc(fmtPct(c.suite_pass_rate)) + "</td>" +
+        '<td class="num">' + esc(fmtPct(c.pooled_pass_rate)) + "</td>" +
+        '<td class="num">' + esc(fmtPct(c["pass@" + k])) + "</td>" +
+        '<td class="num mono">' + esc(pfue) + "</td>" +
+        '<td class="num">' + esc(fmtCost(c.cpst_usd)) + "</td>" +
+        '<td class="num">' + esc(typeof c.duration_p50_ms === "number" ? Math.round(c.duration_p50_ms) : "N/A") + "</td>" +
+        "</tr>";
+    }).join("");
+  }
+
+  function renderTrials(trials) {
+    el("trials-heading").textContent = "Trials (" + trials.length + ")";
+    const tbody = el("trials-body");
+    if (!trials.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="muted">No trials match the current filters.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = trials.map((t) => {
+      const sel = state.selected &&
+        state.selected.task === t.task &&
+        state.selected.config_slug === t.config_slug &&
+        state.selected.trial_id === t.trial_id;
+      const annotNote = t.human_annotations_count > 0
+        ? ' <span class="muted">(' + t.human_annotations_count + 'h)</span>' : "";
+      return '<tr class="clickable' + (sel ? " selected" : "") + '"' +
+        ' data-task="' + esc(t.task) + '"' +
+        ' data-config="' + esc(t.config_slug) + '"' +
+        ' data-tid="' + esc(t.trial_id) + '">' +
+        '<td class="mono">' + esc(t.task) + "</td>" +
+        '<td class="mono">' + esc(t.config_slug) + "</td>" +
+        '<td class="mono">' + esc(t.trial_id) + "</td>" +
+        '<td class="mono">' + esc(t.status) + "</td>" +
+        "<td>" + badge(t.verdict) + annotNote + "</td>" +
+        '<td class="num">' + esc(fmtMs(t.duration_ms)) + "</td>" +
+        '<td class="num">' + esc(fmtCost(t.cost_usd)) + "</td>" +
+        "</tr>";
+    }).join("");
+
+    tbody.querySelectorAll("tr.clickable").forEach((row) => {
+      row.addEventListener("click", () => {
+        state.selected = {
+          task: row.dataset.task,
+          config_slug: row.dataset.config,
+          trial_id: row.dataset.tid,
+        };
+        tbody.querySelectorAll("tr").forEach((r) => r.classList.remove("selected"));
+        row.classList.add("selected");
+        loadTrialDetail(state.selected);
+      });
+    });
+  }
+
+  function probBarHtml(label, value) {
+    if (typeof value !== "number" || Number.isNaN(value)) return "";
+    const clamped = Math.max(0, Math.min(1, value));
+    const pct = (clamped * 100).toFixed(1) + "%";
+    const tone = clamped >= 0.8 ? "high" : clamped <= 0.2 ? "low" : "mid";
+    return '<div class="prob-row">' +
+      '<span class="mono" title="' + esc(label) + '">' + esc(label) + "</span>" +
+      '<div class="prob-track"><div class="prob-fill ' + tone + '" style="width:' + pct + '"></div></div>' +
+      '<span class="num mono">' + esc(pct) + "</span>" +
+      "</div>";
+  }
+
+  function renderCheckProbabilities(chk) {
+    const rows = [];
+    const details = chk.details || {};
+    if (typeof details.probability === "number") rows.push(probBarHtml("probability", details.probability));
+    if (typeof details.confidence === "number") rows.push(probBarHtml("confidence", details.confidence));
+    if (details.probabilities && typeof details.probabilities === "object") {
+      for (const [k, v] of Object.entries(details.probabilities)) {
+        rows.push(probBarHtml(k, v));
+      }
+    }
+    if (details.questions && typeof details.questions === "object") {
+      for (const [qKey, qVal] of Object.entries(details.questions)) {
+        if (!qVal || typeof qVal !== "object") continue;
+        if (typeof qVal.probability === "number") {
+          rows.push(probBarHtml(qKey + " (p)", qVal.probability));
+        }
+        if (typeof qVal.confidence === "number") {
+          rows.push(probBarHtml(qKey + " (conf)", qVal.confidence));
+        }
+        const rawProbs = qVal.probabilities || (qVal.raw && qVal.raw.probabilities);
+        if (rawProbs && typeof rawProbs === "object") {
+          for (const [pk, pv] of Object.entries(rawProbs)) {
+            rows.push(probBarHtml(qKey + ":" + pk, pv));
+          }
+        }
+      }
+    }
+    const filtered = rows.filter(Boolean);
+    return filtered.length ? '<div class="prob-list">' + filtered.join("") + "</div>" : "";
+  }
+
+  function renderDiff(diffText) {
+    if (!diffText) return '<div class="muted">No diff captured.</div>';
+    const lines = diffText.split(/\r?\n/);
+    return '<div class="diff-box">' + lines.map((line) => {
+      let cls = "";
+      if (line.startsWith("@@")) cls = "diff-hunk";
+      else if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff ")) cls = "diff-hdr";
+      else if (line.startsWith("+")) cls = "diff-add";
+      else if (line.startsWith("-")) cls = "diff-del";
+      return '<div class="diff-line ' + cls + '">' + esc(line || " ") + "</div>";
+    }).join("") + "</div>";
+  }
+
+  function renderTrace(events) {
+    if (!events || !events.length) return '<div class="muted">No trace events.</div>';
+    return events.map((ev, idx) => {
+      const t = ev.type || "event";
+      const cls = ev.is_error ? "err" : (t === "tool_call" || t === "tool_result" ? "tool" : "");
+      let body = "";
+      if (t === "message") {
+        body = "<strong>" + esc(ev.role || "message") + "</strong>: " + esc(typeof ev.content === "string" ? ev.content : JSON.stringify(ev.content));
+      } else if (t === "tool_call") {
+        body = "<strong>tool_call</strong> " + esc(ev.name) + "(" + esc(JSON.stringify(ev.args || {})) + ")";
+      } else if (t === "tool_result") {
+        const ms = typeof ev.ms === "number" ? " (" + ev.ms + "ms)" : "";
+        const errTag = ev.is_error ? ' <span class="badge v-fail">error</span>' : "";
+        body = "<strong>tool_result</strong> " + esc(ev.name) + esc(ms) + errTag + ": " + esc(typeof ev.output === "string" ? ev.output : JSON.stringify(ev.output));
+      } else if (t === "usage") {
+        body = "<strong>usage</strong> " + esc(ev.model || "") + " in=" + esc(ev.input_tokens ?? 0) + " out=" + esc(ev.output_tokens ?? 0) + (typeof ev.cost_usd === "number" ? " " + fmtCost(ev.cost_usd) : "");
+      } else {
+        body = esc(JSON.stringify(ev));
+      }
+      return '<div class="trace-item ' + cls + ' mono"><span class="muted">#' + (idx + 1) + "</span> " + body + "</div>";
+    }).join("");
+  }
+
+  function renderTrialDetail(detail) {
+    const pane = el("detail-pane");
+    const run = detail.run;
+    const grade = detail.grade;
+    const cost = run.usage && typeof run.usage.cost_usd === "number" ? fmtCost(run.usage.cost_usd) : "N/A";
+
+    const checksHtml = grade && grade.checks && grade.checks.length
+      ? grade.checks.map((chk) => {
+          const score = typeof chk.score === "number" ? "score=" + chk.score.toFixed(2) : "";
+          return '<div class="check-card">' +
+            '<div class="check-head">' +
+              '<div><strong class="mono">' + esc(chk.name) + '</strong> <span class="muted">(' + esc(chk.type) + " / " + esc(chk.layer) + ")</span></div>" +
+              "<div>" + (score ? '<span class="mono muted" style="margin-right:6px">' + esc(score) + "</span>" : "") + badge(chk.verdict) + "</div>" +
+            "</div>" +
+            (chk.notes ? '<div class="muted" style="margin-top:4px">' + esc(chk.notes) + "</div>" : "") +
+            renderCheckProbabilities(chk) +
+            "</div>";
+        }).join("")
+      : '<div class="muted">No checks recorded for this grader.</div>';
+
+    const annots = detail.human_annotations || {};
+    const annotKeys = Object.keys(annots);
+    const annotsHtml = annotKeys.length
+      ? annotKeys.map((k) => {
+          const a = annots[k];
+          return '<div class="annot-item">' +
+            '<div class="check-head"><strong>' + esc(a.reviewer || k) + "</strong><div>" + badge(a.verdict) + ' <span class="muted mono">' + esc(a.annotated_at || "") + "</span></div></div>" +
+            (a.notes ? '<div style="margin-top:4px">' + esc(a.notes) + "</div>" : "") +
+            "</div>";
+        }).join("")
+      : '<div class="muted" style="margin-bottom:8px">No human annotations yet.</div>';
+
+    pane.innerHTML =
+      "<h2>Trial Detail</h2>" +
+      '<div class="kv-grid">' +
+        '<div class="kv"><div class="k">Task</div><div class="v mono">' + esc(run.task) + "</div></div>" +
+        '<div class="kv"><div class="k">Config</div><div class="v mono">' + esc(run.config_slug) + "</div></div>" +
+        '<div class="kv"><div class="k">Trial ID</div><div class="v mono">' + esc(run.trial_id) + "</div></div>" +
+        '<div class="kv"><div class="k">Status</div><div class="v mono">' + esc(run.status) + "</div></div>" +
+        '<div class="kv"><div class="k">Verdict</div><div class="v">' + badge(grade ? grade.verdict : "ungraded") + "</div></div>" +
+        '<div class="kv"><div class="k">Duration</div><div class="v">' + esc(fmtMs(run.duration_ms)) + "</div></div>" +
+        '<div class="kv"><div class="k">Cost</div><div class="v">' + esc(cost) + "</div></div>" +
+        '<div class="kv"><div class="k">Model</div><div class="v mono">' + esc(run.model || "N/A") + "</div></div>" +
+        '<div class="kv"><div class="k">Started</div><div class="v mono">' + esc(run.started_at) + "</div></div>" +
+      "</div>" +
+      (run.error ? '<div class="detail-section"><h3>Run Error</h3><pre class="code-box mono">' + esc(run.error) + "</pre></div>" : "") +
+      '<div class="detail-section"><h3>Checks</h3>' + checksHtml + "</div>" +
+      '<div class="detail-section"><h3>Diff</h3>' + renderDiff(detail.diff) + "</div>" +
+      '<div class="detail-section"><h3>Trace Timeline</h3>' + renderTrace(detail.trace) + "</div>" +
+      '<div class="detail-section"><h3>Output</h3><pre class="code-box mono">' + esc(detail.output || "(empty)") + "</pre></div>" +
+      (detail.stderr ? '<div class="detail-section"><h3>Stderr</h3><pre class="code-box mono">' + esc(detail.stderr) + "</pre></div>" : "") +
+      '<div class="detail-section"><h3>Human Annotations</h3>' +
+        annotsHtml +
+        '<form id="annot-form" class="annot-form">' +
+          '<div class="annot-row">' +
+            '<input id="annot-reviewer" name="reviewer" placeholder="Reviewer name (e.g. alice)" required>' +
+            '<select id="annot-verdict" name="verdict">' +
+              '<option value="pass">pass</option>' +
+              '<option value="fail">fail</option>' +
+              '<option value="uncertain">uncertain</option>' +
+            "</select>" +
+          "</div>" +
+          '<textarea id="annot-notes" name="notes" rows="2" placeholder="Annotation notes..."></textarea>' +
+          '<div class="annot-row">' +
+            '<button class="primary" type="submit">Save Annotation</button>' +
+            '<span id="annot-status" class="muted"></span>' +
+          "</div>" +
+        "</form>" +
+      "</div>";
+
+    const form = el("annot-form");
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const statusEl = el("annot-status");
+      statusEl.textContent = "Saving...";
+      const url = "/api/trial/" +
+        encodeURIComponent(run.task) + "/" +
+        encodeURIComponent(run.config_slug) + "/" +
+        encodeURIComponent(run.trial_id) + "/annotate";
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            reviewer: el("annot-reviewer").value.trim(),
+            verdict: el("annot-verdict").value,
+            notes: el("annot-notes").value,
+          }),
+        });
+        const body = await res.json();
+        if (!res.ok) {
+          statusEl.textContent = "Error: " + (body.error || res.status);
+          return;
+        }
+        await Promise.all([loadTrials(), loadTrialDetail(state.selected)]);
+      } catch (err) {
+        statusEl.textContent = "Error: " + err;
+      }
+    });
+  }
+
+  async function loadSummary() {
+    const res = await fetch("/api/summary");
+    if (res.ok) renderSummary(await res.json());
+  }
+
+  async function loadTrials() {
+    const params = new URLSearchParams();
+    if (el("filter-task").value) params.set("task", el("filter-task").value);
+    if (el("filter-config").value) params.set("config", el("filter-config").value);
+    if (el("filter-verdict").value) params.set("verdict", el("filter-verdict").value);
+    el("btn-uncertain").classList.toggle("active", el("filter-verdict").value === "uncertain");
+    const qs = params.toString();
+    const res = await fetch("/api/trials" + (qs ? "?" + qs : ""));
+    if (res.ok) renderTrials(await res.json());
+  }
+
+  async function loadTrialDetail(sel) {
+    if (!sel) return;
+    const url = "/api/trial/" +
+      encodeURIComponent(sel.task) + "/" +
+      encodeURIComponent(sel.config_slug) + "/" +
+      encodeURIComponent(sel.trial_id);
+    const res = await fetch(url);
+    if (res.ok) renderTrialDetail(await res.json());
+  }
+
+  async function refreshAll() {
+    await Promise.all([loadSummary(), loadTrials()]);
+  }
+
+  el("filter-task").addEventListener("change", loadTrials);
+  el("filter-config").addEventListener("change", loadTrials);
+  el("filter-verdict").addEventListener("change", loadTrials);
+  el("btn-refresh").addEventListener("click", () => {
+    refreshAll();
+    if (state.selected) loadTrialDetail(state.selected);
+  });
+  el("btn-uncertain").addEventListener("click", () => {
+    const sel = el("filter-verdict");
+    sel.value = sel.value === "uncertain" ? "" : "uncertain";
+    loadTrials();
+  });
+  el("toggle-autorefresh").addEventListener("change", (ev) => {
+    if (state.timer) { clearInterval(state.timer); state.timer = null; }
+    if (ev.target.checked) state.timer = setInterval(refreshAll, 3000);
+  });
+  el("btn-theme").addEventListener("click", () => {
+    const root = document.documentElement;
+    const cur = root.getAttribute("data-theme");
+    root.setAttribute("data-theme", cur === "dark" ? "light" : "dark");
+  });
+
+  refreshAll();
+})();
+</script>
+</body>
+</html>
+"""
