@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import subprocess
@@ -7,7 +8,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import Any, TypeGuard
 
 from sift_eval.checkers import CheckContext
 from sift_eval.models import CheckResult, CheckSpec
@@ -21,6 +22,10 @@ _VERTEX_HOSTS: dict[str, str] = {
 _TOKEN_CACHE_TTL_SECS = 45 * 60
 _token_lock = threading.Lock()
 _cached_gcloud_token: tuple[str, float] | None = None
+
+
+def _is_number(v: Any) -> TypeGuard[int | float]:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 def clear_gcloud_token_cache() -> None:
@@ -37,14 +42,17 @@ def _get_gcloud_access_token() -> str:
             tok, expires_at = _cached_gcloud_token
             if now < expires_at:
                 return tok
-    res = subprocess.run(
-        ["gcloud", "auth", "print-access-token"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        timeout=15,
-        check=False,
-    )
+    try:
+        res = subprocess.run(
+            ["gcloud", "auth", "print-access-token"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except subprocess.SubprocessError as exc:
+        raise RuntimeError(f"gcloud auth print-access-token failed: {exc}") from exc
     if res.returncode != 0 or not res.stdout.strip():
         raise RuntimeError(f"gcloud auth print-access-token failed: {res.stderr.strip()}")
     token = res.stdout.strip()
@@ -137,12 +145,18 @@ def _evaluate_answer(q: dict[str, Any], ans: Any) -> dict[str, Any]:
 
     if qtype in ("boolean", "noul"):
         raw_p = ans.get("noul")
-        if raw_p is None or not isinstance(raw_p, (int, float)):
+        if not _is_number(raw_p):
             return {"key": key, "verdict": "error", "reason": "missing numeric 'noul'", "raw": ans}
         p = float(raw_p)
         pass_above = float(q.get("pass_above", 0.80))
         fail_below = float(q.get("fail_below", 0.20))
-        conf = float(ans.get("confidence", max(p, 1.0 - p)))
+        raw_conf = ans.get("confidence")
+        if raw_conf is None:
+            conf = max(p, 1.0 - p)
+        elif _is_number(raw_conf):
+            conf = float(raw_conf)
+        else:
+            return {"key": key, "verdict": "error", "reason": "non-numeric 'confidence'", "raw": ans}
         if p >= pass_above:
             verdict = "pass"
         elif p <= fail_below:
@@ -161,7 +175,7 @@ def _evaluate_answer(q: dict[str, Any], ans: Any) -> dict[str, Any]:
             if chosen_key is not None and chosen_key in probs
             else ans.get("confidence")
         )
-        if chosen is None or raw_p is None or not isinstance(raw_p, (int, float)):
+        if chosen is None or not _is_number(raw_p):
             return {"key": key, "verdict": "error", "reason": "missing choice or probability", "raw": ans}
         p = float(raw_p)
         min_conf = float(q.get("min_confidence", 0.75))
@@ -178,13 +192,18 @@ def _evaluate_answer(q: dict[str, Any], ans: Any) -> dict[str, Any]:
     if qtype == "score":
         raw_score = ans.get("score")
         criteria = q["criteria"]
-        if raw_score is None or not isinstance(raw_score, (int, float)):
+        if not _is_number(raw_score):
             return {"key": key, "verdict": "error", "reason": "missing numeric 'score'", "raw": ans}
         norm = float(raw_score) / float(len(criteria) - 1)
         raw_probs = ans.get("probabilities")
         probs = raw_probs if isinstance(raw_probs, dict) else {}
-        if isinstance(ans.get("confidence"), (int, float)):
-            conf = float(ans["confidence"])
+        if probs and not all(_is_number(v) for v in probs.values()):
+            return {"key": key, "verdict": "error", "reason": "non-numeric score probability", "raw": ans}
+        raw_conf = ans.get("confidence")
+        if raw_conf is not None:
+            if not _is_number(raw_conf):
+                return {"key": key, "verdict": "error", "reason": "non-numeric score confidence", "raw": ans}
+            conf = float(raw_conf)
         elif probs:
             conf = max(float(v) for v in probs.values())
         else:
@@ -312,7 +331,15 @@ def check_decision_model(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         with urllib.request.urlopen(req, timeout=check.timeout_secs) as resp:
             raw_body = resp.read().decode("utf-8")
             data = json.loads(raw_body)
-    except (RuntimeError, urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
+    except (
+        RuntimeError,
+        urllib.error.URLError,
+        http.client.HTTPException,
+        TimeoutError,
+        json.JSONDecodeError,
+        ValueError,
+        OSError,
+    ) as exc:
         return CheckResult(
             name=check.name,
             type=check.type,
@@ -356,7 +383,7 @@ def check_decision_model(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         res_q = _evaluate_answer(q, answers.get(k))
         per_q[k] = res_q
         verdicts.append(res_q["verdict"])
-        if isinstance(res_q.get("confidence"), (int, float)):
+        if _is_number(res_q.get("confidence")):
             confidences.append(float(res_q["confidence"]))
 
     if "error" in verdicts:
@@ -379,9 +406,9 @@ def check_decision_model(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     usage = data.get("usage") if isinstance(data, dict) else None
     if isinstance(usage, dict):
         in_tok = usage.get("input_tokens", usage.get("total_input_tokens"))
-        if isinstance(in_tok, int):
+        if isinstance(in_tok, int) and not isinstance(in_tok, bool):
             metrics["judge_input_tokens"] = in_tok
-        if isinstance(usage.get("cost"), (int, float)):
+        if _is_number(usage.get("cost")):
             metrics["judge_cost_usd"] = float(usage["cost"])
 
     return CheckResult(

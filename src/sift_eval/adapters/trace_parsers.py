@@ -6,6 +6,24 @@ from typing import Any
 from sift_eval.models import TraceRecorder
 
 
+def _as_int(v: Any, default: int = 0) -> int:
+    if isinstance(v, bool) or v is None:
+        return default
+    try:
+        return int(v)
+    except (ValueError, TypeError):
+        return default
+
+
+def _as_float(v: Any) -> float | None:
+    if isinstance(v, bool) or v is None:
+        return None
+    try:
+        return float(v)
+    except (ValueError, TypeError):
+        return None
+
+
 def _parse_json_lines(raw_text: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for line in raw_text.splitlines():
@@ -45,8 +63,12 @@ def parse_agent_output(
             rtype = row.get("type")
             if rtype == "assistant":
                 turn += 1
-                msg = row.get("message") or {}
-                for block in msg.get("content", []) if isinstance(msg.get("content"), list) else []:
+                raw_msg = row.get("message")
+                msg = raw_msg if isinstance(raw_msg, dict) else {}
+                content = msg.get("content")
+                for block in content if isinstance(content, list) else []:
+                    if not isinstance(block, dict):
+                        continue
                     btype = block.get("type")
                     if btype == "tool_use":
                         rec.tool_call(
@@ -61,8 +83,12 @@ def parse_agent_output(
                             last_text = txt
                             rec.message("assistant", txt, turn=turn)
             elif rtype == "user":
-                msg = row.get("message") or {}
-                for block in msg.get("content", []) if isinstance(msg.get("content"), list) else []:
+                raw_msg = row.get("message")
+                msg = raw_msg if isinstance(raw_msg, dict) else {}
+                content = msg.get("content")
+                for block in content if isinstance(content, list) else []:
+                    if not isinstance(block, dict):
+                        continue
                     if block.get("type") == "tool_result":
                         rec.tool_result(
                             str(block.get("tool_use_id", "")),
@@ -74,11 +100,13 @@ def parse_agent_output(
             elif rtype == "result":
                 if isinstance(row.get("result"), str):
                     last_text = row["result"]
-                if row.get("total_cost_usd") is not None:
-                    total_cost = float(row["total_cost_usd"])
-                u = row.get("usage") or {}
-                in_tok += int(u.get("input_tokens", 0) or 0)
-                out_tok += int(u.get("output_tokens", 0) or 0)
+                cost_val = _as_float(row.get("total_cost_usd"))
+                if cost_val is not None:
+                    total_cost = cost_val
+                raw_u = row.get("usage")
+                u = raw_u if isinstance(raw_u, dict) else {}
+                in_tok += _as_int(u.get("input_tokens"))
+                out_tok += _as_int(u.get("output_tokens"))
 
     elif kind == "codex":
         for row in rows:
@@ -113,19 +141,26 @@ def parse_agent_output(
                         turn=turn,
                     )
             elif rtype == "turn.completed":
-                u = row.get("usage") or {}
-                in_tok += int(u.get("input_tokens", 0) or 0)
-                out_tok += int(u.get("output_tokens", 0) or 0)
+                raw_u = row.get("usage")
+                u = raw_u if isinstance(raw_u, dict) else {}
+                in_tok += _as_int(u.get("input_tokens"))
+                out_tok += _as_int(u.get("output_tokens"))
 
     elif kind == "pi":
         for row in rows:
             rtype = str(row.get("type", ""))
             if rtype == "message_end":
-                msg = row.get("message") or {}
+                raw_msg = row.get("message")
+                if not isinstance(raw_msg, dict):
+                    continue
+                msg = raw_msg
                 role = str(msg.get("role", ""))
                 if role == "assistant":
                     turn += 1
-                    for block in msg.get("content", []) if isinstance(msg.get("content"), list) else []:
+                    content = msg.get("content")
+                    for block in content if isinstance(content, list) else []:
+                        if not isinstance(block, dict):
+                            continue
                         if block.get("type") == "text":
                             txt = str(block.get("text", ""))
                             if txt:
@@ -140,12 +175,15 @@ def parse_agent_output(
                                 else {},
                                 turn=turn,
                             )
-                    u = msg.get("usage") or {}
-                    in_tok += int(u.get("input", u.get("inputTokens", 0)) or 0)
-                    out_tok += int(u.get("output", u.get("outputTokens", 0)) or 0)
+                    raw_u = msg.get("usage")
+                    u = raw_u if isinstance(raw_u, dict) else {}
+                    in_tok += _as_int(u.get("input", u.get("inputTokens", 0)))
+                    out_tok += _as_int(u.get("output", u.get("outputTokens", 0)))
                     cost_obj = u.get("cost")
-                    if isinstance(cost_obj, dict) and cost_obj.get("total") is not None:
-                        total_cost = (total_cost or 0.0) + float(cost_obj["total"])
+                    if isinstance(cost_obj, dict):
+                        cost_val = _as_float(cost_obj.get("total"))
+                        if cost_val is not None:
+                            total_cost = (total_cost or 0.0) + cost_val
                 elif role == "toolResult":
                     rec.tool_result(
                         str(msg.get("toolCallId", "")),

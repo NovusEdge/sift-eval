@@ -181,3 +181,93 @@ def test_trace_parsers_handle_claude_codex_pi_and_soft_fallback():
     assert events2 == []
     assert usage2 is None
     assert len(warnings2) == 1
+
+
+def test_trace_parsers_handle_malformed_shapes_without_crashing():
+    claude_bad = "\n".join(
+        [
+            json.dumps({"type": "assistant", "message": "not-a-dict"}),
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": ["not-a-dict", 42, {"type": "text", "text": "Claude ok."}]
+                    },
+                }
+            ),
+            json.dumps({"type": "user", "message": ["not-a-dict"]}),
+            json.dumps({"type": "user", "message": {"content": ["bad-block"]}}),
+            json.dumps({"type": "result", "total_cost_usd": "bad", "usage": "bad-usage"}),
+            json.dumps(
+                {
+                    "type": "result",
+                    "total_cost_usd": True,
+                    "usage": {"input_tokens": "abc", "output_tokens": True},
+                }
+            ),
+        ]
+    )
+    c_text, c_events, c_usage, c_warnings = parse_agent_output("claude", claude_bad)
+    assert c_text == "Claude ok."
+    assert len(c_events) == 1
+    assert c_usage is None
+    assert c_warnings == []
+
+    codex_bad = "\n".join(
+        [
+            json.dumps({"type": "item.completed", "item": "not-a-dict"}),
+            json.dumps({"type": "turn.completed", "usage": ["not-a-dict"]}),
+            json.dumps(
+                {
+                    "type": "turn.completed",
+                    "usage": {"input_tokens": "bad", "output_tokens": True},
+                }
+            ),
+        ]
+    )
+    x_text, x_events, x_usage, x_warnings = parse_agent_output("codex", codex_bad)
+    assert x_text == codex_bad
+    assert x_events == []
+    assert x_usage is None
+    assert x_warnings == []
+
+    pi_bad = "\n".join(
+        [
+            json.dumps({"type": "message_end", "message": "not-a-dict"}),
+            json.dumps(
+                {
+                    "type": "message_end",
+                    "message": {
+                        "role": "assistant",
+                        "content": ["bad-block", {"type": "text", "text": "Pi ok."}],
+                        "usage": "not-a-dict",
+                    },
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "message_end",
+                    "message": {
+                        "role": "assistant",
+                        "content": [],
+                        "usage": {"input": "bad", "output": True, "cost": {"total": "nope"}},
+                    },
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "message_end",
+                    "message": {
+                        "role": "assistant",
+                        "content": [],
+                        "usage": {"input": 7, "output": 3, "cost": "bad"},
+                    },
+                }
+            ),
+        ]
+    )
+    p_text, p_events, p_usage, p_warnings = parse_agent_output("pi", pi_bad)
+    assert p_text == "Pi ok."
+    assert any(e["type"] == "message" and e["content"] == "Pi ok." for e in p_events)
+    assert p_usage == {"input_tokens": 7, "output_tokens": 3}
+    assert p_warnings == []

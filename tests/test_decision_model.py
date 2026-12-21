@@ -1,6 +1,8 @@
+import http.client
 import json
 import subprocess
 import threading
+import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -334,5 +336,276 @@ def test_decision_model_vertex_gcloud_token_cache_and_clear(tmp_path: Path, monk
         assert received[2]["headers"]["Authorization"] == "Bearer gcloud-tok-2"
     finally:
         clear_gcloud_token_cache()
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_decision_model_multi_question_precedence_and_partial_score(tmp_path: Path):
+    scenarios = [
+        ("uncertain_wins_over_pass", {"q1": {"type": "noul", "noul": 0.90}, "q2": {"type": "noul", "noul": 0.50}}, "uncertain", 0.5),
+        ("fail_wins_over_uncertain", {"q1": {"type": "noul", "noul": 0.50}, "q2": {"type": "noul", "noul": 0.10}}, "fail", 0.0),
+        ("fail_with_one_pass", {"q1": {"type": "noul", "noul": 0.95}, "q2": {"type": "noul", "noul": 0.05}}, "fail", 0.5),
+        ("error_wins_over_fail", {"q1": {"type": "noul", "noul": 0.05}, "q2": {"type": "refusal"}}, "error", 0.0),
+        ("error_with_one_pass", {"q1": {"type": "noul", "noul": 0.95}, "q2": {"type": "refusal"}}, "error", 0.5),
+    ]
+    current = {"answers": {}}
+
+    def respond(_path, _headers, _body):
+        return 200, {"answers": current["answers"]}
+
+    srv, _ = _start_stub_server(respond)
+    try:
+        endpoint = f"http://127.0.0.1:{srv.server_address[1]}/v1/systemone"
+        chk = CheckSpec(
+            name="prec",
+            type="decision_model",
+            layer="outcome",
+            config={
+                "provider": "ollama",
+                "endpoint": endpoint,
+                "questions": [
+                    {"key": "q1", "type": "boolean", "instructions": "Q1?"},
+                    {"key": "q2", "type": "boolean", "instructions": "Q2?"},
+                ],
+            },
+        )
+        for label, ans, expected_verdict, expected_score in scenarios:
+            current["answers"] = ans
+            res = check_decision_model(chk, _ctx(tmp_path / label))
+            assert res.verdict == expected_verdict, label
+            assert res.score == expected_score, label
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_decision_model_http_500_invalid_url_and_http_exception(tmp_path: Path, monkeypatch):
+    def respond(_path, _headers, _body):
+        return 500, {"error": "internal error"}
+
+    srv, _ = _start_stub_server(respond)
+    try:
+        endpoint = f"http://127.0.0.1:{srv.server_address[1]}/v1/systemone"
+        chk = CheckSpec(
+            name="err500",
+            type="decision_model",
+            layer="outcome",
+            config={
+                "provider": "ollama",
+                "endpoint": endpoint,
+                "questions": [{"key": "q1", "type": "boolean", "instructions": "Ok?"}],
+            },
+        )
+        res_500 = check_decision_model(chk, _ctx(tmp_path / "h500"))
+        assert res_500.verdict == "error"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    # Malformed URL -> ValueError caught -> verdict="error"
+    chk_bad_url = CheckSpec(
+        name="badurl",
+        type="decision_model",
+        layer="outcome",
+        config={
+            "provider": "ollama",
+            "endpoint": "not-a-valid-url",
+            "questions": [{"key": "q1", "type": "boolean", "instructions": "Ok?"}],
+        },
+    )
+    res_bad_url = check_decision_model(chk_bad_url, _ctx(tmp_path / "badurl"))
+    assert res_bad_url.verdict == "error"
+
+    # http.client.HTTPException caught -> verdict="error"
+    def raise_http_exc(*_args, **_kwargs):
+        raise http.client.BadStatusLine("garbage")
+
+    monkeypatch.setattr(urllib.request, "urlopen", raise_http_exc)
+    chk_http_exc = CheckSpec(
+        name="httpexc",
+        type="decision_model",
+        layer="outcome",
+        config={
+            "provider": "ollama",
+            "endpoint": "http://127.0.0.1:9999/v1/systemone",
+            "questions": [{"key": "q1", "type": "boolean", "instructions": "Ok?"}],
+        },
+    )
+    res_http_exc = check_decision_model(chk_http_exc, _ctx(tmp_path / "httpexc"))
+    assert res_http_exc.verdict == "error"
+
+
+def test_decision_model_missing_env_tokens_return_error(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("MISSING_VERTEX_TOK", raising=False)
+    monkeypatch.delenv("MISSING_SYS1_KEY", raising=False)
+
+    chk_vertex = CheckSpec(
+        name="v_missing_tok",
+        type="decision_model",
+        layer="outcome",
+        config={
+            "provider": "vertex",
+            "project": "p1",
+            "access_token_env": "MISSING_VERTEX_TOK",
+            "questions": [{"key": "q1", "type": "boolean", "instructions": "Ok?"}],
+        },
+    )
+    assert check_decision_model(chk_vertex, _ctx(tmp_path / "vt")).verdict == "error"
+
+    chk_sys1 = CheckSpec(
+        name="s1_missing_key",
+        type="decision_model",
+        layer="outcome",
+        config={
+            "provider": "system_one",
+            "endpoint": "http://127.0.0.1:1/decide",
+            "api_key_env": "MISSING_SYS1_KEY",
+            "model": "s1-judge",
+            "questions": [{"key": "q1", "type": "boolean", "instructions": "Ok?"}],
+        },
+    )
+    assert check_decision_model(chk_sys1, _ctx(tmp_path / "s1")).verdict == "error"
+
+
+def test_decision_model_vertex_regional_hosts_and_unsupported_location(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("TEST_VERTEX_TOKEN", "tok-123")
+    seen_urls: list[str] = []
+
+    class FakeResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return json.dumps({"answers": {"q1": {"type": "noul", "noul": 0.9}}}).encode("utf-8")
+
+    def fake_urlopen(req, timeout=None):
+        seen_urls.append(req.full_url)
+        return FakeResp()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    expected_hosts = {
+        "global": "aiplatform.googleapis.com",
+        "us": "aiplatform.us.rep.googleapis.com",
+        "eu": "aiplatform.eu.rep.googleapis.com",
+    }
+    for loc, host in expected_hosts.items():
+        chk = CheckSpec(
+            name=f"v_{loc}",
+            type="decision_model",
+            layer="outcome",
+            config={
+                "provider": "vertex",
+                "project": "proj-x",
+                "location": loc,
+                "access_token_env": "TEST_VERTEX_TOKEN",
+                "questions": [{"key": "q1", "type": "boolean", "instructions": "Ok?"}],
+            },
+        )
+        res = check_decision_model(chk, _ctx(tmp_path / loc))
+        assert res.verdict == "pass"
+        assert seen_urls[-1] == f"https://{host}/v1beta1/projects/proj-x/locations/{loc}/decisions"
+
+    chk_bad_loc = CheckSpec(
+        name="v_bad_loc",
+        type="decision_model",
+        layer="outcome",
+        config={
+            "provider": "vertex",
+            "project": "proj-x",
+            "location": "asia-east1",
+            "access_token_env": "TEST_VERTEX_TOKEN",
+            "questions": [{"key": "q1", "type": "boolean", "instructions": "Ok?"}],
+        },
+    )
+    res_bad = check_decision_model(chk_bad_loc, _ctx(tmp_path / "badloc"))
+    assert res_bad.verdict == "error"
+
+
+def test_decision_model_gcloud_timeout_and_malformed_confidence_probs(
+    tmp_path: Path, monkeypatch
+):
+    clear_gcloud_token_cache()
+
+    def raise_timeout(*_args, **_kwargs):
+        raise subprocess.TimeoutExpired(cmd=["gcloud", "auth", "print-access-token"], timeout=15)
+
+    monkeypatch.setattr(subprocess, "run", raise_timeout)
+    chk_timeout = CheckSpec(
+        name="v_timeout",
+        type="decision_model",
+        layer="outcome",
+        config={
+            "provider": "vertex",
+            "project": "p1",
+            "questions": [{"key": "q1", "type": "boolean", "instructions": "Ok?"}],
+        },
+    )
+    try:
+        res_timeout = check_decision_model(chk_timeout, _ctx(tmp_path / "to"))
+        assert res_timeout.verdict == "error"
+    finally:
+        clear_gcloud_token_cache()
+
+    # Also test explicit "confidence": null on noul, non-numeric confidence, and non-numeric score probs
+    payload_ref: dict = {}
+
+    def respond(_path, _headers, _body):
+        return 200, payload_ref["body"]
+
+    srv, _ = _start_stub_server(respond)
+    try:
+        endpoint = f"http://127.0.0.1:{srv.server_address[1]}/v1/systemone"
+
+        # 1) Explicit "confidence": null on noul -> falls back to max(p, 1.0 - p)
+        payload_ref["body"] = {"answers": {"q1": {"type": "noul", "noul": 0.90, "confidence": None}}}
+        chk_noul = CheckSpec(
+            name="null_conf",
+            type="decision_model",
+            layer="outcome",
+            config={
+                "provider": "ollama",
+                "endpoint": endpoint,
+                "questions": [{"key": "q1", "type": "boolean", "instructions": "Ok?"}],
+            },
+        )
+        res_null = check_decision_model(chk_noul, _ctx(tmp_path / "nullc"))
+        assert res_null.verdict == "pass"
+        assert res_null.details["questions"]["q1"]["confidence"] == 0.90
+
+        # 2) Non-numeric confidence on noul -> verdict="error"
+        payload_ref["body"] = {"answers": {"q1": {"type": "noul", "noul": 0.90, "confidence": "high"}}}
+        res_bad_conf = check_decision_model(chk_noul, _ctx(tmp_path / "badc"))
+        assert res_bad_conf.verdict == "error"
+
+        # 3) Non-numeric score probability -> verdict="error"
+        payload_ref["body"] = {
+            "answers": {"s1": {"type": "score", "score": 2, "probabilities": {"0": "bad", "1": 0.9}}}
+        }
+        chk_score = CheckSpec(
+            name="bad_score_probs",
+            type="decision_model",
+            layer="outcome",
+            config={
+                "provider": "ollama",
+                "endpoint": endpoint,
+                "questions": [
+                    {
+                        "key": "s1",
+                        "type": "score",
+                        "instructions": "Rate",
+                        "criteria": ["low", "mid", "high"],
+                    }
+                ],
+            },
+        )
+        res_bad_probs = check_decision_model(chk_score, _ctx(tmp_path / "badp"))
+        assert res_bad_probs.verdict == "error"
+    finally:
         srv.shutdown()
         srv.server_close()
