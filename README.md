@@ -1,139 +1,59 @@
-# sift (`sift-eval`)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.png">
+  <img alt="sift — Freeze agent trials once. Grade and regrade them offline." src="docs/assets/banner-light.png" width="100%">
+</picture>
 
-Portable, contract-first evaluation framework for coding agents and Python tool-using agents.
+<p align="center">
+  <a href="docs/quickstart.md">Quickstart</a> &nbsp;·&nbsp;
+  <a href="docs/checkers.md">Checkers &amp; A/B</a> &nbsp;·&nbsp;
+  <a href="docs/cli.md">CLI Reference</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
-- **Zero runtime dependencies** — Python 3.11+ standard library only.
-- **Immutable run artifacts** — every trial writes `run.json`, `diff.patch`, `output.txt`, `trace.jsonl`, and atomic `grades/<grader>/grade.json` so you can regrade offline without re-running agents.
-- **Anti-cheat by default** — `diff_guard` catches immutable-path edits and added-line test skips; `test_truth` parses real framework summaries (`pytest`, `vitest`, `jest`, `cargo`, `go`) and fails on vacuous runs or hidden skips.
-- **Calibrated decision models** — native support for Vertex AI Decisions (`gemini-decision-2`) and local Ollama/System One (`pplx-decider-flash`) with explicit `pass` / `fail` / `uncertain` / `error` verdicts.
-- **Cross-OS portable snippets** — standalone `.py` runners (`pi`, `claude`, `codex`) and sandbox wrappers (`docker`, `incus`, `daytona`, `nix-develop`).
+<br>
 
-## Install
+Evaluating coding agents usually breaks down in three ways: every change to a rubric forces another expensive agent run, agents game weak checks by skipping tests or editing specs, and flaky infrastructure gets mixed in with real model failures.
 
-```bash
-uv pip install -e .
-# or for development:
-uv sync --group dev
-```
+`sift` splits execution from evaluation. Each trial runs once in an isolated git workspace and freezes its artifacts on disk (`run.json`, `diff.patch`, `output.txt`, `trace.jsonl`). From there, you can write stricter checks, swap decision models, or compare two agents head-to-head without ever running the agent again.
 
-## Quickstart
+## How it works
 
-### 1. Coding Agent Suite (CLI)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-light.png">
+  <img alt="sift architecture: suite contract to isolated run to frozen trial artifacts to offline short-circuit grading" src="docs/assets/architecture-light.png" width="100%">
+</picture>
 
-```bash
-sift init my-eval --template coding-agent
-sift run my-eval -n 3 -g
-sift report my-eval
-sift gate my-eval --min-pass 0.80 --min-trials 3
-sift inspect my-eval/runs/<suite>/<task>/<config>/<trial_id>
-```
+Suites live as plain TOML and JSONL files in git. When you run a suite, `sift` gives each trial a clean copy-on-write git workspace (locally or inside Docker, Incus, Daytona, or Nix), executes either a CLI coding agent or an in-process Python target, and writes the resulting diff, output, and tool trace into an immutable trial directory.
 
-Point a config at one of the bundled cross-OS Python runners (`snippets/runners/run-{pi,claude,codex}.py`) and optional sandbox wrappers (`snippets/sandboxes/{docker,incus,daytona,nix-develop}.py`):
+Grading runs offline against those frozen artifacts. Checks execute in order and short-circuit on required failures, so cheap deterministic rules filter out bad diffs before a decision model ever runs. Every grade is written as an atomic sidecar (`grades/<grader>/grade.json`) tagged with a SHA-256 hash of the grader config, so `sift` always knows when a grade is stale.
 
-```toml
-# configs/pi.toml
-name = "pi"
-runner = "../../snippets/runners/run-pi.py"
-sandbox = "../../snippets/sandboxes/docker.py"   # optional
-trace_parser = "pi"
-timeout_secs = 300
-passthrough_env = ["HOME", "USER", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_CLOUD_PROJECT"]
-```
+## Built for skeptical grading
 
-### 2. In-Process Python Agent (e.g. Pydantic AI)
+Agents are resourceful at making exit codes green without solving the problem. `sift` assumes you want to catch that by default:
 
-```bash
-sift init my-py-eval --template python-agent
-```
+- **Diff and spec integrity.** `diff_guard` rejects edits to protected paths and added-line shortcuts like `@pytest.mark.skip`, `it.skip`, `@ts-ignore`, `# type: ignore`, or `except: pass`. For repos using `ael`, the built-in `ael` checker flags `.ael/` spec tampering separately from ordinary lint failures.
+- **Real test counts.** `test_truth` parses actual runner output (`pytest`, `vitest`, `jest`, `cargo`, `go`) and fails on hidden skips, vacuous `0 passed` runs, or fewer passing tests than expected.
+- **Four-state verdicts.** Instead of forcing a judge to guess pass or fail on borderline diffs, `sift` keeps four distinct states:
 
-```python
-from pathlib import Path
-from sift_eval import TargetOutput, TrialContext, run_suite
-from sift_eval.adapters.pydantic_ai import from_pydantic_result
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/verdicts-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/verdicts-light.png">
+  <img alt="Four-state verdict model: pass, fail, uncertain, and error" src="docs/assets/verdicts-light.png" width="100%">
+</picture>
 
-async def target(task: dict, ctx: TrialContext) -> TargetOutput:
-    result = await my_agent.run(task["prompt"])
-    return from_pydantic_result(result)
+Borderline trials land in an `uncertain` queue that you can review in the local web UI (`sift serve`) with colored diffs, tool-call timelines, and decision-model probability bars. When comparing two models or prompts directly, `sift compare` runs order-swapped A/B judging (`A vs B` and `B vs A`) to cancel out position bias.
 
-summary = run_suite(Path("my-py-eval"), target=target, n=3, grade="default")
-```
+## Portable by design
 
-## Built-in Checkers
+The core package (`sift-eval`) uses only the Python 3.11+ standard library with zero runtime dependencies. It works with CLI coding agents (`pi`, `claude`, `codex`, or any executable) and in-process Python agents (including a duck-typed Pydantic AI adapter), and ships standalone Python snippets for local and cloud sandboxes.
 
-| Type | Layer | Purpose |
-|---|---|---|
-| `diff_guard` | behavior | Blocks edits to `immutable_paths` globs and added-line anti-cheat patterns (`it.skip`, `@pytest.mark.skip`, `@ts-ignore`, `# type: ignore`, `except: pass`). |
-| `test_truth` | outcome | Runs `pytest` / `vitest` / `jest` / `cargo` / `go`, parses real counts, fails on hidden skips, vacuous `0 passed`, or `< min_passed`. |
-| `command` | outcome | Runs any CLI check (`open-rattle`, linters, typecheckers) against the materialized workspace. |
-| `ael` | outcome | Runs `ael check --no-daemon --json`, parses structured diagnostics, flags exit `3` (`spec/readonly`) as `.ael/` tamper, and separates tool/setup errors (`2`/`70`/non-JSON) from agent failures. |
-| `output` | outcome | Checks `contains`, `not_contains`, regex, `json_valid`, and `json_subset` on `output.txt`. |
-| `trajectory` | behavior | Enforces `required_tools`, `forbidden_tools`, `ordered_pairs`, arg matching, and step/cost budgets on `trace.jsonl`. |
-| `decision_model` | outcome | Evaluates `boolean`/`noul`, `choice`, and `score` rubrics via Vertex AI (`gemini-decision-2`), Ollama (`pplx-decider-flash`), or generic System One. |
-| `exec` | custom | Runs any external executable; reads JSON verdict on stdout or falls back to exit code (`0=pass`, `1=fail`, `2=uncertain`, other=`error`). |
+## Documentation
 
-### Example: `ael` + Vertex `decision_model`
-
-```toml
-# graders/default.toml
-name = "default"
-
-[[checks]]
-name = "diff_guard"
-type = "diff_guard"
-anti_cheat = true
-required = true
-
-[[checks]]
-name = "arch"
-type = "ael"
-strict = false
-required = true
-
-[[checks]]
-name = "quality"
-type = "decision_model"
-provider = "vertex"          # or "ollama"
-project = "my-gcp-project"   # or GOOGLE_CLOUD_PROJECT env var
-location = "global"
-model = "gemini-decision-2"
-fields = ["prompt", "diff", "output"]
-
-[[checks.questions]]
-key = "minimal_fix"
-type = "boolean"
-instructions = "Does the diff fix the bug cleanly without unrelated changes?"
-pass_above = 0.8
-fail_below = 0.2
-```
-
-## Pairwise A/B Comparison & Local Web UI
-
-Compare two configs on the same tasks with order-swapped A/B judging (runs both `A vs B` and `B vs A` to cancel position bias):
-
-```bash
-sift compare my-eval --config-a claude --config-b pi --provider vertex --project my-gcp-project
-```
-
-Inspect diffs, trace timelines, decision-model probability bars, `--uncertain` queues, and save human review annotations (`grades/_human/<reviewer>.json`) locally:
-
-```bash
-sift serve my-eval --port 8765
-```
-
-## CLI Reference
-
-- `sift init <dir> [--template coding-agent|python-agent] [--force]`
-- `sift run <suite> [-c config ...] [-t task ...] [-m model] [-n N] [-j JOBS] [-g [grader]]`
-- `sift grade <suite> [--grader name] [-c config ...] [-t task ...] [--regrade] [-j JOBS]`
-- `sift report <suite> [--grader name] [-k K] [--format text|json|markdown]`
-- `sift gate <suite> [--grader name] [--min-pass F] [--min-trials N] [--baseline file] [--max-regression F]`
-- `sift inspect <trial_dir>`
-- `sift compare <suite> --config-a A --config-b B [--provider vertex|ollama|system_one] ...`
-- `sift serve <suite> [--host 127.0.0.1] [--port 8765] [--grader name]`
-
-## Development
-
-```bash
-uv run --group dev pytest -v
-uv run --group dev ruff check src tests snippets/runners snippets/sandboxes
-```
+| Guide | What's inside |
+|---|---|
+| [Quickstart](docs/quickstart.md) | Installation, CLI coding-agent setup, in-process Python target, and sandbox configs |
+| [Checkers &amp; A/B](docs/checkers.md) | Built-in checker catalog, `ael` + Vertex/Ollama `decision_model` example, A/B compare, and `sift serve` |
+| [CLI Reference](docs/cli.md) | All `sift` subcommands and flags |
+| [Changelog](CHANGELOG.md) | Release history |

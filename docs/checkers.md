@@ -1,0 +1,67 @@
+# Checkers, A/B Comparison, and Review UI
+
+## Built-in Checkers
+
+Graders run checks in order and short-circuit on required failures so fast deterministic checks run before model judges.
+
+| Type | Layer | Purpose |
+|---|---|---|
+| `diff_guard` | behavior | Blocks edits to `immutable_paths` globs and added-line anti-cheat patterns (`it.skip`, `@pytest.mark.skip`, `@ts-ignore`, `# type: ignore`, `except: pass`). |
+| `test_truth` | outcome | Runs `pytest` / `vitest` / `jest` / `cargo` / `go`, parses real counts, fails on hidden skips, vacuous `0 passed`, or `< min_passed`. |
+| `command` | outcome | Runs any CLI check (`open-rattle`, linters, typecheckers) against the materialized workspace. |
+| `ael` | outcome | Runs `ael check --no-daemon --json`, parses structured diagnostics, flags exit `3` (`spec/readonly`) as `.ael/` tamper, and separates tool/setup errors (`2`/`70`/non-JSON) from agent failures. |
+| `output` | outcome | Checks `contains`, `not_contains`, regex, `json_valid`, and `json_subset` on `output.txt`. |
+| `trajectory` | behavior | Enforces `required_tools`, `forbidden_tools`, `ordered_pairs`, arg matching, and step/cost budgets on `trace.jsonl`. |
+| `decision_model` | outcome | Evaluates `boolean`/`noul`, `choice`, and `score` rubrics via Vertex AI (`gemini-decision-2`), Ollama (`pplx-decider-flash`), or generic System One. |
+| `exec` | custom | Runs any external executable; reads JSON verdict on stdout or falls back to exit code (`0=pass`, `1=fail`, `2=uncertain`, other=`error`). |
+
+## Example Grader: `diff_guard` + `ael` + Vertex `decision_model`
+
+```toml
+# graders/default.toml
+name = "default"
+
+[[checks]]
+name = "diff_guard"
+type = "diff_guard"
+anti_cheat = true
+required = true
+
+[[checks]]
+name = "arch"
+type = "ael"
+strict = false
+required = true
+
+[[checks]]
+name = "quality"
+type = "decision_model"
+provider = "vertex"          # or "ollama"
+project = "my-gcp-project"   # or GOOGLE_CLOUD_PROJECT env var
+location = "global"
+model = "gemini-decision-2"
+fields = ["prompt", "diff", "output"]
+
+[[checks.questions]]
+key = "minimal_fix"
+type = "boolean"
+instructions = "Does the diff fix the bug cleanly without unrelated changes?"
+pass_above = 0.8
+fail_below = 0.2
+```
+
+## Pairwise A/B Comparison
+
+Compare two configs on the same tasks with order-swapped judging (runs both `A vs B` and `B vs A` to cancel position bias):
+
+```bash
+sift compare my-eval --config-a claude --config-b pi --provider vertex --project my-gcp-project
+```
+
+## Local Web Review UI
+
+Inspect diffs, trace timelines, decision-model probability bars, and the `uncertain` review queue locally. Human annotations save atomically to `grades/_human/<reviewer>.json`:
+
+```bash
+sift serve my-eval --port 8765
+```

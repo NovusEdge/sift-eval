@@ -1,0 +1,60 @@
+# Quickstart
+
+## Install
+
+Requires Python 3.11 or newer. Runtime has zero third-party dependencies.
+
+```bash
+uv pip install -e .
+# or for development:
+uv sync --group dev
+```
+
+## 1. Coding Agent Suite (CLI)
+
+Scaffold a suite, run three trials per task with grading enabled, print the report, and check a CI gate:
+
+```bash
+sift init my-eval --template coding-agent
+sift run my-eval -n 3 -g
+sift report my-eval
+sift gate my-eval --min-pass 0.80 --min-trials 3
+sift inspect my-eval/runs/<suite>/<task>/<config>/<trial_id>
+```
+
+Point a config at one of the bundled cross-OS Python runners (`snippets/runners/run-{pi,claude,codex}.py`) and an optional sandbox wrapper (`snippets/sandboxes/{docker,incus,daytona,nix-develop}.py`):
+
+```toml
+# configs/pi.toml
+name = "pi"
+runner = "../../snippets/runners/run-pi.py"
+sandbox = "../../snippets/sandboxes/docker.py"   # optional
+trace_parser = "pi"
+timeout_secs = 300
+passthrough_env = ["HOME", "USER", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_CLOUD_PROJECT"]
+```
+
+## 2. In-Process Python Agent (e.g. Pydantic AI)
+
+```bash
+sift init my-py-eval --template python-agent
+```
+
+```python
+from pathlib import Path
+from sift_eval import TargetOutput, TrialContext, run_suite
+from sift_eval.adapters.pydantic_ai import from_pydantic_result
+
+async def target(task: dict, ctx: TrialContext) -> TargetOutput:
+    result = await my_agent.run(task["prompt"])
+    return from_pydantic_result(result)
+
+summary = run_suite(Path("my-py-eval"), target=target, n=3, grade="default")
+```
+
+## Development
+
+```bash
+uv run --group dev pytest -v
+uv run --group dev ruff check src tests snippets/runners snippets/sandboxes
+```
