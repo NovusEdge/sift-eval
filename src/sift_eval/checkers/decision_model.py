@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 from typing import Any, TypeGuard
 
-from sift_eval.checkers import CheckContext
+from sift_eval.checkers import CheckContext, error_result
 from sift_eval.models import CheckResult, CheckSpec
 from sift_eval.store import read_trace_jsonl
 
@@ -304,18 +304,10 @@ def check_decision_model(check: CheckSpec, ctx: CheckContext) -> CheckResult:
 
     questions = list(cfg.get("questions", []))
     if not questions or len(questions) > 50:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes="decision_model requires between 1 and 50 questions",
-        )
+        return error_result(check, "decision_model requires between 1 and 50 questions")
     wire_questions, err = _build_wire_questions(questions)
     if err is not None:
-        return CheckResult(
-            name=check.name, type=check.type, layer=check.layer, verdict="error", notes=err
-        )
+        return error_result(check, err)
 
     max_chars = int(cfg.get("max_state_chars", 32000))
     state_text = _build_state_text(ctx, state_fields, max_chars)
@@ -340,13 +332,7 @@ def check_decision_model(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         ValueError,
         OSError,
     ) as exc:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes=f"decision_model request failed: {exc}",
-        )
+        return error_result(check, f"decision_model request failed: {exc}")
 
     ctx.grade_artifacts_dir.mkdir(parents=True, exist_ok=True)
     art_path = ctx.grade_artifacts_dir / f"{check.name}.json"
@@ -355,23 +341,17 @@ def check_decision_model(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     # Fail closed on Vertex safety blocks
     pf = data.get("prompt_feedback") if isinstance(data, dict) else None
     if isinstance(pf, dict) and pf.get("block_reason"):
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes=f"decision_model input blocked: {pf.get('block_reason')}",
+        return error_result(
+            check,
+            f"decision_model input blocked: {pf.get('block_reason')}",
             details={"prompt_feedback": pf, "artifact": str(art_path)},
         )
 
     answers = data.get("answers") if isinstance(data, dict) else None
     if not isinstance(answers, dict):
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes="decision_model response missing 'answers' object",
+        return error_result(
+            check,
+            "decision_model response missing 'answers' object",
             details={"artifact": str(art_path)},
         )
 

@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import os
+import shlex
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from sift_eval.models import CheckResult, CheckSpec, RunRecord, TaskSpec
+from sift_eval.proc import build_sandbox_argv
 
 
 @dataclass(frozen=True)
@@ -23,6 +27,78 @@ CheckerFn = Callable[[CheckSpec, CheckContext], CheckResult]
 
 _REGISTRY: dict[str, CheckerFn] = {}
 _LOADED: bool = False
+
+
+def error_result(check: CheckSpec, notes: str, **fields: Any) -> CheckResult:
+    return CheckResult(
+        name=check.name,
+        type=check.type,
+        layer=check.layer,
+        verdict="error",
+        notes=notes,
+        **fields,
+    )
+
+
+def build_checker_env(ctx: CheckContext) -> dict[str, str]:
+    env = dict(os.environ)
+    if ctx.config_env:
+        env.update(ctx.config_env)
+    env["SIFT_RUN_DIR"] = str(ctx.run_dir)
+    env["SIFT_TRIAL"] = ctx.run.trial_id
+    if ctx.workspace is not None:
+        env["SIFT_WORKSPACE"] = str(ctx.workspace)
+    else:
+        env.pop("SIFT_WORKSPACE", None)
+    forward_keys = list(dict.fromkeys([*ctx.passthrough_env, *(ctx.config_env or {}).keys()]))
+    if forward_keys:
+        env["SIFT_PASSTHROUGH_ENV"] = ",".join(forward_keys)
+    else:
+        env.pop("SIFT_PASSTHROUGH_ENV", None)
+    return env
+
+
+def split_command(check: CheckSpec, label: str) -> list[str] | CheckResult:
+    raw_cmd_val = check.config.get("cmd")
+    cmd_str = raw_cmd_val.strip() if isinstance(raw_cmd_val, str) else ""
+    if not cmd_str:
+        return error_result(check, f"{label} check missing 'cmd'")
+    try:
+        raw_cmd = shlex.split(cmd_str)
+    except ValueError as exc:
+        return error_result(check, f"Invalid {label} cmd: {exc}")
+    if not raw_cmd:
+        return error_result(check, f"{label} check missing 'cmd'")
+    return raw_cmd
+
+
+def sandbox_argv(ctx: CheckContext, raw_cmd: list[str]) -> list[str]:
+    assert ctx.workspace is not None
+    return build_sandbox_argv(
+        ctx.sandbox,
+        mode="checker",
+        workspace=ctx.workspace,
+        run_dir=ctx.run_dir,
+        cmd=raw_cmd,
+    )
+
+
+def prepare_command(
+    check: CheckSpec, ctx: CheckContext, label: str
+) -> tuple[list[str], Path] | CheckResult:
+    if check.needs_workspace and ctx.workspace is None:
+        return error_result(
+            check, f"{label} check has needs_workspace=true but no workspace is available"
+        )
+    raw_cmd = split_command(check, label)
+    if isinstance(raw_cmd, CheckResult):
+        return raw_cmd
+    if ctx.sandbox is not None and check.needs_workspace and check.use_sandbox:
+        argv = sandbox_argv(ctx, raw_cmd)
+    else:
+        argv = raw_cmd
+    cwd = ctx.workspace if (check.needs_workspace and ctx.workspace is not None) else ctx.run_dir
+    return argv, cwd
 
 
 def register_checker(name: str, fn: CheckerFn) -> None:
@@ -55,11 +131,5 @@ def run_builtin_check(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     _ensure_loaded()
     fn = _REGISTRY.get(check.type)
     if fn is None:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes=f"Unknown checker type: {check.type!r}",
-        )
+        return error_result(check, f"Unknown checker type: {check.type!r}")
     return fn(check, ctx)

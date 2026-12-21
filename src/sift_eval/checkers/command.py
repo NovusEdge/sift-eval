@@ -1,91 +1,27 @@
 from __future__ import annotations
 
-import os
 import re
-import shlex
 
-from sift_eval.checkers import CheckContext
+from sift_eval.checkers import (
+    CheckContext,
+    build_checker_env,
+    error_result,
+    prepare_command,
+)
 from sift_eval.models import CheckResult, CheckSpec
-from sift_eval.proc import build_sandbox_argv, run_process
+from sift_eval.proc import run_process
 
 
 def check_command(check: CheckSpec, ctx: CheckContext) -> CheckResult:
-    raw_cmd_val = check.config.get("cmd")
-    cmd_str = raw_cmd_val.strip() if isinstance(raw_cmd_val, str) else ""
-    if not cmd_str:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes="command check missing 'cmd'",
-        )
-    cwd = ctx.workspace if (check.needs_workspace and ctx.workspace is not None) else ctx.run_dir
-    if check.needs_workspace and ctx.workspace is None:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes="command check has needs_workspace=true but no workspace is available",
-        )
+    prepared = prepare_command(check, ctx, "command")
+    if isinstance(prepared, CheckResult):
+        return prepared
+    argv, cwd = prepared
 
     try:
-        raw_cmd = shlex.split(cmd_str)
-    except ValueError as exc:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes=f"Invalid command cmd: {exc}",
-        )
-    if not raw_cmd:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes="command check missing 'cmd'",
-        )
-
-    if ctx.sandbox is not None and check.needs_workspace and check.use_sandbox:
-        assert ctx.workspace is not None
-        argv = build_sandbox_argv(
-            ctx.sandbox,
-            mode="checker",
-            workspace=ctx.workspace,
-            run_dir=ctx.run_dir,
-            cmd=raw_cmd,
-        )
-    else:
-        argv = raw_cmd
-
-    env = dict(os.environ)
-    if ctx.config_env:
-        env.update(ctx.config_env)
-    env["SIFT_RUN_DIR"] = str(ctx.run_dir)
-    env["SIFT_TRIAL"] = ctx.run.trial_id
-    if ctx.workspace is not None:
-        env["SIFT_WORKSPACE"] = str(ctx.workspace)
-    else:
-        env.pop("SIFT_WORKSPACE", None)
-    forward_keys = list(dict.fromkeys([*ctx.passthrough_env, *(ctx.config_env or {}).keys()]))
-    if forward_keys:
-        env["SIFT_PASSTHROUGH_ENV"] = ",".join(forward_keys)
-    else:
-        env.pop("SIFT_PASSTHROUGH_ENV", None)
-
-    try:
-        proc = run_process(argv, cwd=cwd, env=env, timeout_secs=check.timeout_secs)
+        proc = run_process(argv, cwd=cwd, env=build_checker_env(ctx), timeout_secs=check.timeout_secs)
     except OSError as exc:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes=f"Failed to execute command check: {exc}",
-        )
+        return error_result(check, f"Failed to execute command check: {exc}")
     ctx.grade_artifacts_dir.mkdir(parents=True, exist_ok=True)
     log_path = ctx.grade_artifacts_dir / f"{check.name}.log"
     log_path.write_text(
@@ -94,12 +30,9 @@ def check_command(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     )
 
     if proc.timed_out:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes=f"command timed out after {check.timeout_secs}s",
+        return error_result(
+            check,
+            f"command timed out after {check.timeout_secs}s",
             metrics={"exit_code": proc.exit_code, "duration_ms": proc.duration_ms},
             details={"log": str(log_path)},
         )
