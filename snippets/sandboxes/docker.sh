@@ -5,6 +5,8 @@ set -euo pipefail
 # Usage: docker.sh --mode <runner|checker> --workspace <ws> --run-dir <dir> -- <cmd...>
 # Optional: docker.sh --cleanup   (sweeps any orphaned sift-managed containers)
 
+command -v docker >/dev/null 2>&1 || { echo "docker not found on PATH" >&2; exit 75; }
+
 if [[ "${1:-}" == "--cleanup" ]]; then
   ids="$(docker ps -aq --filter label=sift.managed=true)"
   if [[ -n "$ids" ]]; then
@@ -57,12 +59,12 @@ if [[ "$MODE" == "checker" ]]; then
 fi
 
 # Forward all SIFT_* variables (except overridden paths)
-while IFS='=' read -r k _; do
+while IFS= read -r k; do
   case "$k" in
     SIFT_WORKSPACE|SIFT_RUN_DIR) ;;
     SIFT_*) DOCKER_ARGS+=(-e "$k") ;;
   esac
-done < <(env)
+done < <(compgen -e)
 
 # Forward configured passthrough env vars (API keys, etc.)
 if [[ -n "${SIFT_PASSTHROUGH_ENV:-}" ]]; then

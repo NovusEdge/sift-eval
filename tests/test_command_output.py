@@ -164,3 +164,51 @@ def test_output_checker_json_null_fails_json_subset(tmp_path: Path):
     res = check_output(chk, ctx)
     assert res.verdict == "fail"
     assert "parsed JSON did not satisfy json_subset" in res.notes
+
+
+def test_command_checker_malformed_quotes_missing_binary_and_env_isolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    ctx = _ctx(tmp_path, "")
+
+    chk_quotes = CheckSpec(
+        name="cmd_quotes",
+        type="command",
+        layer="outcome",
+        needs_workspace=True,
+        config={"cmd": 'echo "unterminated'},
+    )
+    assert check_command(chk_quotes, ctx).verdict == "error"
+
+    chk_missing = CheckSpec(
+        name="cmd_missing",
+        type="command",
+        layer="outcome",
+        needs_workspace=True,
+        config={"cmd": "/nonexistent-sift-cmd-binary-xyz"},
+    )
+    assert check_command(chk_missing, ctx).verdict == "error"
+
+    monkeypatch.setenv("SIFT_WORKSPACE", "/ambient/leaked/workspace")
+    monkeypatch.setenv("SIFT_PASSTHROUGH_ENV", "AMBIENT_LEAK")
+    ctx_no_ws = CheckContext(
+        run_dir=ctx.run_dir,
+        run=ctx.run,
+        task=ctx.task,
+        grade_artifacts_dir=ctx.grade_artifacts_dir,
+        workspace=None,
+    )
+    chk_env = CheckSpec(
+        name="cmd_env",
+        type="command",
+        layer="outcome",
+        needs_workspace=False,
+        config={
+            "cmd": (
+                f"{sys.executable} -c "
+                "\"import os; assert 'SIFT_WORKSPACE' not in os.environ; "
+                "assert 'SIFT_PASSTHROUGH_ENV' not in os.environ; print('ok')\""
+            ),
+        },
+    )
+    assert check_command(chk_env, ctx_no_ws).verdict == "pass"

@@ -88,15 +88,21 @@ def _build_checker_env(ctx: CheckContext) -> dict[str, str]:
     env["SIFT_TRIAL"] = ctx.run.trial_id
     if ctx.workspace is not None:
         env["SIFT_WORKSPACE"] = str(ctx.workspace)
+    else:
+        env.pop("SIFT_WORKSPACE", None)
     forward_keys = list(dict.fromkeys([*ctx.passthrough_env, *(ctx.config_env or {}).keys()]))
     if forward_keys:
         env["SIFT_PASSTHROUGH_ENV"] = ",".join(forward_keys)
+    else:
+        env.pop("SIFT_PASSTHROUGH_ENV", None)
     return env
 
 
 def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
-    framework = str(check.config.get("framework", ""))
-    cmd_str = str(check.config.get("cmd", ""))
+    raw_fw = check.config.get("framework")
+    framework = raw_fw.strip() if isinstance(raw_fw, str) else ""
+    raw_cmd_val = check.config.get("cmd")
+    cmd_str = raw_cmd_val.strip() if isinstance(raw_cmd_val, str) else ""
     if not framework or not cmd_str:
         return CheckResult(
             name=check.name,
@@ -114,7 +120,25 @@ def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             notes="test_truth requires a materialized workspace",
         )
 
-    raw_cmd = shlex.split(cmd_str)
+    try:
+        raw_cmd = shlex.split(cmd_str)
+    except ValueError as exc:
+        return CheckResult(
+            name=check.name,
+            type=check.type,
+            layer=check.layer,
+            verdict="error",
+            notes=f"Invalid test_truth cmd: {exc}",
+        )
+    if not raw_cmd:
+        return CheckResult(
+            name=check.name,
+            type=check.type,
+            layer=check.layer,
+            verdict="error",
+            notes="test_truth requires both 'framework' and 'cmd'",
+        )
+
     if ctx.sandbox is not None and check.use_sandbox:
         argv = build_sandbox_argv(
             ctx.sandbox,
@@ -126,12 +150,21 @@ def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     else:
         argv = raw_cmd
 
-    proc = run_process(
-        argv,
-        cwd=ctx.workspace,
-        env=_build_checker_env(ctx),
-        timeout_secs=check.timeout_secs,
-    )
+    try:
+        proc = run_process(
+            argv,
+            cwd=ctx.workspace,
+            env=_build_checker_env(ctx),
+            timeout_secs=check.timeout_secs,
+        )
+    except OSError as exc:
+        return CheckResult(
+            name=check.name,
+            type=check.type,
+            layer=check.layer,
+            verdict="error",
+            notes=f"Failed to execute test_truth command: {exc}",
+        )
     combined = proc.stdout + ("\n" + proc.stderr if proc.stderr else "")
     ctx.grade_artifacts_dir.mkdir(parents=True, exist_ok=True)
     log_path = ctx.grade_artifacts_dir / f"{check.name}.log"

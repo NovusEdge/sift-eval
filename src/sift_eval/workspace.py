@@ -246,11 +246,23 @@ def materialize_for_grading(
                     err = res.stderr.decode("utf-8", "replace").strip()
                     raise MaterializeError(f"git apply failed: {err}")
         if overlay_dir is not None and overlay_dir.is_dir():
+            ws_root = ws.path.resolve()
             for src_file in overlay_dir.rglob("*"):
                 if src_file.is_file():
                     rel = src_file.relative_to(overlay_dir)
+                    cur = ws.path
+                    for part in rel.parts:
+                        cur = cur / part
+                        if cur.is_symlink():
+                            raise MaterializeError(
+                                f"overlay target traverses symlink: {rel.as_posix()}"
+                            )
                     dst_file = ws.path / rel
                     dst_file.parent.mkdir(parents=True, exist_ok=True)
+                    if not dst_file.parent.resolve().is_relative_to(ws_root):
+                        raise MaterializeError(
+                            f"overlay target escapes workspace: {rel.as_posix()}"
+                        )
                     shutil.copy2(src_file, dst_file)
         return ws.path
     except Exception:

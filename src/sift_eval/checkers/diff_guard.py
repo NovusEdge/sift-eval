@@ -9,7 +9,7 @@ from sift_eval.models import CheckResult, CheckSpec
 
 _DEFAULT_ANTI_CHEAT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("js_test_skip", re.compile(r"\b(?:it|test|describe)\.(?:skip|fixme)\s*\(")),
-    ("pytest_skip", re.compile(r"@pytest\.mark\.(?:skip|xfail)\b|pytest\.skip\s*\(")),
+    ("pytest_skip", re.compile(r"@pytest\.mark\.(?:skip|xfail)\b|@pytest\.mark\.skipif\s*\(\s*True\b|pytest\.skip\s*\(")),
     ("unittest_skip", re.compile(r"\bself\.skipTest\s*\(")),
     ("rust_ignore", re.compile(r"#\s*\[\s*ignore\b")),
     ("go_skip", re.compile(r"\bt\.Skip(?:Now|f)?\s*\(")),
@@ -50,7 +50,7 @@ def _scan_added_lines(
         if raw_line.startswith("+++ b/"):
             current_file = raw_line[6:]
             continue
-        if not raw_line.startswith("+") or raw_line.startswith("+++"):
+        if not raw_line.startswith("+") or raw_line.startswith("+++ "):
             continue
         content = raw_line[1:]
         if any(a.search(content) for a in allows):

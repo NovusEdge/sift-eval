@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import shutil
+import subprocess
 import time
 import traceback
 from collections.abc import Callable, Sequence
@@ -139,31 +140,47 @@ def _finalize_workspace_diff(
     *,
     status: str,
     max_diff_bytes: int,
-) -> dict[str, Any] | None:
+) -> tuple[dict[str, Any] | None, str | None]:
     if ws is None:
-        return None
-    if status == "infra_error":
-        return {
-            "source": ws.source,
-            "baseline_tree_sha": ws.baseline_tree_sha,
-            "changed_files": {"added": [], "modified": [], "deleted": []},
-            "has_diff": False,
-            "diff_truncated": False,
-        }
-    captured = capture_diff(
-        ws.path,
-        max_diff_bytes=max_diff_bytes,
-        baseline_ref=ws.baseline_commit_sha,
-    )
-    if captured.patch_bytes:
-        (run_dir / "diff.patch").write_bytes(captured.patch_bytes)
-    return {
+        return None, None
+    empty_meta = {
         "source": ws.source,
         "baseline_tree_sha": ws.baseline_tree_sha,
-        "changed_files": captured.changed_files,
-        "has_diff": captured.has_diff,
-        "diff_truncated": captured.truncated,
+        "changed_files": {"added": [], "modified": [], "deleted": []},
+        "has_diff": False,
+        "diff_truncated": False,
     }
+    if status == "infra_error":
+        return empty_meta, None
+    try:
+        captured = capture_diff(
+            ws.path,
+            max_diff_bytes=max_diff_bytes,
+            baseline_ref=ws.baseline_commit_sha,
+        )
+    except (subprocess.CalledProcessError, OSError) as exc:
+        if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
+            stderr_text = (
+                exc.stderr.decode("utf-8", "replace").strip()
+                if isinstance(exc.stderr, bytes)
+                else str(exc.stderr).strip()
+            )
+            detail = f": {stderr_text}" if stderr_text else ""
+        else:
+            detail = f": {exc}"
+        return empty_meta, f"Workspace diff capture failed (corrupted or deleted .git){detail}"
+    if captured.patch_bytes:
+        (run_dir / "diff.patch").write_bytes(captured.patch_bytes)
+    return (
+        {
+            "source": ws.source,
+            "baseline_tree_sha": ws.baseline_tree_sha,
+            "changed_files": captured.changed_files,
+            "has_diff": captured.has_diff,
+            "diff_truncated": captured.truncated,
+        },
+        None,
+    )
 
 
 def _write_infra_error_record(
@@ -180,7 +197,7 @@ def _write_infra_error_record(
     ws: ProvisionedWorkspace | None,
     error: str,
 ) -> tuple[Path, RunRecord]:
-    ws_meta = _finalize_workspace_diff(
+    ws_meta, _ = _finalize_workspace_diff(
         ws, run_dir, status="infra_error", max_diff_bytes=cfg.max_diff_bytes
     )
     rec = RunRecord(
@@ -359,9 +376,12 @@ def _execute_subprocess_trial(
         if proc.stderr:
             (run_dir / "stderr.txt").write_text(proc.stderr, encoding="utf-8")
 
-        ws_meta = _finalize_workspace_diff(
+        ws_meta, diff_error = _finalize_workspace_diff(
             ws, run_dir, status=status, max_diff_bytes=cfg.max_diff_bytes
         )
+        if diff_error is not None:
+            status = "agent_error"
+            error = f"{error}; {diff_error}" if error else diff_error
         rec = RunRecord(
             schema_version=SCHEMA_VERSION,
             suite=suite.name,
@@ -495,9 +515,12 @@ async def _execute_python_trial(
         if events:
             write_trace_jsonl(run_dir / "trace.jsonl", events)
 
-        ws_meta = _finalize_workspace_diff(
+        ws_meta, diff_error = _finalize_workspace_diff(
             ws, run_dir, status=status, max_diff_bytes=cfg.max_diff_bytes
         )
+        if diff_error is not None:
+            status = "agent_error"
+            error = f"{error}; {diff_error}" if error else diff_error
         rec = RunRecord(
             schema_version=SCHEMA_VERSION,
             suite=suite.name,
@@ -528,6 +551,7 @@ async def _execute_python_trial(
 def run_suite(
     suite_dir: Path | str,
     *,
+    config: str | None = None,
     configs: Sequence[str] | None = None,
     tasks: Sequence[str] | None = None,
     models: Sequence[str] | None = None,
@@ -537,6 +561,8 @@ def run_suite(
     runs_dir: Path | str | None = None,
     target: Callable[[dict[str, Any], TrialContext], Any] | None = None,
 ) -> RunSummary:
+    if config is not None and configs is not None:
+        raise ValueError("Pass either 'config' or 'configs', not both")
     suite = load_suite(
         Path(suite_dir),
         runs_dir_override=Path(runs_dir) if runs_dir is not None else None,
@@ -544,7 +570,11 @@ def run_suite(
     selected_tasks = (
         [suite.tasks[t] for t in tasks] if tasks else list(suite.tasks.values())
     )
-    cfg_names = list(configs) if configs else [suite.default_config]
+    cfg_names = (
+        [config]
+        if config is not None
+        else (list(configs) if configs else [suite.default_config])
+    )
     selected_configs: list[ConfigSpec] = []
     for cname in cfg_names:
         if cname in suite.configs:

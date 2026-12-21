@@ -1,6 +1,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 from sift_eval.checkers import CheckContext
 from sift_eval.checkers.test_truth import check_test_truth, parse_test_output
 from sift_eval.models import SCHEMA_VERSION, CheckSpec, RunRecord, TaskSpec
@@ -120,3 +122,46 @@ def test_test_truth_fails_on_hidden_skips_and_errors_on_unparseable(tmp_path: Pa
     res_ok = check_test_truth(chk_ok, ctx)
     assert res_ok.verdict == "pass"
     assert res_ok.score == 1.0
+
+
+def test_test_truth_malformed_quotes_missing_binary_and_env_isolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    ctx = _ctx(tmp_path)
+
+    chk_quotes = CheckSpec(
+        name="ut_quotes",
+        type="test_truth",
+        layer="outcome",
+        needs_workspace=True,
+        config={"framework": "pytest", "cmd": 'pytest "unterminated'},
+    )
+    res_quotes = check_test_truth(chk_quotes, ctx)
+    assert res_quotes.verdict == "error"
+
+    chk_missing = CheckSpec(
+        name="ut_missing",
+        type="test_truth",
+        layer="outcome",
+        needs_workspace=True,
+        config={"framework": "pytest", "cmd": "/nonexistent-sift-test-binary-xyz"},
+    )
+    res_missing = check_test_truth(chk_missing, ctx)
+    assert res_missing.verdict == "error"
+
+    monkeypatch.setenv("SIFT_PASSTHROUGH_ENV", "AMBIENT_LEAK")
+    chk_env = CheckSpec(
+        name="ut_env",
+        type="test_truth",
+        layer="outcome",
+        needs_workspace=True,
+        config={
+            "framework": "pytest",
+            "cmd": (
+                f"{sys.executable} -c "
+                "\"import os; assert 'SIFT_PASSTHROUGH_ENV' not in os.environ; print('1 passed in 0.01s')\""
+            ),
+        },
+    )
+    res_env = check_test_truth(chk_env, ctx)
+    assert res_env.verdict == "pass"

@@ -209,3 +209,60 @@ def test_global_gitignore_is_ignored_in_baseline_and_diff(
         assert b"foo.secret" in diff.patch_bytes
     finally:
         shutil.rmtree(ws.path, ignore_errors=True)
+
+
+def test_materialize_rejects_symlink_at_overlay_path_and_parent_dir(tmp_path: Path):
+    fixture = _make_fixture_repo(tmp_path / "fixture")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+
+    # Case 1: Agent patch places a symlink directly at an overlay file path
+    overlay_file = tmp_path / "overlay_file"
+    overlay_file.mkdir()
+    (overlay_file / "test_hidden.py").write_text("assert True\n")
+
+    victim_file = outside / "pwned.txt"
+    ws1 = provision_workspace(str(fixture), ignore_globs=("node_modules",))
+    try:
+        (ws1.path / "test_hidden.py").symlink_to(victim_file)
+        diff1 = capture_diff(ws1.path, max_diff_bytes=1024 * 1024)
+    finally:
+        shutil.rmtree(ws1.path, ignore_errors=True)
+
+    patch1 = tmp_path / "symlink_file.patch"
+    patch1.write_bytes(diff1.patch_bytes)
+
+    with pytest.raises(MaterializeError, match="overlay target traverses symlink"):
+        materialize_for_grading(
+            str(fixture),
+            ws1.baseline_tree_sha,
+            ("node_modules",),
+            patch1,
+            overlay_dir=overlay_file,
+        )
+    assert not victim_file.exists()
+
+    # Case 2: Agent patch places a symlink at a parent directory of an overlay file
+    overlay_dir = tmp_path / "overlay_dir"
+    (overlay_dir / "hidden_dir").mkdir(parents=True)
+    (overlay_dir / "hidden_dir" / "test_hidden.py").write_text("assert True\n")
+
+    ws2 = provision_workspace(str(fixture), ignore_globs=("node_modules",))
+    try:
+        (ws2.path / "hidden_dir").symlink_to(outside)
+        diff2 = capture_diff(ws2.path, max_diff_bytes=1024 * 1024)
+    finally:
+        shutil.rmtree(ws2.path, ignore_errors=True)
+
+    patch2 = tmp_path / "symlink_dir.patch"
+    patch2.write_bytes(diff2.patch_bytes)
+
+    with pytest.raises(MaterializeError, match="overlay target traverses symlink"):
+        materialize_for_grading(
+            str(fixture),
+            ws2.baseline_tree_sha,
+            ("node_modules",),
+            patch2,
+            overlay_dir=overlay_dir,
+        )
+    assert not (outside / "test_hidden.py").exists()

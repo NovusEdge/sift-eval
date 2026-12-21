@@ -112,3 +112,43 @@ def test_diff_guard_fails_on_truncated_diff(tmp_path: Path):
     res = check_diff_guard(chk, ctx)
     assert res.verdict == "fail"
     assert "truncated" in res.notes.lower()
+
+
+def test_diff_guard_catches_skipif_true_and_double_plus_added_lines(tmp_path: Path):
+    chk = CheckSpec(name="dg", type="diff_guard", layer="behavior", config={"anti_cheat": True})
+
+    skipif_patch = (
+        "diff --git a/src/test_x.py b/src/test_x.py\n"
+        "--- a/src/test_x.py\n"
+        "+++ b/src/test_x.py\n"
+        "@@ -1,2 +1,3 @@\n"
+        '+@pytest.mark.skipif(True, reason="x")\n'
+        " def test_x():\n"
+        "     pass\n"
+    )
+    ctx_skipif = _make_ctx(
+        tmp_path / "skipif",
+        changed_files={"added": [], "modified": ["src/test_x.py"], "deleted": []},
+        patch=skipif_patch,
+    )
+    res_skipif = check_diff_guard(chk, ctx_skipif)
+    assert res_skipif.verdict == "fail"
+    assert any(h["rule"] == "pytest_skip" for h in res_skipif.details["anti_cheat_hits"])
+
+    # Added line starting with "++" ("+++i; // @ts-ignore") must not be skipped as a "+++ " header
+    plus_patch = (
+        "diff --git a/src/a.ts b/src/a.ts\n"
+        "--- a/src/a.ts\n"
+        "+++ b/src/a.ts\n"
+        "@@ -1,2 +1,3 @@\n"
+        " let i = 0;\n"
+        "+++i; // @ts-ignore\n"
+    )
+    ctx_plus = _make_ctx(
+        tmp_path / "plus",
+        changed_files={"added": [], "modified": ["src/a.ts"], "deleted": []},
+        patch=plus_patch,
+    )
+    res_plus = check_diff_guard(chk, ctx_plus)
+    assert res_plus.verdict == "fail"
+    assert any(h["rule"] == "ts_suppress" for h in res_plus.details["anti_cheat_hits"])

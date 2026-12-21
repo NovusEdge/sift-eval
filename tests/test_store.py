@@ -1,4 +1,5 @@
 import json
+import shlex
 from pathlib import Path
 
 import pytest
@@ -227,3 +228,49 @@ def test_resolve_workspace_ref_prefers_existing_dir_with_at_sign(tmp_path: Path)
     suite = load_suite(suite_dir)
     assert suite.tasks["t_at"].workspace == str(at_dir.resolve())
     assert suite.tasks["t_ref"].workspace == f"{(suite_dir / 'fixtures' / 'repo').resolve()}@HEAD"
+
+
+def test_resolve_executable_ref_and_grader_hash_with_args_and_spaces(tmp_path: Path):
+    # (a) bare command with relative arg keeps argv[0] untouched
+    suite_dir = _create_sample_suite(tmp_path / "evals")
+    (suite_dir / "configs" / "base.toml").write_text(
+        'name = "base"\nrunner = "python3 ../run.py"\n'
+    )
+    # (b) exec check with extra arguments resolves script path and hashes script file
+    (suite_dir / "graders" / "default.toml").write_text(
+        'name = "default"\n\n'
+        '[[checks]]\nname = "c1"\ntype = "exec"\ncmd = "../checkers/custom.sh --strict"\n'
+    )
+    suite = load_suite(suite_dir)
+    assert suite.configs["base"].runner == "python3 ../run.py"
+    assert shlex.split(suite.configs["base"].runner) == ["python3", "../run.py"]
+
+    expected_script = str((suite_dir / "checkers" / "custom.sh").resolve())
+    cmd = suite.graders["default"].checks[0].config["cmd"]
+    assert shlex.split(cmd) == [expected_script, "--strict"]
+
+    h1, inputs1 = compute_grader_hash(suite.graders["default"], version="0.1.0")
+    assert expected_script in inputs1["exec_scripts"]
+    (suite_dir / "checkers" / "custom.sh").write_text("#!/bin/sh\necho mutated\n")
+    h2, _ = compute_grader_hash(suite.graders["default"], version="0.1.0")
+    assert h2 != h1
+
+    # (c) suite in a directory containing spaces quotes resolved executable safely for shlex.split
+    spaced_dir = _create_sample_suite(tmp_path / "my suite")
+    (spaced_dir / "graders" / "default.toml").write_text(
+        'name = "default"\n\n'
+        '[[checks]]\nname = "c1"\ntype = "exec"\ncmd = "../checkers/custom.sh --flag"\n'
+    )
+    spaced_suite = load_suite(spaced_dir)
+    runner_cmd = spaced_suite.configs["base"].runner
+    assert runner_cmd is not None
+    assert shlex.split(runner_cmd) == [str((spaced_dir / "run.sh").resolve())]
+
+    spaced_script = str((spaced_dir / "checkers" / "custom.sh").resolve())
+    spaced_exec_cmd = spaced_suite.graders["default"].checks[0].config["cmd"]
+    assert shlex.split(spaced_exec_cmd) == [spaced_script, "--flag"]
+    sh1, s_inputs = compute_grader_hash(spaced_suite.graders["default"], version="0.1.0")
+    assert spaced_script in s_inputs["exec_scripts"]
+    (spaced_dir / "checkers" / "custom.sh").write_text("#!/bin/sh\necho v2\n")
+    sh2, _ = compute_grader_hash(spaced_suite.graders["default"], version="0.1.0")
+    assert sh2 != sh1

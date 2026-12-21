@@ -4,6 +4,8 @@ import stat
 import sys
 from pathlib import Path
 
+import pytest
+
 from sift_eval import InfraError, TargetOutput, TrialContext, run_suite
 from sift_eval.store import discover_runs, read_grade
 
@@ -244,4 +246,45 @@ def test_runner_sandbox_wrapping(tmp_path: Path):
     rdir, _ = summary.runs[0]
     g = read_grade(rdir, "default")
     assert g is not None and g.verdict == "pass"
+
+
+def test_runner_deleting_git_records_agent_error_without_crashing(tmp_path: Path):
+    code = (
+        "import shutil\n"
+        "shutil.rmtree('.git')\n"
+        "print('done')\n"
+    )
+    suite = _make_suite(tmp_path, code)
+    summary = run_suite(suite, tasks=["t1"], n=1, grade="default")
+    assert summary.executed == 1
+    assert summary.agent_error == 1
+    assert summary.ok == 0
+    assert summary.infra_error == 0
+    assert summary.graded == 1
+
+    rdir, rec = summary.runs[0]
+    assert (rdir / "run.json").is_file()
+    assert rec.status == "agent_error"
+    assert rec.error and ".git" in rec.error
+    assert rec.workspace is not None
+    assert rec.workspace["changed_files"] == {"added": [], "modified": [], "deleted": []}
+    assert rec.workspace["has_diff"] is False
+
+    g = read_grade(rdir, "default")
+    assert g is not None and g.verdict == "fail"
+
+
+def test_run_suite_config_kwarg_and_mutual_exclusion(tmp_path: Path):
+    suite = _make_suite(tmp_path, "pass")
+
+    def target(_task: dict, _ctx: TrialContext) -> str:
+        return "done"
+
+    summary = run_suite(suite, target=target, config="default", tasks=["t1"], n=1, grade="default")
+    assert summary.executed == 1
+    assert summary.ok == 1
+    assert summary.runs[0][1].config == "default"
+
+    with pytest.raises(ValueError, match="either 'config' or 'configs'"):
+        run_suite(suite, target=target, config="default", configs=["default"], tasks=["t1"], n=1)
 

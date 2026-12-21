@@ -5,6 +5,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import tempfile
 import tomllib
 from collections.abc import Sequence
@@ -81,9 +82,15 @@ def _resolve_rel_path(raw: str, base_file: Path) -> Path:
 
 
 def _resolve_executable_ref(raw: str, base_file: Path) -> str:
-    if "/" in raw or raw.startswith("."):
-        return str(_resolve_rel_path(raw, base_file))
-    return raw
+    try:
+        tokens = shlex.split(raw)
+    except ValueError:
+        return raw
+    if not tokens:
+        return raw
+    if "/" in tokens[0] or tokens[0].startswith("."):
+        tokens[0] = str(_resolve_rel_path(tokens[0], base_file))
+    return shlex.join(tokens)
 
 
 def _resolve_workspace_ref(raw: str, base_file: Path) -> str:
@@ -408,9 +415,14 @@ def compute_grader_hash(
         if chk.type == "exec":
             cmd = chk.config.get("cmd")
             if isinstance(cmd, str):
-                p = Path(cmd)
-                if p.is_file():
-                    exec_scripts[str(p)] = _sha256_file(p)
+                try:
+                    tokens = shlex.split(cmd)
+                except ValueError:
+                    continue
+                if tokens:
+                    p = Path(tokens[0])
+                    if p.is_file():
+                        exec_scripts[str(p)] = _sha256_file(p)
 
     overlay_files: dict[str, str] = {}
     if task_overlay is not None and task_overlay.is_dir():

@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -203,3 +204,87 @@ def test_cli_gate_exposes_allow_ungraded_and_allow_stale(tmp_path: Path):
     )
     assert main(["gate", str(suite_dir), "--min-trials", "1"]) == 1
     assert main(["gate", str(suite_dir), "--min-trials", "1", "--allow-stale", "1"]) == 0
+
+
+def test_docker_sandbox_exits_75_when_docker_missing_and_handles_multiline_prompt(
+    tmp_path: Path,
+):
+    docker_sh = REPO_ROOT / "snippets" / "sandboxes" / "docker.sh"
+    bash_bin = shutil.which("bash") or "/bin/bash"
+    empty_bin = tmp_path / "empty_bin"
+    empty_bin.mkdir()
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    rdir = tmp_path / "run"
+    rdir.mkdir()
+
+    # (a) Missing docker binary -> exit 75 (EX_TEMPFAIL)
+    res_missing = subprocess.run(
+        [
+            bash_bin,
+            str(docker_sh),
+            "--mode",
+            "runner",
+            "--workspace",
+            str(ws),
+            "--run-dir",
+            str(rdir),
+            "--",
+            "echo",
+            "hi",
+        ],
+        env={"PATH": str(empty_bin)},
+        capture_output=True,
+        text=True,
+    )
+    assert res_missing.returncode == 75
+    assert "docker not found" in res_missing.stderr
+
+    res_cleanup_missing = subprocess.run(
+        [bash_bin, str(docker_sh), "--cleanup"],
+        env={"PATH": str(empty_bin)},
+        capture_output=True,
+        text=True,
+    )
+    assert res_cleanup_missing.returncode == 75
+
+    # (b) Multi-line SIFT_PROMPT containing "\nSIFT_FAKE=1" must NOT pass "-e SIFT_FAKE"
+    fake_bin = tmp_path / "fake_bin"
+    fake_bin.mkdir()
+    args_log = tmp_path / "docker_args.log"
+    fake_docker = fake_bin / "docker"
+    fake_docker.write_text(
+        "#!/usr/bin/env bash\n"
+        "if [[ \"$1\" == \"run\" ]]; then\n"
+        f"  printf '%s\\n' \"$@\" > {str(args_log)!r}\n"
+        "fi\n"
+        "exit 0\n"
+    )
+    fake_docker.chmod(0o755)
+
+    env = dict(os.environ)
+    env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
+    env["SIFT_PROMPT"] = "Fix the bug\nSIFT_FAKE=1\nThanks"
+    env.pop("SIFT_FAKE", None)
+
+    res_multi = subprocess.run(
+        [
+            str(docker_sh),
+            "--mode",
+            "runner",
+            "--workspace",
+            str(ws),
+            "--run-dir",
+            str(rdir),
+            "--",
+            "echo",
+            "hi",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert res_multi.returncode == 0
+    logged_args = args_log.read_text(encoding="utf-8").splitlines()
+    assert "SIFT_PROMPT" in logged_args
+    assert "SIFT_FAKE" not in logged_args

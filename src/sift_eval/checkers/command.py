@@ -10,7 +10,8 @@ from sift_eval.proc import build_sandbox_argv, run_process
 
 
 def check_command(check: CheckSpec, ctx: CheckContext) -> CheckResult:
-    cmd_str = str(check.config.get("cmd", ""))
+    raw_cmd_val = check.config.get("cmd")
+    cmd_str = raw_cmd_val.strip() if isinstance(raw_cmd_val, str) else ""
     if not cmd_str:
         return CheckResult(
             name=check.name,
@@ -29,7 +30,25 @@ def check_command(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             notes="command check has needs_workspace=true but no workspace is available",
         )
 
-    raw_cmd = shlex.split(cmd_str)
+    try:
+        raw_cmd = shlex.split(cmd_str)
+    except ValueError as exc:
+        return CheckResult(
+            name=check.name,
+            type=check.type,
+            layer=check.layer,
+            verdict="error",
+            notes=f"Invalid command cmd: {exc}",
+        )
+    if not raw_cmd:
+        return CheckResult(
+            name=check.name,
+            type=check.type,
+            layer=check.layer,
+            verdict="error",
+            notes="command check missing 'cmd'",
+        )
+
     if ctx.sandbox is not None and check.needs_workspace and check.use_sandbox:
         assert ctx.workspace is not None
         argv = build_sandbox_argv(
@@ -49,11 +68,24 @@ def check_command(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     env["SIFT_TRIAL"] = ctx.run.trial_id
     if ctx.workspace is not None:
         env["SIFT_WORKSPACE"] = str(ctx.workspace)
+    else:
+        env.pop("SIFT_WORKSPACE", None)
     forward_keys = list(dict.fromkeys([*ctx.passthrough_env, *(ctx.config_env or {}).keys()]))
     if forward_keys:
         env["SIFT_PASSTHROUGH_ENV"] = ",".join(forward_keys)
+    else:
+        env.pop("SIFT_PASSTHROUGH_ENV", None)
 
-    proc = run_process(argv, cwd=cwd, env=env, timeout_secs=check.timeout_secs)
+    try:
+        proc = run_process(argv, cwd=cwd, env=env, timeout_secs=check.timeout_secs)
+    except OSError as exc:
+        return CheckResult(
+            name=check.name,
+            type=check.type,
+            layer=check.layer,
+            verdict="error",
+            notes=f"Failed to execute command check: {exc}",
+        )
     ctx.grade_artifacts_dir.mkdir(parents=True, exist_ok=True)
     log_path = ctx.grade_artifacts_dir / f"{check.name}.log"
     log_path.write_text(
