@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from sift_eval.metrics import build_report
-from sift_eval.models import RunRecord
+from sift_eval.models import RunRecord, SuiteSpec
 from sift_eval.store import (
     _validate_name,
     atomic_write_json,
@@ -245,20 +245,32 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         )
         self._send_json(200, items)
 
-    def _handle_trial_detail(self, raw_task: str, raw_cfg: str, raw_tid: str) -> None:
+    def _parse_trial_segments(
+        self, raw_task: str, raw_cfg: str, raw_tid: str
+    ) -> tuple[str, str, str] | None:
         try:
-            task, config_slug, trial_id = _validate_trial_segments(raw_task, raw_cfg, raw_tid)
+            return _validate_trial_segments(raw_task, raw_cfg, raw_tid)
         except ValueError as exc:
             self._send_error_json(400, str(exc))
+            return None
+
+    def _resolve_trial_dir_or_error(
+        self, suite: SuiteSpec, segments: tuple[str, str, str]
+    ) -> Path | None:
+        try:
+            return _resolve_trial_dir(suite.runs_dir, suite.name, *segments)
+        except ValueError as exc:
+            self._send_error_json(400, str(exc))
+            return None
+
+    def _handle_trial_detail(self, raw_task: str, raw_cfg: str, raw_tid: str) -> None:
+        segments = self._parse_trial_segments(raw_task, raw_cfg, raw_tid)
+        if segments is None:
             return
 
         suite, grader_name = self._load_context()
-        try:
-            trial_dir = _resolve_trial_dir(
-                suite.runs_dir, suite.name, task, config_slug, trial_id
-            )
-        except ValueError as exc:
-            self._send_error_json(400, str(exc))
+        trial_dir = self._resolve_trial_dir_or_error(suite, segments)
+        if trial_dir is None:
             return
 
         run_json = trial_dir / "run.json"
@@ -281,10 +293,8 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         self._send_json(200, payload)
 
     def _handle_annotate(self, raw_task: str, raw_cfg: str, raw_tid: str) -> None:
-        try:
-            task, config_slug, trial_id = _validate_trial_segments(raw_task, raw_cfg, raw_tid)
-        except ValueError as exc:
-            self._send_error_json(400, str(exc))
+        segments = self._parse_trial_segments(raw_task, raw_cfg, raw_tid)
+        if segments is None:
             return
 
         raw_len = self.headers.get("Content-Length")
@@ -304,12 +314,8 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             return
 
         suite, _ = self._load_context()
-        try:
-            trial_dir = _resolve_trial_dir(
-                suite.runs_dir, suite.name, task, config_slug, trial_id
-            )
-        except ValueError as exc:
-            self._send_error_json(400, str(exc))
+        trial_dir = self._resolve_trial_dir_or_error(suite, segments)
+        if trial_dir is None:
             return
 
         if not (trial_dir / "run.json").is_file():
@@ -399,7 +405,36 @@ def serve_suite(
 
 
 def _render_dashboard_html(suite_name: str) -> str:
-    return _DASHBOARD_TEMPLATE.replace("__SUITE_NAME__", html.escape(suite_name))
+    return _DASHBOARD_TEMPLATE.replace("__SUITE_NAME__", html.escape(suite_name)).replace(
+        "__DARK_THEME_VARS__", _DARK_THEME_VARS
+    )
+
+
+_DARK_THEME_VARS = """    --bg: #0f141c;
+    --surface: #161d27;
+    --surface-alt: #1d2633;
+    --border: #2b3648;
+    --text: #e6edf3;
+    --muted: #8b98a9;
+    --accent: #60a5fa;
+    --accent-soft: #1e3a5f;
+    --pass-bg: #123824;
+    --pass-fg: #6ee7b7;
+    --fail-bg: #45181c;
+    --fail-fg: #fca5a5;
+    --uncertain-bg: #422c0c;
+    --uncertain-fg: #fcd34d;
+    --error-bg: #321847;
+    --error-fg: #d8b4fe;
+    --ungraded-bg: #26303f;
+    --ungraded-fg: #cbd5e1;
+    --diff-add-bg: #122e1f;
+    --diff-add-fg: #7ee787;
+    --diff-del-bg: #3a171b;
+    --diff-del-fg: #ffa198;
+    --diff-hunk-bg: #162b45;
+    --diff-hunk-fg: #79c0ff;
+"""
 
 
 _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
@@ -437,57 +472,11 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #0f141c;
-      --surface: #161d27;
-      --surface-alt: #1d2633;
-      --border: #2b3648;
-      --text: #e6edf3;
-      --muted: #8b98a9;
-      --accent: #60a5fa;
-      --accent-soft: #1e3a5f;
-      --pass-bg: #123824;
-      --pass-fg: #6ee7b7;
-      --fail-bg: #45181c;
-      --fail-fg: #fca5a5;
-      --uncertain-bg: #422c0c;
-      --uncertain-fg: #fcd34d;
-      --error-bg: #321847;
-      --error-fg: #d8b4fe;
-      --ungraded-bg: #26303f;
-      --ungraded-fg: #cbd5e1;
-      --diff-add-bg: #122e1f;
-      --diff-add-fg: #7ee787;
-      --diff-del-bg: #3a171b;
-      --diff-del-fg: #ffa198;
-      --diff-hunk-bg: #162b45;
-      --diff-hunk-fg: #79c0ff;
+__DARK_THEME_VARS__
     }
   }
   :root[data-theme="dark"] {
-    --bg: #0f141c;
-    --surface: #161d27;
-    --surface-alt: #1d2633;
-    --border: #2b3648;
-    --text: #e6edf3;
-    --muted: #8b98a9;
-    --accent: #60a5fa;
-    --accent-soft: #1e3a5f;
-    --pass-bg: #123824;
-    --pass-fg: #6ee7b7;
-    --fail-bg: #45181c;
-    --fail-fg: #fca5a5;
-    --uncertain-bg: #422c0c;
-    --uncertain-fg: #fcd34d;
-    --error-bg: #321847;
-    --error-fg: #d8b4fe;
-    --ungraded-bg: #26303f;
-    --ungraded-fg: #cbd5e1;
-    --diff-add-bg: #122e1f;
-    --diff-add-fg: #7ee787;
-    --diff-del-bg: #3a171b;
-    --diff-del-fg: #ffa198;
-    --diff-hunk-bg: #162b45;
-    --diff-hunk-fg: #79c0ff;
+__DARK_THEME_VARS__
   }
   * { box-sizing: border-box; }
   body {
