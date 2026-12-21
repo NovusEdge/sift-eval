@@ -6,7 +6,7 @@ Portable, contract-first evaluation framework for coding agents and Python tool-
 - **Immutable run artifacts** — every trial writes `run.json`, `diff.patch`, `output.txt`, `trace.jsonl`, and atomic `grades/<grader>/grade.json` so you can regrade offline without re-running agents.
 - **Anti-cheat by default** — `diff_guard` catches immutable-path edits and added-line test skips; `test_truth` parses real framework summaries (`pytest`, `vitest`, `jest`, `cargo`, `go`) and fails on vacuous runs or hidden skips.
 - **Calibrated decision models** — native support for Vertex AI Decisions (`gemini-decision-2`) and local Ollama/System One (`pplx-decider-flash`) with explicit `pass` / `fail` / `uncertain` / `error` verdicts.
-- **Cross-OS portable snippets** — standalone `.py` runners (`pi`, `claude`, `codex`) and sandbox wrappers (`docker`, `incus`, `nix-develop`).
+- **Cross-OS portable snippets** — standalone `.py` runners (`pi`, `claude`, `codex`) and sandbox wrappers (`docker`, `incus`, `daytona`, `nix-develop`).
 
 ## Install
 
@@ -28,7 +28,7 @@ sift gate my-eval --min-pass 0.80 --min-trials 3
 sift inspect my-eval/runs/<suite>/<task>/<config>/<trial_id>
 ```
 
-Point a config at one of the bundled cross-OS Python runners (`snippets/runners/run-{pi,claude,codex}.py`) and optional sandbox wrappers (`snippets/sandboxes/{docker,incus,nix-develop}.py`):
+Point a config at one of the bundled cross-OS Python runners (`snippets/runners/run-{pi,claude,codex}.py`) and optional sandbox wrappers (`snippets/sandboxes/{docker,incus,daytona,nix-develop}.py`):
 
 ```toml
 # configs/pi.toml
@@ -64,13 +64,14 @@ summary = run_suite(Path("my-py-eval"), target=target, n=3, grade="default")
 |---|---|---|
 | `diff_guard` | behavior | Blocks edits to `immutable_paths` globs and added-line anti-cheat patterns (`it.skip`, `@pytest.mark.skip`, `@ts-ignore`, `# type: ignore`, `except: pass`). |
 | `test_truth` | outcome | Runs `pytest` / `vitest` / `jest` / `cargo` / `go`, parses real counts, fails on hidden skips, vacuous `0 passed`, or `< min_passed`. |
-| `command` | outcome | Runs any CLI check (`ael check`, `open-rattle`, linters, typecheckers) against the materialized workspace. |
+| `command` | outcome | Runs any CLI check (`open-rattle`, linters, typecheckers) against the materialized workspace. |
+| `ael` | outcome | Runs `ael check --no-daemon --json`, parses structured diagnostics, flags exit `3` (`spec/readonly`) as `.ael/` tamper, and separates tool/setup errors (`2`/`70`/non-JSON) from agent failures. |
 | `output` | outcome | Checks `contains`, `not_contains`, regex, `json_valid`, and `json_subset` on `output.txt`. |
 | `trajectory` | behavior | Enforces `required_tools`, `forbidden_tools`, `ordered_pairs`, arg matching, and step/cost budgets on `trace.jsonl`. |
 | `decision_model` | outcome | Evaluates `boolean`/`noul`, `choice`, and `score` rubrics via Vertex AI (`gemini-decision-2`), Ollama (`pplx-decider-flash`), or generic System One. |
 | `exec` | custom | Runs any external executable; reads JSON verdict on stdout or falls back to exit code (`0=pass`, `1=fail`, `2=uncertain`, other=`error`). |
 
-### Example: `command` (`ael check` / `open-rattle`) + Vertex `decision_model`
+### Example: `ael` + Vertex `decision_model`
 
 ```toml
 # graders/default.toml
@@ -83,10 +84,9 @@ anti_cheat = true
 required = true
 
 [[checks]]
-name = "ael"
-type = "command"
-cmd = "ael check"
-needs_workspace = true
+name = "arch"
+type = "ael"
+strict = false
 required = true
 
 [[checks]]

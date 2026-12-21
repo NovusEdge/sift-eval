@@ -33,6 +33,7 @@ def _ensure_loaded() -> None:
     global _LOADED
     if _LOADED:
         return
+    from sift_eval.checkers.ael import check_ael
     from sift_eval.checkers.command import check_command
     from sift_eval.checkers.decision_model import check_decision_model
     from sift_eval.checkers.diff_guard import check_diff_guard
@@ -43,6 +44,7 @@ def _ensure_loaded() -> None:
     _REGISTRY.setdefault("diff_guard", check_diff_guard)
     _REGISTRY.setdefault("test_truth", check_test_truth)
     _REGISTRY.setdefault("command", check_command)
+    _REGISTRY.setdefault("ael", check_ael)
     _REGISTRY.setdefault("output", check_output)
     _REGISTRY.setdefault("trajectory", check_trajectory)
     _REGISTRY.setdefault("decision_model", check_decision_model)
