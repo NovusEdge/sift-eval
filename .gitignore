@@ -1,10 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# Environments and secrets
+.venv/
+.env
+.env.*
+!.env.example
+
+# Tool caches and coverage
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Agent and editor state
 .worktrees/
 .superpowers/
 .pi/
-__pycache__/
-*.py[cod]
-.venv/
-.pytest_cache/
-dist/
-build/
-*.egg-info/
+.claude/settings.local.json
+.idea/
+.vscode/
+*.swp
+.DS_Store
