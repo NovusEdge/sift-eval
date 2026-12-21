@@ -224,13 +224,28 @@ def _write_infra_error_record(
     return run_dir, rec
 
 
-def _execute_subprocess_trial(
+@dataclass
+class _TrialStart:
+    suite: SuiteSpec
+    task: TaskSpec
+    cfg: ConfigSpec
+    model: str | None
+    slug: str
+    trial_id: str
+    run_dir: Path
+    started_at: str
+    t0: float
+    ws: ProvisionedWorkspace | None
+    failure: tuple[Path, RunRecord] | None = None
+
+
+def _begin_trial(
     suite: SuiteSpec,
     task: TaskSpec,
     cfg: ConfigSpec,
     model: str | None,
     slug: str,
-) -> tuple[Path, RunRecord]:
+) -> _TrialStart:
     trial_id = make_trial_id()
     run_dir = run_dir_for(suite.runs_dir, suite.name, task.name, slug, trial_id)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -243,7 +258,7 @@ def _execute_subprocess_trial(
         if task.workspace:
             ws = provision_workspace(task.workspace, ignore_globs=cfg.ignore_globs)
     except WorkspaceError as exc:
-        return _write_infra_error_record(
+        failure = _write_infra_error_record(
             suite,
             task,
             cfg,
@@ -256,6 +271,72 @@ def _execute_subprocess_trial(
             ws=None,
             error=str(exc),
         )
+        return _TrialStart(
+            suite, task, cfg, model, slug, trial_id, run_dir, started_at, t0, None, failure
+        )
+    return _TrialStart(suite, task, cfg, model, slug, trial_id, run_dir, started_at, t0, ws)
+
+
+def _finalize_trial(
+    start: _TrialStart,
+    *,
+    finished_at: str,
+    duration_ms: int,
+    status: str,
+    exit_code: int,
+    timed_out: bool,
+    error: str | None,
+    usage: dict[str, Any] | None,
+    warnings: list[str] | None = None,
+) -> tuple[Path, RunRecord]:
+    suite, task, cfg, run_dir = start.suite, start.task, start.cfg, start.run_dir
+    ws_meta, diff_error = _finalize_workspace_diff(
+        start.ws, run_dir, status=status, max_diff_bytes=cfg.max_diff_bytes
+    )
+    if diff_error is not None:
+        status = "agent_error"
+        error = f"{error}; {diff_error}" if error else diff_error
+    rec = RunRecord(
+        schema_version=SCHEMA_VERSION,
+        suite=suite.name,
+        task=task.name,
+        config=cfg.name,
+        config_slug=start.slug,
+        model=start.model,
+        trial_id=start.trial_id,
+        started_at=start.started_at,
+        finished_at=finished_at,
+        duration_ms=duration_ms,
+        status=status,
+        exit_code=exit_code,
+        timed_out=timed_out,
+        error=error,
+        usage=usage,
+        workspace=ws_meta,
+        task_snapshot=task.to_dict(),
+        config_snapshot=cfg.to_dict(),
+        warnings=warnings or [],
+    )
+    atomic_write_json(run_dir / "run.json", rec.to_dict())
+    return run_dir, rec
+
+
+def _execute_subprocess_trial(
+    suite: SuiteSpec,
+    task: TaskSpec,
+    cfg: ConfigSpec,
+    model: str | None,
+    slug: str,
+) -> tuple[Path, RunRecord]:
+    start = _begin_trial(suite, task, cfg, model, slug)
+    return start.failure or _run_subprocess_trial(start)
+
+
+def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
+    suite, task, cfg = start.suite, start.task, start.cfg
+    model, slug = start.model, start.slug
+    trial_id, run_dir, ws = start.trial_id, start.run_dir, start.ws
+    started_at, t0 = start.started_at, start.t0
 
     try:
         if not cfg.runner:
@@ -376,21 +457,8 @@ def _execute_subprocess_trial(
         if proc.stderr:
             (run_dir / "stderr.txt").write_text(proc.stderr, encoding="utf-8")
 
-        ws_meta, diff_error = _finalize_workspace_diff(
-            ws, run_dir, status=status, max_diff_bytes=cfg.max_diff_bytes
-        )
-        if diff_error is not None:
-            status = "agent_error"
-            error = f"{error}; {diff_error}" if error else diff_error
-        rec = RunRecord(
-            schema_version=SCHEMA_VERSION,
-            suite=suite.name,
-            task=task.name,
-            config=cfg.name,
-            config_slug=slug,
-            model=model,
-            trial_id=trial_id,
-            started_at=started_at,
+        return _finalize_trial(
+            start,
             finished_at=finished_at,
             duration_ms=proc.duration_ms,
             status=status,
@@ -398,13 +466,8 @@ def _execute_subprocess_trial(
             timed_out=proc.timed_out,
             error=error,
             usage=usage,
-            workspace=ws_meta,
-            task_snapshot=task.to_dict(),
-            config_snapshot=cfg.to_dict(),
             warnings=warnings,
         )
-        atomic_write_json(run_dir / "run.json", rec.to_dict())
-        return run_dir, rec
     finally:
         if ws is not None:
             shutil.rmtree(ws.path, ignore_errors=True)
@@ -418,32 +481,19 @@ async def _execute_python_trial(
     slug: str,
     target: Callable[[dict[str, Any], TrialContext], Any],
 ) -> tuple[Path, RunRecord]:
-    trial_id = make_trial_id()
-    run_dir = run_dir_for(suite.runs_dir, suite.name, task.name, slug, trial_id)
-    run_dir.mkdir(parents=True, exist_ok=True)
-    artifacts_dir = run_dir / "artifacts"
-    artifacts_dir.mkdir(exist_ok=True)
-    started_at = utc_now_iso()
-    t0 = time.monotonic()
+    start = _begin_trial(suite, task, cfg, model, slug)
+    return start.failure or await _run_python_trial(start, target)
 
-    ws: ProvisionedWorkspace | None = None
-    try:
-        if task.workspace:
-            ws = provision_workspace(task.workspace, ignore_globs=cfg.ignore_globs)
-    except WorkspaceError as exc:
-        return _write_infra_error_record(
-            suite,
-            task,
-            cfg,
-            model,
-            slug,
-            trial_id,
-            run_dir,
-            started_at,
-            t0,
-            ws=None,
-            error=str(exc),
-        )
+
+async def _run_python_trial(
+    start: _TrialStart,
+    target: Callable[[dict[str, Any], TrialContext], Any],
+) -> tuple[Path, RunRecord]:
+    task, cfg, model = start.task, start.cfg, start.model
+    trial_id, run_dir, ws = start.trial_id, start.run_dir, start.ws
+    t0 = start.t0
+
+    artifacts_dir = run_dir / "artifacts"
 
     try:
         trace_rec = TraceRecorder()
@@ -523,21 +573,8 @@ async def _execute_python_trial(
         if events:
             write_trace_jsonl(run_dir / "trace.jsonl", events)
 
-        ws_meta, diff_error = _finalize_workspace_diff(
-            ws, run_dir, status=status, max_diff_bytes=cfg.max_diff_bytes
-        )
-        if diff_error is not None:
-            status = "agent_error"
-            error = f"{error}; {diff_error}" if error else diff_error
-        rec = RunRecord(
-            schema_version=SCHEMA_VERSION,
-            suite=suite.name,
-            task=task.name,
-            config=cfg.name,
-            config_slug=slug,
-            model=model,
-            trial_id=trial_id,
-            started_at=started_at,
+        return _finalize_trial(
+            start,
             finished_at=finished_at,
             duration_ms=duration_ms,
             status=status,
@@ -545,12 +582,7 @@ async def _execute_python_trial(
             timed_out=timed_out,
             error=error,
             usage=usage,
-            workspace=ws_meta,
-            task_snapshot=task.to_dict(),
-            config_snapshot=cfg.to_dict(),
         )
-        atomic_write_json(run_dir / "run.json", rec.to_dict())
-        return run_dir, rec
     finally:
         if ws is not None:
             shutil.rmtree(ws.path, ignore_errors=True)

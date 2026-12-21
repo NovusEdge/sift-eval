@@ -20,6 +20,10 @@ VALID_VERDICTS = frozenset({"pass", "fail", "uncertain", "error", "skipped"})
 VALID_LAYERS = frozenset({"outcome", "behavior", "runtime"})
 
 
+def _schema_version(data: dict[str, Any]) -> int:
+    return int(data.get("schema_version", SCHEMA_VERSION))
+
+
 class InfraError(Exception):
     """Raised by Python targets or setup steps to mark a trial as infra_error."""
 
@@ -279,7 +283,7 @@ class RunRecord:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> RunRecord:
         return cls(
-            schema_version=int(data.get("schema_version", SCHEMA_VERSION)),
+            schema_version=_schema_version(data),
             suite=str(data["suite"]),
             task=str(data["task"]),
             config=str(data["config"]),
@@ -366,7 +370,7 @@ class GradeRecord:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GradeRecord:
         return cls(
-            schema_version=int(data.get("schema_version", SCHEMA_VERSION)),
+            schema_version=_schema_version(data),
             grader=str(data["grader"]),
             grader_hash=str(data["grader_hash"]),
             hash_inputs=dict(data.get("hash_inputs", {})),
