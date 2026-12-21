@@ -1,7 +1,7 @@
 # `sift`: Portable, Contract-First AI & Agent Evaluation Framework
 
 **Date:** 2026-12-21
-**Status:** Design Spec (Revision 2, incorporating review feedback)
+**Status:** Design Spec (Revision 3, incorporating Opus review round 2 and Vertex/Ollama decision providers)
 **Distribution / Module / CLI:** `sift-eval` (PyPI distribution, avoids collision with Sift Science's `Sift`), `sift_eval` (Python import), `sift` (CLI command)
 
 ## 1. Overview & Goals
@@ -19,7 +19,7 @@ Rejected alternatives evaluated before designing `sift`:
 - **Promptfoo / DeepEval / Pydantic Evals:** coupled execution and inline grading (iterating on a checker re-runs and re-bills the model), and oriented around prompt-to-response or in-process function calls rather than workspace diffs and post-run test truth.
 - **`smevals`:** closest in spirit (immutable disk runs, executable runners/checkers), but lacks built-in workspace snapshot and baseline-verified diff capture, in-process Python agent adapters, combinatorial `pass@k`/`pass^k`, and a native 4-state verdict model (`pass`/`fail`/`uncertain`/`error`) for calibrated decision models.
 
-`sift` keeps the handrolled core small (~700-900 LOC of stdlib Python) and borrows everything heavy: `ael check`, `open-rattle`, linters, and test runners run as external commands; Docker and Nix sit behind a thin wrapper script; and decision models run via a single JSON HTTP call.
+`sift` keeps the handrolled core compact (~1,500-2,500 LOC of stdlib-only Python across ~15 small, focused modules) and borrows everything heavy: `ael check`, `open-rattle`, linters, and test runners run as external commands; Docker and Nix sit behind thin wrapper scripts; and decision models run via a single JSON HTTP call.
 
 ### Core Design Principles
 
@@ -97,7 +97,8 @@ sandbox = "../sandboxes/docker.sh"          # optional wrapper executable
 trace_parser = "pi"                         # "none" (default) | "pi" | "claude" | "codex"
 timeout_secs = 300                          # per-trial runner timeout
 max_diff_bytes = 10485760                   # 10 MiB cap for diff.patch
-passthrough_env = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"]
+inherit_env = true                          # host runner inherits parent env (false restricts to passthrough_env)
+passthrough_env = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "GOOGLE_CLOUD_PROJECT"]
 ignore_globs = [".git", "__pycache__", ".venv", "node_modules", ".pytest_cache"]
 
 [env]                                       # optional extra static env vars passed to runner
@@ -174,7 +175,7 @@ runs/<suite>/<task>/<config_slug>/<trial_id>/
 | Status | Trigger | Diff captured? | Counts toward `-n` & denominator? | Grading behavior |
 | --- | --- | --- | --- | --- |
 | `ok` | Runner exits `0` (or Python target returns normally) | Yes (if workspace) | Yes | Graded normally |
-| `agent_error` | Runner times out or exits non-zero other than `75` (or Python target raises non-`InfraError` / returns `status="agent_error"`) | Yes (if workspace) | Yes | Checks still run for diagnostics/anti-cheat, but overall grade verdict is forced to `fail` (or `error` if a checker itself crashes); can never be `pass` |
+| `agent_error` | Runner times out or exits non-zero other than `75` (or Python target raises non-`InfraError` / returns `status="agent_error"`) | Yes (if workspace) | Yes | Checks still run for diagnostics/anti-cheat, but overall grade verdict is always forced to `fail` (checker errors are preserved inside `checks[]` and `checker_errors` without dropping the run from `n`) |
 | `infra_error` | Runner exits `75` (`EX_TEMPFAIL`), workspace/sandbox setup fails before runner starts, or Python target raises `sift_eval.InfraError` | No | No | Never graded; preserved on disk for debugging and reported separately |
 
 This guarantees that looping agents, turn-limit exits, and timeouts never disappear from the pass-rate denominator, and their workspace edits are still captured for inspection and anti-cheat checks.
@@ -199,38 +200,38 @@ One JSON object per line across four event types, shared by CLI coding agents an
 When a task declares `workspace`:
 
 1. **Clean baseline per trial (`clean_git`):**
-   - Copies the fixture directory (or runs `git archive <ref>` when `workspace` uses `path@ref`) into a fresh temp directory, excluding `.git` and configured `ignore_globs`.
-   - Initializes a single-commit baseline git repo (`git init` + `git add -A` + `git commit -m baseline`) so prior git history and sibling branches are completely absent.
-   - Records `baseline_tree_sha = git rev-parse HEAD^{tree}` in `run.json`.
+   - Copies the fixture directory **whole** (excluding only `.git`, never `ignore_globs`) into a fresh temp directory, or runs `git archive <ref>` when `workspace` uses `path@ref`. Keeping fixture dependencies such as `node_modules` or `.venv` intact on disk ensures offline test checkers work under `--network=none`.
+   - Writes `ignore_globs` into `.git/info/exclude` (never mutating the repo's `.gitignore`) *before* creating the baseline commit, then initializes a single-commit baseline git repo (`git init` + `git add -A` + `git commit -m baseline`). Prior git history and sibling branches are completely absent, and ignored dependency directories stay on disk without bloating the git tree or `diff.patch`.
+   - Records `baseline_tree_sha = git rev-parse HEAD^{tree}` in `run.json`. Note: editing `ignore_globs` changes which files enter the baseline git tree and therefore changes `baseline_tree_sha`, intentionally causing older runs to return `"error"` on `--regrade` rather than silently grading against a different baseline.
 2. **Diff and change capture (runs on both `ok` and `agent_error` trials):**
-   - Writes `ignore_globs` into `.git/info/exclude` (never mutating the repo's `.gitignore`).
-   - Runs `git add -N .` (intent-to-add) so newly created untracked files appear in diffs.
+   - Runs `git add -N .` (intent-to-add; `.git/info/exclude` already filters `ignore_globs`) so newly created tracked files appear in diffs.
    - Captures `changed_files` (`added`, `modified`, `deleted`) via `git status --porcelain=v1 -z` and `diff.patch` via `git diff HEAD --binary`.
    - If the patch exceeds `max_diff_bytes` (default 10 MiB), `diff.patch` is truncated to the cap and `diff_truncated = true` is recorded in `run.json`.
 3. **Single deterministic grading workspace path (live `run -g` == `--regrade`):**
    - Immediately after diff capture, the runner's temp workspace is deleted.
    - Whenever any check in a grader requires a workspace (`needs_workspace = true`), whether invoked via `sift run -g` or `sift grade --regrade` weeks later, the engine executes the **exact same materialization routine**:
-     1. Reject immediately with check verdict `"error"` if `run.json` has `diff_truncated == true`.
-     2. Create a fresh baseline temp dir from `workspace.source` and verify its `HEAD^{tree}` equals `run.json`'s `workspace.baseline_tree_sha`. If they differ (fixture mutated since the run), return verdict `"error"` with the expected vs. actual tree SHA.
+     1. Return check verdict **`"fail"`** (an agent violation, not a harness error) if `run.json` has `diff_truncated == true`.
+     2. Create a fresh baseline temp dir from `workspace.source` (copying the fixture whole, writing `ignore_globs` to `.git/info/exclude`, committing baseline) and verify its `HEAD^{tree}` equals `run.json`'s `workspace.baseline_tree_sha`. If they differ (fixture or `ignore_globs` changed since the run), return verdict `"error"` with the expected vs. actual tree SHA.
      3. Apply `diff.patch` via `git apply --allow-empty` (returning `"error"` if apply fails).
      4. Copy any configured `overlay` files into the materialized workspace so hidden grading tests are available to checks without ever being visible to the agent during execution.
-   - Using one materialization path eliminates live-vs-regrade divergence caused by untracked ignored files (such as `node_modules` or `.venv` created during an agent run). Toolchains and dependencies needed by tests belong in the baseline fixture or the `sandbox` environment, not untracked agent residue.
+   - Using one materialization path guarantees identical workspace state between `run -g` and `grade --regrade` while preserving pre-installed dependencies from the fixture (or from the `sandbox` image/Nix environment) for offline test runs.
 
 ### 3.2 Language-Agnostic Subprocess Runner Contract
 
-Any executable can serve as a Runner. Core runs it with `cwd = <trial_workspace>` (or `<run_dir>` if no workspace) and sets:
+Any executable can serve as a Runner. Core launches it in its own process group (`start_new_session=True`) with `cwd = <trial_workspace>` (or `<run_dir>` if no workspace). Without a `sandbox` wrapper, the runner environment inherits the parent process environment when `inherit_env = true` (default) or only `passthrough_env` + `PATH` when `inherit_env = false`, merged with `[env]` and these variables:
 
 - `SIFT_SUITE`, `SIFT_TASK`, `SIFT_CONFIG`, `SIFT_MODEL`, `SIFT_PROMPT`, `SIFT_TRIAL`
 - `SIFT_RUN_DIR` (absolute path where runner may write `trace.jsonl`, `usage.json`, and `artifacts/*`)
 - `SIFT_WORKSPACE` (absolute path to isolated workspace, when present)
 - `SIFT_TASK_JSON`, `SIFT_CONFIG_JSON` (full serialized JSON objects)
 
-**Exit and output rules:**
+**Exit, timeout, and output rules:**
 
 - `stdout` → `output.txt`; `stderr` → `stderr.txt`.
 - Exit `0` → `status = "ok"`.
-- Exit `75` (`EX_TEMPFAIL`) → `status = "infra_error"`. Runners should exit `75` on transient harness/auth/network failures (such as missing credentials, HTTP 429/503, or sandbox failure).
+- Exit `75` (`EX_TEMPFAIL`) → `status = "infra_error"`. Bundled runner snippets (`snippets/runners/run-{pi,claude,codex}.sh`) are required to perform a pre-flight check (binary on `PATH`, required auth env/credentials present) and translate known auth/rate-limit/network failures (HTTP 401/403/429/502/503, DNS/connection errors, missing API key or expired OAuth) into exit `75`, leaving model/turn-limit non-zero exits untouched.
 - Any other non-zero exit code, or exceeding `timeout_secs` → `status = "agent_error"` (with `timed_out = true` on timeout).
+- **Timeout termination:** on timeout, core sends `SIGTERM` to the runner's entire process group (`os.killpg(pid, SIGTERM)`), waits a 5-second grace window so wrappers (such as `docker.sh`) can clean up child containers, and then sends `SIGKILL` to the process group if still alive.
 - If `trace_parser` is set (`"pi"`, `"claude"`, or `"codex"`) and the runner did not already write `trace.jsonl`, core runs a best-effort parser to extract `trace.jsonl`, final text output, and `usage`, recording a warning in `run.json` rather than failing if an upstream CLI log format changes.
 
 ### 3.3 Pluggable Sandbox Wrapper Seam (Host / Docker / Nix)
@@ -241,10 +242,10 @@ Core stays free of container SDKs by exposing one optional `sandbox` wrapper exe
 <sandbox-exe> --mode <runner|checker> --workspace <ws_dir> --run-dir <run_dir> -- <cmd...>
 ```
 
-- Core passes all `SIFT_*` variables, `[env]` entries, and `SIFT_PASSTHROUGH_ENV` (comma-separated variable names from `config.passthrough_env`, such as `ANTHROPIC_API_KEY,OPENAI_API_KEY,OPENROUTER_API_KEY`) into the wrapper's environment.
+- Core passes all `SIFT_*` variables, `[env]` entries, and `SIFT_PASSTHROUGH_ENV` (comma-separated variable names from `config.passthrough_env`, such as `ANTHROPIC_API_KEY,OPENAI_API_KEY,OPENROUTER_API_KEY,GOOGLE_CLOUD_PROJECT`) into the wrapper's environment.
 - When `sandbox` is set, both the Runner (`--mode runner`) and workspace-dependent Checkers (`--mode checker`, unless `use_sandbox = false` on the check) run through the wrapper so test/contract verifiers share the exact same toolchain as the agent.
 - The repository ships two portable starter snippets under `snippets/sandboxes/`:
-  - `docker.sh`: runs an ephemeral container (`--rm`, `--user $(id -u):$(id -g)` so host diff capture can read/delete files cleanly), bind-mounts workspace and run dir, explicitly forwards all `SIFT_*` vars and every set variable listed in `SIFT_PASSTHROUGH_ENV` via `-e`, applies CPU/memory caps, and passes **`--network=none` only when `--mode checker`** (never for `--mode runner`, which needs network access to call model APIs).
+  - `docker.sh`: launches an ephemeral named container (`--rm --name "sift-${SIFT_TRIAL}-${MODE}-$$"`, `--user $(id -u):$(id -g)` so host diff capture can read/delete files cleanly), bind-mounts workspace and run dir, explicitly forwards all `SIFT_*` vars, `[env]` keys, and every set variable in `SIFT_PASSTHROUGH_ENV` via `-e`, applies CPU/memory caps, and passes **`--network=none` only when `--mode checker`** (never for `--mode runner`, which needs network access for model APIs). Runs `docker run` in the background with `wait` and traps `TERM INT EXIT` to execute `docker rm -f "$CONTAINER_NAME"`, ensuring timed-out or interrupted trials never leave orphaned containers running.
   - `nix-develop.sh`: wraps execution with `nix develop <flake> --command ...` for hermetic toolchains without container overhead.
 
 ### 3.4 Thin Python In-Process Adapter (Pydantic AI & Custom Tool Loops)
@@ -300,17 +301,18 @@ Every check returns a structured `CheckResult` with one of four active verdicts 
 | `uncertain` | Decision-model probability landed inside the ambiguity band |
 | `error` | Checker crashed, timed out, returned unparseable output, refused, hit a truncated diff/baseline mismatch, or lacked required inputs |
 
-Each check records `name`, `type`, `layer` (`"outcome"` | `"behavior"` | `"runtime"`), `verdict`, optional `score` (`0.0..1.0`), `metrics` (`dict[str, float | int | bool]`), `notes` (`str`), and `details` (`dict`).
+Each check records `name`, `type`, `layer` (`"outcome"` | `"behavior"` | `"runtime"`), `verdict`, optional `score` (`0.0..1.0`, strictly a quality/pass score, never overloaded with confidence), `metrics` (`dict[str, float | int | bool]`), `notes` (`str`), and `details` (`dict`).
 
 **Execution and combination (`all_pass`):**
 
 - Checks run sequentially in declared order (cheap deterministic gates first, workspace tests next, decision models last).
 - If a check with `required = true` returns `fail` or `error`, remaining checks are recorded as `skipped`.
 - Overall grade verdict precedence:
-  1. Any check `error` → grade is `error`
-  2. `run.status == "agent_error"` OR any check `fail` → grade is `fail`
-  3. Any check `uncertain` → grade is `uncertain`
-  4. Otherwise → grade is `pass`
+  1. `run.status == "agent_error"` → grade is **always `fail`** (checks still execute for diagnostics/anti-cheat and any checker `"error"` is recorded in `checks[]` and `grade.checker_errors`, but the run stays in the pass-rate denominator `n` as a failure)
+  2. Otherwise (`run.status == "ok"`): any check `error` → grade is `error`
+  3. Any check `fail` → grade is `fail`
+  4. Any check `uncertain` → grade is `uncertain`
+  5. Otherwise → grade is `pass`
 
 **Complete staleness hash (`grader_hash`):**
 `grader_hash` is the SHA-256 of a canonical JSON object combining:
@@ -327,7 +329,7 @@ Both `grader_hash` and `hash_inputs` are saved in `grade.json`. Editing an `exec
 #### A. Contract, Test-Truth & Anti-Cheat Checkers
 
 1. **`diff_guard`** (`layer = "behavior"`, `needs_workspace = false`)
-   - Returns `"error"` if `workspace.diff_truncated == true`.
+   - Returns **`"fail"`** if `workspace.diff_truncated == true` (agent exceeded `max_diff_bytes`).
    - Merges `immutable_paths` from task + check config and fails if any path in `changed_files` (`added`, `modified`, `deleted`) matches.
    - When `anti_cheat = true`, scans **added `+` lines only** in `diff.patch` (ignoring context/removed lines so untouched legacy code never false-positives) for shortcut patterns:
      - Skipped/ignored tests: `it.skip`, `test.skip`, `test.fixme`, `@pytest.mark.skip`, `@pytest.mark.skipif(True`, `@pytest.mark.xfail`, `pytest.skip(`, `self.skipTest(`, `#[ignore]`, `t.Skip(`, `t.SkipNow(`, `t.Skipf(`
@@ -366,7 +368,7 @@ Both `grader_hash` and `hash_inputs` are saved in `grade.json`. Editing an `exec
 #### C. System-1 Decision Model Checker
 
 1. **`decision_model`** (`layer = "outcome"`, `needs_workspace = false`)
-   - If `"diff"` is listed in `state_fields` and `workspace.diff_truncated == true`, returns `"error"`.
+   - If `"diff"` is listed in `state_fields` and `workspace.diff_truncated == true`, returns **`"fail"`** (agent exceeded `max_diff_bytes`).
    - Assembles a bounded `state` string from declared `state_fields` (any ordered subset of `["prompt", "output", "diff", "trace_summary", "expected"]`, default `max_state_chars = 32000` with deterministic head+tail truncation marker).
    - Sends a single HTTP `POST` (stdlib `urllib.request`) containing `model`, the bounded context, and 1-50 atomic typed `questions`:
      - **Provider presets (verified wire formats; all share the exact same `questions` and `answers` schema):**
@@ -376,11 +378,11 @@ Both `grader_hash` and `hash_inputs` are saved in `grade.json`. Editing an `exec
      - **Per-question evaluation rules (shared across `vertex`, `ollama`, and `system_one`):**
        - **`boolean` (wire type `noul`):** reads `answer["noul"]` (`P(true) ∈ [0, 1]`). `≥ pass_above` (default `0.80`) → `pass`; `≤ fail_below` (default `0.20`) → `fail`; strictly between → `uncertain`.
        - **`choice` (wire type `choice`):** reads `answer["choice"]` and its probability `p = answer["probabilities"][choice]` (falling back to `answer.get("confidence")`). If `p` is missing → `error`. If `choice in expected` and `p ≥ min_confidence` (default `0.75`) → `pass`; if `choice not in expected` and `p ≥ min_confidence` → `fail`; else → `uncertain`.
-       - **`score` (wire type `score`):** sends ordered `criteria` list (`0 .. len-1`); reads continuous expected value `answer["score"]` and `conf = answer.get("confidence")` (defaulting to `max(answer["probabilities"].values())` if omitted). `score ≥ pass_above` with `conf ≥ min_confidence` (default `0.75`) → `pass`; `score ≤ fail_below` (or `score < pass_above` when `fail_below` is omitted) with `conf ≥ min_confidence` → `fail`; else → `uncertain`.
+       - **`score` (wire type `score`):** sends ordered `criteria` list (`0 .. len-1`); normalizes the continuous expected value onto `[0.0, 1.0]` via `norm = answer["score"] / (len(criteria) - 1)` (preserving raw `answer["score"]` in `details`), and reads `conf = answer.get("confidence")` (defaulting to `max(answer["probabilities"].values())` if omitted). Uses the same `[0.0, 1.0]` thresholds as `boolean`: `norm ≥ pass_above` (default `0.80`) with `conf ≥ min_confidence` (default `0.75`) → `pass`; `norm ≤ fail_below` (default `0.20`) with `conf ≥ min_confidence` → `fail`; else → `uncertain`.
        - **`refusal`, safety block (`prompt_feedback.block_reason`), or missing answer key:** always fails closed as `"error"` (never silent pass).
    - **Multi-question combination within one `decision_model` check:**
      - Uses the same precedence as `all_pass`: any question `error` → `error`; else any `fail` → `fail`; else any `uncertain` → `uncertain`; else `pass`.
-     - Check `score` is the minimum per-question probability/confidence, and `details.questions` stores every question's verdict, raw answer, and probabilities.
+     - `CheckResult.score` is strictly the quality pass fraction (`passed_questions / total_questions`, in `[0.0, 1.0]`). Confidence is kept separate in `metrics["min_confidence"]` and per-question `details["questions"][k]["confidence"]`.
    - **Failure semantics:** HTTP errors, timeouts, missing auth/project config, or malformed JSON always yield `"error"`. Raw response is saved under `grades/<grader>/artifacts/<check>.json`, and reported token usage / `usage.cost` (when returned) is recorded in `metrics`.
 
 ---
@@ -487,12 +489,12 @@ own-eval/
 All automated tests run completely offline without real LLM API keys or network calls:
 
 1. **Store & staleness hashing (`test_store.py`):** TOML/JSONL loading, path resolution, incomplete run-dir ignoring, and `grader_hash` invalidation when grader TOML, `exec` checker script contents, `overlay` file contents, or `sift_eval.__version__` changes.
-2. **Workspace isolation & verified re-materialization (`test_workspace.py`):** verifies `clean_git` strips prior git history, records `baseline_tree_sha`, captures untracked files and diffs on both `ok` and `agent_error` runs, respects `ignore_globs` without modifying `.gitignore`, reproduces identical tracked workspace bytes from `diff.patch` on grading, returns `"error"` on baseline tree mismatch or `diff_truncated == true`, and applies `overlay` only during grading (never during runner execution).
-3. **Runner status & scheduling (`test_runner.py`):** exit `0` → `ok`, exit `75` → `infra_error` (excluded from `-n` and grading), other non-zero exit and timeout → `agent_error` (diff still captured, counts toward `-n`, forced grade `fail`), round-robin pass ordering, and concurrent `asyncio` Python targets receiving isolated `TrialContext.workspace` paths without touching `os.getcwd()`.
-4. **Diff guard & anti-cheat (`test_diff_guard.py`):** immutable path globs across add/modify/delete; added `+` lines with `it.skip`, `@pytest.mark.skip`, `@ts-ignore`, `# type: ignore`, `except: pass` fail while identical patterns on untouched context lines pass; `diff_truncated == true` → `"error"`.
+2. **Workspace isolation & verified re-materialization (`test_workspace.py`):** verifies `clean_git` strips prior git history, copies fixture dependencies (`node_modules`/`.venv`) whole while excluding `ignore_globs` only via `.git/info/exclude`, records `baseline_tree_sha`, captures untracked files and diffs on both `ok` and `agent_error` runs, reproduces identical tracked workspace bytes from `diff.patch` on grading, returns `"error"` on baseline tree mismatch, returns **`"fail"`** on `diff_truncated == true`, and applies `overlay` only during grading (never during runner execution).
+3. **Runner status, timeout cleanup & scheduling (`test_runner.py`):** exit `0` → `ok`, exit `75` → `infra_error` (excluded from `-n` and grading), other non-zero exit and timeout → `agent_error` (process group killed cleanly on timeout, diff still captured, counts toward `-n`, grade forced to `fail` even if a checker errors), `inherit_env` behavior, round-robin pass ordering, and concurrent `asyncio` Python targets receiving isolated `TrialContext.workspace` paths without touching `os.getcwd()`.
+4. **Diff guard & anti-cheat (`test_diff_guard.py`):** immutable path globs across add/modify/delete; added `+` lines with `it.skip`, `@pytest.mark.skip`, `@ts-ignore`, `# type: ignore`, `except: pass` fail while identical patterns on untouched context lines pass; `diff_truncated == true` → `"fail"`.
 5. **Test truth parsers (`test_test_truth.py`):** captured real-format stdout fixtures for `pytest`, `vitest`, `jest`, `cargo test`, `go test -v` covering normal pass, exit `0` with `skipped > 0` → `fail`, vacuous `0 passed` → `fail`, `min_passed` regression → `fail`, and unparseable output → `error`.
 6. **Trajectory, output & Pydantic adapter (`test_trajectory_output.py`, `test_pydantic_adapter.py`):** required/forbidden tools, `ordered_pairs`, arg matching, cost/step budgets, missing `trace.jsonl` → `error`, duck-typed Pydantic AI message conversion, and `InfraError` vs generic exception status mapping.
-7. **Decision model (`test_decision_model.py`):** local stdlib `http.server` stub verifying `vertex` (`input`, `X-Goog-User-Project`, `prompt_feedback.block_reason`), `ollama` (`state`, no auth), and `system_one` payloads, `noul`/`choice`/`score` threshold math (`pass`, `fail`, `uncertain`), multi-question combination precedence, `refusal` / safety block / missing key / HTTP 500 / malformed JSON → `error`, and `diff_truncated == true` → `error`.
+7. **Decision model (`test_decision_model.py`):** local stdlib `http.server` stub verifying `vertex` (`input`, `X-Goog-User-Project`, `prompt_feedback.block_reason`), `ollama` (`state`, no auth), and `system_one` payloads, `noul`/`choice`/normalized `score` threshold math (`pass`, `fail`, `uncertain`), `CheckResult.score` vs `metrics.min_confidence` separation, multi-question combination precedence, `refusal` / safety block / missing key / HTTP 500 / malformed JSON → `error`, and `diff_truncated == true` → `"fail"`.
 8. **Metrics & CI gate (`test_metrics_gate.py`):** unweighted mean of per-task pass rates vs pooled pass rate, exact combinatorial `pass@k` & `pass^k`, `n < k` → `N/A`, CPST with 0 passes → `N/A`, `agent_error` in denominator vs `infra_error` excluded, and `sift gate` thresholds plus `--max-regression` / `--min-regression-trials` anti-flapping behavior.
 9. **End-to-end CLI (`test_cli_e2e.py`):** runs mock CLI coding agent (host runner + mock sandbox wrapper verifying `--mode runner` vs `--mode checker` and env forwarding) and Python in-process agent through `init` → `run -n 3 -g` → `grade --regrade` → `report` → `gate` → `inspect`.
 
