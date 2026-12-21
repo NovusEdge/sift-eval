@@ -2,6 +2,12 @@
 
 All notable changes to `sift-eval` (`sift`) are documented in this file.
 
+## [0.1.1] - 2026-12-21
+
+### Added
+- **Daytona remote cloud sandbox snippet (`snippets/sandboxes/daytona.py`):** zero-dependency cross-OS wrapper executing runners and checkers inside ephemeral Daytona Cloud sandboxes with `--network-block-all` in checker mode, safe tar.gz workspace sync (path/symlink escape checks + read-only `.git/objects/*` replacement), host-env filtering, and `--cleanup` orphan sweeping.
+- **`ael` built-in checker (`type = "ael"`):** runs `ael check --no-daemon --json`, extracts structured diagnostic metrics, flags exit `3` (`spec/readonly`) as `.ael/` spec tamper, and separates setup/tool errors (`2`/`70`/non-JSON) from agent failures.
+
 ## [0.1.0] - 2026-12-21
 
 ### Added
