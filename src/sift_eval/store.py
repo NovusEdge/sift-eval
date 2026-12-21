@@ -387,13 +387,16 @@ def read_grade(run_dir: Path, grader_name: str) -> GradeRecord | None:
     return GradeRecord.from_dict(data)
 
 
-def write_grade(run_dir: Path, grader_spec: GraderSpec, grade: GradeRecord) -> Path:
-    grade_dir = run_dir / "grades" / grader_spec.name
+def write_grade_to_dir(grade_dir: Path, grader_spec: GraderSpec, grade: GradeRecord) -> Path:
     grade_dir.mkdir(parents=True, exist_ok=True)
     atomic_write_json(grade_dir / "grader.json", grader_spec.to_dict())
     grade_path = grade_dir / "grade.json"
     atomic_write_json(grade_path, grade.to_dict())
     return grade_path
+
+
+def write_grade(run_dir: Path, grader_spec: GraderSpec, grade: GradeRecord) -> Path:
+    return write_grade_to_dir(run_dir / "grades" / grader_spec.name, grader_spec, grade)
 
 
 def _sha256_file(path: Path) -> str:

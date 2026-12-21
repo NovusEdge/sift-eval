@@ -138,6 +138,7 @@ def test_docker_sandbox_preserves_exit_codes_across_cleanup_trap(tmp_path: Path)
         docker_log.unlink(missing_ok=True)
         env = dict(os.environ)
         env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
+        env["SIFT_DOCKER_IMAGE"] = "my-agent-image:latest"
         env["FAKE_DOCKER_RC"] = str(code)
         res = subprocess.run(
             [
@@ -159,6 +160,30 @@ def test_docker_sandbox_preserves_exit_codes_across_cleanup_trap(tmp_path: Path)
         assert res.returncode == code
         logged = docker_log.read_text().splitlines()
         assert "run" in logged and "rm" in logged
+
+    # Runner mode without SIFT_DOCKER_IMAGE must exit 75
+    env_no_img = dict(os.environ)
+    env_no_img["PATH"] = f"{fake_bin}:{env_no_img.get('PATH', '')}"
+    env_no_img.pop("SIFT_DOCKER_IMAGE", None)
+    res_no_img = subprocess.run(
+        [
+            str(REPO_ROOT / "snippets" / "sandboxes" / "docker.sh"),
+            "--mode",
+            "runner",
+            "--workspace",
+            str(ws),
+            "--run-dir",
+            str(rdir),
+            "--",
+            "echo",
+            "hi",
+        ],
+        env=env_no_img,
+        capture_output=True,
+        text=True,
+    )
+    assert res_no_img.returncode == 75
+    assert "SIFT_DOCKER_IMAGE is required" in res_no_img.stderr
 
 
 def test_bundled_templates_load_cleanly_via_load_suite():
@@ -264,6 +289,7 @@ def test_docker_sandbox_exits_75_when_docker_missing_and_handles_multiline_promp
 
     env = dict(os.environ)
     env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
+    env["SIFT_DOCKER_IMAGE"] = "my-agent-image:latest"
     env["SIFT_PROMPT"] = "Fix the bug\nSIFT_FAKE=1\nThanks"
     env.pop("SIFT_FAKE", None)
 
@@ -288,3 +314,139 @@ def test_docker_sandbox_exits_75_when_docker_missing_and_handles_multiline_promp
     logged_args = args_log.read_text(encoding="utf-8").splitlines()
     assert "SIFT_PROMPT" in logged_args
     assert "SIFT_FAKE" not in logged_args
+    assert f"{rdir}:/sift-run" in logged_args
+    assert "SIFT_RUN_DIR=/sift-run" in logged_args
+    assert f"{rdir}:/run" not in logged_args
+    assert "SIFT_RUN_DIR=/run" not in logged_args
+
+
+def test_runner_scripts_pass_required_flags_and_tight_exit_75_detection(tmp_path: Path):
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    args_log = tmp_path / "args.log"
+
+    for name in ("claude", "codex", "pi"):
+        script = fake_bin / name
+        script.write_text(
+            "#!/usr/bin/env bash\n"
+            f"printf '%s\\n' \"$@\" > {str(args_log)!r}\n"
+            "if [[ -n \"${FAKE_STDOUT:-}\" ]]; then printf '%s\\n' \"$FAKE_STDOUT\"; fi\n"
+            "if [[ -n \"${FAKE_STDERR:-}\" ]]; then printf '%s\\n' \"$FAKE_STDERR\" >&2; fi\n"
+            "exit \"${FAKE_RC:-0}\"\n"
+        )
+        script.chmod(0o755)
+
+    base_env = dict(os.environ)
+    base_env["PATH"] = f"{fake_bin}:{base_env.get('PATH', '')}"
+    base_env["ANTHROPIC_API_KEY"] = "dummy"
+    base_env["OPENAI_API_KEY"] = "dummy"
+    base_env["SIFT_PROMPT"] = "fix it"
+
+    # (a) Verify required CLI flags for all three runners
+    env_claude = dict(base_env)
+    env_claude["SIFT_CLAUDE_ALLOWED_TOOLS"] = "Read,Edit"
+    res = subprocess.run(
+        [str(REPO_ROOT / "snippets" / "runners" / "run-claude.sh")],
+        env=env_claude,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0
+    claude_args = args_log.read_text(encoding="utf-8").splitlines()
+    assert "--permission-mode" in claude_args
+    assert claude_args[claude_args.index("--permission-mode") + 1] == "bypassPermissions"
+    assert "--allowedTools" in claude_args
+    assert claude_args[claude_args.index("--allowedTools") + 1] == "Read,Edit"
+
+    res = subprocess.run(
+        [str(REPO_ROOT / "snippets" / "runners" / "run-codex.sh")],
+        env=base_env,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0
+    codex_args = args_log.read_text(encoding="utf-8").splitlines()
+    assert "--ephemeral" in codex_args
+    assert "--sandbox" in codex_args
+    assert codex_args[codex_args.index("--sandbox") + 1] == "workspace-write"
+    assert "--full-auto" not in codex_args
+
+    res = subprocess.run(
+        [str(REPO_ROOT / "snippets" / "runners" / "run-pi.sh")],
+        env=base_env,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0
+    pi_args = args_log.read_text(encoding="utf-8").splitlines()
+    assert "--no-session" in pi_args
+
+    # (b) Stdout JSON rate_limit_error with exit 1 -> exit 75, and bare "429" -> stays exit 1
+    for runner_name in ("run-claude.sh", "run-codex.sh", "run-pi.sh"):
+        runner_path = str(REPO_ROOT / "snippets" / "runners" / runner_name)
+
+        env_rl = dict(base_env)
+        env_rl["FAKE_RC"] = "1"
+        env_rl["FAKE_STDOUT"] = '{"type":"error","error":{"type":"rate_limit_error"}}'
+        res_rl = subprocess.run([runner_path], env=env_rl, capture_output=True, text=True)
+        assert res_rl.returncode == 75, f"{runner_name} should exit 75 on stdout rate_limit_error"
+        assert "rate_limit_error" in res_rl.stdout
+
+        env_bare = dict(base_env)
+        env_bare["FAKE_RC"] = "1"
+        env_bare["FAKE_STDOUT"] = "line 429 failed"
+        env_bare["FAKE_STDERR"] = "test assertion at line 401 failed"
+        res_bare = subprocess.run([runner_path], env=env_bare, capture_output=True, text=True)
+        assert res_bare.returncode == 1, f"{runner_name} must not exit 75 on bare 429/401"
+        assert "line 429 failed" in res_bare.stdout
+        assert "line 401 failed" in res_bare.stderr
+
+
+def test_cli_regrade_preserves_previous_grade_on_unexpected_exception(
+    tmp_path: Path, monkeypatch
+):
+    import sift_eval.grader as grader_mod
+    from sift_eval.store import read_grade
+
+    suite_dir = tmp_path / "evals"
+    assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
+
+    fx = tmp_path / "fixture"
+    fx.mkdir()
+    (fx / "hello.txt").write_text("hi\n")
+
+    runner = suite_dir / "mock_agent.py"
+    runner.write_text(f"#!{sys.executable}\nprint('ok')\n")
+    runner.chmod(runner.stat().st_mode | stat.S_IEXEC)
+
+    (suite_dir / "tasks" / "example.toml").write_text(
+        f'name = "t1"\nprompt = "Say hi"\nworkspace = "{fx}"\n'
+    )
+    (suite_dir / "configs" / "default.toml").write_text(
+        'name = "default"\nrunner = "../mock_agent.py"\n'
+    )
+    (suite_dir / "graders" / "default.toml").write_text(
+        'name = "default"\n\n'
+        '[[checks]]\nname = "out"\ntype = "output"\ncontains = ["ok"]\n'
+    )
+
+    assert main(["run", str(suite_dir), "-n", "1", "-g"]) == 0
+    suite = load_suite(suite_dir)
+    trial_dirs = list((suite.runs_dir / suite.name / "t1" / "default").iterdir())
+    assert len(trial_dirs) == 1
+    before = read_grade(trial_dirs[0], "default")
+    assert before is not None and before.verdict == "pass"
+
+    def _boom(_chk, _ctx):
+        raise RuntimeError("boom mid-regrade")
+
+    monkeypatch.setattr(grader_mod, "run_builtin_check", _boom)
+    try:
+        main(["grade", str(suite_dir), "--regrade"])
+        raise AssertionError("Expected RuntimeError during --regrade")
+    except RuntimeError as exc:
+        assert "boom mid-regrade" in str(exc)
+
+    after = read_grade(trial_dirs[0], "default")
+    assert after == before
+

@@ -288,3 +288,82 @@ def test_run_suite_config_kwarg_and_mutual_exclusion(tmp_path: Path):
     with pytest.raises(ValueError, match="either 'config' or 'configs'"):
         run_suite(suite, target=target, config="default", configs=["default"], tasks=["t1"], n=1)
 
+
+def test_runner_env_secrets_reach_runner_but_never_written_to_disk_or_config_json(tmp_path: Path):
+    secret = "sk-super-secret-value-999"
+    code = (
+        "import json, os\n"
+        f"assert os.environ.get('API_SECRET') == {secret!r}\n"
+        "cfg_json = os.environ['SIFT_CONFIG_JSON']\n"
+        f"assert {secret!r} not in cfg_json\n"
+        "cfg = json.loads(cfg_json)\n"
+        "assert 'env' not in cfg\n"
+        "assert cfg['env_keys'] == ['API_SECRET']\n"
+        "print('done')\n"
+    )
+    suite = _make_suite(tmp_path, code)
+    (suite / "configs" / "default.toml").write_text(
+        'name = "default"\n'
+        'runner = "../run.py"\n'
+        "timeout_secs = 10.0\n"
+        "inherit_env = false\n\n"
+        "[env]\n"
+        f'API_SECRET = "{secret}"\n'
+    )
+
+    summary = run_suite(suite, tasks=["t1"], n=1, grade="default")
+    assert summary.executed == 1
+    assert summary.ok == 1
+
+    rdir, rec = summary.runs[0]
+    run_json_text = (rdir / "run.json").read_text(encoding="utf-8")
+    assert secret not in run_json_text
+    assert "env" not in rec.config_snapshot
+    assert rec.config_snapshot["env_keys"] == ["API_SECRET"]
+
+    # Python in-process targets also receive redacted ctx.config
+    seen_cfg: dict = {}
+
+    def py_target(_task: dict, ctx: TrialContext) -> str:
+        seen_cfg.update(ctx.config)
+        return "done"
+
+    summary_py = run_suite(suite, target=py_target, tasks=["t2"], n=1)
+    assert summary_py.ok == 1
+    assert "env" not in seen_cfg
+    assert seen_cfg["env_keys"] == ["API_SECRET"]
+    assert secret not in (summary_py.runs[0][0] / "run.json").read_text(encoding="utf-8")
+
+
+def test_python_sync_target_timeout_and_concurrent_jobs(tmp_path: Path):
+    import threading
+    import time
+
+    suite = _make_suite(tmp_path, "pass", timeout_secs=0.25)
+
+    def slow_sync_target(_task: dict, _ctx: TrialContext) -> str:
+        time.sleep(1.0)
+        return "too late"
+
+    summary_to = run_suite(suite, target=slow_sync_target, tasks=["t1"], n=1, grade="default")
+    assert summary_to.executed == 1
+    assert summary_to.agent_error == 1
+    rdir, rec = summary_to.runs[0]
+    assert rec.status == "agent_error"
+    assert rec.timed_out is True
+    g = read_grade(rdir, "default")
+    assert g is not None and g.verdict == "fail"
+
+    # With jobs=2, two sync targets must overlap concurrently (proven via a Barrier(2))
+    suite2 = _make_suite(tmp_path / "conc", "pass", timeout_secs=5.0)
+    barrier = threading.Barrier(2, timeout=2.0)
+
+    def concurrent_sync_target(task: dict, _ctx: TrialContext) -> str:
+        barrier.wait()
+        return f"done-{task['name']}"
+
+    summary_conc = run_suite(suite2, target=concurrent_sync_target, tasks=["t1", "t2"], n=1, jobs=2)
+    assert summary_conc.executed == 2
+    assert summary_conc.ok == 2
+
+

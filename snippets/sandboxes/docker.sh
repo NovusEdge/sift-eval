@@ -29,6 +29,10 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ "$MODE" == "runner" && -z "${SIFT_DOCKER_IMAGE:-}" ]]; then
+  echo "SIFT_DOCKER_IMAGE is required in runner mode (default python:3.12-slim has no agent CLI)" >&2
+  exit 75
+fi
 IMAGE="${SIFT_DOCKER_IMAGE:-python:3.12-slim}"
 CPUS="${SIFT_DOCKER_CPUS:-2}"
 MEMORY="${SIFT_DOCKER_MEMORY:-2g}"
@@ -48,10 +52,10 @@ DOCKER_ARGS=(
   --cpus "$CPUS"
   --memory "$MEMORY"
   -v "${WORKSPACE}:/work"
-  -v "${RUN_DIR}:/run"
+  -v "${RUN_DIR}:/sift-run"
   -w /work
   -e "SIFT_WORKSPACE=/work"
-  -e "SIFT_RUN_DIR=/run"
+  -e "SIFT_RUN_DIR=/sift-run"
 )
 
 if [[ "$MODE" == "checker" ]]; then

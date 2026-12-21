@@ -646,3 +646,90 @@ def test_exec_error_handling_and_ambient_env_scrubbing(
     assert by_name["bad_details"].verdict == "error"
     assert by_name["clean_env"].verdict == "pass"
     assert grade.verdict == "error"
+
+
+def test_zero_check_grader_fails_closed_as_error_and_fail_on_agent_error(tmp_path: Path):
+    empty_grader = GraderSpec(name="empty", checks=())
+    task = TaskSpec(name="t1", prompt="p")
+
+    rdir_ok, run_ok = _make_run(tmp_path, status="ok", subdir=tmp_path / "ok_run")
+    grade_ok, action_ok = grade_run(rdir_ok, run_ok, task, empty_grader)
+    assert action_ok == "graded"
+    assert grade_ok.verdict == "error"
+    assert grade_ok.checker_errors == ["grader has zero checks"]
+    assert read_grade(rdir_ok, "empty") == grade_ok
+
+    rdir_err, run_err = _make_run(tmp_path, status="agent_error", subdir=tmp_path / "err_run")
+    grade_err, action_err = grade_run(rdir_err, run_err, task, empty_grader)
+    assert action_err == "graded"
+    assert grade_err.verdict == "fail"
+    assert grade_err.checker_errors == ["grader has zero checks"]
+
+
+def test_regrade_is_atomic_on_exception_and_rewrites_artifact_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import sift_eval.grader as grader_mod
+
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    (fixture / "hello.txt").write_text("hi\n", encoding="utf-8")
+    ws = provision_workspace(str(fixture), ignore_globs=())
+    diff = capture_diff(ws.path, max_diff_bytes=1024 * 1024)
+    import shutil
+
+    shutil.rmtree(ws.path, ignore_errors=True)
+
+    rdir, run = _make_run(
+        tmp_path,
+        output="hello",
+        workspace={
+            "source": str(fixture),
+            "baseline_tree_sha": ws.baseline_tree_sha,
+            "diff_truncated": False,
+        },
+    )
+    (rdir / "diff.patch").write_bytes(diff.patch_bytes)
+
+    task = TaskSpec(name="t1", prompt="p")
+    grader_v1 = GraderSpec(
+        name="default",
+        checks=(
+            CheckSpec(
+                name="cmd_ok",
+                type="command",
+                layer="outcome",
+                needs_workspace=True,
+                config={"cmd": f"{sys.executable} -c \"print('v1-ok')\"", "stdout_contains": "v1-ok"},
+            ),
+        ),
+    )
+    grade1, action1 = grade_run(rdir, run, task, grader_v1)
+    assert action1 == "graded"
+    assert grade1.verdict == "pass"
+    # Recorded artifact log path must point to the real final grade_dir/artifacts path, not staging
+    log_path = Path(grade1.checks[0].details["log"])
+    assert log_path == rdir / "grades" / "default" / "artifacts" / "cmd_ok.log"
+    assert log_path.is_file()
+    assert "v1-ok" in log_path.read_text(encoding="utf-8")
+
+    # Simulate an unexpected crash mid-regrade -> existing grade.json and artifacts stay intact
+    def _boom(_chk, _ctx):
+        raise RuntimeError("unexpected checker crash")
+
+    monkeypatch.setattr(grader_mod, "run_builtin_check", _boom)
+    grader_v2 = GraderSpec(
+        name="default",
+        checks=(
+            CheckSpec(name="out", type="output", layer="outcome", config={"contains": "hello"}),
+        ),
+    )
+    with pytest.raises(RuntimeError, match="unexpected checker crash"):
+        grade_run(rdir, run, task, grader_v2, regrade=True)
+
+    preserved = read_grade(rdir, "default")
+    assert preserved == grade1
+    assert log_path.is_file()
+    # No leftover staging directories
+    assert [p.name for p in (rdir / "grades").iterdir()] == ["default"]
+

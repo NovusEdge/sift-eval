@@ -465,9 +465,15 @@ async def _execute_python_trial(
         stderr_text = ""
 
         try:
-            res = target(task.to_dict(), ctx)
-            if inspect.isawaitable(res):
-                res = await asyncio.wait_for(res, timeout=cfg.timeout_secs)
+            if inspect.iscoroutinefunction(target):
+                res = await asyncio.wait_for(target(task.to_dict(), ctx), timeout=cfg.timeout_secs)
+            else:
+                res = await asyncio.wait_for(
+                    asyncio.to_thread(target, task.to_dict(), ctx),
+                    timeout=cfg.timeout_secs,
+                )
+                if inspect.isawaitable(res):
+                    res = await asyncio.wait_for(res, timeout=cfg.timeout_secs)
             if isinstance(res, TargetOutput):
                 output_text = res.output
                 status = (

@@ -84,25 +84,28 @@ def _copy_dir_cow(src: Path, dst: Path) -> None:
 
 
 def _populate_from_source(source: str, dst: Path) -> None:
-    src_path = Path(source)
-    if src_path.is_dir():
-        _copy_dir_cow(src_path, dst)
-        return
-    if "@" in source:
-        repo_part, ref = source.rsplit("@", 1)
-        repo_path = Path(repo_part)
-        if not repo_path.is_dir():
-            raise WorkspaceError(f"Workspace git repository not found: {repo_path}")
-        res = _git(["archive", "--format=tar", ref], cwd=repo_path, check=False)
-        if res.returncode != 0:
-            raise WorkspaceError(
-                f"git archive failed for {source}: {res.stderr.decode('utf-8', 'replace').strip()}"
-            )
-        dst.mkdir(parents=True, exist_ok=True)
-        with tarfile.open(fileobj=BytesIO(res.stdout), mode="r:") as tf:
-            tf.extractall(path=dst, filter="data")
-    else:
-        raise WorkspaceError(f"Workspace directory not found: {src_path}")
+    try:
+        src_path = Path(source)
+        if src_path.is_dir():
+            _copy_dir_cow(src_path, dst)
+            return
+        if "@" in source:
+            repo_part, ref = source.rsplit("@", 1)
+            repo_path = Path(repo_part)
+            if not repo_path.is_dir():
+                raise WorkspaceError(f"Workspace git repository not found: {repo_path}")
+            res = _git(["archive", "--format=tar", ref], cwd=repo_path, check=False)
+            if res.returncode != 0:
+                raise WorkspaceError(
+                    f"git archive failed for {source}: {res.stderr.decode('utf-8', 'replace').strip()}"
+                )
+            dst.mkdir(parents=True, exist_ok=True)
+            with tarfile.open(fileobj=BytesIO(res.stdout), mode="r:") as tf:
+                tf.extractall(path=dst, filter="data")
+        else:
+            raise WorkspaceError(f"Workspace directory not found: {src_path}")
+    except (OSError, shutil.Error, tarfile.TarError) as exc:
+        raise WorkspaceError(f"Failed populating workspace from {source}: {exc}") from exc
 
 
 def _init_clean_baseline(ws_dir: Path, ignore_globs: Sequence[str]) -> tuple[str, str]:
@@ -129,6 +132,8 @@ def _init_clean_baseline(ws_dir: Path, ignore_globs: Sequence[str]) -> tuple[str
     except subprocess.CalledProcessError as exc:
         msg = exc.stderr.decode("utf-8", "replace").strip()
         raise WorkspaceError(f"Failed initializing baseline git repo: {msg}") from exc
+    except OSError as exc:
+        raise WorkspaceError(f"Failed initializing baseline git repo: {exc}") from exc
 
 
 def provision_workspace(

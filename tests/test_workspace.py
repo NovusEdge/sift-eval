@@ -6,6 +6,7 @@ import pytest
 
 from sift_eval.workspace import (
     MaterializeError,
+    WorkspaceError,
     capture_diff,
     materialize_for_grading,
     provision_workspace,
@@ -266,3 +267,28 @@ def test_materialize_rejects_symlink_at_overlay_path_and_parent_dir(tmp_path: Pa
             overlay_dir=overlay_dir,
         )
     assert not (outside / "test_hidden.py").exists()
+
+
+def test_provision_workspace_wraps_oserror_in_workspace_error_and_cleans_temp_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import sift_eval.workspace as ws_mod
+
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    (fixture / "a.txt").write_text("hi\n")
+
+    created_dirs: list[Path] = []
+
+    def _boom_copy(_src: Path, dst: Path) -> None:
+        created_dirs.append(dst)
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(ws_mod, "_copy_dir_cow", _boom_copy)
+
+    with pytest.raises(WorkspaceError, match="No space left on device"):
+        provision_workspace(str(fixture), ignore_globs=())
+
+    assert len(created_dirs) == 1
+    assert not created_dirs[0].exists()
+

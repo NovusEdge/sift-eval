@@ -78,7 +78,7 @@ class ConfigSpec:
             "inherit_env": self.inherit_env,
             "passthrough_env": list(self.passthrough_env),
             "ignore_globs": list(self.ignore_globs),
-            "env": dict(self.env),
+            "env_keys": sorted(self.env.keys()),
         }
 
 
