@@ -140,7 +140,7 @@ def provision_workspace(
     source: str,
     ignore_globs: Sequence[str] = DEFAULT_IGNORE_GLOBS,
 ) -> ProvisionedWorkspace:
-    ws_dir = Path(tempfile.mkdtemp(prefix="sift-ws-"))
+    ws_dir = Path(tempfile.mkdtemp(prefix="sift-ws-")).resolve()
     try:
         _populate_from_source(source, ws_dir)
         tree_sha, commit_sha = _init_clean_baseline(ws_dir, ignore_globs)
