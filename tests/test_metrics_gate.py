@@ -1,0 +1,161 @@
+import math
+from pathlib import Path
+
+from sift_eval.metrics import build_report, evaluate_gate, format_report_text, pass_at_k, pass_pow_k
+from sift_eval.models import SCHEMA_VERSION, CheckResult, GradeRecord, GraderSpec, RunRecord
+from sift_eval.store import atomic_write_json, load_suite, run_dir_for, write_grade
+
+
+def test_combinatorial_pass_at_k_and_pass_pow_k():
+    assert pass_at_k(2, 1, 3) is None
+    assert pass_pow_k(2, 1, 3) is None
+    # n=4, c=2, k=2: pass@2 = 1 - C(2,2)/C(4,2) = 5/6; pass^2 = C(2,2)/C(4,2) = 1/6
+    p_at = pass_at_k(4, 2, 2)
+    p_pow = pass_pow_k(4, 2, 2)
+    assert p_at is not None and math.isclose(p_at, 5 / 6)
+    assert p_pow is not None and math.isclose(p_pow, 1 / 6)
+    assert pass_at_k(3, 0, 1) == 0.0
+    assert pass_pow_k(3, 3, 3) == 1.0
+
+
+def _seed_trial(
+    suite_runs: Path,
+    suite_name: str,
+    task: str,
+    slug: str,
+    tid: str,
+    *,
+    status: str,
+    verdict: str | None,
+    cost: float = 0.01,
+    duration_ms: int = 100,
+):
+    rdir = run_dir_for(suite_runs, suite_name, task, slug, tid)
+    rdir.mkdir(parents=True)
+    run = RunRecord(
+        schema_version=SCHEMA_VERSION,
+        suite=suite_name,
+        task=task,
+        config=slug,
+        config_slug=slug,
+        model="m",
+        trial_id=tid,
+        started_at="2026-12-21T00:00:00Z",
+        finished_at="2026-12-21T00:00:01Z",
+        duration_ms=duration_ms,
+        status=status,
+        exit_code=0 if status == "ok" else 1,
+        timed_out=False,
+        error=None,
+        usage={"input_tokens": 10, "output_tokens": 5, "cost_usd": cost},
+        workspace=None,
+        task_snapshot={"name": task},
+        config_snapshot={"name": slug},
+    )
+    atomic_write_json(rdir / "run.json", run.to_dict())
+    if verdict is not None:
+        g = GradeRecord(
+            schema_version=SCHEMA_VERSION,
+            grader="default",
+            grader_hash="h",
+            hash_inputs={},
+            verdict=verdict,
+            graded_at="2026-12-21T00:00:02Z",
+            run_status=status,
+            checks=[CheckResult(name="c1", type="output", layer="outcome", verdict=verdict)],
+        )
+        write_grade(rdir, GraderSpec(name="default"), g)
+
+
+def test_report_unweighted_mean_cpst_and_gate_anti_flapping(tmp_path: Path):
+    sdir = tmp_path / "evals"
+    (sdir / "tasks").mkdir(parents=True)
+    (sdir / "configs").mkdir()
+    (sdir / "graders").mkdir()
+    (sdir / "eval.toml").write_text('name = "demo"\n')
+    (sdir / "tasks" / "t1.toml").write_text('name = "t1"\nprompt = "p1"\n')
+    (sdir / "tasks" / "t2.toml").write_text('name = "t2"\nprompt = "p2"\n')
+    (sdir / "graders" / "default.toml").write_text('name = "default"\n')
+    suite = load_suite(sdir)
+
+    # Config "base": t1 has 3/3 pass, t2 has 3/3 pass (100%)
+    for i in range(3):
+        _seed_trial(suite.runs_dir, "demo", "t1", "base", f"b1-{i}", status="ok", verdict="pass", cost=0.02)
+        _seed_trial(suite.runs_dir, "demo", "t2", "base", f"b2-{i}", status="ok", verdict="pass", cost=0.02)
+
+    # Config "cand": t1 has 4/4 pass (1.0), t2 has 1/2 pass + 1 agent_error fail (0.5) + 1 infra_error (excluded)
+    # Unweighted suite pass rate = (1.0 + 0.5) / 2 = 0.75; pooled = 5/6 = 0.8333
+    for i in range(4):
+        _seed_trial(suite.runs_dir, "demo", "t1", "cand", f"c1-{i}", status="ok", verdict="pass", cost=0.01)
+    _seed_trial(suite.runs_dir, "demo", "t2", "cand", "c2-0", status="ok", verdict="pass", cost=0.01)
+    _seed_trial(suite.runs_dir, "demo", "t2", "cand", "c2-1", status="agent_error", verdict="fail", cost=0.01)
+    _seed_trial(suite.runs_dir, "demo", "t2", "cand", "c2-inf", status="infra_error", verdict=None, cost=0.01)
+
+    rep = build_report(suite, "default", k=2)
+    cand = rep["configs"]["cand"]
+    assert math.isclose(cand["suite_pass_rate"], 0.75)
+    assert math.isclose(cand["pooled_pass_rate"], 5 / 6)
+    assert cand["counts"]["infra_error"] == 1
+    assert cand["counts"]["agent_error"] == 1
+    # CPST = 6 non-infra runs * 0.01 / 5 passes = 0.012
+    assert math.isclose(cand["cpst_usd"], 0.012)
+    text = format_report_text(rep, by_task=True)
+    assert "cand" in text and "t2" in text
+
+    # Gate fails on infra_error and regression vs base
+    gate_res = evaluate_gate(
+        rep,
+        config_slug="cand",
+        min_trials=2,
+        max_infra_errors=0,
+        baseline="base",
+        max_regression=0.05,
+        min_regression_trials=3,
+    )
+    assert gate_res.passed is False
+    assert any("infra_error" in r for r in gate_res.reasons)
+    assert any("regressed" in r for r in gate_res.reasons)
+
+
+def test_format_markdown_and_gate_thresholds_and_dict_baseline(tmp_path: Path):
+    sdir = tmp_path / "evals"
+    (sdir / "tasks").mkdir(parents=True)
+    (sdir / "configs").mkdir()
+    (sdir / "graders").mkdir()
+    (sdir / "eval.toml").write_text('name = "demo"\n')
+    (sdir / "tasks" / "t1.toml").write_text('name = "t1"\nprompt = "p1"\n')
+    (sdir / "graders" / "default.toml").write_text('name = "default"\n')
+    suite = load_suite(sdir)
+
+    # 2 trials only (< min_regression_trials=3), 100% pass in base vs 0% in cand
+    for i in range(2):
+        _seed_trial(suite.runs_dir, "demo", "t1", "base", f"b-{i}", status="ok", verdict="pass")
+        _seed_trial(suite.runs_dir, "demo", "t1", "cand", f"c-{i}", status="ok", verdict="fail")
+
+    base_rep = build_report(suite, "default", k=2, configs=["base"])
+    cand_rep = build_report(suite, "default", k=2, configs=["cand"])
+
+    md = format_report_text(cand_rep, by_task=True, markdown=True)
+    assert "| Config" in md and "| ---" in md
+
+    # High max_regression so only per-task 100->0% check could fire, but n=2 < min_regression_trials=3
+    res_no_flap = evaluate_gate(
+        cand_rep,
+        min_trials=2,
+        baseline=base_rep,
+        max_regression=1.0,
+        min_regression_trials=3,
+    )
+    assert res_no_flap.passed is True
+
+    # Failing min_pass_rate and min_pass_all_k
+    res_thresh = evaluate_gate(
+        cand_rep,
+        min_trials=2,
+        min_pass_rate=0.5,
+        min_pass_all_k=0.5,
+        k=2,
+    )
+    assert res_thresh.passed is False
+    assert any("suite_pass_rate=" in r for r in res_thresh.reasons)
+    assert any("pass^2=" in r for r in res_thresh.reasons)
