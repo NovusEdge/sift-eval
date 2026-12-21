@@ -8,7 +8,7 @@ Graders run checks in order and short-circuit on required failures so fast deter
 |---|---|---|
 | `diff_guard` | behavior | Blocks edits to `immutable_paths` globs and added-line anti-cheat patterns (`it.skip`, `@pytest.mark.skip`, `@ts-ignore`, `# type: ignore`, `except: pass`). |
 | `test_truth` | outcome | Runs `pytest` / `vitest` / `jest` / `cargo` / `go`, parses real counts, fails on hidden skips, vacuous `0 passed`, or `< min_passed`. |
-| `command` | outcome | Runs any CLI check (`open-rattle`, linters, typecheckers) against the materialized workspace. |
+| `command` | outcome | Runs any CLI check (linters, typecheckers, `mypy`, `cargo clippy`) against the materialized workspace. |
 | `ael` | outcome | Runs `ael check --no-daemon --json`, parses structured diagnostics, flags exit `3` (`spec/readonly`) as `.ael/` tamper, and separates tool/setup errors (`2`/`70`/non-JSON) from agent failures. |
 | `output` | outcome | Checks `contains`, `not_contains`, regex, `json_valid`, and `json_subset` on `output.txt`. |
 | `trajectory` | behavior | Enforces `required_tools`, `forbidden_tools`, `ordered_pairs`, arg matching, and step/cost budgets on `trace.jsonl`. |
