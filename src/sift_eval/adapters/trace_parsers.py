@@ -39,6 +39,12 @@ def _parse_json_lines(raw_text: str) -> list[dict[str, Any]]:
     return rows
 
 
+def _message_blocks(row: dict[str, Any]) -> list[dict[str, Any]]:
+    raw_msg = row.get("message")
+    content = raw_msg.get("content") if isinstance(raw_msg, dict) else None
+    return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+
+
 def parse_agent_output(
     parser: str, raw_text: str
 ) -> tuple[str, list[dict[str, Any]], dict[str, Any] | None, list[str]]:
@@ -63,12 +69,7 @@ def parse_agent_output(
             rtype = row.get("type")
             if rtype == "assistant":
                 turn += 1
-                raw_msg = row.get("message")
-                msg = raw_msg if isinstance(raw_msg, dict) else {}
-                content = msg.get("content")
-                for block in content if isinstance(content, list) else []:
-                    if not isinstance(block, dict):
-                        continue
+                for block in _message_blocks(row):
                     btype = block.get("type")
                     if btype == "tool_use":
                         raw_inp = block.get("input")
@@ -84,12 +85,7 @@ def parse_agent_output(
                             last_text = txt
                             rec.message("assistant", txt, turn=turn)
             elif rtype == "user":
-                raw_msg = row.get("message")
-                msg = raw_msg if isinstance(raw_msg, dict) else {}
-                content = msg.get("content")
-                for block in content if isinstance(content, list) else []:
-                    if not isinstance(block, dict):
-                        continue
+                for block in _message_blocks(row):
                     if block.get("type") == "tool_result":
                         rec.tool_result(
                             str(block.get("tool_use_id", "")),

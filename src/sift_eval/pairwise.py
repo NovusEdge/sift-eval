@@ -1,17 +1,16 @@
 from __future__ import annotations
 
-import http.client
 import json
-import urllib.error
-import urllib.request
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from sift_eval.checkers.decision_model import (
+    REQUEST_ERRORS,
     _is_number,
-    _resolve_request,
     _truncate_text,
+    format_tool_event,
+    post_decision_request,
 )
 from sift_eval.models import RunRecord, SuiteSpec, TaskSpec
 from sift_eval.store import discover_runs, load_suite, read_trace_jsonl
@@ -41,16 +40,8 @@ def _format_candidate(
             parts.append(f"#### Output\n{txt}")
         elif field == "trace_summary":
             events = read_trace_jsonl(run_dir / "trace.jsonl")
-            lines: list[str] = []
-            for e in events:
-                et = e.get("type")
-                if et == "tool_call":
-                    lines.append(
-                        f"- call {e.get('name')}({json.dumps(e.get('args', {}), sort_keys=True)})"
-                    )
-                elif et == "tool_result":
-                    err = " [ERROR]" if e.get("is_error") else ""
-                    lines.append(f"  -> {e.get('name')}{err}: {str(e.get('output', ''))[:200]}")
+            tool_lines = (format_tool_event(e, 200) for e in events)
+            lines = [line for line in tool_lines if line is not None]
             parts.append("#### Trace Summary\n" + "\n".join(lines))
     return _truncate_text("\n\n".join(parts), max_chars)
 
@@ -97,24 +88,8 @@ def _judge_once(
         }
     }
     try:
-        endpoint, headers, payload = _resolve_request(cfg, state_text, wire_questions)
-        req = urllib.request.Request(
-            endpoint,
-            data=json.dumps(payload).encode("utf-8"),
-            headers=headers,
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=timeout_secs) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except (
-        RuntimeError,
-        urllib.error.URLError,
-        http.client.HTTPException,
-        TimeoutError,
-        json.JSONDecodeError,
-        ValueError,
-        OSError,
-    ) as exc:
+        data = post_decision_request(cfg, state_text, wire_questions, timeout_secs)
+    except REQUEST_ERRORS as exc:
         return {"error": f"request failed: {exc}"}
 
     if not isinstance(data, dict):

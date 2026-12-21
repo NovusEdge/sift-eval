@@ -1,0 +1,13 @@
+{
+  "ignore": [
+    "snippets/**",
+    "**/*.test.*", "**/*.spec.*", "**/*_test.*", "**/test_*.py",
+    "**/test/**", "**/tests/**", "**/__tests__/**", "**/fixtures/**", "**/testdata/**",
+    "**/vendor/**", "**/dist/**", "**/build/**", "**/generated/**",
+    "**/*.generated.*", "**/*.pb.go", "**/*_pb2.py", "**/*.min.*",
+    "**/*.md", "**/*.json", "**/*.yaml", "**/*.yml", "**/*.lock", "**/*.svg",
+    "**/.venv/**", "**/.pytest_cache/**", "**/.ruff_cache/**", ".worktrees/**"
+  ],
+  "ignoreIdentifiers": "consistent",
+  "gitignore": true
+}

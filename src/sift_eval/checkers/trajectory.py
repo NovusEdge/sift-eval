@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sift_eval.checkers import CheckContext
+from sift_eval.checkers import CheckContext, error_result
 from sift_eval.checkers.output import _is_subset
 from sift_eval.models import CheckResult, CheckSpec
 from sift_eval.store import read_trace_jsonl
@@ -26,13 +26,7 @@ def check_trajectory(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     needs_trace = any(k in cfg for k in _TOOL_RULE_KEYS)
 
     if needs_trace and not trace_path.is_file():
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes="trace.jsonl is missing but trajectory tool/turn rules are configured",
-        )
+        return error_result(check, "trace.jsonl is missing but trajectory tool/turn rules are configured")
 
     events = read_trace_jsonl(trace_path) if trace_path.is_file() else []
     calls = [e for e in events if e.get("type") == "tool_call"]
@@ -57,13 +51,7 @@ def check_trajectory(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     allow_same_turn = bool(cfg.get("allow_same_turn", False))
     for pair in cfg.get("ordered_pairs", []):
         if not isinstance(pair, (list, tuple)) or len(pair) != 2:
-            return CheckResult(
-                name=check.name,
-                type=check.type,
-                layer=check.layer,
-                verdict="error",
-                notes=f"Invalid ordered_pairs entry: {pair!r}",
-            )
+            return error_result(check, f"Invalid ordered_pairs entry: {pair!r}")
         before_tool, after_tool = str(pair[0]), str(pair[1])
         for idx, call in enumerate(calls):
             if str(call.get("name")) != after_tool:

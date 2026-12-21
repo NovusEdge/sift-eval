@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from sift_eval.grader import grade_suite
 from sift_eval.metrics import build_report, evaluate_gate, format_report_text
@@ -145,19 +146,29 @@ def _cmd_grade(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_report(args: argparse.Namespace) -> int:
+_GATE_ARG_NAMES = (
+    "min_trials",
+    "min_pass_rate",
+    "min_pass_all_k",
+    "allow_uncertain",
+    "allow_ungraded",
+    "allow_stale",
+    "max_infra_errors",
+    "max_regression",
+    "min_regression_trials",
+)
+
+
+def _build_suite_report(args: argparse.Namespace, **filters: Any) -> dict:
     suite = load_suite(
         Path(args.suite),
         runs_dir_override=Path(args.runs_dir) if args.runs_dir else None,
     )
-    gname = args.grader or suite.default_grader
-    rep = build_report(
-        suite,
-        gname,
-        k=args.k,
-        tasks=args.task,
-        configs=args.config,
-    )
+    return build_report(suite, args.grader or suite.default_grader, k=args.k, **filters)
+
+
+def _cmd_report(args: argparse.Namespace) -> int:
+    rep = _build_suite_report(args, tasks=args.task, configs=args.config)
     if args.json:
         print(json.dumps(rep, indent=2, sort_keys=True))
         return 0
@@ -174,12 +185,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
 
 
 def _cmd_gate(args: argparse.Namespace) -> int:
-    suite = load_suite(
-        Path(args.suite),
-        runs_dir_override=Path(args.runs_dir) if args.runs_dir else None,
-    )
-    gname = args.grader or suite.default_grader
-    rep = build_report(suite, gname, k=args.k)
+    rep = _build_suite_report(args)
 
     baseline_obj: dict | str | None = None
     if args.baseline:
@@ -192,17 +198,9 @@ def _cmd_gate(args: argparse.Namespace) -> int:
     res = evaluate_gate(
         rep,
         config_slug=args.config,
-        min_trials=args.min_trials,
-        min_pass_rate=args.min_pass_rate,
-        min_pass_all_k=args.min_pass_all_k,
         k=args.k,
-        allow_uncertain=args.allow_uncertain,
-        allow_ungraded=args.allow_ungraded,
-        allow_stale=args.allow_stale,
-        max_infra_errors=args.max_infra_errors,
         baseline=baseline_obj,
-        max_regression=args.max_regression,
-        min_regression_trials=args.min_regression_trials,
+        **{name: getattr(args, name) for name in _GATE_ARG_NAMES},
     )
     if res.passed:
         print(f"GATE PASS ({res.config_slug})")

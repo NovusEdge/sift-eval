@@ -1,12 +1,16 @@
 from __future__ import annotations
 
-import os
 import re
-import shlex
 
-from sift_eval.checkers import CheckContext
+from sift_eval.checkers import (
+    CheckContext,
+    build_checker_env,
+    error_result,
+    sandbox_argv,
+    split_command,
+)
 from sift_eval.models import CheckResult, CheckSpec
-from sift_eval.proc import build_sandbox_argv, run_process
+from sift_eval.proc import run_process
 
 
 def parse_test_output(framework: str, text: str) -> dict[str, int] | None:
@@ -80,115 +84,45 @@ def parse_test_output(framework: str, text: str) -> dict[str, int] | None:
     return None
 
 
-def _build_checker_env(ctx: CheckContext) -> dict[str, str]:
-    env = dict(os.environ)
-    if ctx.config_env:
-        env.update(ctx.config_env)
-    env["SIFT_RUN_DIR"] = str(ctx.run_dir)
-    env["SIFT_TRIAL"] = ctx.run.trial_id
-    if ctx.workspace is not None:
-        env["SIFT_WORKSPACE"] = str(ctx.workspace)
-    else:
-        env.pop("SIFT_WORKSPACE", None)
-    forward_keys = list(dict.fromkeys([*ctx.passthrough_env, *(ctx.config_env or {}).keys()]))
-    if forward_keys:
-        env["SIFT_PASSTHROUGH_ENV"] = ",".join(forward_keys)
-    else:
-        env.pop("SIFT_PASSTHROUGH_ENV", None)
-    return env
-
-
 def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     raw_fw = check.config.get("framework")
     framework = raw_fw.strip() if isinstance(raw_fw, str) else ""
-    raw_cmd_val = check.config.get("cmd")
-    cmd_str = raw_cmd_val.strip() if isinstance(raw_cmd_val, str) else ""
-    if not framework or not cmd_str:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes="test_truth requires both 'framework' and 'cmd'",
-        )
+    if not framework:
+        return error_result(check, "test_truth requires both 'framework' and 'cmd'")
     if ctx.workspace is None:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes="test_truth requires a materialized workspace",
-        )
-
-    try:
-        raw_cmd = shlex.split(cmd_str)
-    except ValueError as exc:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes=f"Invalid test_truth cmd: {exc}",
-        )
-    if not raw_cmd:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes="test_truth requires both 'framework' and 'cmd'",
-        )
-
-    if ctx.sandbox is not None and check.use_sandbox:
-        argv = build_sandbox_argv(
-            ctx.sandbox,
-            mode="checker",
-            workspace=ctx.workspace,
-            run_dir=ctx.run_dir,
-            cmd=raw_cmd,
-        )
-    else:
-        argv = raw_cmd
+        return error_result(check, "test_truth requires a materialized workspace")
+    raw_cmd = split_command(check, "test_truth")
+    if isinstance(raw_cmd, CheckResult):
+        return raw_cmd
+    argv = sandbox_argv(ctx, raw_cmd) if ctx.sandbox is not None and check.use_sandbox else raw_cmd
 
     try:
         proc = run_process(
             argv,
             cwd=ctx.workspace,
-            env=_build_checker_env(ctx),
+            env=build_checker_env(ctx),
             timeout_secs=check.timeout_secs,
         )
     except OSError as exc:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes=f"Failed to execute test_truth command: {exc}",
-        )
+        return error_result(check, f"Failed to execute test_truth command: {exc}")
     combined = proc.stdout + ("\n" + proc.stderr if proc.stderr else "")
     ctx.grade_artifacts_dir.mkdir(parents=True, exist_ok=True)
     log_path = ctx.grade_artifacts_dir / f"{check.name}.log"
     log_path.write_text(combined, encoding="utf-8")
 
     if proc.timed_out:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes=f"test command timed out after {check.timeout_secs}s",
+        return error_result(
+            check,
+            f"test command timed out after {check.timeout_secs}s",
             metrics={"exit_code": proc.exit_code},
             details={"log": str(log_path)},
         )
 
     counts = parse_test_output(framework, combined)
     if counts is None:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes=f"Could not parse {framework!r} summary from test output",
+        return error_result(
+            check,
+            f"Could not parse {framework!r} summary from test output",
             metrics={"exit_code": proc.exit_code},
             details={"log": str(log_path)},
         )

@@ -3,14 +3,19 @@ from __future__ import annotations
 import json
 import os
 import secrets
-import shlex
 import shutil
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
-from sift_eval.checkers import CheckContext, run_builtin_check
+from sift_eval.checkers import (
+    CheckContext,
+    build_checker_env,
+    error_result,
+    prepare_command,
+    run_builtin_check,
+)
 from sift_eval.models import (
     DEFAULT_IGNORE_GLOBS,
     SCHEMA_VERSION,
@@ -22,7 +27,7 @@ from sift_eval.models import (
     SuiteSpec,
     TaskSpec,
 )
-from sift_eval.proc import build_sandbox_argv, run_process
+from sift_eval.proc import run_process
 from sift_eval.store import (
     compute_grader_hash,
     discover_runs,
@@ -43,93 +48,22 @@ class GradeSummary:
 
 
 def _run_exec_check(check: CheckSpec, ctx: CheckContext) -> CheckResult:
-    raw_cmd_val = check.config.get("cmd")
-    cmd_str = raw_cmd_val.strip() if isinstance(raw_cmd_val, str) else ""
-    if not cmd_str:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes="exec check missing 'cmd'",
-        )
-    if check.needs_workspace and ctx.workspace is None:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes="exec check has needs_workspace=true but no workspace is available",
-        )
+    prepared = prepare_command(check, ctx, "exec")
+    if isinstance(prepared, CheckResult):
+        return prepared
+    argv, cwd = prepared
 
-    cwd = ctx.workspace if (check.needs_workspace and ctx.workspace is not None) else ctx.run_dir
-    try:
-        raw_cmd = shlex.split(cmd_str)
-    except ValueError as exc:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes=f"Invalid exec cmd: {exc}",
-        )
-    if not raw_cmd:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes="exec check missing 'cmd'",
-        )
-
-    if ctx.sandbox is not None and check.needs_workspace and check.use_sandbox:
-        assert ctx.workspace is not None
-        argv = build_sandbox_argv(
-            ctx.sandbox,
-            mode="checker",
-            workspace=ctx.workspace,
-            run_dir=ctx.run_dir,
-            cmd=raw_cmd,
-        )
-    else:
-        argv = raw_cmd
-
-    env = dict(os.environ)
-    if ctx.config_env:
-        env.update(ctx.config_env)
-    env["SIFT_RUN_DIR"] = str(ctx.run_dir)
+    env = build_checker_env(ctx)
     env["SIFT_GRADE_DIR"] = str(ctx.grade_artifacts_dir.parent)
-    env["SIFT_TRIAL"] = ctx.run.trial_id
     env["SIFT_TASK_JSON"] = json.dumps(ctx.task.to_dict(), sort_keys=True)
     env["SIFT_CHECK_JSON"] = json.dumps(check.to_dict(), sort_keys=True)
-    if ctx.workspace is not None:
-        env["SIFT_WORKSPACE"] = str(ctx.workspace)
-    else:
-        env.pop("SIFT_WORKSPACE", None)
-    forward_keys = list(dict.fromkeys([*ctx.passthrough_env, *(ctx.config_env or {}).keys()]))
-    if forward_keys:
-        env["SIFT_PASSTHROUGH_ENV"] = ",".join(forward_keys)
-    else:
-        env.pop("SIFT_PASSTHROUGH_ENV", None)
 
     try:
         proc = run_process(argv, cwd=cwd, env=env, timeout_secs=check.timeout_secs)
     except OSError as exc:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes=f"Failed to execute exec checker: {exc}",
-        )
+        return error_result(check, f"Failed to execute exec checker: {exc}")
     if proc.timed_out:
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="error",
-            notes=f"exec checker timed out after {check.timeout_secs}s",
-        )
+        return error_result(check, f"exec checker timed out after {check.timeout_secs}s")
 
     stdout = proc.stdout.strip()
     if stdout:
@@ -146,12 +80,9 @@ def _run_exec_check(check: CheckSpec, ctx: CheckContext) -> CheckResult:
                 if (raw_metrics is not None and not isinstance(raw_metrics, dict)) or (
                     raw_details is not None and not isinstance(raw_details, dict)
                 ):
-                    return CheckResult(
-                        name=check.name,
-                        type=check.type,
-                        layer=check.layer,
-                        verdict="error",
-                        notes="exec checker returned malformed JSON: 'metrics' and 'details' must be objects",
+                    return error_result(
+                        check,
+                        "exec checker returned malformed JSON: 'metrics' and 'details' must be objects",
                     )
                 return CheckResult(
                     name=check.name,
@@ -311,13 +242,7 @@ def grade_run(
                             except MaterializeError as exc:
                                 materialize_err = str(exc)
                     if materialize_err is not None:
-                        res = CheckResult(
-                            name=chk.name,
-                            type=chk.type,
-                            layer=chk.layer,
-                            verdict="error",
-                            notes=materialize_err,
-                        )
+                        res = error_result(chk, materialize_err)
                         results.append(res)
                         if chk.required:
                             short_circuited = True
