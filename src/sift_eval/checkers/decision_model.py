@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 from typing import Any, TypeGuard
 
-from sift_eval.checkers import CheckContext, error_result
+from sift_eval.checkers import CheckContext, diff_truncated_result, error_result
 from sift_eval.models import CheckResult, CheckSpec
 from sift_eval.store import read_trace_jsonl
 
@@ -71,18 +71,24 @@ def _truncate_text(text: str, max_chars: int) -> str:
     return text[:head] + marker + (text[-tail:] if tail else "")
 
 
+def format_tool_event(e: dict[str, Any], max_output_chars: int) -> str | None:
+    et = e.get("type")
+    if et == "tool_call":
+        return f"- call {e.get('name')}({json.dumps(e.get('args', {}), sort_keys=True)})"
+    if et == "tool_result":
+        err = " [ERROR]" if e.get("is_error") else ""
+        return f"  -> {e.get('name')}{err}: {str(e.get('output', ''))[:max_output_chars]}"
+    return None
+
+
 def _format_trace_summary(ctx: CheckContext) -> str:
     events = read_trace_jsonl(ctx.run_dir / "trace.jsonl")
     lines: list[str] = []
     for e in events:
-        et = e.get("type")
-        if et == "tool_call":
-            lines.append(f"- call {e.get('name')}({json.dumps(e.get('args', {}), sort_keys=True)})")
-        elif et == "tool_result":
-            err = " [ERROR]" if e.get("is_error") else ""
-            out = str(e.get("output", ""))[:300]
-            lines.append(f"  -> {e.get('name')}{err}: {out}")
-        elif et == "message" and e.get("role") == "assistant":
+        tool_line = format_tool_event(e, 300)
+        if tool_line is not None:
+            lines.append(tool_line)
+        elif e.get("type") == "message" and e.get("role") == "assistant":
             lines.append(f"- assistant: {str(e.get('content', ''))[:300]}")
     return "\n".join(lines)
 
@@ -288,19 +294,36 @@ def _resolve_request(
     raise RuntimeError(f"Unsupported decision_model provider: {provider!r}")
 
 
+REQUEST_ERRORS = (
+    RuntimeError,
+    urllib.error.URLError,
+    http.client.HTTPException,
+    TimeoutError,
+    json.JSONDecodeError,
+    ValueError,
+    OSError,
+)
+
+
+def post_decision_request(
+    cfg: dict[str, Any], state_text: str, wire_questions: dict[str, Any], timeout_secs: float
+) -> Any:
+    endpoint, headers, payload = _resolve_request(cfg, state_text, wire_questions)
+    req = urllib.request.Request(
+        endpoint,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout_secs) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
 def check_decision_model(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     cfg = check.config
     state_fields = [str(f) for f in cfg.get("state_fields", ["prompt", "output"])]
     if "diff" in state_fields and (ctx.run.workspace or {}).get("diff_truncated"):
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="fail",
-            score=0.0,
-            notes="Agent diff truncated (exceeded max_diff_bytes cap)",
-            details={"diff_truncated": True},
-        )
+        return diff_truncated_result(check)
 
     questions = list(cfg.get("questions", []))
     if not questions or len(questions) > 50:
@@ -313,25 +336,8 @@ def check_decision_model(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     state_text = _build_state_text(ctx, state_fields, max_chars)
 
     try:
-        endpoint, headers, payload = _resolve_request(cfg, state_text, wire_questions)
-        req = urllib.request.Request(
-            endpoint,
-            data=json.dumps(payload).encode("utf-8"),
-            headers=headers,
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=check.timeout_secs) as resp:
-            raw_body = resp.read().decode("utf-8")
-            data = json.loads(raw_body)
-    except (
-        RuntimeError,
-        urllib.error.URLError,
-        http.client.HTTPException,
-        TimeoutError,
-        json.JSONDecodeError,
-        ValueError,
-        OSError,
-    ) as exc:
+        data = post_decision_request(cfg, state_text, wire_questions, check.timeout_secs)
+    except REQUEST_ERRORS as exc:
         return error_result(check, f"decision_model request failed: {exc}")
 
     ctx.grade_artifacts_dir.mkdir(parents=True, exist_ok=True)

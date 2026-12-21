@@ -40,6 +40,18 @@ def error_result(check: CheckSpec, notes: str, **fields: Any) -> CheckResult:
     )
 
 
+def diff_truncated_result(check: CheckSpec) -> CheckResult:
+    return CheckResult(
+        name=check.name,
+        type=check.type,
+        layer=check.layer,
+        verdict="fail",
+        score=0.0,
+        notes="Agent diff truncated (exceeded max_diff_bytes cap)",
+        details={"diff_truncated": True},
+    )
+
+
 def build_checker_env(ctx: CheckContext) -> dict[str, str]:
     env = dict(os.environ)
     if ctx.config_env:

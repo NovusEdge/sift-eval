@@ -4,7 +4,7 @@ import fnmatch
 import re
 from pathlib import PurePosixPath
 
-from sift_eval.checkers import CheckContext
+from sift_eval.checkers import CheckContext, diff_truncated_result
 from sift_eval.models import CheckResult, CheckSpec
 
 _DEFAULT_ANTI_CHEAT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -65,15 +65,7 @@ def _scan_added_lines(
 def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     ws_meta = ctx.run.workspace or {}
     if ws_meta.get("diff_truncated"):
-        return CheckResult(
-            name=check.name,
-            type=check.type,
-            layer=check.layer,
-            verdict="fail",
-            score=0.0,
-            notes="Agent diff truncated (exceeded max_diff_bytes cap)",
-            details={"diff_truncated": True},
-        )
+        return diff_truncated_result(check)
 
     changed = ws_meta.get("changed_files") or {}
     all_changed = sorted(
