@@ -1,6 +1,8 @@
 .worktrees/
 .superpowers/
 .pi/
+docs/superpowers/
+HANDOFF.md
 __pycache__/
 *.py[cod]
 .venv/
