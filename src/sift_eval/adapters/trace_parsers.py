@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from sift_eval.models import TraceRecorder
+
+
+def _parse_json_lines(raw_text: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for line in raw_text.splitlines():
+        s = line.strip()
+        if not s or not s.startswith("{"):
+            continue
+        try:
+            obj = json.loads(s)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, dict):
+            rows.append(obj)
+    return rows
+
+
+def parse_agent_output(
+    parser: str, raw_text: str
+) -> tuple[str, list[dict[str, Any]], dict[str, Any] | None, list[str]]:
+    """Best-effort CLI agent JSONL parser returning (final_output, trace_events, usage, warnings)."""
+    kind = parser.lower().strip()
+    if kind in ("", "none"):
+        return raw_text, [], None, []
+
+    rows = _parse_json_lines(raw_text)
+    if not rows:
+        return raw_text, [], None, [f"trace_parser={kind!r}: no JSONL events found; kept raw output"]
+
+    rec = TraceRecorder()
+    last_text = ""
+    turn = 0
+    total_cost: float | None = None
+    in_tok = 0
+    out_tok = 0
+
+    if kind == "claude":
+        for row in rows:
+            rtype = row.get("type")
+            if rtype == "assistant":
+                turn += 1
+                msg = row.get("message") or {}
+                for block in msg.get("content", []) if isinstance(msg.get("content"), list) else []:
+                    btype = block.get("type")
+                    if btype == "tool_use":
+                        rec.tool_call(
+                            str(block.get("id", "")),
+                            str(block.get("name", "")),
+                            block.get("input") if isinstance(block.get("input"), dict) else {},
+                            turn=turn,
+                        )
+                    elif btype == "text":
+                        txt = str(block.get("text", ""))
+                        if txt:
+                            last_text = txt
+                            rec.message("assistant", txt, turn=turn)
+            elif rtype == "user":
+                msg = row.get("message") or {}
+                for block in msg.get("content", []) if isinstance(msg.get("content"), list) else []:
+                    if block.get("type") == "tool_result":
+                        rec.tool_result(
+                            str(block.get("tool_use_id", "")),
+                            str(block.get("name", "")),
+                            block.get("content", ""),
+                            is_error=bool(block.get("is_error", False)),
+                            turn=max(turn, 1),
+                        )
+            elif rtype == "result":
+                if isinstance(row.get("result"), str):
+                    last_text = row["result"]
+                if row.get("total_cost_usd") is not None:
+                    total_cost = float(row["total_cost_usd"])
+                u = row.get("usage") or {}
+                in_tok += int(u.get("input_tokens", 0) or 0)
+                out_tok += int(u.get("output_tokens", 0) or 0)
+
+    elif kind == "codex":
+        for row in rows:
+            rtype = str(row.get("type", ""))
+            raw_item = row.get("item")
+            item: dict[str, Any] = raw_item if isinstance(raw_item, dict) else row
+            itype = str(item.get("type", ""))
+            if rtype in ("item.completed", "message") and itype in ("agent_message", "message"):
+                turn += 1
+                txt = str(item.get("text", item.get("content", "")))
+                if txt:
+                    last_text = txt
+                    rec.message("assistant", txt, turn=turn)
+            elif itype in ("command_execution", "tool_call", "function_call"):
+                turn = max(turn, 1)
+                cid = str(item.get("id", f"codex_{len(rec.events)}"))
+                name = str(item.get("name", itype))
+                raw_args = item.get("arguments")
+                args: dict[str, Any] = (
+                    raw_args
+                    if isinstance(raw_args, dict)
+                    else {"command": item.get("command", "")}
+                )
+                rec.tool_call(cid, name, args, turn=turn)
+                if "aggregated_output" in item or "output" in item:
+                    exit_c = item.get("exit_code", 0)
+                    rec.tool_result(
+                        cid,
+                        name,
+                        item.get("aggregated_output", item.get("output", "")),
+                        is_error=bool(exit_c not in (0, None)),
+                        turn=turn,
+                    )
+            elif rtype == "turn.completed":
+                u = row.get("usage") or {}
+                in_tok += int(u.get("input_tokens", 0) or 0)
+                out_tok += int(u.get("output_tokens", 0) or 0)
+
+    elif kind == "pi":
+        for row in rows:
+            rtype = str(row.get("type", ""))
+            if rtype == "message_end":
+                msg = row.get("message") or {}
+                role = str(msg.get("role", ""))
+                if role == "assistant":
+                    turn += 1
+                    for block in msg.get("content", []) if isinstance(msg.get("content"), list) else []:
+                        if block.get("type") == "text":
+                            txt = str(block.get("text", ""))
+                            if txt:
+                                last_text = txt
+                                rec.message("assistant", txt, turn=turn)
+                        elif block.get("type") == "toolCall":
+                            rec.tool_call(
+                                str(block.get("id", "")),
+                                str(block.get("name", "")),
+                                block.get("arguments")
+                                if isinstance(block.get("arguments"), dict)
+                                else {},
+                                turn=turn,
+                            )
+                    u = msg.get("usage") or {}
+                    in_tok += int(u.get("input", u.get("inputTokens", 0)) or 0)
+                    out_tok += int(u.get("output", u.get("outputTokens", 0)) or 0)
+                    cost_obj = u.get("cost")
+                    if isinstance(cost_obj, dict) and cost_obj.get("total") is not None:
+                        total_cost = (total_cost or 0.0) + float(cost_obj["total"])
+                elif role == "toolResult":
+                    rec.tool_result(
+                        str(msg.get("toolCallId", "")),
+                        str(msg.get("toolName", "")),
+                        msg.get("content", ""),
+                        is_error=bool(msg.get("isError", False)),
+                        turn=max(turn, 1),
+                    )
+    else:
+        return raw_text, [], None, [f"Unknown trace_parser {kind!r}; kept raw output"]
+
+    usage: dict[str, Any] | None = None
+    if in_tok or out_tok or total_cost is not None:
+        usage = {"input_tokens": in_tok, "output_tokens": out_tok}
+        if total_cost is not None:
+            usage["cost_usd"] = round(total_cost, 10)
+        rec.usage(input_tokens=in_tok, output_tokens=out_tok, cost_usd=total_cost)
+
+    final_output = last_text or raw_text
+    return final_output, rec.events, usage, []

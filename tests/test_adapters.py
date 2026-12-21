@@ -1,0 +1,183 @@
+import json
+from dataclasses import dataclass
+
+from sift_eval.adapters.pydantic_ai import from_pydantic_result
+from sift_eval.adapters.trace_parsers import parse_agent_output
+
+
+@dataclass
+class _Part:
+    part_kind: str
+    content: object = None
+    tool_name: str = ""
+    args: object = None
+    tool_call_id: str = ""
+
+
+@dataclass
+class _Msg:
+    kind: str
+    parts: list[_Part]
+
+
+@dataclass
+class _Usage:
+    input_tokens: int = 120
+    output_tokens: int = 40
+
+
+class _FakePydanticResult:
+    output = "Refund issued."
+
+    def all_messages(self):
+        return [
+            _Msg("request", [_Part("user-prompt", content="Refund A1")]),
+            _Msg(
+                "response",
+                [
+                    _Part(
+                        "tool-call",
+                        tool_name="lookup_order",
+                        args='{"id": "A1"}',
+                        tool_call_id="c1",
+                    )
+                ],
+            ),
+            _Msg(
+                "request",
+                [
+                    _Part(
+                        "tool-return",
+                        tool_name="lookup_order",
+                        content={"status": "paid"},
+                        tool_call_id="c1",
+                    )
+                ],
+            ),
+            _Msg("response", [_Part("text", content="Refund issued.")]),
+        ]
+
+    def usage(self):
+        return _Usage()
+
+
+def test_from_pydantic_result_extracts_output_trace_and_usage():
+    out = from_pydantic_result(_FakePydanticResult())
+    assert out.output == "Refund issued."
+    assert out.usage == {"input_tokens": 120, "output_tokens": 40}
+    kinds = [e["type"] for e in out.trace]
+    assert "tool_call" in kinds and "tool_result" in kinds
+    tc = next(e for e in out.trace if e["type"] == "tool_call")
+    assert tc["name"] == "lookup_order"
+    assert tc["args"] == {"id": "A1"}
+
+
+def test_trace_parsers_handle_claude_codex_pi_and_soft_fallback():
+    claude_jsonl = "\n".join(
+        [
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"cmd": "ls"}},
+                            {"type": "text", "text": "All fixed."},
+                        ]
+                    },
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "result",
+                    "result": "All fixed.",
+                    "total_cost_usd": 0.05,
+                    "usage": {"input_tokens": 50, "output_tokens": 10},
+                }
+            ),
+        ]
+    )
+    text, events, usage, warnings = parse_agent_output("claude", claude_jsonl)
+    assert text == "All fixed."
+    assert any(e["type"] == "tool_call" and e["name"] == "Bash" for e in events)
+    assert usage is not None and usage["cost_usd"] == 0.05
+    assert warnings == []
+
+    # Codex JSONL
+    codex_jsonl = "\n".join(
+        [
+            json.dumps(
+                {
+                    "type": "item.completed",
+                    "item": {
+                        "id": "cmd1",
+                        "type": "command_execution",
+                        "command": "pytest",
+                        "aggregated_output": "1 passed",
+                        "exit_code": 0,
+                    },
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "item.completed",
+                    "item": {"type": "agent_message", "text": "Codex done."},
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "turn.completed",
+                    "usage": {"input_tokens": 30, "output_tokens": 15},
+                }
+            ),
+        ]
+    )
+    c_text, c_events, c_usage, c_warnings = parse_agent_output("codex", codex_jsonl)
+    assert c_text == "Codex done."
+    assert any(e["type"] == "tool_call" and e["args"] == {"command": "pytest"} for e in c_events)
+    assert any(e["type"] == "tool_result" and e["is_error"] is False for e in c_events)
+    assert c_usage == {"input_tokens": 30, "output_tokens": 15}
+    assert c_warnings == []
+
+    # Pi JSONL
+    pi_jsonl = "\n".join(
+        [
+            json.dumps(
+                {
+                    "type": "message_end",
+                    "message": {
+                        "role": "assistant",
+                        "content": [
+                            {"type": "toolCall", "id": "p1", "name": "read", "arguments": {"path": "a.py"}},
+                            {"type": "text", "text": "Pi done."},
+                        ],
+                        "usage": {"input": 20, "output": 5, "cost": {"total": 0.01}},
+                    },
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "message_end",
+                    "message": {
+                        "role": "toolResult",
+                        "toolCallId": "p1",
+                        "toolName": "read",
+                        "content": "print(1)",
+                        "isError": False,
+                    },
+                }
+            ),
+        ]
+    )
+    p_text, p_events, p_usage, p_warnings = parse_agent_output("pi", pi_jsonl)
+    assert p_text == "Pi done."
+    assert any(e["type"] == "tool_call" and e["name"] == "read" for e in p_events)
+    assert any(e["type"] == "tool_result" and e["name"] == "read" for e in p_events)
+    assert p_usage == {"input_tokens": 20, "output_tokens": 5, "cost_usd": 0.01}
+    assert p_warnings == []
+
+    # Soft fallback on non-JSON output
+    text2, events2, usage2, warnings2 = parse_agent_output("pi", "plain text reply")
+    assert text2 == "plain text reply"
+    assert events2 == []
+    assert usage2 is None
+    assert len(warnings2) == 1
