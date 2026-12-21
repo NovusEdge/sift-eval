@@ -1,0 +1,152 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from sift_eval.models import SCHEMA_VERSION, CheckResult, GradeRecord, RunRecord
+from sift_eval.store import (
+    atomic_write_json,
+    compute_grader_hash,
+    discover_runs,
+    load_suite,
+    make_config_slug,
+    make_trial_id,
+    read_grade,
+    read_trace_jsonl,
+    run_dir_for,
+    write_grade,
+    write_trace_jsonl,
+)
+
+
+def _create_sample_suite(root: Path) -> Path:
+    (root / "tasks").mkdir(parents=True)
+    (root / "configs").mkdir()
+    (root / "graders").mkdir()
+    (root / "checkers").mkdir()
+    (root / "overlays" / "t1").mkdir(parents=True)
+
+    (root / "overlays" / "t1" / "test_hidden.py").write_text("assert True\n")
+    checker_script = root / "checkers" / "custom.sh"
+    checker_script.write_text("#!/bin/sh\necho ok\n")
+
+    (root / "eval.toml").write_text(
+        'name = "demo"\ndescription = "desc"\ndefault_config = "base"\ndefault_grader = "default"\n'
+    )
+    (root / "tasks" / "t1.toml").write_text(
+        'name = "t1"\nprompt = "fix bug"\noverlay = "../overlays/t1"\ntags = ["reg"]\n'
+    )
+    (root / "tasks" / "bulk.jsonl").write_text(
+        json.dumps({"name": "t2", "prompt": "p2", "expected": {"action": "ok"}}) + "\n"
+    )
+    (root / "configs" / "base.toml").write_text(
+        'name = "base"\nrunner = "../run.sh"\nmodel = "anthropic/claude-sonnet-5-5"\n'
+    )
+    (root / "graders" / "default.toml").write_text(
+        'name = "default"\n\n'
+        '[[checks]]\nname = "c1"\ntype = "exec"\ncmd = "../checkers/custom.sh"\n'
+    )
+    return root
+
+
+def test_load_suite_resolves_toml_jsonl_and_paths(tmp_path: Path):
+    suite_dir = _create_sample_suite(tmp_path / "evals")
+    suite = load_suite(suite_dir)
+    assert suite.name == "demo"
+    assert set(suite.tasks.keys()) == {"t1", "t2"}
+    assert suite.tasks["t1"].overlay == (suite_dir / "overlays" / "t1").resolve()
+    assert suite.tasks["t2"].expected == {"action": "ok"}
+    assert suite.configs["base"].model == "anthropic/claude-sonnet-5-5"
+    assert suite.graders["default"].checks[0].config["cmd"] == str(
+        (suite_dir / "checkers" / "custom.sh").resolve()
+    )
+
+
+def test_load_suite_rejects_duplicate_task_names(tmp_path: Path):
+    suite_dir = _create_sample_suite(tmp_path / "evals")
+    (suite_dir / "tasks" / "dup.toml").write_text('name = "t1"\nprompt = "dup"\n')
+    with pytest.raises(ValueError, match="Duplicate task"):
+        load_suite(suite_dir)
+
+
+def test_grader_hash_invalidates_on_script_overlay_spec_and_version(tmp_path: Path):
+    suite_dir = _create_sample_suite(tmp_path / "evals")
+    suite = load_suite(suite_dir)
+    grader = suite.graders["default"]
+    overlay = suite.tasks["t1"].overlay
+
+    h1, inputs1 = compute_grader_hash(grader, task_overlay=overlay, version="0.1.0")
+    assert "exec_scripts" in inputs1 and "overlay_files" in inputs1
+
+    # Editing exec script changes hash
+    (suite_dir / "checkers" / "custom.sh").write_text("#!/bin/sh\necho changed\n")
+    h2, _ = compute_grader_hash(grader, task_overlay=overlay, version="0.1.0")
+    assert h2 != h1
+
+    # Editing overlay file changes hash
+    (suite_dir / "overlays" / "t1" / "test_hidden.py").write_text("assert 1 == 1\n")
+    h3, _ = compute_grader_hash(grader, task_overlay=overlay, version="0.1.0")
+    assert h3 != h2
+
+    # Changing version changes hash
+    h4, _ = compute_grader_hash(grader, task_overlay=overlay, version="0.2.0")
+    assert h4 != h3
+
+
+def test_discover_runs_ignores_incomplete_dirs_and_writes_grades_atomically(tmp_path: Path):
+    suite_dir = _create_sample_suite(tmp_path / "evals")
+    suite = load_suite(suite_dir)
+    slug = make_config_slug("base", "m1", "anthropic/claude-sonnet-5-5")
+    assert slug == "base@anthropic_claude-sonnet-5-5"
+
+    tid = make_trial_id()
+    rdir = run_dir_for(suite.runs_dir, suite.name, "t1", slug, tid)
+    rdir.mkdir(parents=True)
+    run = RunRecord(
+        schema_version=SCHEMA_VERSION,
+        suite=suite.name,
+        task="t1",
+        config="base",
+        config_slug=slug,
+        model="anthropic/claude-sonnet-5-5",
+        trial_id=tid,
+        started_at="2026-12-21T00:00:00Z",
+        finished_at="2026-12-21T00:00:01Z",
+        duration_ms=1000,
+        status="ok",
+        exit_code=0,
+        timed_out=False,
+        error=None,
+        usage=None,
+        workspace=None,
+        task_snapshot={"name": "t1"},
+        config_snapshot={"name": "base"},
+    )
+    atomic_write_json(rdir / "run.json", run.to_dict())
+    write_trace_jsonl(rdir / "trace.jsonl", [{"type": "message", "role": "user", "content": "hi", "turn": 1}])
+    assert len(read_trace_jsonl(rdir / "trace.jsonl")) == 1
+
+    # Incomplete directory (no run.json)
+    inc = run_dir_for(suite.runs_dir, suite.name, "t1", slug, "20261221T000002Z-000000")
+    inc.mkdir(parents=True)
+    (inc / "output.txt").write_text("partial")
+
+    found, incomplete = discover_runs(suite.runs_dir, suite.name)
+    assert len(found) == 1
+    assert incomplete == 1
+    assert found[0][1].trial_id == tid
+
+    grade = GradeRecord(
+        schema_version=SCHEMA_VERSION,
+        grader="default",
+        grader_hash="h1",
+        hash_inputs={},
+        verdict="pass",
+        graded_at="2026-12-21T00:00:05Z",
+        run_status="ok",
+        checks=[CheckResult(name="c1", type="exec", layer="outcome", verdict="pass")],
+    )
+    write_grade(rdir, suite.graders["default"], grade)
+    loaded = read_grade(rdir, "default")
+    assert loaded == grade
+    assert (rdir / "grades" / "default" / "grader.json").exists()
