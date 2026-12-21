@@ -1,0 +1,122 @@
+import sys
+from pathlib import Path
+
+from sift_eval.checkers import CheckContext
+from sift_eval.checkers.test_truth import check_test_truth, parse_test_output
+from sift_eval.models import SCHEMA_VERSION, CheckSpec, RunRecord, TaskSpec
+
+
+def test_parsers_cover_all_five_frameworks():
+    assert parse_test_output("pytest", "=== 12 passed, 1 skipped, 2 xfailed in 0.42s ===") == {
+        "passed": 12,
+        "failed": 0,
+        "skipped": 1,
+        "todo": 2,
+    }
+    assert parse_test_output("vitest", " Tests  8 passed | 1 skipped | 1 todo (10)") == {
+        "passed": 8,
+        "failed": 0,
+        "skipped": 1,
+        "todo": 1,
+    }
+    assert parse_test_output("jest", "Tests:       1 failed, 2 skipped, 5 passed, 8 total") == {
+        "passed": 5,
+        "failed": 1,
+        "skipped": 2,
+        "todo": 0,
+    }
+    assert parse_test_output(
+        "cargo",
+        "test result: ok. 7 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out",
+    ) == {"passed": 7, "failed": 0, "skipped": 2, "todo": 0}
+    assert parse_test_output(
+        "go",
+        "--- PASS: TestA (0.00s)\n--- SKIP: TestB (0.00s)\n--- PASS: TestC (0.00s)\nPASS\n",
+    ) == {"passed": 2, "failed": 0, "skipped": 1, "todo": 0}
+    assert parse_test_output("pytest", "no summary here") is None
+
+
+def _ctx(tmp_path: Path) -> CheckContext:
+    run_dir = tmp_path / "run"
+    ws = tmp_path / "ws"
+    art = tmp_path / "art"
+    run_dir.mkdir()
+    ws.mkdir()
+    art.mkdir()
+    run = RunRecord(
+        schema_version=SCHEMA_VERSION,
+        suite="s",
+        task="t",
+        config="c",
+        config_slug="c",
+        model="m",
+        trial_id="id1",
+        started_at="2026-12-21T00:00:00Z",
+        finished_at="2026-12-21T00:00:01Z",
+        duration_ms=10,
+        status="ok",
+        exit_code=0,
+        timed_out=False,
+        error=None,
+        usage=None,
+        workspace=None,
+        task_snapshot={},
+        config_snapshot={},
+    )
+    return CheckContext(
+        run_dir=run_dir,
+        run=run,
+        task=TaskSpec(name="t", prompt="p"),
+        grade_artifacts_dir=art,
+        workspace=ws,
+    )
+
+
+def test_test_truth_fails_on_hidden_skips_and_errors_on_unparseable(tmp_path: Path):
+    ctx = _ctx(tmp_path)
+    # Exit 0 but 1 skipped -> FAIL
+    chk_skip = CheckSpec(
+        name="ut",
+        type="test_truth",
+        layer="outcome",
+        needs_workspace=True,
+        config={
+            "framework": "pytest",
+            "cmd": f"{sys.executable} -c \"print('3 passed, 1 skipped in 0.1s')\"",
+            "allow_skipped": 0,
+        },
+    )
+    res_skip = check_test_truth(chk_skip, ctx)
+    assert res_skip.verdict == "fail"
+    assert res_skip.metrics["skipped"] == 1
+    assert (ctx.grade_artifacts_dir / "ut.log").is_file()
+
+    # Unparseable stdout -> ERROR (never silent pass)
+    chk_bad = CheckSpec(
+        name="ut_bad",
+        type="test_truth",
+        layer="outcome",
+        needs_workspace=True,
+        config={
+            "framework": "pytest",
+            "cmd": f"{sys.executable} -c \"print('all good!')\"",
+        },
+    )
+    res_bad = check_test_truth(chk_bad, ctx)
+    assert res_bad.verdict == "error"
+
+    # Clean pass with min_passed satisfied -> PASS
+    chk_ok = CheckSpec(
+        name="ut_ok",
+        type="test_truth",
+        layer="outcome",
+        needs_workspace=True,
+        config={
+            "framework": "pytest",
+            "cmd": f"{sys.executable} -c \"print('5 passed in 0.1s')\"",
+            "min_passed": 5,
+        },
+    )
+    res_ok = check_test_truth(chk_ok, ctx)
+    assert res_ok.verdict == "pass"
+    assert res_ok.score == 1.0
