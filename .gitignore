@@ -1,17 +1,14 @@
-# Python
 __pycache__/
 *.py[cod]
 *.egg-info/
 dist/
 build/
 
-# Environments and secrets
 .venv/
 .env
 .env.*
 !.env.example
 
-# Tool caches and coverage
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
@@ -19,10 +16,11 @@ build/
 .coverage.*
 htmlcov/
 
-# Agent and editor state
 .worktrees/
 .superpowers/
 .pi/
+docs/superpowers/
+HANDOFF.md
 .claude/settings.local.json
 .idea/
 .vscode/
