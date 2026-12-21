@@ -2,6 +2,16 @@
 
 All notable changes to `sift-eval` (`sift`) are documented in this file.
 
+## [0.1.2] - 2026-12-21
+
+### Fixed
+- Resolve `tempfile.mkdtemp()` workspace paths with `.resolve()` in `provision_workspace` so `SIFT_WORKSPACE` matches `Path.cwd()` on macOS (`/var` -> `/private/var`).
+- Fill `sift serve` dashboard theme CSS variables before interpolating the suite name.
+
+### Changed
+- Deduplicated shared checker, runner, decision-model, and CLI helpers (`0` `jscpd` clones in `src/sift_eval/`).
+- Removed internal superpowers planning/spec files from tracked `docs/` and expanded `.gitignore`.
+
 ## [0.1.1] - 2026-12-21
 
 ### Added
