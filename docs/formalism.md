@@ -187,8 +187,40 @@ Spread computed from few trials tends to be too low, because rare groups are mis
 | $T_C \subseteq T$ | Trajectories that respect $C$ |
 | $C \le C' \Rightarrow T_{C'} \subseteq T_C$ | Tighter constraints allow fewer trajectories |
 | $A_C$ | The agent run under $C$ |
+| $b_C = P_A(\mathrm{Acc} \setminus T_C)$ | Accepted trajectories that $C$ would have blocked |
 
-**Question:** fewer allowed trajectories does not by itself mean lower spread or a higher pass rate. Under what conditions does tightening $C$ reduce $H$ without lowering $P_{A_C}(\mathrm{Acc})$?
+**Answer: frozen trials bound the loss, and only new trials show the gain.** Assume the agent is not told about $C$ and behaves exactly as before until $C$ blocks a step. Then every trajectory in $T_C$ keeps at least its old probability, so
+
+$$P_A(\mathrm{Acc}) - b_C \ \le\ P_{A_C}(\mathrm{Acc}) \ \le\ P_A(\mathrm{Acc}) + P_A(T \setminus (T_C \cup \mathrm{Acc})).$$
+
+The loss is at most $b_C$, the share of runs that passed and did what $C$ blocks. If $b_C = 0$, the pass probability cannot drop. The gain is at most the share of runs that failed and did what $C$ blocks.
+
+Ten trials, with a constraint that blocks edits to `ci.yml`:
+
+| | Did not touch `ci.yml` | Touched `ci.yml` |
+|---|---|---|
+| Passed | 5 | 1 |
+| Failed | 2 | 2 |
+
+The pass rate is 6 of 10. Under the constraint these trials suggest between 5 and 8 of 10. The numbers are estimates from a sample, so seeing no blocked passes in $n$ trials still leaves $b_C$ up to $1 - 0.05^{1/n}$, as in part 4.
+
+**What frozen trials cannot tell.**
+
+- Spread has no such guarantee. A blocked agent may find workarounds that form new groups, so $H$ can rise.
+- Telling the agent about $C$, in its prompt or tool list, can change its behaviour from the first step. The bound then no longer applies.
+- Whether a trial respects $C$ must be readable from its record. Tool limits need a trace, and an edit that was later reverted does not show in the diff.
+
+**Choosing constraints.** Use frozen trials to pick candidates with few or no blocked passes. Then run new trials under the constraint, and keep it only if spread falls and the pass rate drops by no more than an amount chosen beforehand.
+
+```mermaid
+flowchart LR
+    A["Candidate constraint"] --> B{"Would it block<br/>many passing trials?"}
+    B -->|yes| X["Loosen or drop it"]
+    B -->|"few or none"| C["Run new trials under it"]
+    C --> D{"Less spread, and pass rate<br/>within the chosen margin?"}
+    D -->|yes| K["Keep it"]
+    D -->|no| X
+```
 
 ## 6. Refinement and the loop
 
