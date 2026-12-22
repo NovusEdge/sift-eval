@@ -227,13 +227,41 @@ flowchart LR
 | Symbol | Meaning |
 |---|---|
 | $S = (O_n, \iota, F, \{\mathrm{obs}_k\}, C)$ | An eval spec |
-| $S \preceq S'$ | $S'$ refines $S$: it names more outcomes, so its partition of trials is finer |
-| $\ell : T/{\sim} \to \{\text{good}, \text{bad}\}$ | Human labels on classes |
-| $S_{i+1} = \mathrm{revise}(S_i, \ell_i)$ | One round of the loop |
+| $S \preceq S'$ | $S'$ refines $S$: it names more outcomes, so its groups are finer |
+| $\ell(r) \in \{\text{good}, \text{bad}\}$ | A person's label on a trial |
+| $L_{\text{fix}}, L_{\text{test}}$ | Labelled trials used to revise the spec, and labelled trials held back to test it |
+| $S_{i+1} = \mathrm{revise}(S_i, L_{\text{fix}})$ | One round of the loop |
 
-Collapsing and expanding are moves in this order: naming an outcome or tightening $C$ collapses, and widening $\iota$ or loosening $C$ expands.
+Labels are on trials, not on groups, because two trials in one group can deserve different labels.
 
-**Question:** when does the loop converge, meaning the labels stop changing the spec? What stops it overfitting to the trials people happened to label?
+A verdict matches a label when it is pass on good or fail on bad. A $?$ never matches. What a mismatch suggests depends on its kind:
+
+| Verdict | Label | Likely cause |
+|---|---|---|
+| pass | bad | An outcome is missing, or a check is wrong |
+| fail | good | An outcome is too strict, or a check is wrong |
+| $?$ | either | A check is missing, or cannot see enough in the record |
+
+**When rules are not enough.** The verdict is a function of the profile. If $\hat\pi(r) = \hat\pi(r')$ but $\ell(r) \ne \ell(r')$, no choice of $\iota$ and $F$ over the same answers matches both labels. The spec needs a new outcome or a better observer that separates the two trials.
+
+**Answer: stop when every verdict matches on a fresh set of labelled trials.** The person chooses the size $m$ of $L_{\text{test}}$ beforehand. If all $m$ match, the true rate of mismatches on trials like these is at most $1 - 0.05^{1/m}$ at 95% confidence, which is about 10% for $m = 30$.
+
+```mermaid
+flowchart LR
+    A["Label trials"] --> F["Trials for fixing"]
+    A --> T["Held-back trials"]
+    F --> R["Revise the spec"]
+    R --> G["Regrade the held-back trials"]
+    T --> G
+    G --> Q{"All match?"}
+    Q -->|yes| Z["Stop"]
+    Q -->|"no: they become<br/>trials for fixing"| F
+    Q -->|"no: label a fresh set"| A
+```
+
+**Overfitting.** Whoever revises the spec, person or agent, does not see $L_{\text{test}}$. Each held-back set tests one revision. After a mismatch it moves to $L_{\text{fix}}$ and a fresh set is labelled, because testing twice on the same trials would let the spec fit them.
+
+**Convergence is not guaranteed.** If the labels are fixed, and every revision removes a mismatch on $L_{\text{fix}}$ without adding one, the mismatches there run out after finitely many revisions. That says nothing about fresh trials. If the person changes their mind about what good means, earlier labels are reviewed before the spec is revised again.
 
 ## 7. The trusted checker
 
