@@ -1,0 +1,78 @@
+# Design decisions
+
+Each section below is a choice sift has already shipped, the reason for it, and what it costs. The direction these choices are meant to support is in [north-star.md](north-star.md).
+
+## Running a trial and grading it are separate steps
+
+`sift run` launches the agent once and writes the trial to disk: `run.json`, `output.txt`, `diff.patch` and, when a trace parser or the runner provides one, `trace.jsonl`. `sift grade` reads those files and never starts the agent.
+
+An agent run is slow and costs money; a grader is a few checks and maybe one judge call. When the two are coupled, every edit to a check pays for the agent again. When they are separate, you can rewrite a rubric, add a hidden test or swap the judge model and run `sift grade --regrade` over trials you already paid for.
+
+The cost is that the trial directory must hold everything a grader could ever need. That is why sift records the diff against a verified baseline rather than keeping the workspace around.
+
+## A workspace is rebuilt from the baseline, never kept
+
+A task that declares `workspace` gets a fresh copy of the fixture (copy-on-write where the filesystem supports it), committed as a single-commit git repo. Sift records the baseline tree hash, lets the agent work, captures `diff.patch`, then deletes the copy.
+
+When a check needs files on disk, sift rebuilds them: copy the fixture again, check that its tree hash matches the one in `run.json`, apply the patch, then copy in the task's `overlay` files. `sift run -g` and `sift grade --regrade` a month later go through this same routine, so a live grade and a regrade see the same workspace.
+
+If the fixture has changed since the trial ran, the hashes differ and the check returns `error` with both hashes. Grading against a different starting state would give a confident answer about the wrong code.
+
+The `overlay` directory is how hidden tests work: its files enter the workspace only after the agent has exited, so the agent cannot read or edit them.
+
+## A grade knows when it is out of date
+
+Every `grade.json` stores a `grader_hash`: a SHA-256 over the resolved grader spec, the sift version, the contents of every `exec` checker script it calls, and a manifest of the task's overlay files. If any of those change, the stored grade no longer matches and `sift grade` reports it as stale instead of reusing it. `sift gate` counts stale grades against `--allow-stale` (default 0) and fails when there are more.
+
+Without this, editing a checker script would leave old grades looking current, and a gate could pass on results the current grader never produced.
+
+## Cheap checks run first and can stop the pipeline
+
+A grader is an ordered list of checks. When a check marked `required = true` returns `fail` or `error`, the remaining checks are recorded as `skipped`. Put `diff_guard` first and a diff that deletes the tests never reaches the test runner or the judge model.
+
+## Checks look at what the agent did, not what it said
+
+Most built-in checkers read hard evidence: which paths the diff touched (`diff_guard`), the test runner's own summary line (`test_truth`), which tools the trace shows were called and in what order (`trajectory`). They exist because an agent asked to make tests pass has cheaper options than fixing the bug: skip the test, delete it, suppress the type error, swallow the exception.
+
+`test_truth` fails a run that reports `0 passed`, more skips than allowed, or fewer passing tests than `min_passed`. If it cannot parse the summary line for the declared framework it returns `error`, not `pass`. `trajectory` returns `error` when tool rules are configured but the trial has no trace.
+
+These checks catch the shortcuts they know about. `diff_guard` matches a fixed list of added-line patterns (`@pytest.mark.skip`, `@ts-ignore`, `except: pass` and others), extendable per check with `extra_patterns`. A shortcut that is not on the list gets through.
+
+## A judge can say it is unsure
+
+`decision_model` asks typed questions (boolean, choice, score) and reads back probabilities. A boolean question passes at or above `pass_above` (default 0.8), fails at or below `fail_below` (default 0.2), and lands in `uncertain` between them.
+
+The grade has four outcomes:
+
+| Verdict | Meaning |
+|---|---|
+| `pass` | Every check passed |
+| `fail` | At least one check failed |
+| `uncertain` | No failure, but a judge answer fell inside the band |
+| `error` | A checker crashed, timed out, could not parse its input or could not rebuild the workspace |
+
+`uncertain` keeps an unsure judge from being counted as a pass or a fail. Those trials go to the review queue in `sift serve`, and `sift gate` fails if there are more of them than `--allow-uncertain` permits (default 0). `error` is kept apart from `fail` so a broken grader is not reported as a bad agent.
+
+## A timeout counts as a failure, a broken harness does not
+
+A run ends in one of three states:
+
+| Status | Cause | Counted in the pass rate? |
+|---|---|---|
+| `ok` | Runner exited 0 | Yes, graded normally |
+| `agent_error` | Non-zero exit, or `timeout_secs` exceeded | Yes, always graded `fail` |
+| `infra_error` | Runner exited 75 (`EX_TEMPFAIL`), or setup failed before the agent started | No, reported separately |
+
+An agent that loops until the timeout has failed the task. If timeouts dropped out of the denominator, an agent that gave up on hard tasks would score higher than one that tried. Checks still run on `agent_error` trials so `diff_guard` can flag what the agent changed before it died.
+
+The bundled runners exit 75 for problems that are not the agent's fault: a missing API key, HTTP 401, 403 or 429, a DNS failure. Those trials are not graded and do not count toward `-n`, and `sift gate` fails if there are more than `--max-infra-errors` (default 0).
+
+## The core has no runtime dependencies
+
+`sift_eval` uses only the Python 3.11 standard library: `tomllib` for configs, `urllib` for judge calls, `http.server` for `sift serve`. Heavy tools stay outside as commands. Test runners, linters and `ael` are invoked by the `test_truth`, `command` and `ael` checkers. Docker, Incus, Daytona and Nix sit behind small wrapper scripts in `snippets/sandboxes/`.
+
+Those runner and sandbox snippets are standalone scripts you copy into a repo and edit. They are meant to be changed per project, so they are not imported from the package.
+
+## Everything on disk is plain JSON
+
+Authoring files are TOML. Everything sift writes (`run.json`, `grade.json`, `trace.jsonl`, `grades/_human/<reviewer>.json`) is JSON or JSONL, written to a temp file and renamed into place, with `run.json` and `grade.json` written last. A directory without `run.json` is an incomplete trial and is ignored. Any tool that reads JSON can work with the results; `sift serve` reads the same files the CLI writes.

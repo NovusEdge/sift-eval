@@ -18,7 +18,7 @@ Scaffold a suite, run three trials per task with grading enabled, print the repo
 sift init my-eval --template coding-agent
 sift run my-eval -n 3 -g
 sift report my-eval
-sift gate my-eval --min-pass 0.80 --min-trials 3
+sift gate my-eval --min-pass-rate 0.80 --min-trials 3
 sift inspect my-eval/runs/<suite>/<task>/<config>/<trial_id>
 ```
 
