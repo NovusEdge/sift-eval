@@ -1,0 +1,26 @@
+name: macOS nightly
+
+# Kept out of ci.yml: GitHub often cancels macOS jobs because no runner is
+# free, which marked pull requests and main as failed with no failing test.
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+      - name: Configure git identity for workspace tests
+        run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.com"
+      - name: Run pytest
+        run: uv run --group dev pytest -v
