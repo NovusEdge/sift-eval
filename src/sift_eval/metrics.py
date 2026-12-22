@@ -311,6 +311,13 @@ def _fmt_cost(val: float | None) -> str:
     return f"${val:.4f}" if val is not None else "N/A"
 
 
+def _escape_unprintable(text: str) -> str:
+    """Escape newlines, terminal control codes and bidi overrides, keeping readable non-ASCII."""
+    return "".join(
+        c if c.isprintable() and c not in '"\\' else json.dumps(c)[1:-1] for c in text
+    )
+
+
 def format_disagreements_text(report: dict[str, Any]) -> str:
     counts = report["human_review"]["counts"]
     if counts["reviewed"] == 0:
@@ -326,10 +333,10 @@ def format_disagreements_text(report: dict[str, Any]) -> str:
         human = "reviewers split" if is_split else f"human {row['reviews'][0]['verdict']}"
         comments: list[str] = []
         for review in row["reviews"]:
-            # JSON quoting keeps multi-line notes and terminal control codes on one safe line.
-            quoted_notes = json.dumps(review["notes"], ensure_ascii=False) if review["notes"] else ""
+            reviewer = _escape_unprintable(review["reviewer"])
+            quoted_notes = f'"{_escape_unprintable(review["notes"])}"' if review["notes"] else ""
             details = " ".join(filter(None, [review["verdict"] if is_split else "", quoted_notes]))
-            comments.append(f"{review['reviewer']}: {details}" if details else review["reviewer"])
+            comments.append(f"{reviewer}: {details}" if details else reviewer)
         fields = [
             f"sift {row['sift_verdict']}, {human}",
             row["config_slug"],

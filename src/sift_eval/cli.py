@@ -186,7 +186,10 @@ def _cmd_report(args: argparse.Namespace) -> int:
             print(f"{row['config_slug']}  {row['task']}  {row['trial_id']}  checks={','.join(row['checks'])}  {row['run_dir']}")
         return 0
     if args.disagreements:
-        print(format_disagreements_text(rep), end="")
+        # Notes are free text and may hold characters that stdout cannot encode.
+        encoding = sys.stdout.encoding or "utf-8"
+        text = format_disagreements_text(rep).encode(encoding, "backslashreplace").decode(encoding)
+        print(text, end="")
         return 0
     print(format_report_text(rep, by_task=args.by_task, markdown=args.md), end="")
     return 0

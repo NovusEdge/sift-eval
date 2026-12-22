@@ -400,7 +400,7 @@ def read_human_annotations(run_dir: Path) -> dict[str, dict[str, Any]]:
             continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             continue
         if isinstance(data, dict):
             key = str(data.get("reviewer") or path.stem)

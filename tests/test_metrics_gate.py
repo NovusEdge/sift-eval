@@ -1,3 +1,4 @@
+import io
 import math
 from pathlib import Path
 
@@ -363,6 +364,41 @@ def test_disagreements_text_without_rows_says_why(tmp_path: Path):
     report = build_report(suite, "default")
     assert format_disagreements_text(report) == "No disagreements in 1 reviewed run(s); 1 not compared.\n"
     assert "| 1 not compared" in format_report_text(report)
+
+
+def test_report_ignores_review_file_that_is_not_utf8(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    _seed_reviewed_trial(suite, "r1", "pass", {"alice": "fail"})
+    human_dir = run_dir_for(suite.runs_dir, "demo", "t1", "cand", "r1") / "grades" / "_human"
+    (human_dir / "bob.json").write_bytes(b'{"verdict": "pass", "notes": "caf\xe9"}')
+
+    assert build_report(suite, "default")["human_review"]["counts"]["disagree"] == 1
+
+
+def test_disagreements_text_escapes_control_characters_but_keeps_accents(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    _seed_reviewed_trial(
+        suite, "r1", "pass", {"alice": "fail"}, notes="geändert \x9b2J \x7f \u202e \ud800"
+    )
+    report = build_report(suite, "default")
+    report["human_review"]["trials"][0]["reviews"][0]["reviewer"] = "ali\x1bce"
+
+    text = format_disagreements_text(report)
+
+    assert 'ali\\u001bce: "geändert \\u009b2J \\u007f \\u202e \\ud800"' in text
+
+
+def test_cli_report_disagreements_survives_ascii_stdout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    suite = _one_task_suite(tmp_path)
+    _seed_reviewed_trial(suite, "r1", "pass", {"alice": "fail"}, notes="nope 🙃")
+    raw = io.BytesIO()
+    monkeypatch.setattr("sys.stdout", io.TextIOWrapper(raw, encoding="ascii", write_through=True))
+
+    assert main(["report", str(tmp_path / "evals"), "--disagreements"]) == 0
+
+    assert b"nope \\U0001f643" in raw.getvalue()
 
 
 def test_cli_report_disagreements_lists_reviewed_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
