@@ -389,6 +389,25 @@ def read_grade(run_dir: Path, grader_name: str) -> GradeRecord | None:
     return GradeRecord.from_dict(data)
 
 
+def read_human_annotations(run_dir: Path) -> dict[str, dict[str, Any]]:
+    """Return the saved human reviews of a run, keyed by reviewer."""
+    human_dir = run_dir / "grades" / "_human"
+    if not human_dir.is_dir():
+        return {}
+    annotations: dict[str, dict[str, Any]] = {}
+    for path in sorted(human_dir.glob("*.json")):
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if isinstance(data, dict):
+            key = str(data.get("reviewer") or path.stem)
+            annotations[key] = data
+    return annotations
+
+
 def write_grade_to_dir(grade_dir: Path, grader_spec: GraderSpec, grade: GradeRecord) -> Path:
     grade_dir.mkdir(parents=True, exist_ok=True)
     atomic_write_json(grade_dir / "grader.json", grader_spec.to_dict())

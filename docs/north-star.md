@@ -37,18 +37,18 @@ Two properties make the loop affordable and trustworthy:
 | Hidden tests the agent cannot see | Shipped | task `overlay`, copied in after the agent exits |
 | Checks that resist gaming | Shipped | `diff_guard`, `test_truth`, `trajectory` |
 | Judge that can say it is unsure | Shipped | `decision_model` with the `uncertain` band |
-| Human review of a trial | Partly shipped | `sift serve` writes `grades/_human/<reviewer>.json`; only the UI reads these files |
-| Agreement between people and grades | Proposed | nothing compares human verdicts with grader verdicts yet |
+| Human review of a trial | Shipped | `sift serve` writes `grades/_human/<reviewer>.json` |
+| Agreement between people and grades | Shipped | `sift report --disagreements`, see [cli.md](cli.md#comparing-grades-with-human-reviews) |
 | Intent as its own input | Proposed | a task has a `prompt`, which is the instruction to the agent, not a statement of what a good outcome is |
 | Eval-shaping agent | Proposed | none |
 
-Everything up to and including regrading is in place. The loop is open at the review step: a person's judgement is saved but changes nothing.
+The loop is open after the review step: `sift report` shows where people and grades disagree, but a person has to revise the eval by hand.
 
 ## Proposed build order
 
 Each step is useful without the ones after it.
 
-1. **Measure agreement.** Have `sift report` compare human review files with grader verdicts and show where they disagree. This turns review into a signal that says which checks are wrong, and needs no new agent.
+1. **Measure agreement (shipped).** `sift report` compares human review files with grader verdicts and shows where they disagree. This turns review into a signal that a check may be wrong, and needs no new agent.
 2. **Give intent a home.** Add a place for intent that is separate from the prompt, so a grader and a reviewer can both be held to the same description of a good outcome.
 3. **Shape evals from intent.** An agent reads the intent, the starting state and the disagreements from step 1, and proposes changes to graders, rubric questions and overlay tests. Its output is a diff for a person to accept, not an edit applied directly. After a change is accepted, `sift grade --regrade` rescores the existing trials.
 

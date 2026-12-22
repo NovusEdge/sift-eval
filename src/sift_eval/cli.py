@@ -7,7 +7,12 @@ from pathlib import Path
 from typing import Any
 
 from sift_eval.grader import grade_suite
-from sift_eval.metrics import build_report, evaluate_gate, format_report_text
+from sift_eval.metrics import (
+    build_report,
+    evaluate_gate,
+    format_disagreements_text,
+    format_report_text,
+)
 from sift_eval.models import RunRecord
 from sift_eval.pairwise import compare_configs, format_pairwise_text
 from sift_eval.runner import run_suite
@@ -180,6 +185,12 @@ def _cmd_report(args: argparse.Namespace) -> int:
         for row in unc:
             print(f"{row['config_slug']}  {row['task']}  {row['trial_id']}  checks={','.join(row['checks'])}  {row['run_dir']}")
         return 0
+    if args.disagreements:
+        # Notes are free text and may hold characters that stdout cannot encode.
+        encoding = sys.stdout.encoding or "utf-8"
+        text = format_disagreements_text(rep).encode(encoding, "backslashreplace").decode(encoding)
+        print(text, end="")
+        return 0
     print(format_report_text(rep, by_task=args.by_task, markdown=args.md), end="")
     return 0
 
@@ -342,6 +353,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("--by-task", action="store_true")
     p_rep.add_argument("--k", type=int, default=1)
     p_rep.add_argument("--uncertain", action="store_true")
+    p_rep.add_argument(
+        "--disagreements",
+        action="store_true",
+        help="List runs where human reviews and the grade differ, or reviewers differ",
+    )
     p_rep.add_argument("--json", action="store_true")
     p_rep.add_argument("--md", action="store_true")
     p_rep.add_argument("--runs-dir", default=None)
