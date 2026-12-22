@@ -48,4 +48,4 @@ The anti-gaming checks match known patterns. `diff_guard` looks for a fixed list
 
 The `uncertain` band is only as calibrated as the judge model's probabilities. Sift reads them but does not check them.
 
-Human reviews saved by `sift serve` do not yet affect grades, reports or gates. Closing that gap is the first step in the [north star](north-star.md).
+Human reviews saved by `sift serve` do not affect grades, pass rates or gates. `sift report --disagreements` shows where they differ from the grades, and revising the eval is still up to a person. The [north star](north-star.md) describes how that could change.

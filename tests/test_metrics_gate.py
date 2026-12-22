@@ -1,8 +1,25 @@
 import math
 from pathlib import Path
 
-from sift_eval.metrics import build_report, evaluate_gate, format_report_text, pass_at_k, pass_pow_k
-from sift_eval.models import SCHEMA_VERSION, CheckResult, GradeRecord, GraderSpec, RunRecord
+import pytest
+
+from sift_eval.cli import main
+from sift_eval.metrics import (
+    build_report,
+    evaluate_gate,
+    format_disagreements_text,
+    format_report_text,
+    pass_at_k,
+    pass_pow_k,
+)
+from sift_eval.models import (
+    SCHEMA_VERSION,
+    CheckResult,
+    GradeRecord,
+    GraderSpec,
+    RunRecord,
+    SuiteSpec,
+)
 from sift_eval.store import atomic_write_json, compute_grader_hash, load_suite, run_dir_for, write_grade
 
 
@@ -236,3 +253,123 @@ def test_ungraded_runs_warned_and_fail_gate_even_when_min_trials_met(tmp_path: P
 
     gate_allow = evaluate_gate(rep, config_slug="cand", min_trials=1, allow_ungraded=1)
     assert gate_allow.passed is True
+
+
+def _one_task_suite(tmp_path: Path) -> SuiteSpec:
+    sdir = tmp_path / "evals"
+    for sub in ("tasks", "configs", "graders"):
+        (sdir / sub).mkdir(parents=True)
+    (sdir / "eval.toml").write_text('name = "demo"\n')
+    (sdir / "tasks" / "t1.toml").write_text('name = "t1"\nprompt = "p1"\n')
+    (sdir / "graders" / "default.toml").write_text('name = "default"\n')
+    return load_suite(sdir)
+
+
+def _seed_reviewed_trial(
+    suite: SuiteSpec,
+    tid: str,
+    verdict: str | None,
+    reviews: dict[str, str],
+    *,
+    status: str = "ok",
+    notes: str = "",
+    grader_hash: str | None = None,
+) -> None:
+    _seed_trial(
+        suite.runs_dir, "demo", "t1", "cand", tid, status=status, verdict=verdict, grader_hash=grader_hash
+    )
+    human_dir = run_dir_for(suite.runs_dir, "demo", "t1", "cand", tid) / "grades" / "_human"
+    human_dir.mkdir(parents=True)
+    for reviewer, human_verdict in reviews.items():
+        atomic_write_json(
+            human_dir / f"{reviewer}.json",
+            {"reviewer": reviewer, "verdict": human_verdict, "notes": notes},
+        )
+
+
+@pytest.mark.parametrize(
+    ("sift", "humans", "outcome"),
+    [
+        ("pass", ["pass"], "agree"),
+        ("fail", ["fail", "fail"], "agree"),
+        ("uncertain", ["uncertain"], "agree"),
+        ("pass", ["fail"], "disagree"),
+        ("fail", ["pass"], "disagree"),
+        ("uncertain", ["pass"], "undecided"),
+        ("fail", ["uncertain"], "undecided"),
+        ("pass", ["pass", "fail"], "split"),
+        ("pass", ["pass", "uncertain"], "split"),
+        ("error", ["pass"], "not_compared"),
+        (None, ["pass"], "not_compared"),
+        ("pass", ["not-a-verdict"], "not_compared"),
+    ],
+)
+def test_report_compares_grade_with_human_reviews(
+    tmp_path: Path, sift: str | None, humans: list[str], outcome: str
+):
+    suite = _one_task_suite(tmp_path)
+    _seed_reviewed_trial(suite, "r1", sift, {f"rev{i}": v for i, v in enumerate(humans)})
+
+    review = build_report(suite, "default")["human_review"]
+
+    assert review["counts"]["reviewed"] == 1
+    assert {name for name, n in review["counts"].items() if n} == {"reviewed", outcome}
+    listed = [row["outcome"] for row in review["trials"]]
+    assert listed == ([outcome] if outcome in ("disagree", "undecided", "split") else [])
+
+
+def test_report_counts_reviewed_infra_error_run_as_not_compared(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    _seed_reviewed_trial(suite, "r1", None, {"alice": "fail"}, status="infra_error")
+
+    counts = build_report(suite, "default")["human_review"]["counts"]
+
+    assert counts["reviewed"] == counts["not_compared"] == 1
+
+
+def test_disagreements_text_orders_rows_marks_stale_and_keeps_notes_on_one_line(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    _seed_reviewed_trial(suite, "a-split", "pass", {"alice": "pass", "bob": "fail"})
+    _seed_reviewed_trial(suite, "b-undecided", "uncertain", {"alice": "pass"})
+    _seed_reviewed_trial(
+        suite, "c-wrong", "pass", {"alice": "fail"}, notes="deleted\na test", grader_hash="old"
+    )
+    _seed_reviewed_trial(suite, "d-agree", "pass", {"alice": "pass"})
+    report = build_report(suite, "default")
+
+    rows = format_disagreements_text(report).splitlines()
+
+    assert len(rows) == 3
+    assert rows[0].startswith("sift pass, human fail  cand  t1  c-wrong")
+    assert '"deleted\\na test"' in rows[0]
+    assert "stale" in rows[0]
+    assert rows[1].startswith("sift uncertain, human pass  cand  t1  b-undecided")
+    assert rows[2].startswith("sift pass, reviewers split  cand  t1  a-split")
+    assert "alice: pass" in rows[2] and "bob: fail" in rows[2]
+    assert "stale" not in rows[1] + rows[2]
+    assert "Human review: 4 reviewed | 1 agree | 1 disagree | 1 undecided | 1 split\n" in (
+        format_report_text(report)
+    )
+
+
+def test_disagreements_text_without_rows_says_why(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    _seed_trial(suite.runs_dir, "demo", "t1", "cand", "r1", status="ok", verdict="pass")
+    report = build_report(suite, "default")
+    assert format_disagreements_text(report) == "No human reviews.\n"
+    assert "Human review" not in format_report_text(report)
+
+    _seed_reviewed_trial(suite, "r2", None, {"alice": "pass"})
+    report = build_report(suite, "default")
+    assert format_disagreements_text(report) == "No disagreements in 1 reviewed run(s); 1 not compared.\n"
+    assert "| 1 not compared" in format_report_text(report)
+
+
+def test_cli_report_disagreements_lists_reviewed_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    suite = _one_task_suite(tmp_path)
+    _seed_reviewed_trial(suite, "r1", "fail", {"bob": "pass"}, notes="valid fix")
+
+    assert main(["report", str(tmp_path / "evals"), "--disagreements"]) == 0
+
+    out = capsys.readouterr().out
+    assert out.startswith('sift fail, human pass  cand  t1  r1  bob: "valid fix"')

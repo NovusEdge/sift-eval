@@ -8,20 +8,20 @@ from pathlib import Path
 from typing import Any, cast
 
 from sift_eval.metrics import build_report
-from sift_eval.models import RunRecord, SuiteSpec
+from sift_eval.models import VALID_HUMAN_VERDICTS, RunRecord, SuiteSpec
 from sift_eval.store import (
     _validate_name,
     atomic_write_json,
     discover_runs,
     load_suite,
     read_grade,
+    read_human_annotations,
     read_trace_jsonl,
     run_dir_for,
     utc_now_iso,
 )
 
 _MAX_ANNOTATE_BODY_BYTES = 64 * 1024
-_VALID_HUMAN_VERDICTS = frozenset({"pass", "fail", "uncertain"})
 
 
 def _validate_config_slug(slug: str) -> str:
@@ -45,28 +45,6 @@ def _read_text_if_exists(path: Path) -> str:
     if not path.is_file():
         return ""
     return path.read_text(encoding="utf-8", errors="replace")
-
-
-def _read_human_annotations(trial_dir: Path) -> dict[str, dict[str, Any]]:
-    human_dir = trial_dir / "grades" / "_human"
-    if not human_dir.is_dir():
-        return {}
-    annotations: dict[str, dict[str, Any]] = {}
-    for path in sorted(human_dir.glob("*.json")):
-        if not path.is_file():
-            continue
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        if isinstance(data, dict):
-            key = str(data.get("reviewer") or path.stem)
-            annotations[key] = data
-    return annotations
-
-
-def _count_human_annotations(trial_dir: Path) -> int:
-    return len(_read_human_annotations(trial_dir))
 
 
 def _resolve_trial_dir(
@@ -235,7 +213,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
                     "duration_ms": run.duration_ms,
                     "cost_usd": cost_usd,
                     "started_at": run.started_at,
-                    "human_annotations_count": _count_human_annotations(trial_dir),
+                    "human_annotations_count": len(read_human_annotations(trial_dir)),
                 }
             )
 
@@ -288,7 +266,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             "output": _read_text_if_exists(trial_dir / "output.txt"),
             "stderr": _read_text_if_exists(trial_dir / "stderr.txt"),
             "trace": read_trace_jsonl(trial_dir / "trace.jsonl"),
-            "human_annotations": _read_human_annotations(trial_dir),
+            "human_annotations": read_human_annotations(trial_dir),
         }
         self._send_json(200, payload)
 
@@ -344,7 +322,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             return
 
         verdict = data.get("verdict")
-        if not isinstance(verdict, str) or verdict not in _VALID_HUMAN_VERDICTS:
+        if not isinstance(verdict, str) or verdict not in VALID_HUMAN_VERDICTS:
             self._send_error_json(
                 400, "Field 'verdict' must be one of: pass, fail, uncertain"
             )

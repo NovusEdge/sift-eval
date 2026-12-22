@@ -17,6 +17,7 @@ DEFAULT_IGNORE_GLOBS: tuple[str, ...] = (
 
 VALID_RUN_STATUSES = frozenset({"ok", "agent_error", "infra_error"})
 VALID_VERDICTS = frozenset({"pass", "fail", "uncertain", "error", "skipped"})
+VALID_HUMAN_VERDICTS = frozenset({"pass", "fail", "uncertain"})
 VALID_LAYERS = frozenset({"outcome", "behavior", "runtime"})
 
 

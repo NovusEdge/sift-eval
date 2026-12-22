@@ -1,13 +1,22 @@
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sift_eval.models import SuiteSpec
-from sift_eval.store import compute_grader_hash, discover_runs, read_grade
+from sift_eval.models import VALID_HUMAN_VERDICTS, SuiteSpec
+from sift_eval.store import (
+    compute_grader_hash,
+    discover_runs,
+    read_grade,
+    read_human_annotations,
+)
+
+# Listing order for runs a person should look at.
+_REVIEW_OUTCOMES_TO_LIST = ("disagree", "undecided", "split")
 
 
 @dataclass
@@ -45,6 +54,18 @@ def _percentile(values: list[int], pct: float) -> float | None:
     return ordered[lo] + (ordered[hi] - ordered[lo]) * (idx - lo)
 
 
+def _review_outcome(sift_verdict: str | None, human_verdicts: set[str]) -> str:
+    if sift_verdict not in VALID_HUMAN_VERDICTS or not human_verdicts:
+        return "not_compared"
+    if len(human_verdicts) > 1:
+        return "split"
+    if human_verdicts == {sift_verdict}:
+        return "agree"
+    if "uncertain" in (sift_verdict, *human_verdicts):
+        return "undecided"
+    return "disagree"
+
+
 def build_report(
     suite: SuiteSpec,
     grader_name: str,
@@ -64,6 +85,15 @@ def build_report(
     config_reports: dict[str, Any] = {}
     uncertain_trials: list[dict[str, Any]] = []
     stale_trials: list[dict[str, Any]] = []
+    review_counts = {
+        "reviewed": 0,
+        "agree": 0,
+        "disagree": 0,
+        "undecided": 0,
+        "split": 0,
+        "not_compared": 0,
+    }
+    review_trials: list[dict[str, Any]] = []
 
     grader_spec = suite.graders.get(grader_name)
     expected_hash_cache: dict[str, str] = {}
@@ -104,6 +134,39 @@ def build_report(
                 run.task,
                 {"n": 0, "c": 0, "fail": 0, "uncertain": 0, "error": 0, "infra_error": 0},
             )
+            expected_hash = _expected_hash(run.task, run.task_snapshot) if grade else None
+            is_stale = expected_hash is not None and grade.grader_hash != expected_hash
+
+            annotations = read_human_annotations(rdir)
+            if annotations:
+                reviews = [
+                    {
+                        "reviewer": reviewer,
+                        "verdict": data["verdict"],
+                        "notes": str(data.get("notes") or ""),
+                    }
+                    for reviewer, data in annotations.items()
+                    if isinstance(data.get("verdict"), str)
+                    and data["verdict"] in VALID_HUMAN_VERDICTS
+                ]
+                sift_verdict = grade.verdict if grade else None
+                outcome = _review_outcome(sift_verdict, {r["verdict"] for r in reviews})
+                review_counts["reviewed"] += 1
+                review_counts[outcome] += 1
+                if outcome in _REVIEW_OUTCOMES_TO_LIST:
+                    review_trials.append(
+                        {
+                            "outcome": outcome,
+                            "config_slug": slug,
+                            "task": run.task,
+                            "trial_id": run.trial_id,
+                            "run_dir": str(rdir),
+                            "sift_verdict": sift_verdict,
+                            "stale": is_stale,
+                            "reviews": reviews,
+                        }
+                    )
+
             if run.status == "infra_error":
                 counts["infra_error"] += 1
                 t_bucket["infra_error"] += 1
@@ -119,8 +182,7 @@ def build_report(
                 counts["ungraded"] += 1
                 continue
 
-            expected_hash = _expected_hash(run.task, run.task_snapshot)
-            if expected_hash is not None and grade.grader_hash != expected_hash:
+            if is_stale:
                 counts["stale"] += 1
                 stale_trials.append(
                     {
@@ -232,6 +294,12 @@ def build_report(
         "configs": config_reports,
         "uncertain_trials": uncertain_trials,
         "stale_trials": stale_trials,
+        "human_review": {
+            "counts": review_counts,
+            "trials": sorted(
+                review_trials, key=lambda row: _REVIEW_OUTCOMES_TO_LIST.index(row["outcome"])
+            ),
+        },
     }
 
 
@@ -241,6 +309,39 @@ def _fmt_pct(val: float | None) -> str:
 
 def _fmt_cost(val: float | None) -> str:
     return f"${val:.4f}" if val is not None else "N/A"
+
+
+def format_disagreements_text(report: dict[str, Any]) -> str:
+    counts = report["human_review"]["counts"]
+    if counts["reviewed"] == 0:
+        return "No human reviews.\n"
+    rows = report["human_review"]["trials"]
+    if not rows:
+        skipped = f"; {counts['not_compared']} not compared" if counts["not_compared"] else ""
+        return f"No disagreements in {counts['reviewed']} reviewed run(s){skipped}.\n"
+
+    lines: list[str] = []
+    for row in rows:
+        is_split = row["outcome"] == "split"
+        human = "reviewers split" if is_split else f"human {row['reviews'][0]['verdict']}"
+        comments: list[str] = []
+        for review in row["reviews"]:
+            # JSON quoting keeps multi-line notes and terminal control codes on one safe line.
+            quoted_notes = json.dumps(review["notes"], ensure_ascii=False) if review["notes"] else ""
+            details = " ".join(filter(None, [review["verdict"] if is_split else "", quoted_notes]))
+            comments.append(f"{review['reviewer']}: {details}" if details else review["reviewer"])
+        fields = [
+            f"sift {row['sift_verdict']}, {human}",
+            row["config_slug"],
+            row["task"],
+            row["trial_id"],
+            "; ".join(comments),
+            row["run_dir"],
+        ]
+        if row["stale"]:
+            fields.append("(stale grade)")
+        lines.append("  ".join(fields))
+    return "\n".join(lines) + "\n"
 
 
 def format_report_text(
@@ -262,6 +363,15 @@ def format_report_text(
         lines.append(
             f"Warning: {total_ungraded} ungraded run(s) excluded from pass rates"
         )
+    review_counts = report["human_review"]["counts"]
+    if review_counts["reviewed"] > 0:
+        summary = " | ".join(
+            f"{review_counts[name]} {name}"
+            for name in ("reviewed", "agree", "disagree", "undecided", "split")
+        )
+        if review_counts["not_compared"]:
+            summary += f" | {review_counts['not_compared']} not compared"
+        lines.append(f"Human review: {summary}")
     lines.append("")
 
     headers = [
