@@ -143,14 +143,41 @@ This range covers undecided trials only. The error from estimating $P_A(\mathrm{
 
 | Symbol | Meaning |
 |---|---|
-| $O_n \subseteq O$ | Outcomes the eval has named |
-| $\pi(\tau) = R(\tau) \cap O_n$ | A trajectory's profile |
-| $\tau \sim \tau' \iff \pi(\tau) = \pi(\tau')$ | Trials with the same profile fall in the same class |
-| $H(\pi_* A)$ | Spread: entropy of the distribution over classes |
+| $O_n \subseteq O$ | Outcomes the eval has named, with $\iota \cup F \subseteq O_n$. The rest are only watched |
+| $\hat\pi(r) = (v_o(r))_{o \in O_n}$ | A trial's profile: its combined answer for every named outcome |
+| $r \sim r' \iff \hat\pi(r) = \hat\pi(r')$ | Trials with the same profile form a group |
+| $H$ | Spread: entropy of the distribution over groups |
+| $f(r)$ | The set of files a trial changed |
+| $d(r, r') = 1 - \lvert f(r) \cap f(r') \rvert / \lvert f(r) \cup f(r') \rvert$ | Difference between two trials, 0 when neither changed a file |
 
-A class whose members still differ a lot points to an outcome not yet in $O_n$. A trial whose changes no named outcome covers is unexplained.
+Profiles use the answers $v_o$ and not $R(\tau)$, which is never seen. Two trials that both have $?$ for an outcome share a group even if the outcome holds in only one of them.
 
-**Question:** how is "members still differ a lot" defined without a model, and how many trials does an estimate of spread need?
+**Reading the spread.** $2^H$ is easier to read than $H$: it is the number of equally common groups that would give the same spread. It is 1 when every trial has the same profile.
+
+**Answer: differences are ranked without a model, and a person decides which matter.** A group whose trials did different things points to an outcome not yet in $O_n$. Sift ranks pairs within a group by $d$, largest first. A fixed cutoff on $d$ is not used, because a harmless pair can score higher than one that matters.
+
+```mermaid
+flowchart LR
+    A["Trials with the same profile"] --> B["Rank pairs by d,<br/>largest first"]
+    B --> C{"Does the difference matter?"}
+    C -->|yes| D["Name an outcome that separates them"]
+    D -->|"new profiles"| A
+    C -->|no| E["Mark as harmless"]
+```
+
+For example, trials that changed `parser.py` and `parser.py, setup.py, ci.yml` have $d = 2/3$, which can lead to the outcome "`setup.py` changed". It can start as a watched outcome, which splits the group without changing any verdict. Pairs nobody looked at are reported as not reviewed.
+
+$d$ compares files only. Diff size and, when there is a trace, the tools used could be added. A truncated diff leaves $f(r)$ incomplete, so such trials are not ranked.
+
+**How many trials.** A behaviour that never appeared in $n$ independent trials can still happen with probability up to $1 - 0.05^{1/n}$, at 95% confidence:
+
+| Trials | Upper limit |
+|---|---|
+| 10 | 26% |
+| 30 | 10% |
+| 100 | 3% |
+
+Spread computed from few trials tends to be too low, because rare groups are missing. It is always reported with $n$.
 
 ## 5. Steering: constraints
 
