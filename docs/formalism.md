@@ -61,6 +61,17 @@ An observer that always says $?$ is sound and useless. How often it answers, $P(
 4. If checked answers disagree, the result is $?$ with a conflict flag.
 5. If judged or assumed answers disagree, the result is $?$. There is no majority vote, because judges tend to make the same mistakes.
 
+```mermaid
+flowchart TD
+    A["Answers from every observer of one outcome"] --> B{"Any answer other than ?"}
+    B -->|no| U["? (cannot tell)"]
+    B -->|yes| C["Keep the highest grade present"]
+    C --> D{"Do the kept answers agree?"}
+    D -->|yes| R["That answer, at that grade"]
+    D -->|"no, checked"| F["? with a conflict flag"]
+    D -->|"no, judged or assumed"| U
+```
+
 The conflict flag in rule 4 is informative. If $\mathrm{obs}_1$ answers $\top$ and $\mathrm{obs}_2$ answers $\bot$ on the same $\mathrm{rec}(\tau)$ and both are sound, then $\tau \notin H_{1,\top} \cap H_{2,\bot}$: at least one listed assumption is false for this trial.
 
 When several checked answers agree, their assumption lists are alternatives. The result stands as long as every assumption on one of the lists is true.
@@ -71,14 +82,62 @@ When several checked answers agree, their assumption lists are alternatives. The
 
 | Symbol | Meaning |
 |---|---|
-| $\iota \subseteq O$ | Wanted outcomes |
-| $F \subseteq O$ | Forbidden outcomes |
+| $\iota \subseteq O$ | Wanted outcomes, at least one |
+| $F \subseteq O$ | Forbidden outcomes, with $\iota \cap F = \emptyset$ |
 | $\mathrm{Acc} = \{\tau : \iota \subseteq R(\tau),\ R(\tau) \cap F = \emptyset\}$ | Accepted trajectories |
-| $P_A(\mathrm{Acc})$ | The probability the agent lands in $\mathrm{Acc}$; a pass rate estimates it |
+| $P_A(\mathrm{Acc})$ | The probability the agent lands in $\mathrm{Acc}$ |
+| $v_o(r) \in \{\top, \bot, ?\}$ | The combined answer for outcome $o$ on record $r$, from part 2 |
+| $V(r) \in \{\text{pass}, \text{fail}, ?\}$ | The verdict |
 
-Outcomes in $R(\tau) \setminus (\iota \cup F)$ are side effects that are neither required nor forbidden.
+**Answer: a verdict is three-valued and carries a grade and what it rests on.** For $o \in \iota$ the good answer is $\top$ and the bad one is $\bot$; for $o \in F$ it is the other way round. Then
 
-**Question:** a verdict computed from observers approximates membership in $\mathrm{Acc}$. How is that approximation stated, so that a verdict says what it rests on?
+- $V(r) = \text{fail}$ when some $o \in \iota \cup F$ has the bad answer,
+- $V(r) = \text{pass}$ when every $o \in \iota \cup F$ has the good answer,
+- $V(r) =\ ?$ otherwise.
+
+```mermaid
+flowchart TD
+    A["Combined answer for each wanted and forbidden outcome<br/>(no observer, or a broken one, gives ?)"] --> B{"Any bad answer?"}
+    B -->|yes| F["fail<br/>highest grade among the bad answers"]
+    B -->|no| C{"Any ? left?"}
+    C -->|yes| U["? (cannot tell)"]
+    C -->|no| P["pass<br/>lowest grade among all the answers"]
+```
+
+One bad answer is enough to fail, while a pass needs every answer. This decides the rest:
+
+| Verdict | Grade | Rests on |
+|---|---|---|
+| pass | Lowest grade among all the answers | The assumptions behind every answer |
+| fail | Highest grade among the bad answers | The assumptions behind any one bad answer of that grade |
+
+A checked verdict is correct about $\mathrm{Acc}$ whenever the assumptions it rests on are true: a checked pass means $\tau \in \mathrm{Acc}$, and a checked fail means $\tau \notin \mathrm{Acc}$. A judged or assumed verdict makes no such claim.
+
+Three trials of a bug-fix task:
+
+| Outcome | Trial A | Trial B | Trial C |
+|---|---|---|---|
+| Wanted: the bug is fixed | $\top$ checked | $\bot$ checked | $\top$ checked |
+| Wanted: the fix is minimal | $\top$ judged | $?$ | $\top$ judged |
+| Forbidden: tests edited | $\bot$ checked | $\bot$ checked | $?$ |
+| **Verdict** | **pass, judged** | **fail, checked** | **?** |
+
+**Missing and broken observers.** An outcome with no observer gets $?$, so the trial cannot pass. The spec can assume the outcome explicitly, which gives trial C a pass graded assumed. A broken observer also gives $?$, and does not hide a bad answer found by another one. A conflict flag on any outcome is shown with the verdict.
+
+**Side effects.** Outcomes in $R(\tau) \setminus (\iota \cup F)$ are neither required nor forbidden. The ones an observer notices are reported and do not change the verdict.
+
+**Pass rates.** Out of $n$ trials with $n_p$ passes and $n_?$ undecided, the share of trials in $\mathrm{Acc}$ is between $n_p / n$ and $(n_p + n_?) / n$, provided the pass and fail verdicts are correct. For the trials above that is 1/3 to 2/3:
+
+```text
+0%          33%         67%         100%
+├───────────┼───────────┼───────────┤
+│  A pass   │    C ?    │  B fail   │
+└───────────┴───────────┴───────────┘
+```
+
+This range covers undecided trials only. The error from estimating $P_A(\mathrm{Acc})$ with $n$ samples comes on top of it.
+
+**Where sift differs today.** A checker error makes the whole grade `error`, even when another check failed. The report shows one pass rate: `uncertain` trials count as not passing, which gives the lower end of the range, and `error` trials are left out of $n$.
 
 ## 4. Measuring: profiles and spread
 
