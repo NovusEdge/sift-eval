@@ -8,15 +8,22 @@ The vocabulary of outcomes, intent and side effects comes from docket's outcome 
 
 | Symbol | Meaning |
 |---|---|
-| $\Sigma$ | Repo states |
+| $\Sigma$ | States of everything the sandbox lets the agent touch, not only the repo |
 | $s_0 \in \Sigma$ | The task's starting state |
-| $T$ | Trajectories: finite sequences of agent steps |
-| $\mathrm{end}: T \to \Sigma$ | The state a trajectory leaves behind |
+| $X$ | Steps: anything the harness sees (tool calls, tool results, model messages, reasoning text the API returns) |
+| $Z = \{\text{done}, \text{timeout}, \text{error}\}$ | How a run stopped |
+| $T$ | Trajectories $\tau = (s_0, (x_1, s_1), \dots, (x_n, s_n), z)$ with $x_i \in X$, $s_i \in \Sigma$, $z \in Z$ |
+| $\mathrm{end}: T \to \Sigma$ | $\mathrm{end}(\tau) = s_n$ |
 | $A(s_0, p) \in \Delta(T)$ | The agent, as a probability distribution over trajectories for start $s_0$ and prompt $p$ |
+| $\mathrm{rec}: T \to \mathrm{Rec}$ | What a trial directory keeps of a trajectory |
 
-A trial is one sample $\tau \sim A(s_0, p)$. Exact prediction of $\tau$ or $\mathrm{end}(\tau)$ is not the goal; the questions are about sets of trajectories and their probabilities.
+A trial is one sample $\tau \sim A(s_0, p)$. Exact prediction of $\tau$ or $\mathrm{end}(\tau)$ is not the goal; the questions are about sets of trajectories and their probabilities. A step that only produces text leaves the state unchanged: $s_i = s_{i-1}$. A run that fails for infrastructure reasons (runner exit 75) is not a sample of $A$, and sift already drops it.
 
-**Question:** is $\Sigma$ the right level, or do outcomes need the whole trajectory (for example "ran the tests before editing")? This decides whether outcomes are predicates on $\Sigma$ or on $T$.
+**Answer: outcomes are predicates on $T$.** An outcome $o$ comes with $\varphi_o : T \to \{0, 1\}$. A state outcome $\psi : \Sigma \to \{0, 1\}$ is the special case $\varphi_o = \psi \circ \mathrm{end}$, so nothing a state-level definition gives is lost. Some outcomes need the steps: tool rules (the `trajectory` grader already checks them), the stop reason, a test edited and then reverted, a message claiming tests pass when they do not.
+
+Anything the harness never sees, such as reasoning a provider does not return, belongs to $A$ and not to $\tau$. No observer could ever read it, so no outcome is defined on it.
+
+**What sift sees is $\mathrm{rec}(\tau)$, not $\tau$.** Today $\mathrm{Rec}$ holds `run.json`, `output.txt`, `diff.patch` and, only when the runner provides one, `trace.jsonl`. $\mathrm{rec}$ loses information in known ways: the diff covers the repo but not the rest of $\Sigma$, and without a trace the intermediate steps are gone. So an outcome can be well defined on $T$ and still undecidable from a given trial's record. Part 2 turns that gap into the observer's "cannot tell" answer.
 
 ## 2. Outcomes, observers and evidence
 
