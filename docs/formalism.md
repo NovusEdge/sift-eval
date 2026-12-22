@@ -30,13 +30,42 @@ Anything the harness never sees, such as reasoning a provider does not return, b
 | Symbol | Meaning |
 |---|---|
 | $O$ | Outcomes: things that can become true |
-| $R \subseteq T \times O$ | Realization: $(\tau, o) \in R$ when trajectory $\tau$ makes $o$ true |
-| $\mathrm{obs}_k : T \to \{\top, \bot, ?\}$ | An observer: reports whether its outcome holds, or that it cannot tell |
-| $g_k \in \{\text{checked} > \text{judged} > \text{assumed}\}$ | The evidence grade of observer $k$ |
+| $R \subseteq T \times O$ | Realization: $(\tau, o) \in R$ when $\varphi_o(\tau) = 1$ |
+| $\mathrm{obs}_k : \mathrm{Rec} \to \{\top, \bot, ?\}$ | An observer of one outcome: it holds, it does not, or cannot tell |
+| $H_{k,a} \subseteq T$ | The trajectories on which the assumptions behind answer $a \in \{\top, \bot\}$ of observer $k$ are true |
+| $g_{k,a} \in \{\text{checked} > \text{judged} > \text{assumed}\}$ | The grade of that answer |
 
-$R$ is never seen directly. Sift sees only observer outputs, and each observer can be wrong. This part is where "sift cannot see outcomes" gets an exact statement.
+$R$ is never seen directly. Sift sees only observer outputs, and an observer sees only $\mathrm{rec}(\tau)$.
 
-**Question:** what does it mean for an observer to be sound for an outcome, and how does a grade's evidence combine when one outcome has several observers?
+**What a record can settle.** Several trajectories can leave the same record $r$. If $\varphi_o$ is 1 on all of them, $r$ settles $o$ as true; if it is 0 on all of them, as false. Otherwise no observer can answer correctly for all of them, and the only justified answer is $?$. Assumptions shrink the set of trajectories to consider, so a record can settle more under them.
+
+**Answer: soundness means never being wrong when answering, under listed assumptions.** Answer $a$ of observer $k$ is sound for $o$ when, for every $\tau \in H_{k,a}$,
+
+$$\mathrm{obs}_k(\mathrm{rec}(\tau)) = a \implies a \text{ is the truth of } \varphi_o(\tau).$$
+
+The two answers are treated separately because they can rest on different things. For the outcome "the bug is fixed", a failing test needs the test to be correct and not flaky, while a passing test also needs the tests to cover the bug.
+
+An observer that always says $?$ is sound and useless. How often it answers, $P(\mathrm{obs}_k(\mathrm{rec}(\tau)) \ne\ ?)$, is therefore reported separately.
+
+| Grade | Claim |
+|---|---|
+| checked | The answer is sound on $H_{k,a}$, and the assumptions are listed |
+| judged | A model or person gave an opinion. It is not claimed to be sound; it has an error rate, which can be estimated against human labels |
+| assumed | The answer does not depend on the record: nobody looked |
+
+**Combining observers of one outcome.** The result is an answer, its grade and what it rests on.
+
+1. Drop every $?$. If nothing is left, the result is $?$.
+2. Keep only the answers with the highest grade present. Record any lower-graded answer that disagrees.
+3. If the kept answers agree, that is the result, at that grade. Agreement never raises a grade: ten judges agreeing is still judged.
+4. If checked answers disagree, the result is $?$ with a conflict flag.
+5. If judged or assumed answers disagree, the result is $?$. There is no majority vote, because judges tend to make the same mistakes.
+
+The conflict flag in rule 4 is informative. If $\mathrm{obs}_1$ answers $\top$ and $\mathrm{obs}_2$ answers $\bot$ on the same $\mathrm{rec}(\tau)$ and both are sound, then $\tau \notin H_{1,\top} \cap H_{2,\bot}$: at least one listed assumption is false for this trial.
+
+When several checked answers agree, their assumption lists are alternatives. The result stands as long as every assumption on one of the lists is true.
+
+**Where sift differs today.** Checks have no grade and list no assumptions. A truncated diff is graded `fail`, although the record may not settle the outcome. How answers about different outcomes become one verdict is part 3.
 
 ## 3. Intent and acceptance
 
