@@ -153,7 +153,7 @@ def test_exec_exit_code_fallback_env_contract_and_timeout(tmp_path: Path):
         f"#!{sys.executable}\n"
         "import sys\n"
         "print('plain text fail', file=sys.stderr)\n"
-        "sys.exit(2)\n"
+        "sys.exit(1)\n"
     )
     exec_fail.chmod(exec_fail.stat().st_mode | stat.S_IEXEC)
 
@@ -198,13 +198,36 @@ def test_exec_exit_code_fallback_env_contract_and_timeout(tmp_path: Path):
 
     assert grade.checks[1].verdict == "fail"
     assert grade.checks[1].score == 0.0
-    assert grade.checks[1].metrics["exit_code"] == 2
+    assert grade.checks[1].metrics["exit_code"] == 1
     assert "plain text fail" in grade.checks[1].notes
 
     assert grade.checks[2].verdict == "error"
     assert "timed out" in grade.checks[2].notes
     assert grade.verdict == "error"
     assert grade.checker_errors == ["slow"]
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "verdict", "score"),
+    [(0, "pass", 1.0), (1, "fail", 0.0), (2, "uncertain", None), (3, "error", None), (127, "error", None)],
+)
+def test_exec_exit_code_maps_to_documented_verdict(
+    tmp_path: Path, exit_code: int, verdict: str, score: float | None
+):
+    rdir, run = _make_run(tmp_path, output="hello")
+    cmd = f"{sys.executable} -c \"import sys; print('why'); sys.exit({exit_code})\""
+    grader = GraderSpec(
+        name="default",
+        checks=(CheckSpec(name="chk", type="exec", layer="outcome", config={"cmd": cmd}),),
+    )
+
+    grade, _ = grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader)
+
+    check = grade.checks[0]
+    assert (check.verdict, check.score) == (verdict, score)
+    assert check.metrics["exit_code"] == exit_code
+    assert check.notes == "why"
+    assert grade.verdict == verdict
 
 
 def test_shared_workspace_materialization_reuses_single_temp_dir_and_cleans_up(

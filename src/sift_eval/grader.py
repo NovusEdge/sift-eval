@@ -37,6 +37,12 @@ from sift_eval.store import (
 )
 from sift_eval.workspace import MaterializeError, materialize_for_grading
 
+_EXEC_EXIT_OUTCOMES: dict[int, tuple[str, float | None]] = {
+    0: ("pass", 1.0),
+    1: ("fail", 0.0),
+    2: ("uncertain", None),
+}
+
 
 @dataclass
 class GradeSummary:
@@ -97,14 +103,14 @@ def _run_exec_check(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         except json.JSONDecodeError:
             pass
 
-    verdict = "pass" if proc.exit_code == 0 else "fail"
+    verdict, score = _EXEC_EXIT_OUTCOMES.get(proc.exit_code, ("error", None))
     notes = stdout or proc.stderr.strip() or f"exit_code={proc.exit_code}"
     return CheckResult(
         name=check.name,
         type=check.type,
         layer=check.layer,
         verdict=verdict,
-        score=1.0 if verdict == "pass" else 0.0,
+        score=score,
         metrics={"exit_code": proc.exit_code},
         notes=notes[:1000],
     )
