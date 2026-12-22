@@ -7,6 +7,9 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ### Added
 - `sift report` compares human reviews with grades and shows the counts. `--disagreements` lists the trials where they differ, where one side is uncertain, or where reviewers gave different verdicts.
 
+### Changed
+- When a trial's diff was truncated by `max_diff_bytes`, checks that need the diff or workspace are now `uncertain` instead of `fail`, and a required one no longer skips the checks after it. `sift gate` still fails on these trials unless `--allow-uncertain` covers them. To fail runs with very large diffs, add a check for that.
+
 ### Fixed
 - `exec` checks without a JSON verdict now follow the documented exit codes: `2` is `uncertain` and anything other than `0`, `1` or `2` is `error`. Both were graded `fail`. Run `sift grade <suite> --regrade` to update grades stored by 0.1.2 or earlier.
 

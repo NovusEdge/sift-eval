@@ -41,12 +41,13 @@ def error_result(check: CheckSpec, notes: str, **fields: Any) -> CheckResult:
 
 
 def diff_truncated_result(check: CheckSpec) -> CheckResult:
+    # Uncertain, not fail: the saved record is incomplete, so the check cannot tell.
+    # A size limit that should fail a run belongs in its own check.
     return CheckResult(
         name=check.name,
         type=check.type,
         layer=check.layer,
-        verdict="fail",
-        score=0.0,
+        verdict="uncertain",
         notes="Agent diff truncated (exceeded max_diff_bytes cap)",
         details={"diff_truncated": True},
     )

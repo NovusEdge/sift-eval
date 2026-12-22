@@ -315,7 +315,7 @@ def test_shared_workspace_materialization_reuses_single_temp_dir_and_cleans_up(
     assert not seen_ws[0].exists()
 
 
-def test_diff_truncated_fails_workspace_checks_without_materializing(
+def test_diff_truncated_makes_workspace_checks_uncertain_without_materializing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     import sift_eval.grader as grader_mod
@@ -356,11 +356,22 @@ def test_diff_truncated_fails_workspace_checks_without_materializing(
 
     grade, action = grade_run(rdir, run, task, grader)
     assert action == "graded"
-    assert grade.verdict == "fail"
-    assert grade.checks[0].verdict == "fail"
+    assert grade.verdict == "uncertain"
+    assert (grade.checks[0].verdict, grade.checks[0].score) == ("uncertain", None)
     assert grade.checks[0].details == {"diff_truncated": True}
     assert "truncated" in grade.checks[0].notes.lower()
-    assert grade.checks[1].verdict == "skipped"
+    assert grade.checks[1].verdict == "pass"
+
+    failing_output = GraderSpec(
+        name="default",
+        checks=(
+            grader.checks[0],
+            CheckSpec(name="out", type="output", layer="outcome", config={"contains": "absent"}),
+        ),
+    )
+    grade, _ = grade_run(rdir, run, task, failing_output, regrade=True)
+    assert grade.verdict == "fail"
+    assert grade.checks[1].verdict == "fail"
 
 
 def test_grade_suite_skips_infra_error_tracks_counts_and_parallel_jobs(tmp_path: Path):

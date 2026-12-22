@@ -188,9 +188,8 @@ def test_decision_model_vertex_payload_safety_block_uncertain_and_truncated_diff
         assert received[0]["headers"]["X-Goog-User-Project"] == "p1"
         assert received[0]["headers"]["Authorization"] == "Bearer tok-123"
 
-        # Truncated diff with "diff" in state_fields -> fail (not error)
         res_trunc = check_decision_model(chk, _ctx(tmp_path / "tr", diff_truncated=True))
-        assert res_trunc.verdict == "fail"
+        assert res_trunc.verdict == "uncertain"
 
         # Safety block -> error (fail closed)
         ctx_block = _ctx(tmp_path / "blk")

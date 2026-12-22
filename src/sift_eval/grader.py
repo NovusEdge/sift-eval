@@ -12,6 +12,7 @@ from pathlib import Path
 from sift_eval.checkers import (
     CheckContext,
     build_checker_env,
+    diff_truncated_result,
     error_result,
     prepare_command,
     run_builtin_check,
@@ -213,18 +214,7 @@ def grade_run(
                 ws_for_check: Path | None = None
                 if chk.needs_workspace:
                     if diff_truncated:
-                        res = CheckResult(
-                            name=chk.name,
-                            type=chk.type,
-                            layer=chk.layer,
-                            verdict="fail",
-                            score=0.0,
-                            notes="Agent diff truncated (exceeded max_diff_bytes cap)",
-                            details={"diff_truncated": True},
-                        )
-                        results.append(res)
-                        if chk.required:
-                            short_circuited = True
+                        results.append(diff_truncated_result(chk))
                         continue
                     if materialized_ws is None and materialize_err is None:
                         ws_meta = run.workspace or {}

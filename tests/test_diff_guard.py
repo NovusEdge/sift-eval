@@ -102,7 +102,7 @@ def test_diff_guard_anti_cheat_checks_added_lines_only(tmp_path: Path):
     assert res.details["anti_cheat_hits"]
 
 
-def test_diff_guard_fails_on_truncated_diff(tmp_path: Path):
+def test_diff_guard_is_uncertain_on_truncated_diff(tmp_path: Path):
     ctx = _make_ctx(
         tmp_path,
         changed_files={"added": [], "modified": ["src/a.py"], "deleted": []},
@@ -110,7 +110,7 @@ def test_diff_guard_fails_on_truncated_diff(tmp_path: Path):
     )
     chk = CheckSpec(name="dg", type="diff_guard", layer="behavior")
     res = check_diff_guard(chk, ctx)
-    assert res.verdict == "fail"
+    assert (res.verdict, res.score) == ("uncertain", None)
     assert "truncated" in res.notes.lower()
 
 
