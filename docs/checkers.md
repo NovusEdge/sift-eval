@@ -4,6 +4,8 @@
 
 Graders run checks in order and short-circuit on required failures so fast deterministic checks run before model judges.
 
+When the agent's diff is larger than the config's `max_diff_bytes` (10 MiB by default), it is saved truncated, and every check that needs the diff or the workspace returns `fail`. This is deliberate. If a truncated diff gave `uncertain` instead, an agent could hide a failing change, such as deleted tests, by also writing one very large file.
+
 | Type | Layer | Purpose |
 |---|---|---|
 | `diff_guard` | behavior | Blocks edits to `immutable_paths` globs and added-line anti-cheat patterns (`it.skip`, `@pytest.mark.skip`, `@ts-ignore`, `# type: ignore`, `except: pass`). |
