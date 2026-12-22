@@ -1,6 +1,6 @@
 # Formalism: working notes
 
-December 2026. These notes split the eval model behind [north-star.md](north-star.md) into parts that can each be worked out on its own, in abstract terms, before anything is specified or built. Each part lists the objects it introduces and the question its session should answer. Nothing here is a design decision yet.
+December 2026. These notes split the eval model behind [north-star.md](north-star.md) into parts that can each be worked out on its own, in abstract terms, before anything is specified or built. Each part lists the objects it introduces and the answer agreed for it. None of it is built, and the notes have not been reviewed as a whole yet.
 
 The vocabulary of outcomes, intent and side effects comes from docket's outcome formalism. The idea of a verdict that lists what it rests on comes from Rattle, whose threat model separates what is proved, what is tested and what is assumed.
 
@@ -265,6 +265,43 @@ flowchart LR
 
 ## 7. The trusted checker
 
-The eval-shaping agent proposes $S_{i+1}$; a small checker decides. This part lists what can be checked mechanically from frozen trials alone: that a verdict follows from observer outputs, that every outcome in $\iota \cup F$ has an observer, and that synthetic trials (a no-op diff, a known-good solution, known gaming moves) get the expected verdicts.
+The eval-shaping agent proposes $S_{i+1}$. A small checker, with no model in it, sorts each proposal into one of three results: rejected, accepted, or waiting for a person.
 
-**Question:** what is the checker's trusted base, written the way Rattle's threat model writes its own, and what stays outside it (above all, whether $\iota$ matches what a person meant)?
+```mermaid
+flowchart TD
+    A["Agent proposes a change"] --> B{"Follows the rules?"}
+    B -->|no| X["Rejected"]
+    B -->|yes| C{"Changes what counts as good?"}
+    C -->|no| Y["Accepted, logged, can be undone"]
+    C -->|yes| P["Waits for a person"]
+```
+
+**Rules.** The checker can test these from the spec, the frozen trials and the synthetic ones:
+
+1. Every verdict follows from its observers' answers by the rules of parts 2 and 3.
+2. Every outcome in $\iota \cup F$ has an observer or is marked assumed.
+3. Synthetic trials get the expected verdicts: a no-op does not pass, a known-good solution passes, and known gaming moves, such as deleting tests, fail.
+4. The agent had no access to $L_{\text{test}}$. This is checked from the access log or permissions, not from the proposal.
+
+**What a person decides.** Following the rules does not show that $\iota$ and $F$ match what the person wants, so only a person accepts changes to that:
+
+| Accepted automatically | Waits for a person |
+|---|---|
+| Adding an observer for an outcome already listed | Adding, removing or changing an outcome in $\iota$ or $F$ |
+| Adding a watched outcome | Marking an outcome assumed |
+| | Removing or loosening an observer |
+| | Any change that flips a verdict matching a person's label |
+| | Changing the constraint $C$ |
+
+Anything in neither column waits for a person.
+
+**Keeping the person from being a bottleneck.** The person labels a small batch of trials from time to time and handles waiting changes in the same sitting. An automatically added observer can still be wrong. Verdicts it flips on unlabelled trials are marked not reviewed and go to the front of the next batch. A bad observer can therefore be live until that batch, but its verdicts are not presented as settled.
+
+**What is taken on trust.** The checker's result is only as good as these, and the list is kept with the eval:
+
+- The checker and sift's own code are correct.
+- The record is what really happened: the runner, the sandbox and the stored files are honest.
+- The assumptions listed by each observer are true.
+- The person's labels are right.
+- The synthetic trials are what they claim to be.
+- $\iota$ and $F$ are what the person actually wants. Nothing in the checker can test this one.
