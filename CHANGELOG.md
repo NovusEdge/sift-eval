@@ -16,6 +16,8 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - After a required check fails, the checks after it now run instead of being recorded as `skipped`. Their results are saved with `"counted": false` and do not change the verdict. Judge checks (`decision_model`) are still skipped there. Trials that fail early take longer to grade. Grades saved earlier keep their `skipped` entries and are not marked stale; `sift grade <suite> --regrade` fills them in.
 
 ### Fixed
+- A Python target that returns a `TargetOutput` with a status other than `ok`, `agent_error` or `infra_error` is recorded as `agent_error`. It was recorded as `ok` and graded as a completed trial.
+- The review page in `sift serve` marks check results that are not counted and says when a trial has no recorded steps.
 - `exec` checks without a JSON verdict now follow the documented exit codes: `2` is `uncertain` and anything other than `0`, `1` or `2` is `error`. Both were graded `fail`. Run `sift grade <suite> --regrade` to update grades stored by 0.1.2 or earlier.
 
 ## [0.1.2] - 2026-12-21

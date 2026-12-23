@@ -544,10 +544,11 @@ async def _run_python_trial(
                     res = await asyncio.wait_for(res, timeout=cfg.timeout_secs)
             if isinstance(res, TargetOutput):
                 output_text = res.output
-                status = (
-                    res.status if res.status in ("ok", "agent_error", "infra_error") else "ok"
-                )
-                error = res.error
+                status, error = res.status, res.error
+                if status not in ("ok", "agent_error", "infra_error"):
+                    # A status sift does not know must not be graded as a completed trial.
+                    error = f"target returned unknown status {status!r}"
+                    status = "agent_error"
                 usage = res.usage or trace_rec.summary_usage()
                 events = list(res.trace) if res.trace else list(trace_rec.events)
                 for fname, content in res.artifacts.items():
