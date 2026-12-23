@@ -10,6 +10,7 @@ from typing import Any
 from sift_eval import pretty
 from sift_eval.grader import grade_suite
 from sift_eval.metrics import (
+    UNTRACKED,
     build_report,
     evaluate_gate,
     format_disagreements_text,
@@ -129,10 +130,13 @@ def _cmd_run(args: argparse.Namespace) -> int:
             grade=args.grade,
             runs_dir=args.runs_dir,
             on_progress=on_progress,
+            experiment=args.experiment,
         )
     if args.json:
         _print_json(
             {
+                "batch_id": summary.batch_id,
+                "experiment": args.experiment,
                 "executed": summary.executed,
                 "ok": summary.ok,
                 "agent_error": summary.agent_error,
@@ -150,7 +154,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         print(
             f"executed={summary.executed} ok={summary.ok} "
             f"agent_error={summary.agent_error} infra_error={summary.infra_error} "
-            f"graded={summary.graded}"
+            f"graded={summary.graded} batch={summary.batch_id}"
         )
     return 1 if summary.infra_error > 0 else 0
 
@@ -222,6 +226,12 @@ def _print_encodable(text: str) -> None:
 
 
 def _cmd_report(args: argparse.Namespace) -> int:
+    filters = {
+        "tasks": args.task,
+        "configs": args.config,
+        "batch": args.batch,
+        "experiment": args.experiment,
+    }
     if args.undecided:
         if args.md or args.by_task:
             print("--undecided cannot be combined with --md or --by-task", file=sys.stderr)
@@ -230,15 +240,13 @@ def _cmd_report(args: argparse.Namespace) -> int:
             Path(args.suite),
             runs_dir_override=Path(args.runs_dir) if args.runs_dir else None,
         )
-        undecided = build_undecided(
-            suite, args.grader or suite.default_grader, tasks=args.task, configs=args.config
-        )
+        undecided = build_undecided(suite, args.grader or suite.default_grader, **filters)
         if args.json:
             _print_json(undecided)
         else:
             _print_encodable(format_undecided_text(undecided))
         return 0
-    rep = _build_suite_report(args, tasks=args.task, configs=args.config)
+    rep = _build_suite_report(args, **filters)
     if args.json:
         print(json.dumps(rep, indent=2, sort_keys=True))
         return 0
@@ -310,7 +318,7 @@ def _inspect_payload(trial_dir: Path, run: RunRecord, grader: str | None) -> dic
     if bad_lines:
         print(f"Warning: trace.jsonl has {bad_lines} unreadable line(s); they are left out.", file=sys.stderr)
     return {
-        "run": run.to_dict(),
+        "run": {**run.to_dict(), "agent_id": run.agent_id},
         "trace": trace,
         "grades": {name: grade.to_dict() for name, grade in grades.items() if grade is not None},
     }
@@ -331,6 +339,10 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     if run.agent:
         reported = ", ".join(f"{key}={run.agent[key]}" for key in ("program", "version", "model") if run.agent.get(key))
         print(f"Agent: {reported}")
+    print(
+        f"Agent id: {run.agent_id}  batch: {run.batch_id or UNTRACKED}"
+        f"  experiment: {run.experiment or UNTRACKED}"
+    )
     print(f"Status: {run.status} (exit={run.exit_code}, timed_out={run.timed_out}, duration={run.duration_ms}ms)")
     if run.error:
         print(f"Error: {run.error}")
@@ -444,6 +456,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("-j", "--jobs", type=int, default=1)
     p_run.add_argument("-g", "--grade", nargs="?", const="", default=None)
     p_run.add_argument("--runs-dir", default=None)
+    p_run.add_argument(
+        "--experiment",
+        default=None,
+        help="A name saved on every trial this call starts; reuse it to group several calls",
+    )
     p_run.add_argument("--json", action="store_true", help="Print counts and each trial's directory as JSON")
     p_run.set_defaults(func=_cmd_run)
 
@@ -468,6 +485,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("-g", "--grader", default=None)
     p_rep.add_argument("-c", "--config", action="append")
     p_rep.add_argument("-t", "--task", action="append")
+    p_rep.add_argument("--batch", default=None, help="Only trials of one `sift run` call")
+    p_rep.add_argument("--experiment", default=None, help="Only trials run with this name")
     p_rep.add_argument("--by-task", action="store_true")
     p_rep.add_argument("--k", type=int, default=1)
     rep_view = p_rep.add_mutually_exclusive_group()

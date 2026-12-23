@@ -5,9 +5,9 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | Command | Does |
 |---|---|
 | `sift init [dir] [--template coding-agent\|python-agent] [--force]` | Scaffold a suite |
-| `sift run <suite> [-c CONFIG] [-t TASK] [-m MODEL] [-n N] [-j JOBS] [-g [GRADER]] [--json]` | Run trials until each task and config has `N`, optionally grading each one |
+| `sift run <suite> [-c CONFIG] [-t TASK] [-m MODEL] [-n N] [-j JOBS] [-g [GRADER]] [--experiment NAME] [--json]` | Run trials until each task and config has `N`, optionally grading each one. `--experiment` saves a name on every trial the call starts, and `N` then counts only trials with that name |
 | `sift grade <suite> [-g GRADER] [-c CONFIG] [-t TASK] [--regrade] [--all-checks] [-j JOBS] [--json]` | Grade saved trials; `--regrade` replaces existing grades; `--all-checks` also runs judge checks on trials a required check already failed |
-| `sift report <suite> [-g GRADER] [--by-task] [--k K] [--uncertain] [--disagreements] [--undecided] [--json\|--md]` | Pass rates, `pass@k` and `pass^k`, cost per successful task, p50/p95 duration, agreement with human reviews |
+| `sift report <suite> [-g GRADER] [--by-task] [--k K] [--uncertain] [--disagreements] [--undecided] [--batch ID] [--experiment NAME] [--json\|--md]` | Pass rates, `pass@k` and `pass^k`, cost per successful task, p50/p95 duration, agreement with human reviews |
 | `sift gate <suite> [--min-pass-rate R] [--min-trials N] [--baseline FILE] [--max-regression R] [--json] ...` | Exit 1 if a CI threshold is not met |
 | `sift inspect <trial_dir> [--grader GRADER] [--json]` | Print one trial and its grades |
 | `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders |
@@ -21,10 +21,11 @@ With the `pretty` extra installed, the plain `report` tables, `gate` results, th
 
 | Command | Keys |
 |---|---|
-| `run --json` | `executed`, `ok`, `agent_error`, `infra_error`, `graded`, and `trials`: a list of `dir`, `task`, `config`, `status` |
+| `run --json` | `batch_id` (the id saved on every trial this call started), `experiment`, `executed`, `ok`, `agent_error`, `infra_error`, `graded`, and `trials`: a list of `dir`, `task`, `config`, `status` |
 | `grade --json` | `graded`, `current`, `stale`, `infra_skipped`, and `grades`: a list of `dir`, `verdict` for every trial it looked at, including grades that were already current or stale. Trials counted in `infra_skipped` are not listed |
 | `gate --json` | `passed`, `config`, `reasons`. Printed on stdout for a failure too; without `--json` a failure goes to stderr |
-| `inspect --json` | `run` (the contents of `run.json`), `trace` (every event, where the text form shows the first 30), `grades` keyed by grader |
+| `report --json` | Per config, next to the rates: `agents` (agent id to `program`, `version`, `model`, `trials`), `batches` and `experiments` (id or name to a trial count). Trials with no batch or no experiment are counted under `untracked` |
+| `inspect --json` | `run` (the contents of `run.json` plus `agent_id`), `trace` (every event, where the text form shows the first 30), `grades` keyed by grader |
 
 A `dir` from `run --json` is the argument `inspect` takes:
 

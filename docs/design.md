@@ -10,8 +10,11 @@ Steps come from the agent program's own output. `trace_parser` in a config names
 
 `run.json` also says what produced the trial, so later analysis can leave out trials from an older agent or model:
 
+- `batch_id` names the `sift run` call that started the trial. Every trial of one call has the same value.
+- `experiment` is the name given with `sift run --experiment <name>`, or `null`. One name can span any number of calls. With it, `-n` counts only that experiment's trials, so a new experiment starts from zero.
 - `sift_version` is the sift that ran the trial.
 - `agent` holds what the runner reported: `program`, `version` and `model`, each optional. A runner reports them by writing `agent.json` into `$SIFT_RUN_DIR`, for example `{"program": "claude", "version": "2.1.355 (Claude Code)"}`. The bundled runners do this.
+- An agent id is a 12-character hash of `agent.program`, `agent.version`, the model and the saved config. It is not in `run.json`: sift works it out when it reads a trial, so trials saved before it existed have one too. Two trials share an id only when all four match, so editing any config value starts a new id. `sift inspect`, `sift report --json` and the review server show it.
 - `agent.model` is the model the provider says answered, which can differ from the `model` you asked for when that name is an alias. If `agent.json` does not give one, sift reads it from the agent's output when the trace parser is `claude` or `pi`. `codex exec --json` does not print a model, so the field stays empty for Codex.
 
 Both fields are `null` on runs saved before sift recorded them.

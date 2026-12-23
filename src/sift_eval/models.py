@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -261,12 +263,37 @@ class RunRecord:
     sift_version: str | None = None
     # What the runner reported about the agent: "program", "version" and "model", each optional.
     agent: dict[str, Any] | None = None
+    # The `sift run` call that made the trial, and the name the person gave that work.
+    # Both are None on runs saved before sift recorded them; experiment is optional after.
+    batch_id: str | None = None
+    experiment: str | None = None
+
+    @property
+    def agent_id(self) -> str:
+        """A short hash of what produced the trial: the agent program, its version, the model
+        and the saved config.
+
+        It is worked out from fields the record already holds and is never saved, so trials
+        from before it existed have one and the recipe can change. Editing any config value
+        gives a new id.
+        """
+        agent = self.agent or {}
+        parts = {
+            "program": agent.get("program"),
+            "version": agent.get("version"),
+            "model": agent.get("model") or self.model,
+            "config": self.config_snapshot,
+        }
+        canonical = json.dumps(parts, sort_keys=True, separators=(",", ":"), default=str)
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "schema_version": self.schema_version,
             "sift_version": self.sift_version,
             "agent": self.agent,
+            "batch_id": self.batch_id,
+            "experiment": self.experiment,
             "suite": self.suite,
             "task": self.task,
             "config": self.config,
@@ -311,6 +338,8 @@ class RunRecord:
             warnings=list(data.get("warnings", [])),
             sift_version=data.get("sift_version"),
             agent=data.get("agent"),
+            batch_id=data.get("batch_id"),
+            experiment=data.get("experiment"),
         )
 
 

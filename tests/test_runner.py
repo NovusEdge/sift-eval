@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import stat
 import sys
@@ -8,6 +9,7 @@ import pytest
 
 import sift_eval
 from sift_eval import InfraError, TargetOutput, TrialContext, run_suite
+from sift_eval.cli import main
 from sift_eval.store import discover_runs, read_grade, read_trace_jsonl
 
 
@@ -458,3 +460,64 @@ def test_a_recorded_trial_with_no_events_has_an_empty_trace(tmp_path: Path):
 
     for run_dir, _ in discover_runs(suite / "runs", "demo")[0]:
         assert (run_dir / "trace.jsonl").read_text() == ""
+
+
+def test_trials_record_their_batch_and_experiment(tmp_path: Path):
+    suite = _make_suite(tmp_path, "print('done')")
+
+    first = run_suite(suite, n=1)
+    second = run_suite(suite, n=1, experiment="retry-prompt")
+
+    # -n counts an experiment's own trials, so a new experiment does not reuse the first call's.
+    assert second.executed == 2
+    assert run_suite(suite, n=1, experiment="retry-prompt").executed == 0
+    assert first.batch_id != second.batch_id
+    assert {(run.batch_id, run.experiment) for _, run in first.runs} == {(first.batch_id, None)}
+    assert {(run.batch_id, run.experiment) for _, run in second.runs} == {
+        (second.batch_id, "retry-prompt")
+    }
+
+    runs_dir = suite / "runs"
+    assert len(discover_runs(runs_dir, "demo", batch=first.batch_id)[0]) == 2
+    assert len(discover_runs(runs_dir, "demo", experiment="retry-prompt")[0]) == 2
+    assert len(discover_runs(runs_dir, "demo")[0]) == 4
+
+
+def test_a_trial_that_fails_to_start_still_records_its_batch(tmp_path: Path):
+    suite = _make_suite(tmp_path, "print('done')")
+    task_file = suite / "tasks" / "t1.toml"
+    task_file.write_text(task_file.read_text().replace("fixture", "no-such-fixture"))
+
+    summary = run_suite(suite, tasks=["t1"], n=1, experiment="exp")
+
+    _, run = summary.runs[0]
+    assert run.status == "infra_error"
+    assert (run.batch_id, run.experiment) == (summary.batch_id, "exp")
+
+
+def test_agent_id_follows_the_agent_and_its_config(tmp_path: Path):
+    suite = _make_suite(tmp_path, "print('done')")
+    (_, before), (_, same) = run_suite(suite, tasks=["t1"], n=2).runs
+    config = suite / "configs" / "default.toml"
+    config.write_text(config.read_text().replace("timeout_secs = 10.0", "timeout_secs = 11.0"))
+    ((_, after),) = run_suite(suite, tasks=["t2"], n=1).runs
+
+    assert before.agent_id == same.agent_id
+    assert after.agent_id != before.agent_id
+
+
+def test_report_filters_by_experiment_and_names_the_agents(tmp_path: Path, capsys):
+    suite = _make_suite(tmp_path, "print('done')")
+    run_suite(suite, n=1, grade="default")
+    kept = run_suite(suite, tasks=["t1"], n=1, grade="default", experiment="exp")
+    capsys.readouterr()
+
+    assert main(["report", str(suite), "--experiment", "exp", "--json"]) == 0
+
+    config_report = json.loads(capsys.readouterr().out)["configs"]["default"]
+    assert config_report["counts"]["pass"] == 1
+    assert config_report["experiments"] == {"exp": 1}
+    assert config_report["batches"] == {kept.batch_id: 1}
+    ((agent_id, agent),) = config_report["agents"].items()
+    assert agent_id == kept.runs[0][1].agent_id
+    assert agent["trials"] == 1
