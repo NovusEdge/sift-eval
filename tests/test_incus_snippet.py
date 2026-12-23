@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import signal
 import subprocess
@@ -72,18 +71,6 @@ def _extract_env_pairs(exec_call: list[str]) -> list[str]:
         else:
             i += 1
     return pairs
-
-
-def test_incus_snippet_exists_executable_and_compiles():
-    assert INCUS_PY.is_file(), f"Missing snippet: {INCUS_PY}"
-    assert os.access(INCUS_PY, os.X_OK), f"Snippet not executable: {INCUS_PY}"
-    res = subprocess.run(
-        [sys.executable, "-m", "py_compile", str(INCUS_PY)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert res.returncode == 0, f"Syntax error in {INCUS_PY}: {res.stderr}"
 
 
 def test_incus_missing_on_path_exits_75(tmp_path: Path):

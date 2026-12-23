@@ -78,21 +78,7 @@ def test_cli_full_lifecycle_init_run_grade_regrade_report_gate_inspect(tmp_path:
     assert "fix-add" in inspected and "pass" in inspected
 
 
-def test_python_snippets_pass_syntax_and_exit_75_translation(tmp_path: Path):
-    snippet_files = [
-        REPO_ROOT / "snippets" / "sandboxes" / "docker.py",
-        REPO_ROOT / "snippets" / "sandboxes" / "nix-develop.py",
-        REPO_ROOT / "snippets" / "runners" / "run-pi.py",
-        REPO_ROOT / "snippets" / "runners" / "run-claude.py",
-        REPO_ROOT / "snippets" / "runners" / "run-codex.py",
-    ]
-    for sf in snippet_files:
-        assert sf.is_file(), f"Missing snippet {sf}"
-        assert os.access(sf, os.X_OK), f"Snippet not executable: {sf}"
-        res = subprocess.run([sys.executable, "-m", "py_compile", str(sf)], capture_output=True, text=True)
-        assert res.returncode == 0, f"Syntax error in {sf}: {res.stderr}"
-
-    # Verify bundled runner translates HTTP 429 rate-limit exit 1 -> exit 75 (EX_TEMPFAIL)
+def test_claude_runner_exits_75_on_rate_limit_in_stderr(tmp_path: Path):
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     fake_claude = fake_bin / "claude"

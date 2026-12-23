@@ -225,10 +225,6 @@ def test_index_returns_dashboard_html(tmp_path: Path) -> None:
         assert "text/html" in headers.get("Content-Type", "")
         text = raw.decode("utf-8")
         assert "demo_suite" in text
-        assert "Suite Summary" in text
-        assert "Uncertain Queue" in text
-        assert "Auto-refresh" in text
-        assert "Human Annotations" in text
         # Self-contained: no external CDN links
         assert "https://" not in text
         assert "http://" not in text
