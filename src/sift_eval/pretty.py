@@ -13,7 +13,10 @@ from contextlib import contextmanager
 from typing import Any, Iterator, TextIO
 
 try:
+    from rich import box
     from rich.console import Console
+    from rich.measure import Measurement
+    from rich.panel import Panel
     from rich.progress import (
         BarColumn,
         MofNCompleteColumn,
@@ -28,6 +31,7 @@ except ImportError:
 
 VERDICT_STYLE = {"pass": "green", "fail": "red", "uncertain": "yellow", "error": "magenta"}
 _VERDICT_COUNTS_HEADER = "P/F/U/E"
+_UNLIMITED_WIDTH = 10_000
 
 
 def console_for(stream: TextIO) -> Console | None:
@@ -69,28 +73,59 @@ def print_report(
         if title is not None:
             console.print()
             console.print(Text(title, style="bold"))
-        # Single-space gaps keep the summary table inside 80 columns; fold wraps
-        # what still does not fit, where rich's default would cut it off.
-        table = Table(box=None, pad_edge=False, collapse_padding=True, header_style="bold")
-        for index, header in enumerate(headers):
-            table.add_column(Text(header), justify="left" if index == 0 else "right", overflow="fold")
-        for row in rows:
-            table.add_row(
-                *(
-                    _verdict_counts(cell) if header == _VERDICT_COUNTS_HEADER else Text(cell)
-                    for header, cell in zip(headers, row)
-                )
-            )
+        table = _report_table(headers, rows, bordered=True)
+        # console.measure() clamps to the console's width, so it cannot say whether the table overflows.
+        unclamped = console.options.update(width=_UNLIMITED_WIDTH)
+        if Measurement.get(console, unclamped, table).maximum > console.width:
+            table = _report_table(headers, rows, bordered=False)
         console.print(table)
 
 
+def _report_table(headers: list[str], rows: list[list[str]], *, bordered: bool) -> Table:
+    if bordered:
+        table = Table(box=box.ROUNDED, border_style="dim", header_style="bold")
+    else:
+        # Single-space gaps keep the summary table inside 80 columns; fold wraps
+        # what still does not fit, where rich's default would cut it off.
+        table = Table(box=None, pad_edge=False, collapse_padding=True, header_style="bold")
+    for index, header in enumerate(headers):
+        table.add_column(Text(header), justify="left" if index == 0 else "right", overflow="fold")
+    for row in rows:
+        table.add_row(*(_report_cell(header, cell) for header, cell in zip(headers, row)))
+    return table
+
+
+def _report_cell(header: str, cell: str) -> Text:
+    if header == _VERDICT_COUNTS_HEADER:
+        return _verdict_counts(cell)
+    if cell == "100.0%":
+        return Text(cell, style="green")
+    if cell == "0.0%":
+        return Text(cell, style="red")
+    return Text(cell)
+
+
 def print_gate(console: Console, *, passed: bool, config_slug: str, reasons: list[str]) -> None:
-    if passed:
-        console.print(Text.assemble(("GATE PASS", "bold green"), f" ({config_slug})"))
-        return
-    console.print(Text.assemble(("GATE FAIL", "bold red"), f" ({config_slug}):"))
+    colour = "green" if passed else "red"
+    result = Text.assemble(
+        ("GATE PASS" if passed else "GATE FAIL", f"bold {colour}"),
+        f" ({config_slug})" if passed else f" ({config_slug}):",
+    )
     for reason in reasons:
-        console.print(Text(f"  - {reason}"))
+        result.append(f"\n  - {reason}")
+    console.print(Panel.fit(result, border_style=colour))
+
+
+def print_run_summary(console: Console, summary: Any) -> None:
+    """The same key=value line cli.py prints, with failures in red."""
+    line = Text()
+    for name in ("executed", "ok", "agent_error", "infra_error", "graded"):
+        count = getattr(summary, name)
+        failed = name.endswith("_error") and count > 0
+        line.append(f"{name}=", style="dim")
+        line.append(f"{count} ", style="bold red" if failed else "bold")
+    line.rstrip()
+    console.print(line)
 
 
 def print_grade(console: Console, grader_name: str, grade: Any) -> None:

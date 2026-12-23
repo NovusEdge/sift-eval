@@ -125,11 +125,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
             runs_dir=args.runs_dir,
             on_progress=on_progress,
         )
-    print(
-        f"executed={summary.executed} ok={summary.ok} "
-        f"agent_error={summary.agent_error} infra_error={summary.infra_error} "
-        f"graded={summary.graded}"
-    )
+    if console is not None:
+        pretty.print_run_summary(console, summary)
+    else:
+        print(
+            f"executed={summary.executed} ok={summary.ok} "
+            f"agent_error={summary.agent_error} infra_error={summary.infra_error} "
+            f"graded={summary.graded}"
+        )
     return 1 if summary.infra_error > 0 else 0
 
 
