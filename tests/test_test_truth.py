@@ -93,7 +93,8 @@ def test_hidden_skips_and_unparseable_output(tmp_path: Path):
     assert res_skip.metrics["skipped"] == 1
     assert (ctx.grade_artifacts_dir / "ut.log").is_file()
 
-    # Unparseable stdout -> ERROR (never silent pass)
+    # The agent's code can end the test process before the summary or make it hang,
+    # so neither may leave the trial out of the pass rate as an error would.
     chk_bad = CheckSpec(
         name="ut_bad",
         type="test_truth",
@@ -105,7 +106,40 @@ def test_hidden_skips_and_unparseable_output(tmp_path: Path):
         },
     )
     res_bad = check_test_truth(chk_bad, ctx)
-    assert res_bad.verdict == "error"
+    assert res_bad.verdict == "fail"
+
+    chk_hang = CheckSpec(
+        name="ut_hang",
+        type="test_truth",
+        layer="outcome",
+        needs_workspace=True,
+        timeout_secs=0.3,
+        config={
+            "framework": "pytest",
+            "cmd": f'{sys.executable} -c "import time; time.sleep(5)"',
+        },
+    )
+    res_hang = check_test_truth(chk_hang, ctx)
+    assert res_hang.verdict == "fail"
+
+    # A failed run scores 0 however many of its tests passed.
+    chk_most_pass = CheckSpec(
+        name="ut_most_pass",
+        type="test_truth",
+        layer="outcome",
+        needs_workspace=True,
+        config={
+            "framework": "pytest",
+            "cmd": (
+                f"{sys.executable} -c "
+                "\"import sys; print('9 passed, 1 failed in 0.1s'); sys.exit(1)\""
+            ),
+        },
+    )
+    res_most_pass = check_test_truth(chk_most_pass, ctx)
+    assert res_most_pass.verdict == "fail"
+    assert res_most_pass.score == 0.0
+    assert res_most_pass.metrics["passed"] == 9
 
     # Clean pass with min_passed satisfied -> PASS
     chk_ok = CheckSpec(

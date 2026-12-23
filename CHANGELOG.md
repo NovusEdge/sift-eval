@@ -2,7 +2,9 @@
 
 All notable changes to `sift-eval` (`sift`) are documented in this file.
 
-## [Unreleased]
+## [0.1.3] - 2026-12-24
+
+The version is part of each grade's hash, so grades saved by 0.1.2 show as stale. Run `sift grade <suite> --regrade`.
 
 ### Added
 - `sift report` compares human reviews with grades and shows the counts. `--disagreements` lists the trials where they differ, where one side is uncertain, or where reviewers gave different verdicts.
@@ -12,6 +14,8 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - `run`, `grade`, `gate` and `inspect` take `--json`, joining `report` and `compare`. `gate --json` prints its result on stdout whether it passes or fails.
 
 ### Changed
+- `test_truth` returns `fail` where it returned `error` when the test command times out or prints no summary line for the declared framework. The agent's code can cause both, and an `error` left the trial out of the pass rate. A grader with the wrong `framework` now fails every trial.
+- `test_truth` scores 1 on pass and 0 on fail, like the other fixed checkers. A failed run used to score the share of its tests that passed, which an agent can raise by adding tests. The counts are still in the notes and metrics.
 - `trace_parser` defaults to `auto`: sift parses the agent's output with the parser named by the `program` the runner reports in `agent.json` (`claude`, `codex` or `pi`). Trials from the bundled runners now have a `trace.jsonl` without the setting, and their `output.txt` holds the agent's final message where it used to hold the raw JSON output. Set `trace_parser = "none"` for the old behaviour. `sift report` counts runs without steps (`no_steps`) and `sift inspect` marks them.
 - After a required check fails, the checks after it now run instead of being recorded as `skipped`. Their results are saved with `"counted": false` and do not change the verdict. Judge checks (`decision_model`) are still skipped there. Trials that fail early take longer to grade. Grades saved earlier keep their `skipped` entries and are not marked stale; `sift grade <suite> --regrade` fills them in.
 

@@ -110,21 +110,24 @@ def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     log_path = ctx.grade_artifacts_dir / f"{check.name}.log"
     log_path.write_text(combined, encoding="utf-8")
 
-    if proc.timed_out:
-        return error_result(
-            check,
-            f"test command timed out after {check.timeout_secs}s",
-            metrics={"exit_code": proc.exit_code},
-            details={"log": str(log_path)},
-        )
-
-    counts = parse_test_output(framework, combined)
+    # A hang or a missing summary is a fail, not an error: the agent's code runs inside the
+    # test process and can cause either, and an error would leave the trial out of the pass rate.
+    counts = None if proc.timed_out else parse_test_output(framework, combined)
     if counts is None:
-        return error_result(
-            check,
-            f"Could not parse {framework!r} summary from test output",
+        reason = (
+            f"test command timed out after {check.timeout_secs}s"
+            if proc.timed_out
+            else f"no {framework!r} summary line in the test output"
+        )
+        return CheckResult(
+            name=check.name,
+            type=check.type,
+            layer=check.layer,
+            verdict="fail",
+            score=0.0,
             metrics={"exit_code": proc.exit_code},
-            details={"log": str(log_path)},
+            notes=reason,
+            details={"log": str(log_path), "reasons": [reason]},
         )
 
     allow_skipped_raw = check.config.get("allow_skipped", 0)
@@ -134,7 +137,12 @@ def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     min_passed = check.config.get("min_passed")
 
     reasons: list[str] = []
-    if proc.exit_code != 0:
+    if proc.exit_code != 0 and counts["failed"] == 0:
+        reasons.append(
+            f"exit_code={proc.exit_code} with no failed test in the summary: the command failed "
+            "outside the counted tests (build error, crash, coverage threshold)"
+        )
+    elif proc.exit_code != 0:
         reasons.append(f"exit_code={proc.exit_code}")
     if counts["passed"] == 0:
         reasons.append("0 tests passed (vacuous run)")
@@ -147,17 +155,7 @@ def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     if min_passed is not None and counts["passed"] < int(min_passed):
         reasons.append(f"only {counts['passed']} passed (min_passed={int(min_passed)})")
 
-    total = counts["passed"] + counts["failed"] + counts["skipped"] + counts["todo"]
-    quality = (counts["passed"] / total) if total > 0 else 0.0
     ok = not reasons
-    if ok:
-        score = quality
-    elif proc.exit_code != 0 and counts["failed"] == 0:
-        # Non-zero exit with 0 parsed test failures usually means a build/import/crash error.
-        score = 0.0
-    else:
-        score = min(quality, 0.999999)
-
     metrics = {**counts, "exit_code": proc.exit_code}
     summary = (
         f"{counts['passed']} passed, {counts['failed']} failed, "
@@ -168,7 +166,8 @@ def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         type=check.type,
         layer=check.layer,
         verdict="pass" if ok else "fail",
-        score=score,
+        # The share of tests passed is not a score: the agent can raise it by adding tests.
+        score=1.0 if ok else 0.0,
         metrics=metrics,
         notes=summary if ok else f"{summary} ({'; '.join(reasons)})",
         details={"log": str(log_path), "reasons": reasons},
