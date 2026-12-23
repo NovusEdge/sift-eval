@@ -169,7 +169,9 @@ def _finalize_workspace_diff(
             detail = f": {stderr_text}" if stderr_text else ""
         else:
             detail = f": {exc}"
-        return empty_meta, f"Workspace diff capture failed (corrupted or deleted .git){detail}"
+        # Without the flag a trial whose .git was deleted reads as one that changed no file.
+        failed_meta = {**empty_meta, "diff_capture_failed": True}
+        return failed_meta, f"Workspace diff capture failed (corrupted or deleted .git){detail}"
     if captured.patch_bytes:
         (run_dir / "diff.patch").write_bytes(captured.patch_bytes)
     return (
@@ -463,7 +465,9 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             )
             warnings.extend(parse_warnings)
             output_text = parsed_out
-            if events:
+            # A parser warns only when it could not read the output. Otherwise the file is
+            # written even with no event, so "made no tool call" differs from "not recorded".
+            if events or not parse_warnings:
                 write_trace_jsonl(trace_file, events)
             if usage is None and parsed_usage is not None:
                 usage = parsed_usage
@@ -588,8 +592,7 @@ async def _run_python_trial(
         (run_dir / "output.txt").write_text(output_text, encoding="utf-8")
         if stderr_text:
             (run_dir / "stderr.txt").write_text(stderr_text, encoding="utf-8")
-        if events:
-            write_trace_jsonl(run_dir / "trace.jsonl", events)
+        write_trace_jsonl(run_dir / "trace.jsonl", events)
 
         return _finalize_trial(
             start,

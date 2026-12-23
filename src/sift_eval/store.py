@@ -324,15 +324,33 @@ def write_trace_jsonl(path: Path, events: Sequence[dict[str, Any]]) -> None:
     path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
 
 
-def read_trace_jsonl(path: Path) -> list[dict[str, Any]]:
+def load_trace(path: Path) -> tuple[list[dict[str, Any]], int]:
+    """A trace's events and the number of lines that are not a JSON object.
+
+    A runner killed at its timeout can leave a cut-off last line, so a bad line is counted
+    and the events before and after it are kept.
+    """
     if not path.is_file():
-        return []
+        return [], 0
     events: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    bad_lines = 0
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         stripped = line.strip()
-        if stripped:
-            events.append(json.loads(stripped))
-    return events
+        if not stripped:
+            continue
+        try:
+            event = json.loads(stripped)
+        except json.JSONDecodeError:
+            event = None
+        if isinstance(event, dict):
+            events.append(event)
+        else:
+            bad_lines += 1
+    return events, bad_lines
+
+
+def read_trace_jsonl(path: Path) -> list[dict[str, Any]]:
+    return load_trace(path)[0]
 
 
 def run_dir_for(

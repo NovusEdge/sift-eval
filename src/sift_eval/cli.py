@@ -20,7 +20,7 @@ from sift_eval.models import RunRecord
 from sift_eval.pairwise import compare_configs, format_pairwise_text
 from sift_eval.runner import run_suite
 from sift_eval.serve import serve_suite
-from sift_eval.store import load_suite, read_grade, read_trace_jsonl
+from sift_eval.store import load_suite, load_trace, read_grade, read_trace_jsonl
 
 _CODING_TEMPLATE: dict[str, str] = {
     "eval.toml": (
@@ -286,12 +286,9 @@ def _grader_names(trial_dir: Path, only: str | None) -> list[str]:
 
 def _inspect_payload(trial_dir: Path, run: RunRecord, grader: str | None) -> dict[str, Any]:
     grades = {name: read_grade(trial_dir, name) for name in _grader_names(trial_dir, grader)}
-    try:
-        trace = read_trace_jsonl(trial_dir / "trace.jsonl")
-    except json.JSONDecodeError as exc:
-        # A runner killed at its timeout can leave a cut-off last line; the run record and grades are still good.
-        print(f"Warning: trace.jsonl is not valid JSON Lines ({exc}); trace omitted.", file=sys.stderr)
-        trace = []
+    trace, bad_lines = load_trace(trial_dir / "trace.jsonl")
+    if bad_lines:
+        print(f"Warning: trace.jsonl has {bad_lines} unreadable line(s); they are left out.", file=sys.stderr)
     return {
         "run": run.to_dict(),
         "trace": trace,

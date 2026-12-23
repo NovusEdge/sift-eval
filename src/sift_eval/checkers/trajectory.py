@@ -5,7 +5,7 @@ from typing import Any
 from sift_eval.checkers import CheckContext, error_result
 from sift_eval.checkers.output import _is_subset
 from sift_eval.models import CheckResult, CheckSpec
-from sift_eval.store import read_trace_jsonl
+from sift_eval.store import load_trace
 
 _TOOL_RULE_KEYS = frozenset(
     {
@@ -28,7 +28,10 @@ def check_trajectory(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     if needs_trace and not trace_path.is_file():
         return error_result(check, "trace.jsonl is missing but trajectory tool/turn rules are configured")
 
-    events = read_trace_jsonl(trace_path) if trace_path.is_file() else []
+    events, bad_lines = load_trace(trace_path)
+    if needs_trace and bad_lines:
+        # The missing lines could hold the tool call a rule forbids, so the rules cannot be judged.
+        return error_result(check, f"trace.jsonl has {bad_lines} unreadable line(s)")
     calls = [e for e in events if e.get("type") == "tool_call"]
     results = [e for e in events if e.get("type") == "tool_result"]
     result_by_id = {str(r.get("id")): r for r in results if r.get("id") is not None}
