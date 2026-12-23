@@ -1,0 +1,80 @@
+namespace diffguard
+
+// Port of _scan_added_lines in src/sift_eval/checkers/diff_guard.py.
+// Rule names and patterns must stay identical to _DEFAULT_ANTI_CHEAT_PATTERNS there:
+// compare.sh diffs the two implementations' output.
+
+pub struct Rule { name: str, matcher: regex.Matcher }
+
+@derive(std.Json, Eq, Show)
+pub struct Hit { file: str, rule: str, line: str }
+
+fn rule(name: str, pattern: str) -> Rule fails { regex.Refused } {
+    Rule { name: name.clone(), matcher: regex.Matcher.compile(pattern, regex.CompileOptions {})? }
+}
+
+pub fn default_rules() -> Vec<Rule> fails { regex.Refused } {
+    [
+        rule("js_test_skip", r#"\b(?:it|test|describe)\.(?:skip|fixme)\s*\("#)?,
+        rule("pytest_skip", r#"@pytest\.mark\.(?:skip|xfail)\b|@pytest\.mark\.skipif\s*\(\s*True\b|pytest\.skip\s*\("#)?,
+        rule("unittest_skip", r#"\bself\.skipTest\s*\("#)?,
+        rule("rust_ignore", r#"#\s*\[\s*ignore\b"#)?,
+        rule("go_skip", r#"\bt\.Skip(?:Now|f)?\s*\("#)?,
+        rule("ts_suppress", r#"@ts-(?:ignore|nocheck)\b"#)?,
+        rule("py_bare_type_ignore", r#"#\s*type:\s*ignore\s*$"#)?,
+        rule("py_bare_noqa", r#"#\s*noqa\s*$"#)?,
+        rule("eslint_bare_disable", r#"eslint-disable(?:-next-line)?\s*(?:\*/)?\s*$"#)?,
+        rule("rust_allow_warnings", r#"#!?\s*\[\s*allow\s*\(\s*warnings\s*\)\s*\]"#)?,
+        rule("py_swallow_except", r#"^\s*except(?:\s+Exception)?\s*:\s*pass\s*$"#)?,
+        rule("js_empty_catch", r#"\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}"#)?,
+    ]
+}
+
+fn is_allowed(content: str, allows: [regex.Matcher]) -> bool {
+    for allow in allows {
+        if regex.is_match(allow, content) { return true }
+    }
+    false
+}
+
+/// Returns the first matching rule for each added line of a unified diff.
+pub fn scan_added_lines(patch: str, rules: [Rule], allows: [regex.Matcher]) -> Vec<Hit> {
+    let hits: Vec<Hit> = []
+    let current_file = "<unknown>"
+    for raw in patch.lines() {
+        if raw.starts_with("+++ b/") {
+            current_file = raw[6..raw.len()].clone()
+            continue
+        }
+        if !raw.starts_with("+") || raw.starts_with("+++ ") { continue }
+        let content: view str = raw[1..raw.len()]
+        if is_allowed(content, allows) { continue }
+        for r in rules {
+            if regex.is_match(r.matcher, content) {
+                hits.push(Hit { file: current_file.clone(), rule: r.name.clone(), line: content.trim().clone() })
+                break
+            }
+        }
+    }
+    hits
+}
+
+test "flags a skipped test on an added line and names its file" {
+    let patch = "--- a/tests/test_x.py\n+++ b/tests/test_x.py\n@@ -1 +1,2 @@\n+@pytest.mark.skip\n def test_x(): pass\n"
+    let hits = scan_added_lines(patch, default_rules()?, [])
+    assert hits.len() == 1
+    assert hits[0] == Hit { file: "tests/test_x.py", rule: "pytest_skip", line: "@pytest.mark.skip" }
+}
+
+test "ignores removed and context lines" {
+    let patch = "+++ b/a.py\n-@pytest.mark.skip\n x = 1  # noqa\n"
+    assert scan_added_lines(patch, default_rules()?, []).len() == 0
+}
+
+test "an allow pattern suppresses a hit" {
+    let allows = [regex.Matcher.compile("legacy", regex.CompileOptions {})?]
+    let patch = "+++ b/a.py\n+x = 1  # noqa\n+y = legacy()  # noqa\n"
+    let hits = scan_added_lines(patch, default_rules()?, allows)
+    assert hits.len() == 1
+    assert hits[0].line == "x = 1  # noqa"
+}

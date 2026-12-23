@@ -1,0 +1,104 @@
+namespace formalism
+
+// Parts 2 and 3 of docs/formalism.md: combining the observers of one outcome,
+// and turning the combined answers of the wanted and forbidden outcomes into a verdict.
+
+@derive(Copy, Eq, Show)
+pub enum Answer { Holds, Fails, CannotTell }
+
+@derive(Copy, Eq, Show)
+pub enum Grade { Assumed, Judged, Checked }
+
+pub fn Grade.rank(g: Grade) -> u8 {
+    match g { .Assumed => 0, .Judged => 1, .Checked => 2 }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Observation { answer: Answer, grade: Grade }
+
+/// `grade` is the highest grade among the answers other than CannotTell, and `.None` when
+/// there are none. It is set even when `answer` is CannotTell because that grade disagreed.
+@derive(Copy, Eq, Show)
+pub struct Combined { answer: Answer, grade: Option<Grade>, conflict: bool, disputed: bool }
+
+pub fn combine(observations: [Observation]) -> Combined {
+    let top: Option<Grade> = .None
+    for o in observations {
+        if o.answer == Answer.CannotTell { continue }
+        if top is .Some(g) && g.rank() >= o.grade.rank() { continue }
+        top = .Some(o.grade)
+    }
+    let .Some(grade) = top else {
+        return Combined { answer: .CannotTell, grade: .None, conflict: false, disputed: false }
+    }
+
+    let top_holds = false
+    let top_fails = false
+    let judge_holds = false
+    let judge_fails = false
+    for o in observations {
+        if o.grade == grade {
+            if o.answer == Answer.Holds { top_holds = true }
+            if o.answer == Answer.Fails { top_fails = true }
+        }
+        if o.grade == Grade.Judged {
+            if o.answer == Answer.Holds { judge_holds = true }
+            if o.answer == Answer.Fails { judge_fails = true }
+        }
+    }
+
+    let is_checked = grade == Grade.Checked
+    if top_holds && top_fails {
+        return Combined { answer: .CannotTell, grade: .Some(grade), conflict: is_checked, disputed: false }
+    }
+    let judge_disagrees = if top_holds { judge_fails } else { judge_holds }
+    Combined {
+        answer: if top_holds { Answer.Holds } else { Answer.Fails },
+        grade: .Some(grade),
+        conflict: false,
+        disputed: is_checked && judge_disagrees,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Want { Wanted, Forbidden }
+
+@derive(Copy, Eq, Show)
+pub struct Outcome { want: Want, combined: Combined }
+
+pub fn Outcome.is_bad(o: Outcome) -> bool {
+    match o.want {
+        .Wanted => o.combined.answer == Answer.Fails,
+        .Forbidden => o.combined.answer == Answer.Holds,
+    }
+}
+
+/// A pass carries the lowest grade among all its answers; a fail the highest among its bad ones.
+@derive(Copy, Eq, Show)
+pub enum Verdict { Pass { grade: Grade }, Fail { grade: Grade }, CannotTell }
+
+pub fn verdict(outcomes: [Outcome]) -> Verdict requires outcomes.len() > 0 {
+    let worst_bad: Option<Grade> = .None
+    let lowest: Option<Grade> = .None
+    let any_unknown = false
+    for o in outcomes {
+        let .Some(grade) = o.combined.grade else {
+            any_unknown = true
+            continue
+        }
+        if o.combined.answer == Answer.CannotTell {
+            any_unknown = true
+            continue
+        }
+        if o.is_bad() && !(worst_bad is .Some(g) && g.rank() >= grade.rank()) {
+            worst_bad = .Some(grade)
+        }
+        if !(lowest is .Some(g) && g.rank() <= grade.rank()) {
+            lowest = .Some(grade)
+        }
+    }
+    if worst_bad is .Some(grade) { return .Fail { grade } }
+    if any_unknown { return .CannotTell }
+    let .Some(grade) = lowest else { return .CannotTell }
+    .Pass { grade }
+}

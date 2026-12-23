@@ -1,0 +1,6 @@
+Package {
+    name: "diffguard"
+    version: "0.1.0"
+    entry: "diffguard.main"
+    deps: [Dep { name: "regex", source: .Blood }]
+}

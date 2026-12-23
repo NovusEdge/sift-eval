@@ -1,0 +1,27 @@
+namespace diffguard
+
+/// Reads a unified diff from the path in argv[0] and prints the anti-cheat hits as JSON.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: diffguard DIFF_PATCH")
+        return 2
+    }
+    let hits = try {
+        let patch = std.sys.Fs.read_text(args[0])?
+        scan_added_lines(patch, default_rules()?, [])
+    } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("diffguard: cannot read ${args[0]}")
+            return 1
+        }
+        regex.Refused { why, .. } => {
+            std.sys.Stdio.eprintln("diffguard: built-in pattern refused: ${why}")
+            return 1
+        }
+    }
+    let out = std.json.encode(hits)
+    out.push("\n")
+    try { std.sys.Stdio.write_out(out)? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}

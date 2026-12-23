@@ -1,0 +1,130 @@
+namespace formalism
+
+fn draw_answer(mut t: std.Tape) -> Answer {
+    match t.pick(3) { 0 => Answer.CannotTell, 1 => Answer.Holds, _ => Answer.Fails }
+}
+
+fn draw_grade(mut t: std.Tape) -> Grade {
+    match t.pick(3) { 0 => Grade.Assumed, 1 => Grade.Judged, _ => Grade.Checked }
+}
+
+fn draw_observation(mut t: std.Tape) -> Observation {
+    Observation { answer: draw_answer(mut t), grade: draw_grade(mut t) }
+}
+
+fn draw_observations(mut t: std.Tape) -> Vec<Observation> {
+    t.vec<Observation>(6) { mut t => draw_observation(mut t) }
+}
+
+fn draw_outcome(mut t: std.Tape) -> Outcome {
+    let want = if t.bool() { Want.Wanted } else { Want.Forbidden }
+    Outcome { want, combined: combine(draw_observations(mut t)) }
+}
+
+fn draw_outcomes(mut t: std.Tape) -> Vec<Outcome> {
+    let outcomes = t.vec<Outcome>(5) { mut t => draw_outcome(mut t) }
+    outcomes.push(draw_outcome(mut t))
+    outcomes
+}
+
+fn obs(answer: Answer, grade: Grade) -> Observation { Observation { answer, grade } }
+
+fn wanted(observations: [Observation]) -> Outcome { Outcome { want: .Wanted, combined: combine(observations) } }
+
+fn forbidden(observations: [Observation]) -> Outcome { Outcome { want: .Forbidden, combined: combine(observations) } }
+
+test "the three trials in the part 3 table" {
+    let fixed = obs(.Holds, .Checked)
+    let not_fixed = obs(.Fails, .Checked)
+    let minimal = obs(.Holds, .Judged)
+    let tests_untouched = obs(.Fails, .Checked)
+
+    assert verdict([wanted([fixed]), wanted([minimal]), forbidden([tests_untouched])]) == Verdict.Pass { grade: .Judged }
+    assert verdict([wanted([not_fixed]), wanted([]), forbidden([tests_untouched])]) == Verdict.Fail { grade: .Checked }
+    assert verdict([wanted([fixed]), wanted([minimal]), forbidden([])]) == Verdict.CannotTell
+}
+
+test "checked answers that disagree give cannot-tell with a conflict flag" {
+    let c = combine([obs(.Holds, .Checked), obs(.Fails, .Checked)])
+    assert c.answer == Answer.CannotTell && c.conflict && !c.disputed
+}
+
+test "judged answers that disagree give cannot-tell without a flag" {
+    let c = combine([obs(.Holds, .Judged), obs(.Fails, .Judged), obs(.Holds, .Judged)])
+    assert c.answer == Answer.CannotTell && !c.conflict && !c.disputed
+}
+
+test "a judge that disagrees with a check marks it disputed and does not change it" {
+    let c = combine([obs(.Holds, .Checked), obs(.Fails, .Judged)])
+    assert c == Combined { answer: .Holds, grade: .Some(.Checked), conflict: false, disputed: true }
+}
+
+test "combining does not depend on observer order" {
+    verify.property(seed: 1, trials: 2000) { mut t =>
+        let observations = draw_observations(mut t)
+        let reversed = observations.clone()
+        reversed.reverse()
+        combine(observations) == combine(reversed)
+    }
+}
+
+test "an observer that cannot tell never changes the result" {
+    verify.property(seed: 2, trials: 2000) { mut t =>
+        let observations = draw_observations(mut t)
+        let before = combine(observations)
+        observations.push(obs(.CannotTell, draw_grade(mut t)))
+        combine(observations) == before
+    }
+}
+
+test "agreement never raises a grade" {
+    verify.property(seed: 3, trials: 2000) { mut t =>
+        let observations = draw_observations(mut t)
+        let before = combine(observations)
+        for o in observations.clone() { observations.push(o) }
+        combine(observations) == before
+    }
+}
+
+test "lower grades never change the answer a checked observer settled" {
+    verify.property(seed: 4, trials: 2000) { mut t =>
+        let observations = draw_observations(mut t)
+        let checked_only: Vec<Observation> = []
+        for o in observations {
+            if o.grade == Grade.Checked { checked_only.push(o) }
+        }
+        let settled = combine(checked_only)
+        settled.answer == Answer.CannotTell && !settled.conflict || combine(observations).answer == settled.answer
+    }
+}
+
+test "another outcome never hides a failure" {
+    verify.property(seed: 5, trials: 2000) { mut t =>
+        let outcomes = draw_outcomes(mut t)
+        let before = verdict(outcomes)
+        outcomes.push(draw_outcome(mut t))
+        !(before is .Fail { .. }) || verdict(outcomes) is .Fail { .. }
+    }
+}
+
+test "a pass has an answer for every outcome and is graded no higher than any of them" {
+    verify.property(seed: 6, trials: 2000) { mut t =>
+        let outcomes = draw_outcomes(mut t)
+        let .Pass { grade } = verdict(outcomes) else { return true }
+        for o in outcomes {
+            if o.is_bad() || o.combined.answer == Answer.CannotTell { return false }
+            let .Some(g) = o.combined.grade else { return false }
+            if g.rank() < grade.rank() { return false }
+        }
+        true
+    }
+}
+
+test "a verdict does not depend on outcome order" {
+    verify.property(seed: 7, trials: 2000) { mut t =>
+        let outcomes = draw_outcomes(mut t)
+        let reversed = outcomes.clone()
+        reversed.reverse()
+        verdict(outcomes) == verdict(reversed)
+    }
+}
