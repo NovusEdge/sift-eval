@@ -34,6 +34,16 @@ timeout_secs = 300
 passthrough_env = ["HOME", "USER", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_CLOUD_PROJECT"]
 ```
 
+Give the task a starting repo with `workspace`. The scaffold leaves the line commented out. A relative path is resolved from the task file, and `path@ref` takes a git ref of the repo at `path`:
+
+```toml
+# tasks/example.toml
+name = "example-task"
+prompt = """Fix the bug without modifying tests."""
+workspace = "../fixtures/example-repo"
+immutable_paths = ["tests/**"]
+```
+
 ## 2. In-Process Python Agent (e.g. Pydantic AI)
 
 ```bash

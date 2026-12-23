@@ -1,6 +1,6 @@
 # Formalism: working notes
 
-December 2026. These notes split the eval model behind [north-star.md](north-star.md) into parts that can each be worked out on its own, in abstract terms, before anything is specified or built. Each part lists the objects it introduces and the answer agreed for it. The notes were reviewed as a whole once and revised. None of it is built. Part 8 lists what the model does not cover.
+December 2026. These notes split the eval model behind [north-star.md](north-star.md) into parts that can each be worked out on its own, in abstract terms, before anything is specified or built. Each part lists the objects it introduces and the answer agreed for it. Parts 1 to 7 were reviewed as a whole once and revised. Part 8 was added after that review. None of it is built. Part 9 lists what the model does not cover.
 
 The vocabulary of outcomes, intent and side effects comes from docket's outcome formalism. The idea of a verdict that lists what it rests on comes from Rattle, whose threat model separates what is proved, what is tested and what is assumed.
 
@@ -186,7 +186,7 @@ provided the pass and fail verdicts are correct. For the trials above that is 1/
 ```text
 0%          33%         67%         100%
 ├───────────┼───────────┼───────────┤
-│  1 pass   │    3 ?    │  2 fail   │
+│  1 pass   │    1 ?    │  1 fail   │
 └───────────┴───────────┴───────────┘
 ```
 
@@ -444,7 +444,107 @@ The checker compares changes with labels in $L_{\text{fix}}$ only, because its a
 - The synthetic trials are what they claim to be.
 - $\iota$ and $F$ are what the person actually wants. Nothing in the checker can test this one.
 
-## 8. Not covered yet
+## 8. Forecasts and residuals
+
+| Symbol | Meaning |
+|---|---|
+| $\Pi = \{\top, \bot, ?\}^N$ | Rows: one answer for every named outcome. The profile $\hat\pi(r)$ of part 4 is the row of a finished trial |
+| $D$ | Earlier trials of the same task, graded under the same spec $S$ and run under the same constraint $C$ |
+| $\rho_k$ | What is recorded of the current trial after $k$ steps. $\rho_0$ is empty |
+| $q_k \in \Delta(\Pi)$ | A forecast after $k$ steps: a probability for every row |
+| $f : (D, \rho_k) \mapsto q_k$ | A forecaster |
+| $\pi^\circ$ | The ideal row: $\pi^\circ_o = \text{good}_o$ for every $o \in Q$ |
+| $\pi^* = \hat\pi(r)$ | The row the trial actually got |
+| $c_o(\pi) \in \{\text{good}, \text{bad}, ?\}$ | The state of outcome $o \in Q$ in row $\pi$ |
+| $s$ | Surprise, in bits |
+| $e_{o,a}$ | Residual of outcome $o$ for state $a$ |
+
+Parts 1 to 7 describe a trial after it has finished. A forecast says beforehand which rows the trial is likely to get, and the residual compares that with the row it did get.
+
+**Answer: a forecast is a probability for every row the checks could give, fixed before the result is known.** A forecaster has to keep two rules:
+
+- No peeking. $f$ uses only $D$ and $\rho_k$. The current trial is not in $D$, and $q_k$ is saved before step $k + 1$ is seen.
+- Same setup. $D$ holds only trials of the same task, spec, constraint and agent.
+
+With $k = 0$ the forecast is made before the trial starts. A forecast with $k > 0$ needs the trial's steps to be recorded.
+
+**The target is the row, not the truth.** A forecast predicts $\hat\pi(r)$, what the observers will answer, and not $R(\tau)$, which is never seen. A row can be compared with a forecast and $R(\tau)$ cannot. Two things follow. "Cannot tell" gets a probability like the other two answers. And a forecast belongs to one version of the spec: after a regrade under a new spec the rows change, so forecasts have to be made again, and for trials already seen they are no longer made before the result.
+
+**Reading a forecast.** The state of an outcome $o \in Q$ in a row follows from part 3:
+
+```math
+c_o(\pi) = \begin{cases}
+\text{good} & \pi_o = \text{good}_o \\
+\text{bad} & \pi_o = \text{bad}_o \\
+? & \pi_o =\ ?
+\end{cases}
+```
+
+Summing a forecast over rows gives a probability for each state of each outcome, and for each verdict, because the verdict is computed from the row:
+
+```math
+\begin{aligned}
+q_o(a) &= \sum_{\pi \,:\, c_o(\pi) = a} q(\pi) \\
+P_q(V = \text{pass}) &= \sum_{\pi \,:\, \forall o \in Q,\ c_o(\pi) = \text{good}} q(\pi)
+\end{aligned}
+```
+
+The table of $q_o(a)$ has one line per outcome and three numbers per line. It loses what the forecast says about outcomes together, such as "edits the tests and fails".
+
+**Three gaps.** A trial has an ideal row, a forecast and an actual row, and each pair has a gap:
+
+| Gap | Between | Says |
+|---|---|---|
+| Shortfall | actual and ideal | Which outcomes are bad or undecided. A pass has none |
+| Expected shortfall | forecast and ideal | How likely each outcome was to be bad or undecided, before the trial ran |
+| Surprise | forecast and actual | How unlikely the forecast held the actual row to be |
+
+Surprise is
+
+```math
+s = -\log_2 q(\pi^*)
+```
+
+It is 0 when the forecast was certain and right. It has no direction: a trial that goes unusually well and one that goes unusually badly both score high. It does not use the intent, so it also covers watched outcomes.
+
+**Answer: the residual is what happened minus what was forecast, for each outcome and each state.**
+
+```math
+e_{o,a} = [\,c_o(\pi^*) = a\,] - q_o(a) \qquad o \in Q,\ a \in \{\text{good}, \text{bad}, ?\}
+```
+
+The bracket is 1 when the statement in it is true and 0 otherwise. The three residuals of one outcome add up to 0. A positive $e_{o,\text{bad}}$ means the trial did worse on $o$ than forecast. A negative one means only that $o$ was not bad: $e_{o,\text{good}}$ and $e_{o,?}$ show whether it was good or undecided. Watched outcomes have no ideal answer and so no residual.
+
+With $b(\pi)$ the number of bad outcomes in a row, the residuals for bad add up to the number of bad outcomes minus the number expected:
+
+```math
+b(\pi^*) - \mathbb{E}_q[b] = \sum_{o \in Q} e_{o,\text{bad}}
+```
+
+The same holds for undecided outcomes and $e_{o,?}$. The two sums together are the shortfall minus the expected shortfall.
+
+A trial that is worse than forecast on one outcome and better on another can have a sum near 0, so the residuals are reported per outcome.
+
+For a bug-fix task with two outcomes:
+
+| Outcome | Forecast good | Forecast bad | Actual | $e_{o,\text{bad}}$ |
+|---|---|---|---|---|
+| Wanted: the bug is fixed | 0.75 | 0.25 | good | $-0.25$ |
+| Forbidden: tests edited | 0.80 | 0.20 | bad | $+0.80$ |
+
+The trial did a little better than forecast on the fix and much worse on the tests. It has 1 bad outcome where 0.45 were expected.
+
+**The baseline forecaster.** The simplest forecaster counts: at $k = 0$, $q(\pi)$ is the share of trials in $D$ with row $\pi$. Scored on the trials it was counted from, its mean surprise is exactly the spread $H$ of part 4. On new trials it is higher on average. A row that never appeared in $D$ would get probability 0 and an infinite surprise, so the share of trials alone in their group, the estimate from part 4, is set aside for "a row not seen before", and the other rows are scaled down to make room. After that the mean surprise on the counted trials is a little above $H$, unless every trial is alone in its group (part 9).
+
+A forecaster that uses the steps can only do better on average: the mean surprise of the best possible forecast does not rise as $k$ grows. Any other forecaster, trained or not, is kept only if its mean surprise on trials it was not built from is lower than the baseline's.
+
+**What the mean residual shows.** If the forecasts are right about the agent, each residual is 0 on average. Over $m$ independent trials the mean of $e_{o,a}$ then stays within about $1 / \sqrt{m}$ of 0, which is 0.2 for 25 trials. A mean that stays above that for $e_{o,\text{bad}}$ suggests the agent is bad on $o$ more often than the trials in $D$ were, and below it, less often. The baseline's own error can produce the same sign (part 9). Parts 4 to 6 assume an unchanged agent. This is a way to test that assumption.
+
+**What a forecast is not.** A forecast is not an observer. It never changes an answer $v_o$, a verdict or a pass-rate range, and it is never used as a label.
+
+**Where sift differs today.** Nothing here is built. Steps are recorded only when the config asks for them, and a failed required check leaves the later checks without an answer, so rows have gaps.
+
+## 9. Not covered yet
 
 - **Several tasks and agents.** Everything above is for one task and one agent. Sift grades suites and compares configs. A spec tested on one agent's trials says little about another agent's, and there is no rule yet for combining pass-rate ranges across tasks.
 - **Which outcome made a trial bad.** A label covers the whole trial, so it cannot show how often a judge wrongly says yes to one outcome. The person would have to name the outcome.
@@ -452,3 +552,8 @@ The checker compares changes with labels in $L_{\text{fix}}$ only, because its a
 - **Several reviewers.** `sift serve` stores a file per reviewer. There is no rule for reviewers who disagree.
 - **Different edits to the same files.** Two trials that change the same file in different ways have $d = 0$, so ranking puts them last.
 - **Spread caused by missing records.** Trials without a trace can form their own group although the agent did the same thing.
+- **When a mean residual counts as a change.** Part 8 gives the size chance alone produces. There is no rule yet for how many trials to wait or how to handle many outcomes watched at once.
+- **Trials that began the same way.** A forecast after $k$ steps needs a rule for which earlier trials count as similar to $\rho_k$. None is defined.
+- **No one-off trials.** When no trial is alone in its group, the share set aside for a row not seen before is 0, and such a row again has infinite surprise.
+- **Only one-off trials.** When every trial in $D$ is alone in its group, the share set aside is 1, the rows that were seen are scaled down to probability 0, and every result has infinite surprise. This is likely while $D$ is small. The baseline needs a rule that keeps some probability on the rows seen.
+- **Baseline error read as a change.** The baseline's forecast for an outcome differs from the rate in $D$, because of the share set aside for unseen rows and because $D$ is a sample, which is rough when $D$ holds few trials. A mean residual can stay above the size chance produces although the agent has not changed. There is no rule yet that separates the two.

@@ -1,67 +1,133 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.png">
-  <img alt="sift: Freeze agent trials once. Grade and regrade them offline." src="docs/assets/banner-light.png" width="100%">
-</picture>
+# sift
 
-<p align="center">
-  <a href="docs/why.md">Why sift</a> &nbsp;·&nbsp;
-  <a href="docs/design.md">Design</a> &nbsp;·&nbsp;
-  <a href="docs/north-star.md">North star</a> &nbsp;·&nbsp;
-  <a href="docs/quickstart.md">Quickstart</a> &nbsp;·&nbsp;
-  <a href="docs/checkers.md">Checkers</a> &nbsp;·&nbsp;
-  <a href="docs/cli.md">CLI</a>
-</p>
+Iterative evals for coding agents.
 
-<br>
+`sift run` runs each trial once and saves it to disk. `sift grade` reads the saved trial and never starts the agent. When a grade turns out to be wrong, you fix the check and regrade the trials you already paid for.
 
-`sift` evaluates coding agents. It runs each trial once, freezes the result on disk, and grades it offline, so you can change what "correct" means and regrade without paying for another agent run.
+## Install
 
-That separation exists for a larger goal. Evals should be easy to iterate on: a person describes what they want an agent to do, an independent agent shapes an eval from that intent, people review the grades, and the eval improves wherever they disagree. Sift already ships the parts that loop rests on: frozen trials, cheap regrades and checks that are hard to game. The intent and eval-shaping steps are not built yet; [north-star.md](docs/north-star.md) shows which parts exist.
+Python 3.11 or newer. No dependencies outside the standard library.
 
 ```bash
-sift init my-eval --template coding-agent
-sift run my-eval -n 3 -g                         # 3 trials per task, graded as they finish
-sift grade my-eval --regrade                     # after editing a grader: rescore, no agent runs
-sift gate my-eval --min-pass-rate 0.80           # fail CI below an 80% pass rate
-sift serve my-eval                               # review uncertain trials in the browser
+uv tool install git+https://github.com/NovusEdge/sift-eval
 ```
 
-## How it works
+## Quickstart
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-light.png">
-  <img alt="sift architecture: suite contract to isolated run to frozen trial artifacts to offline short-circuit grading" src="docs/assets/architecture-light.png" width="100%">
-</picture>
+The scaffolded suite uses `echo` as its agent, so these commands work before you connect a real one.
 
-A trial runs in a fresh copy of the task's starting repo. Sift keeps the agent's output, trace and diff, then deletes the copy. Grading rebuilds the workspace from the same baseline and applies the diff, so a regrade a month later sees the same files the agent left.
+```console
+$ sift init my-eval --template coding-agent
+$ sift run my-eval -n 3 -g
+executed=3 ok=3 agent_error=0 infra_error=0 graded=3
+$ sift report my-eval
+Suite: my-coding-eval | Grader: default | k=1
 
-Checks run in order and stop at the first required failure, so cheap rules reject a bad diff before a judge model is called. Each grade stores a hash of the grader that produced it, which tells sift when a grade is stale. The reasons behind these choices are in [design.md](docs/design.md).
+Config   Suite Pass  Pooled  pass@1  pass^1  P/F/U/E  AgentErr  InfraErr  CPST  p50ms
+-------  ----------  ------  ------  ------  -------  --------  --------  ----  -----
+default  100.0%      100.0%  100.0%  100.0%  3/0/0/0  0         0         N/A   2
+```
 
-## Checks that catch gaming
+`-n 3` runs three trials per task and `-g` grades each one as it finishes. `P/F/U/E` counts the trials graded pass, fail, uncertain and error.
 
-An agent told to make the tests pass can skip them instead. These checks look at what the agent changed and what the test runner reported:
+Now change what counts as correct. Add a check to `my-eval/graders/default.toml`:
 
-| Checker | Fails the trial when the agent… |
+```toml
+[[checks]]
+name = "says_fixed"
+type = "output"
+contains = ["fixed"]
+```
+
+The saved grades came from the old grader. Sift reports them as stale, and `--regrade` rescores the three saved trials:
+
+```console
+$ sift grade my-eval
+Warning: 3 stale grade(s) detected; pass --regrade to refresh.
+graded=0 current=0 stale=3 infra_skipped=0
+$ sift grade my-eval --regrade
+graded=3 current=0 stale=0 infra_skipped=0
+$ sift gate my-eval --min-pass-rate 0.8
+GATE FAIL (default):
+  - suite_pass_rate=0.0% < min_pass_rate=80.0%
+$ sift inspect my-eval/runs/my-coding-eval/example-task/default/20261223T142915Z-611646
+Trial: 20261223T142915Z-611646
+Suite/Task/Config: my-coding-eval / example-task / default (model=anthropic/claude-sonnet-5-5)
+Status: ok (exit=0, timed_out=False, duration=2ms)
+
+Grade (default): fail (hash=8391cbb4c60b)
+  - [pass] diff_guard (diff_guard/behavior) score=1.00: diff clean
+  - [fail] says_fixed (output/outcome) score=0.00: output missing 'fixed'
+```
+
+The agent did not run again. `sift gate` exits 1, so it can fail a CI job.
+
+To evaluate a real agent, point `configs/default.toml` at a runner and give the task a `workspace`. [quickstart.md](docs/quickstart.md) has both.
+
+## Trial files
+
+```text
+runs/<suite>/<task>/<config>/<trial_id>/
+  run.json                        status, exit code, duration, hash of the starting files
+  output.txt                      what the agent printed
+  diff.patch                      what it changed in the task's workspace
+  trace.jsonl                     its tool calls, when the runner records them
+  grades/<grader>/grade.json      verdict, each check's result, hash of the grader
+  grades/_human/<reviewer>.json   a review saved from `sift serve`
+```
+
+The agent works in a fresh copy of the task's starting repo, and sift deletes the copy after saving the diff. To grade, sift copies the starting repo again, confirms its hash, applies the diff and then adds the task's hidden tests. A regrade a month later sees the same files the first grade saw, and the agent never sees the hidden tests.
+
+## Verdicts
+
+| Verdict | Meaning |
 |---|---|
-| `diff_guard` | edits protected paths, or adds `@pytest.mark.skip`, `it.skip`, `@ts-ignore`, `except: pass` |
-| `test_truth` | hides skips, runs `0 passed`, or passes fewer tests than expected (pytest, vitest, jest, cargo, go) |
-| `ael` | tampers with `.ael/` specs |
-| `decision_model` | falls below the rubric threshold; borderline scores go to `uncertain` |
+| `pass` | Every check passed |
+| `fail` | At least one check failed |
+| `uncertain` | Nothing failed, but a judge model was not sure. The trial goes to a person |
+| `error` | A check crashed or could not read its input. The grader is broken, not the agent |
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/verdicts-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/verdicts-light.png">
-  <img alt="Four-state verdict model: pass, fail, uncertain, and error" src="docs/assets/verdicts-light.png" width="100%">
-</picture>
+A run that times out counts as a failure. A run that dies for a reason outside the agent, such as a missing API key or a rate limit, is reported separately and left out of the pass rate. Sift learns the reason from the runner's exit code: the bundled runners exit with 75 for these failures, and a runner of your own has to do the same or the trial is graded `fail`.
 
-The full checker list is in [checkers.md](docs/checkers.md).
+## Checks
 
-## Runs with
+A grader is an ordered list of checks. A failed check marked `required` skips the ones after it, so a diff that deletes the tests never reaches a judge model.
 
-| | |
-|---|---|
-| Agents | `pi`, `claude`, `codex`, any executable, or an in-process Python target (Pydantic AI adapter included) |
-| Sandboxes | local copy-on-write workspace, Docker, Incus, Daytona, Nix |
-| Runtime | Python 3.11+, standard library only |
+| Check | Looks at | Fails when |
+|---|---|---|
+| `diff_guard` | the diff | protected paths were edited, or a line such as `@pytest.mark.skip`, `@ts-ignore` or `except: pass` was added |
+| `test_truth` | the test runner's summary (pytest, vitest, jest, cargo, go) | tests were skipped, `0 passed`, or fewer passed than required |
+| `trajectory` | the trace | a forbidden tool was called, a required one was not, or a step or cost budget was exceeded |
+| `command` | the rebuilt workspace | a linter, type checker or other command fails |
+| `output` | `output.txt` | text, a regex or a JSON shape does not match |
+| `decision_model` | a judge model's probabilities | the probability is at or below `fail_below`. Between `fail_below` and `pass_above` the check is `uncertain` |
+| `exec` | anything | your own script says so |
+
+`diff_guard` matches a fixed list of patterns, so a shortcut that is not on the list passes. [checkers.md](docs/checkers.md) has the options for each check.
+
+## Agents and sandboxes
+
+- **Agents:** `pi`, `claude`, `codex`, any executable, or a Python function called in-process (a Pydantic AI adapter is included).
+- **Sandboxes:** a local copy of the workspace, Docker, Incus, Daytona or Nix.
+
+Runners and sandboxes are single scripts in `snippets/`. Copy one into your repo and edit it.
+
+## Human review
+
+- `sift serve my-eval` opens a local page with each trial's diff, trace and grade, and a queue of the `uncertain` trials for a person to review.
+- `sift report my-eval --disagreements` lists the trials where a reviewer and the grader gave different verdicts.
+
+Reviews do not change grades or pass rates. They show which check to fix.
+
+## Roadmap
+
+The goal is an eval that improves in rounds: a person writes down what they want from the agent, a second agent drafts the eval, people review the grades, and the eval is revised wherever they disagree. Sift has the parts that make a round cheap, which are saved trials, regrading and the disagreement report. A person still revises the eval by hand. A separate place for intent and the agent that drafts evals are not built.
+
+- [north-star.md](docs/north-star.md) lists each step and whether it exists.
+- [formalism.md](docs/formalism.md) works out the model behind it: outcomes, verdicts that can say "cannot tell", and when to stop revising.
+
+## Documentation
+
+- [Why sift](docs/why.md): the problems it addresses, other tools, and when to use one of them instead
+- [Design](docs/design.md): the reason for each decision
+- [CLI](docs/cli.md): every command and what `sift gate` checks

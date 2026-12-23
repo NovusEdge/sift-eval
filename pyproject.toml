@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "sift-eval"
 version = "0.1.2"
-description = "Portable, contract-first AI and agent evaluation framework"
+description = "Iterative evals for coding agents"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
