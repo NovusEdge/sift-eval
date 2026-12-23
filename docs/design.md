@@ -86,9 +86,10 @@ The bundled runners exit 75 for problems that are not the agent's fault: a missi
 
 An optional `pretty` extra installs `rich` and `rich-argparse`. They are used only on a terminal, and all of the code that uses them is in `pretty.py`.
 
-An optional `trajectory` extra installs `atif` with its pydantic models, and needs Python 3.12 or later. With it, a trial run by Claude Code or Codex also gets `trajectory.atif.jsonl`, an [ATIF 2.0](https://github.com/harbor-framework/atif) file converted from what the program printed. All of the code that uses the package is in `trajectory_file.py`.
+An optional `trajectory` extra installs `atif` with its pydantic models, and needs Python 3.12 or later. With it, a trial run by Claude Code, Codex or pi also gets `trajectory.atif.jsonl`, an [ATIF 2.0](https://github.com/harbor-framework/atif) file converted from what the program printed. All of the code that uses the package is in `trajectory_file.py`.
 
-- The package's own adapters do the conversion. Sift adds the agent program's version, the trial's outcome as the trajectory status (`completed`, `failed`, or `cancelled` for a timeout), and for Claude Code the reported cost and the names of the loaded tools, MCP servers and skills.
+- The package's own adapters convert Claude Code and Codex output. It has none for pi, so `trajectory_pi.py` builds the same events from pi's finished messages: model, provider, thinking level (as `reasoning_effort`), token counts and cost per step, and the names of the loaded tools.
+- Sift adds the agent program's version, the trial's outcome as the trajectory status (`completed`, `failed`, or `cancelled` for a timeout), and for Claude Code the reported cost and the names of the loaded tools, MCP servers and skills.
 - A Claude Code subagent becomes a trajectory of its own, linked to the `Agent` call that started it. Its id is the session id, `#`, and that call's id.
 - For Claude Code, the session's cost and output token total are the ones its final result line reports. A step's own output token count is what Claude Code printed when that reply began, so the steps add up to less than the session total.
 - A subagent is marked `completed` only when the trial succeeded. After a failure or a timeout its status is left as the adapter set it, because the output does not say how each subagent ended.

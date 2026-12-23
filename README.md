@@ -22,7 +22,7 @@ For coloured tables and a progress bar in the terminal, install the `pretty` ext
 uv tool install "sift-eval[pretty] @ git+https://github.com/NovusEdge/sift-eval"
 ```
 
-The `trajectory` extra, on Python 3.12 or later, also saves each Claude Code or Codex trial as an [ATIF](https://github.com/harbor-framework/atif) trajectory file: the session id, the model, token counts, every step, and each subagent on its own. Extras combine as `sift-eval[pretty,trajectory]`.
+The `trajectory` extra, on Python 3.12 or later, also saves each Claude Code, Codex or pi trial as an [ATIF](https://github.com/harbor-framework/atif) trajectory file: the session id, the model, token counts, every step, and each subagent on its own. Extras combine as `sift-eval[pretty,trajectory]`.
 
 ## Quickstart
 

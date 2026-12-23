@@ -83,6 +83,52 @@ def test_codex_output_becomes_a_trajectory(tmp_path: Path):
     assert "hello" in action["output"][0]["text"]
 
 
+def test_pi_output_becomes_a_trajectory(tmp_path: Path):
+    warnings = _record(tmp_path, "pi", (FIXTURES / "pi_stream.jsonl").read_text())
+
+    assert warnings == []
+    (session,) = _records(tmp_path, "session")
+    assert session["session_id"] == "01a2a546-3e68-72b7-ad99-5fd7845a5a52"
+    totals = session["session"]["final_metrics"]
+    # pi reports cached tokens apart from input; ATIF counts them inside the input total.
+    assert totals["total_input_tokens"] == 27017 + 2139 + 24968
+    assert totals["total_output_tokens"] == 70 + 42
+    assert totals["total_cost_usd"] > 0
+
+    (root,) = _records(tmp_path, "trajectory")
+    assert root["trajectory"]["status"] == "completed"
+    assert root["trajectory"]["agent"] == {
+        "name": "pi",
+        "version": "9.9.9",
+        "model": {
+            "name": "gemini-4-neon",
+            "provider": "google-vertex",
+            "reasoning_effort": "medium",
+        },
+        "tools": [{"name": "read"}, {"name": "bash"}],
+    }
+    user_step, call_step, answer_step = _records(tmp_path, "step")
+    assert user_step["step"]["source"] == "user"
+    (action,) = call_step["step"]["actions"]
+    assert (action["name"], action["arguments"]["path"]) == ("read", "notes.txt")
+    assert action["output"][0]["text"] == "hello\n"
+    assert answer_step["step"]["content"][0]["text"] == "done"
+
+
+def test_a_pi_run_cut_off_before_the_tool_result_keeps_the_call(tmp_path: Path):
+    lines = (FIXTURES / "pi_stream.jsonl").read_text().splitlines()
+    # Through the assistant message that makes the call, then half of the next line.
+    cut_off = "\n".join(lines[:6]) + "\n" + lines[6][:40]
+
+    warnings = _record(tmp_path, "pi", cut_off, succeeded=False, timed_out=True)
+
+    assert warnings == []
+    (root,) = _records(tmp_path, "trajectory")
+    assert root["trajectory"]["status"] == "cancelled"
+    _user_step, call_step = _records(tmp_path, "step")
+    assert call_step["step"]["actions"][0]["name"] == "read"
+
+
 def test_a_run_cut_off_at_its_timeout_keeps_the_steps_before_the_cut(tmp_path: Path):
     lines = (FIXTURES / "claude_stream.jsonl").read_text().splitlines()
     # Up to the first file read and its result, then half of the next line.
