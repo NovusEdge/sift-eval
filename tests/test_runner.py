@@ -270,6 +270,7 @@ def test_deleting_git_is_agent_error(tmp_path: Path):
     assert rec.workspace is not None
     assert rec.workspace["changed_files"] == {"added": [], "modified": [], "deleted": []}
     assert rec.workspace["has_diff"] is False
+    assert rec.workspace["diff_capture_failed"] is True
 
     g = read_grade(rdir, "default")
     assert g is not None and g.verdict == "fail"
@@ -441,3 +442,19 @@ def test_python_target_with_unknown_status_is_an_agent_error(tmp_path: Path):
     _, rec = summary.runs[0]
     assert rec.status == "agent_error"
     assert "failed" in rec.error
+
+
+def test_a_recorded_trial_with_no_events_has_an_empty_trace(tmp_path: Path):
+    code = (
+        "import json, os, pathlib\n"
+        "pathlib.Path(os.environ['SIFT_RUN_DIR'], 'agent.json').write_text(\n"
+        "    json.dumps({'program': 'claude'}))\n"
+        "print(json.dumps({'type': 'result', 'result': 'done'}))\n"
+    )
+    suite = _make_suite(tmp_path, code)
+
+    run_suite(suite, tasks=["t1"], n=1)
+    run_suite(suite, tasks=["t2"], n=1, target=lambda task, ctx: "done")
+
+    for run_dir, _ in discover_runs(suite / "runs", "demo")[0]:
+        assert (run_dir / "trace.jsonl").read_text() == ""

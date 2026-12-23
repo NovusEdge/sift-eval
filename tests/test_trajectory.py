@@ -139,3 +139,19 @@ def test_ordered_pairs_need_prior_success(tmp_path: Path):
     assert res.verdict == "fail"
     assert "without prior successful" in res.notes
     assert "tool_errors=1" in res.notes
+
+
+def test_a_cut_off_trace_is_an_error_and_not_a_crash(tmp_path: Path):
+    ctx = _ctx(tmp_path, events=[{"type": "tool_call", "id": "c1", "name": "lookup_order"}])
+    with (ctx.run_dir / "trace.jsonl").open("a") as trace:
+        trace.write('{"type": "tool_call", "id": "c2", "na')
+    chk = CheckSpec(
+        name="no_delete",
+        type="trajectory",
+        layer="behavior",
+        config={"forbidden_tools": ["delete_order"]},
+    )
+
+    res = check_trajectory(chk, ctx)
+
+    assert res.verdict == "error"
