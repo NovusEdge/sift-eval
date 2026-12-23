@@ -396,7 +396,7 @@ flowchart LR
 
 **Convergence is not guaranteed.** An agent with many rare behaviours shows a new line in most batches (part 4). A wider pattern in $\Gamma$ decides more behaviours at once, and a constraint from part 5 leaves the agent fewer of them. If the person changes their mind about a behaviour, its entry in $\Gamma$ is changed and the trials are regraded.
 
-**Where sift differs today.** `sift grade --regrade` regrades saved trials under a changed grader. The undecided list, the ignore marks and the wrong-on-purpose runs are not built. `sift serve` saves a person's review of a trial and `sift report --disagreements` compares the reviews with the grades. The loop here uses neither.
+**Where sift differs today.** `sift grade --regrade` regrades saved trials under a changed grader. `sift report --undecided` prints the undecided list for tools called and files changed, with $\Gamma$ kept in `decisions/<grader>.toml`. It does not list how a run stopped, because sift fails every timeout and agent error without a check. It checks that a check $\Gamma$ names exists, not that a person confirmed it (part 7, rule 5). The wrong-on-purpose runs and the stop rule are not built. `sift serve` saves a person's review of a trial and `sift report --disagreements` compares the reviews with the grades. The loop here uses neither.
 
 ## 7. The trusted checker
 
