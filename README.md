@@ -87,7 +87,7 @@ The agent works in a fresh copy of the task's starting repo, and sift deletes th
 | `uncertain` | Nothing failed, but a judge model was not sure. The trial goes to a person |
 | `error` | A check crashed or could not read its input. The grader is broken, not the agent |
 
-A run that times out counts as a failure. A run that dies for a reason outside the agent, such as a missing API key or a rate limit, is reported separately and left out of the pass rate.
+A run that times out counts as a failure. A run that dies for a reason outside the agent, such as a missing API key or a rate limit, is reported separately and left out of the pass rate. Sift learns the reason from the runner's exit code: the bundled runners exit with 75 for these failures, and a runner of your own has to do the same or the trial is graded `fail`.
 
 ## Checks
 

@@ -513,13 +513,15 @@ It is 0 when the forecast was certain and right. It has no direction: a trial th
 e_{o,a} = [\,c_o(\pi^*) = a\,] - q_o(a) \qquad o \in Q,\ a \in \{\text{good}, \text{bad}, ?\}
 ```
 
-The bracket is 1 when the statement in it is true and 0 otherwise. The three residuals of one outcome add up to 0. A positive $e_{o,\text{bad}}$ means the trial did worse on $o$ than forecast, and a negative one means better. Watched outcomes have no ideal answer and so no residual.
+The bracket is 1 when the statement in it is true and 0 otherwise. The three residuals of one outcome add up to 0. A positive $e_{o,\text{bad}}$ means the trial did worse on $o$ than forecast. A negative one means only that $o$ was not bad: $e_{o,\text{good}}$ and $e_{o,?}$ show whether it was good or undecided. Watched outcomes have no ideal answer and so no residual.
 
-With $b(\pi)$ the number of bad outcomes in a row, the residuals for bad add up to the shortfall minus the expected shortfall:
+With $b(\pi)$ the number of bad outcomes in a row, the residuals for bad add up to the number of bad outcomes minus the number expected:
 
 ```math
 b(\pi^*) - \mathbb{E}_q[b] = \sum_{o \in Q} e_{o,\text{bad}}
 ```
+
+The same holds for undecided outcomes and $e_{o,?}$. The two sums together are the shortfall minus the expected shortfall.
 
 A trial that is worse than forecast on one outcome and better on another can have a sum near 0, so the residuals are reported per outcome.
 
@@ -532,11 +534,11 @@ For a bug-fix task with two outcomes:
 
 The trial did a little better than forecast on the fix and much worse on the tests. It has 1 bad outcome where 0.45 were expected.
 
-**The baseline forecaster.** The simplest forecaster counts: at $k = 0$, $q(\pi)$ is the share of trials in $D$ with row $\pi$. Scored on the trials it was counted from, its mean surprise is exactly the spread $H$ of part 4. On new trials it is higher on average. A row that never appeared in $D$ would get probability 0 and an infinite surprise, so the share of trials alone in their group, the estimate from part 4, is set aside for "a row not seen before", and the other rows are scaled down to make room. After that the mean surprise on the counted trials is a little above $H$.
+**The baseline forecaster.** The simplest forecaster counts: at $k = 0$, $q(\pi)$ is the share of trials in $D$ with row $\pi$. Scored on the trials it was counted from, its mean surprise is exactly the spread $H$ of part 4. On new trials it is higher on average. A row that never appeared in $D$ would get probability 0 and an infinite surprise, so the share of trials alone in their group, the estimate from part 4, is set aside for "a row not seen before", and the other rows are scaled down to make room. After that the mean surprise on the counted trials is a little above $H$, unless every trial is alone in its group (part 9).
 
 A forecaster that uses the steps can only do better on average: the mean surprise of the best possible forecast does not rise as $k$ grows. Any other forecaster, trained or not, is kept only if its mean surprise on trials it was not built from is lower than the baseline's.
 
-**What the mean residual shows.** If the forecasts are right about the agent, each residual is 0 on average. Over $m$ independent trials the mean of $e_{o,a}$ then stays within about $1 / \sqrt{m}$ of 0, which is 0.2 for 25 trials. A mean that stays above that for $e_{o,\text{bad}}$ means the agent does worse on $o$ than the trials in $D$ did, and below it, better. Parts 4 to 6 assume an unchanged agent. This is a way to test that assumption.
+**What the mean residual shows.** If the forecasts are right about the agent, each residual is 0 on average. Over $m$ independent trials the mean of $e_{o,a}$ then stays within about $1 / \sqrt{m}$ of 0, which is 0.2 for 25 trials. A mean that stays above that for $e_{o,\text{bad}}$ suggests the agent is bad on $o$ more often than the trials in $D$ were, and below it, less often. The baseline's own error can produce the same sign (part 9). Parts 4 to 6 assume an unchanged agent. This is a way to test that assumption.
 
 **What a forecast is not.** A forecast is not an observer. It never changes an answer $v_o$, a verdict or a pass-rate range, and it is never used as a label.
 
@@ -553,4 +555,5 @@ A forecaster that uses the steps can only do better on average: the mean surpris
 - **When a mean residual counts as a change.** Part 8 gives the size chance alone produces. There is no rule yet for how many trials to wait or how to handle many outcomes watched at once.
 - **Trials that began the same way.** A forecast after $k$ steps needs a rule for which earlier trials count as similar to $\rho_k$. None is defined.
 - **No one-off trials.** When no trial is alone in its group, the share set aside for a row not seen before is 0, and such a row again has infinite surprise.
-- **A small $D$.** The baseline's own forecasts are rough when $D$ holds few trials, which adds to every residual.
+- **Only one-off trials.** When every trial in $D$ is alone in its group, the share set aside is 1, the rows that were seen are scaled down to probability 0, and every result has infinite surprise. This is likely while $D$ is small. The baseline needs a rule that keeps some probability on the rows seen.
+- **Baseline error read as a change.** The baseline's forecast for an outcome differs from the rate in $D$, because of the share set aside for unseen rows and because $D$ is a sample, which is rough when $D$ holds few trials. A mean residual can stay above the size chance produces although the agent has not changed. There is no rule yet that separates the two.
