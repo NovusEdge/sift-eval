@@ -365,6 +365,8 @@ def discover_runs(
     *,
     tasks: Sequence[str] | None = None,
     configs: Sequence[str] | None = None,
+    batch: str | None = None,
+    experiment: str | None = None,
 ) -> tuple[list[tuple[Path, RunRecord]], int]:
     suite_root = runs_dir / suite
     if not suite_root.is_dir():
@@ -394,8 +396,12 @@ def discover_runs(
                 if not run_json.is_file():
                     incomplete += 1
                     continue
-                data = json.loads(run_json.read_text(encoding="utf-8"))
-                found.append((trial_dir, RunRecord.from_dict(data)))
+                run = RunRecord.from_dict(json.loads(run_json.read_text(encoding="utf-8")))
+                if batch is not None and run.batch_id != batch:
+                    continue
+                if experiment is not None and run.experiment != experiment:
+                    continue
+                found.append((trial_dir, run))
     return found, incomplete
 
 

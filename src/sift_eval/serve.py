@@ -186,6 +186,8 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             suite.name,
             tasks=[task_filter] if task_filter else None,
             configs=[config_filter] if config_filter else None,
+            batch=(query.get("batch") or [""])[0].strip() or None,
+            experiment=(query.get("experiment") or [""])[0].strip() or None,
         )
 
         items: list[dict[str, Any]] = []
@@ -208,6 +210,9 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
                     "config": run.config,
                     "config_slug": run.config_slug,
                     "trial_id": run.trial_id,
+                    "batch_id": run.batch_id,
+                    "experiment": run.experiment,
+                    "agent_id": run.agent_id,
                     "status": run.status,
                     "verdict": verdict,
                     "duration_ms": run.duration_ms,
@@ -260,7 +265,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         grade = read_grade(trial_dir, grader_name) if run.status != "infra_error" else None
 
         payload = {
-            "run": run.to_dict(),
+            "run": {**run.to_dict(), "agent_id": run.agent_id},
             "grade": grade.to_dict() if grade is not None else None,
             "diff": _read_text_if_exists(trial_dir / "diff.patch"),
             "output": _read_text_if_exists(trial_dir / "output.txt"),

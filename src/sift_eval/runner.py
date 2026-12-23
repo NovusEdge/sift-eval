@@ -57,6 +57,7 @@ class RunSummary:
     infra_error: int
     graded: int
     runs: list[tuple[Path, RunRecord]]
+    batch_id: str | None = None
 
 
 def _build_runner_env(
@@ -106,8 +107,10 @@ def _build_schedule(
     pairs: list[tuple[ConfigSpec, str | None, str]],
     *,
     n: int | None,
+    experiment: str | None,
 ) -> list[tuple[TaskSpec, ConfigSpec, str | None, str]]:
-    existing_runs, _ = discover_runs(suite.runs_dir, suite.name)
+    # With an experiment, -n counts only its own trials, so a new experiment starts from zero.
+    existing_runs, _ = discover_runs(suite.runs_dir, suite.name, experiment=experiment)
     counts: dict[tuple[str, str], int] = {}
     for _, r in existing_runs:
         if r.status in ("ok", "agent_error"):
@@ -186,46 +189,12 @@ def _finalize_workspace_diff(
     )
 
 
-def _write_infra_error(
-    suite: SuiteSpec,
-    task: TaskSpec,
-    cfg: ConfigSpec,
-    model: str | None,
-    slug: str,
-    trial_id: str,
-    run_dir: Path,
-    started_at: str,
-    t0: float,
-    *,
-    ws: ProvisionedWorkspace | None,
-    error: str,
-) -> tuple[Path, RunRecord]:
-    ws_meta, _ = _finalize_workspace_diff(
-        ws, run_dir, status="infra_error", max_diff_bytes=cfg.max_diff_bytes
-    )
-    rec = RunRecord(
-        schema_version=SCHEMA_VERSION,
-        suite=suite.name,
-        task=task.name,
-        config=cfg.name,
-        config_slug=slug,
-        model=model,
-        trial_id=trial_id,
-        started_at=started_at,
-        finished_at=utc_now_iso(),
-        duration_ms=int((time.monotonic() - t0) * 1000),
-        status="infra_error",
-        exit_code=EX_TEMPFAIL,
-        timed_out=False,
-        error=error,
-        usage=None,
-        workspace=ws_meta,
-        task_snapshot=task.to_dict(),
-        config_snapshot=cfg.to_dict(),
-        sift_version=__version__,
-    )
-    atomic_write_json(run_dir / "run.json", rec.to_dict())
-    return run_dir, rec
+@dataclass(frozen=True)
+class _Batch:
+    """One `sift run` call: every trial it starts carries the same two values."""
+
+    batch_id: str
+    experiment: str | None
 
 
 @dataclass
@@ -235,12 +204,44 @@ class _TrialStart:
     cfg: ConfigSpec
     model: str | None
     slug: str
+    batch: _Batch
     trial_id: str
     run_dir: Path
     started_at: str
     t0: float
-    ws: ProvisionedWorkspace | None
+    ws: ProvisionedWorkspace | None = None
     failure: tuple[Path, RunRecord] | None = None
+
+
+def _write_infra_error(start: _TrialStart, error: str) -> tuple[Path, RunRecord]:
+    ws_meta, _ = _finalize_workspace_diff(
+        start.ws, start.run_dir, status="infra_error", max_diff_bytes=start.cfg.max_diff_bytes
+    )
+    rec = RunRecord(
+        schema_version=SCHEMA_VERSION,
+        suite=start.suite.name,
+        task=start.task.name,
+        config=start.cfg.name,
+        config_slug=start.slug,
+        model=start.model,
+        trial_id=start.trial_id,
+        started_at=start.started_at,
+        finished_at=utc_now_iso(),
+        duration_ms=int((time.monotonic() - start.t0) * 1000),
+        status="infra_error",
+        exit_code=EX_TEMPFAIL,
+        timed_out=False,
+        error=error,
+        usage=None,
+        workspace=ws_meta,
+        task_snapshot=start.task.to_dict(),
+        config_snapshot=start.cfg.to_dict(),
+        sift_version=__version__,
+        batch_id=start.batch.batch_id,
+        experiment=start.batch.experiment,
+    )
+    atomic_write_json(start.run_dir / "run.json", rec.to_dict())
+    return start.run_dir, rec
 
 
 def _begin_trial(
@@ -249,36 +250,21 @@ def _begin_trial(
     cfg: ConfigSpec,
     model: str | None,
     slug: str,
+    batch: _Batch,
 ) -> _TrialStart:
     trial_id = make_trial_id()
     run_dir = run_dir_for(suite.runs_dir, suite.name, task.name, slug, trial_id)
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "artifacts").mkdir(exist_ok=True)
-    started_at = utc_now_iso()
-    t0 = time.monotonic()
-
-    ws: ProvisionedWorkspace | None = None
+    start = _TrialStart(
+        suite, task, cfg, model, slug, batch, trial_id, run_dir, utc_now_iso(), time.monotonic()
+    )
     try:
         if task.workspace:
-            ws = provision_workspace(task.workspace, ignore_globs=cfg.ignore_globs)
+            start.ws = provision_workspace(task.workspace, ignore_globs=cfg.ignore_globs)
     except WorkspaceError as exc:
-        failure = _write_infra_error(
-            suite,
-            task,
-            cfg,
-            model,
-            slug,
-            trial_id,
-            run_dir,
-            started_at,
-            t0,
-            ws=None,
-            error=str(exc),
-        )
-        return _TrialStart(
-            suite, task, cfg, model, slug, trial_id, run_dir, started_at, t0, None, failure
-        )
-    return _TrialStart(suite, task, cfg, model, slug, trial_id, run_dir, started_at, t0, ws)
+        start.failure = _write_infra_error(start, str(exc))
+    return start
 
 
 def _finalize_trial(
@@ -323,6 +309,8 @@ def _finalize_trial(
         warnings=warnings or [],
         sift_version=__version__,
         agent=agent,
+        batch_id=start.batch.batch_id,
+        experiment=start.batch.experiment,
     )
     atomic_write_json(run_dir / "run.json", rec.to_dict())
     return run_dir, rec
@@ -349,16 +337,15 @@ def _execute_subprocess_trial(
     cfg: ConfigSpec,
     model: str | None,
     slug: str,
+    batch: _Batch,
 ) -> tuple[Path, RunRecord]:
-    start = _begin_trial(suite, task, cfg, model, slug)
+    start = _begin_trial(suite, task, cfg, model, slug, batch)
     return start.failure or _run_subprocess_trial(start)
 
 
 def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
-    suite, task, cfg = start.suite, start.task, start.cfg
-    model, slug = start.model, start.slug
+    suite, task, cfg, model = start.suite, start.task, start.cfg, start.model
     trial_id, run_dir, ws = start.trial_id, start.run_dir, start.ws
-    started_at, t0 = start.started_at, start.t0
 
     try:
         if not cfg.runner:
@@ -368,33 +355,9 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
         try:
             raw_cmd = shlex.split(cfg.runner)
         except ValueError as exc:
-            return _write_infra_error(
-                suite,
-                task,
-                cfg,
-                model,
-                slug,
-                trial_id,
-                run_dir,
-                started_at,
-                t0,
-                ws=ws,
-                error=f"Invalid runner command: {exc}",
-            )
+            return _write_infra_error(start, f"Invalid runner command: {exc}")
         if not raw_cmd:
-            return _write_infra_error(
-                suite,
-                task,
-                cfg,
-                model,
-                slug,
-                trial_id,
-                run_dir,
-                started_at,
-                t0,
-                ws=ws,
-                error="Invalid runner command: empty command",
-            )
+            return _write_infra_error(start, "Invalid runner command: empty command")
 
         cwd = ws.path if ws is not None else run_dir
         if cfg.sandbox is not None:
@@ -420,19 +383,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
         try:
             proc = run_process(argv, cwd=cwd, env=env, timeout_secs=cfg.timeout_secs)
         except OSError as exc:
-            return _write_infra_error(
-                suite,
-                task,
-                cfg,
-                model,
-                slug,
-                trial_id,
-                run_dir,
-                started_at,
-                t0,
-                ws=ws,
-                error=f"Failed to execute runner: {exc}",
-            )
+            return _write_infra_error(start, f"Failed to execute runner: {exc}")
         finished_at = utc_now_iso()
 
         if proc.timed_out:
@@ -499,9 +450,10 @@ async def _execute_python_trial(
     cfg: ConfigSpec,
     model: str | None,
     slug: str,
+    batch: _Batch,
     target: Callable[[dict[str, Any], TrialContext], Any],
 ) -> tuple[Path, RunRecord]:
-    start = _begin_trial(suite, task, cfg, model, slug)
+    start = _begin_trial(suite, task, cfg, model, slug, batch)
     return start.failure or await _run_python_trial(start, target)
 
 
@@ -622,8 +574,12 @@ def run_suite(
     runs_dir: Path | str | None = None,
     target: Callable[[dict[str, Any], TrialContext], Any] | None = None,
     on_progress: Callable[[int, int, RunRecord | None], None] | None = None,
+    experiment: str | None = None,
 ) -> RunSummary:
     """Run every scheduled trial and return a summary.
+
+    Every trial started by one call gets the same ``batch_id``, and ``experiment``
+    when one is given: a name for the work that can span several calls.
 
     ``on_progress(done, total, record)`` is called once before the first trial,
     with ``done`` 0 and ``record`` None, and once after each trial finishes.
@@ -666,7 +622,9 @@ def run_suite(
             raise KeyError(f"Unknown grader {gname!r} in suite {suite.name!r}")
         grader = suite.graders[gname]
 
-    schedule = _build_schedule(suite, selected_tasks, pairs, n=n)
+    # A batch id has the same shape as a trial id: a UTC timestamp and a random suffix.
+    batch = _Batch(batch_id=make_trial_id(), experiment=(experiment or "").strip() or None)
+    schedule = _build_schedule(suite, selected_tasks, pairs, n=n, experiment=batch.experiment)
     results: list[tuple[Path, RunRecord]] = []
     graded_count = 0
     finished = 0
@@ -702,7 +660,9 @@ def run_suite(
             async def _wrapped(item: tuple[TaskSpec, ConfigSpec, str | None, str]):
                 task, cfg, model, slug = item
                 async with sem:
-                    rdir, rec = await _execute_python_trial(suite, task, cfg, model, slug, target)
+                    rdir, rec = await _execute_python_trial(
+                        suite, task, cfg, model, slug, batch, target
+                    )
                     _notify(rec)
                     return rdir, rec, task, cfg
 
@@ -714,14 +674,16 @@ def run_suite(
             graded_count += _maybe_grade(rdir, rec, task, cfg)
     elif jobs <= 1:
         for task, cfg, model, slug in schedule:
-            rdir, rec = _execute_subprocess_trial(suite, task, cfg, model, slug)
+            rdir, rec = _execute_subprocess_trial(suite, task, cfg, model, slug, batch)
             results.append((rdir, rec))
             graded_count += _maybe_grade(rdir, rec, task, cfg)
             _notify(rec)
     else:
         with ThreadPoolExecutor(max_workers=jobs) as pool:
             fut_map = {
-                pool.submit(_execute_subprocess_trial, suite, task, cfg, model, slug): (task, cfg)
+                pool.submit(
+                    _execute_subprocess_trial, suite, task, cfg, model, slug, batch
+                ): (task, cfg)
                 for task, cfg, model, slug in schedule
             }
             for fut in as_completed(fut_map):
@@ -741,4 +703,5 @@ def run_suite(
         infra_error=ie_c,
         graded=graded_count,
         runs=results,
+        batch_id=batch.batch_id,
     )

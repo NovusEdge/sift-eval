@@ -66,6 +66,11 @@ def _review_outcome(sift_verdict: str | None, human_verdicts: set[str]) -> str:
     return "disagree"
 
 
+# The key for trials with no batch or no experiment: those saved before sift recorded
+# batches, and those run without --experiment.
+UNTRACKED = "untracked"
+
+
 def build_report(
     suite: SuiteSpec,
     grader_name: str,
@@ -73,9 +78,16 @@ def build_report(
     k: int = 1,
     tasks: Sequence[str] | None = None,
     configs: Sequence[str] | None = None,
+    batch: str | None = None,
+    experiment: str | None = None,
 ) -> dict[str, Any]:
     runs, incomplete_dirs = discover_runs(
-        suite.runs_dir, suite.name, tasks=tasks, configs=configs
+        suite.runs_dir,
+        suite.name,
+        tasks=tasks,
+        configs=configs,
+        batch=batch,
+        experiment=experiment,
     )
     grouped: dict[str, list[tuple[Any, Any, Any]]] = {}
     for rdir, run in runs:
@@ -129,8 +141,25 @@ def build_report(
         costs: list[float] = []
         layer_checks: dict[str, dict[str, dict[str, int]]] = {}
         by_task_raw: dict[str, dict[str, int]] = {}
+        agents: dict[str, dict[str, Any]] = {}
+        batches: dict[str, int] = {}
+        experiments: dict[str, int] = {}
 
         for rdir, run, grade in entries:
+            agent = agents.setdefault(
+                run.agent_id,
+                {
+                    "program": (run.agent or {}).get("program"),
+                    "version": (run.agent or {}).get("version"),
+                    "model": (run.agent or {}).get("model") or run.model,
+                    "trials": 0,
+                },
+            )
+            agent["trials"] += 1
+            batch_key = run.batch_id or UNTRACKED
+            batches[batch_key] = batches.get(batch_key, 0) + 1
+            experiment_key = run.experiment or UNTRACKED
+            experiments[experiment_key] = experiments.get(experiment_key, 0) + 1
             t_bucket = by_task_raw.setdefault(
                 run.task,
                 {"n": 0, "c": 0, "fail": 0, "uncertain": 0, "error": 0, "infra_error": 0},
@@ -278,6 +307,9 @@ def build_report(
             "cpst_usd": cpst,
             "duration_p50_ms": _percentile(durations, 0.50),
             "duration_p95_ms": _percentile(durations, 0.95),
+            "agents": agents,
+            "batches": batches,
+            "experiments": experiments,
             "layers": {
                 layer: {
                     cname: (st["pass"] / st["total"]) if st["total"] else None
