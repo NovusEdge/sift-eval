@@ -231,6 +231,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         "configs": args.config,
         "batch": args.batch,
         "experiment": args.experiment,
+        "agent": args.agent,
     }
     if args.undecided:
         if args.md or args.by_task:
@@ -487,6 +488,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("-t", "--task", action="append")
     p_rep.add_argument("--batch", default=None, help="Only trials of one `sift run` call")
     p_rep.add_argument("--experiment", default=None, help="Only trials run with this name")
+    p_rep.add_argument(
+        "--agent", default=None, help="Only trials with this agent id, as `sift inspect` shows it"
+    )
     p_rep.add_argument("--by-task", action="store_true")
     p_rep.add_argument("--k", type=int, default=1)
     rep_view = p_rep.add_mutually_exclusive_group()

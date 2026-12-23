@@ -41,6 +41,11 @@ def _validate_trial_segments(task: str, config_slug: str, trial_id: str) -> tupl
     )
 
 
+def _query_value(query: dict[str, list[str]], name: str) -> str | None:
+    """The first value of a query parameter, or None when it is absent or blank."""
+    return (query.get(name) or [""])[0].strip() or None
+
+
 def _read_text_if_exists(path: Path) -> str:
     if not path.is_file():
         return ""
@@ -112,7 +117,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
                 return
 
             if raw_path == "/api/summary":
-                self._handle_summary()
+                self._handle_summary(query)
                 return
 
             if raw_path == "/api/trials":
@@ -159,9 +164,15 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
             self._send_error_json(500, f"Internal server error: {exc}")
 
-    def _handle_summary(self) -> None:
+    def _handle_summary(self, query: dict[str, list[str]]) -> None:
         suite, grader_name = self._load_context()
-        report = build_report(suite, grader_name=grader_name)
+        report = build_report(
+            suite,
+            grader_name=grader_name,
+            batch=_query_value(query, "batch"),
+            experiment=_query_value(query, "experiment"),
+            agent=_query_value(query, "agent"),
+        )
         task_names = set(suite.tasks.keys())
         for cfg_report in report["configs"].values():
             task_names.update(cfg_report.get("tasks", {}).keys())
@@ -176,18 +187,19 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
 
     def _handle_trials(self, query: dict[str, list[str]]) -> None:
         suite, grader_name = self._load_context()
-        task_filter = (query.get("task") or [""])[0].strip() or None
-        config_filter = (query.get("config") or [""])[0].strip() or None
-        verdict_filter = (query.get("verdict") or [""])[0].strip() or None
-        status_filter = (query.get("status") or [""])[0].strip() or None
+        task_filter = _query_value(query, "task")
+        config_filter = _query_value(query, "config")
+        verdict_filter = _query_value(query, "verdict")
+        status_filter = _query_value(query, "status")
 
         runs, _ = discover_runs(
             suite.runs_dir,
             suite.name,
             tasks=[task_filter] if task_filter else None,
             configs=[config_filter] if config_filter else None,
-            batch=(query.get("batch") or [""])[0].strip() or None,
-            experiment=(query.get("experiment") or [""])[0].strip() or None,
+            batch=_query_value(query, "batch"),
+            experiment=_query_value(query, "experiment"),
+            agent=_query_value(query, "agent"),
         )
 
         items: list[dict[str, Any]] = []

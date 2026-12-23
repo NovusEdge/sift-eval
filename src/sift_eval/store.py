@@ -367,6 +367,7 @@ def discover_runs(
     configs: Sequence[str] | None = None,
     batch: str | None = None,
     experiment: str | None = None,
+    agent: str | None = None,
 ) -> tuple[list[tuple[Path, RunRecord]], int]:
     suite_root = runs_dir / suite
     if not suite_root.is_dir():
@@ -400,6 +401,8 @@ def discover_runs(
                 if batch is not None and run.batch_id != batch:
                     continue
                 if experiment is not None and run.experiment != experiment:
+                    continue
+                if agent is not None and run.agent_id != agent:
                     continue
                 found.append((trial_dir, run))
     return found, incomplete

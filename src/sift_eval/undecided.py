@@ -137,6 +137,7 @@ def build_undecided(
     configs: Sequence[str] | None = None,
     batch: str | None = None,
     experiment: str | None = None,
+    agent: str | None = None,
 ) -> dict[str, Any]:
     decisions = load_decisions(suite, grader_name)
     runs, incomplete_dirs = discover_runs(
@@ -146,6 +147,7 @@ def build_undecided(
         configs=configs,
         batch=batch,
         experiment=experiment,
+        agent=agent,
     )
 
     trial_counts: dict[str, int] = {}
@@ -190,7 +192,7 @@ def build_undecided(
         # Under a task or config filter an entry can look unused while other trials use it.
         "unused_decisions": (
             None
-            if tasks or configs or batch or experiment
+            if tasks or configs or batch or experiment or agent
             else [d.behaviour for d in decisions if d not in used_decisions]
         ),
         # Files under a config's own ignore_globs never reach the record, so they cannot be listed.
