@@ -117,7 +117,7 @@ The disputed mark covers cases like this one: the test command exits with 0, so 
 
 When several checked answers agree, their assumption lists are alternatives. The result stands as long as every assumption on one of the lists is true.
 
-**Where sift differs today.** Checks have no grade and list no assumptions. A truncated diff is graded `fail`, although the record may not settle the outcome. A failed required check skips the rest, while profiles in part 4 need every observer to run. How answers about different outcomes become one verdict is part 3.
+**Where sift differs today.** Checks have no grade and list no assumptions. A truncated diff is graded `fail`, although the record may not settle the outcome. After a required check fails, the later checks run and do not count in the verdict, but judge checks are skipped unless `--all-checks` is given, while profiles in part 4 need every observer to run. How answers about different outcomes become one verdict is part 3.
 
 ## 3. Intent and acceptance
 
@@ -586,7 +586,7 @@ A mean that stays above the limit for $e_{o,\text{bad}}$ suggests the agent is b
 
 **What a forecast is not.** A forecast is not an observer. It never changes an answer $v_o$, a verdict or a pass-rate range, and it is never used as a label.
 
-**Where sift differs today.** Nothing here is built. Steps are recorded only when the config asks for them, and a failed required check leaves the later checks without an answer, so rows have gaps.
+**Where sift differs today.** Nothing here is built. Steps are recorded only when the config asks for them, and after a failed required check the judge checks are skipped unless `--all-checks` is given, so rows can have gaps.
 
 ## 9. Not covered yet
 

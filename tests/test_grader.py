@@ -60,7 +60,61 @@ def _make_run(
     return rdir, run
 
 
-def test_required_failure_skips_rest_and_regrade(tmp_path: Path):
+def test_checks_after_a_required_failure_are_recorded_but_not_counted(tmp_path: Path, monkeypatch):
+    rdir, run = _make_run(tmp_path, output="hello")
+    task = TaskSpec(name="t1", prompt="p")
+    judge_config = {
+        "provider": "ollama",
+        "questions": [{"key": "q1", "type": "boolean", "instructions": "is it good?"}],
+    }
+    grader = GraderSpec(
+        name="default",
+        checks=(
+            CheckSpec(name="gate", type="output", layer="outcome", required=True, config={"contains": "absent"}),
+            CheckSpec(name="passes", type="output", layer="outcome", config={"contains": "hello"}),
+            # An unknown checker type gives verdict "error", which would outrank "fail" if it counted.
+            CheckSpec(name="errors", type="nonexistent", layer="outcome"),
+            CheckSpec(name="judge", type="decision_model", layer="outcome", config=judge_config),
+        ),
+    )
+    judge_calls = []
+
+    class _JudgeSaysYes:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self) -> bytes:
+            return json.dumps({"answers": {"q1": {"noul": 0.95, "confidence": 0.95}}}).encode("utf-8")
+
+    def fake_urlopen(_req, timeout=None):
+        judge_calls.append(1)
+        return _JudgeSaysYes()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    grade, _ = grade_run(rdir, run, task, grader)
+
+    assert grade.verdict == "fail"
+    assert grade.checker_errors == []
+    assert [(c.name, c.verdict, c.counted) for c in grade.checks] == [
+        ("gate", "fail", True),
+        ("passes", "pass", False),
+        ("errors", "error", False),
+        ("judge", "skipped", False),
+    ]
+    assert judge_calls == []
+
+    grade_all, _ = grade_run(rdir, run, task, grader, regrade=True, all_checks=True)
+
+    assert grade_all.verdict == "fail"
+    assert (grade_all.checks[3].verdict, grade_all.checks[3].counted) == ("pass", False)
+    assert judge_calls == [1]
+
+
+def test_stale_grade_is_detected_and_regraded(tmp_path: Path):
     exec_json = tmp_path / "chk_json.py"
     exec_json.write_text(
         f"#!{sys.executable}\n"
@@ -89,7 +143,6 @@ def test_required_failure_skips_rest_and_regrade(tmp_path: Path):
     assert action == "graded"
     assert grade.verdict == "fail"
     assert grade.checks[0].verdict == "fail"
-    assert grade.checks[1].verdict == "skipped"
     assert read_grade(rdir, "default") == grade
 
     # Second call without regrade reports current
@@ -360,7 +413,7 @@ def test_truncated_diff_fails_workspace_checks(
     assert grade.checks[0].verdict == "fail"
     assert grade.checks[0].details == {"diff_truncated": True}
     assert "truncated" in grade.checks[0].notes.lower()
-    assert grade.checks[1].verdict == "skipped"
+    assert (grade.checks[1].verdict, grade.checks[1].counted) == ("pass", False)
 
 
 def test_grade_suite_counts_and_jobs(tmp_path: Path):

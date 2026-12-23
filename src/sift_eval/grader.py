@@ -116,10 +116,14 @@ def _run_exec_check(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     )
 
 
+_JUDGE_CHECK_TYPES = frozenset({"decision_model"})
+
+
 def _combine_grade_verdict(run_status: str, checks: list[CheckResult]) -> tuple[str, list[str]]:
     if not checks:
         checker_errors = ["grader has zero checks"]
         return ("fail" if run_status == "agent_error" else "error"), checker_errors
+    checks = [c for c in checks if c.counted]
     checker_errors = [c.name for c in checks if c.verdict == "error"]
     if run_status == "agent_error":
         return "fail", checker_errors
@@ -173,7 +177,15 @@ def grade_run(
     passthrough_env: Sequence[str] = (),
     config_env: Mapping[str, str] | None = None,
     regrade: bool = False,
+    all_checks: bool = False,
 ) -> tuple[GradeRecord, str]:
+    """Grade one trial and write grade.json.
+
+    Once a required check fails, the verdict is settled, but the remaining checks still run
+    so that every trial has an answer from every check. Their results are marked
+    ``counted=False``. Judge checks are the exception: they cost a model call, so after a
+    required failure they are skipped unless ``all_checks`` is set.
+    """
     grader_hash, hash_inputs = compute_grader_hash(grader, task_overlay=task.overlay)
     existing = read_grade(run_dir, grader.name)
     if existing is not None and not regrade:
@@ -193,20 +205,28 @@ def grade_run(
     diff_truncated = bool((run.workspace or {}).get("diff_truncated", False))
 
     results: list[CheckResult] = []
-    short_circuited = False
+    required_failed = False
+
+    def record(chk: CheckSpec, res: CheckResult) -> None:
+        nonlocal required_failed
+        res.counted = not required_failed
+        results.append(res)
+        if chk.required and res.verdict in ("fail", "error"):
+            required_failed = True
 
     try:
         try:
             for chk in grader.checks:
-                if short_circuited:
-                    results.append(
+                if required_failed and chk.type in _JUDGE_CHECK_TYPES and not all_checks:
+                    record(
+                        chk,
                         CheckResult(
                             name=chk.name,
                             type=chk.type,
                             layer=chk.layer,
                             verdict="skipped",
-                            notes="skipped after required check failure",
-                        )
+                            notes="judge call skipped after required check failure; --all-checks runs it",
+                        ),
                     )
                     continue
 
@@ -222,9 +242,7 @@ def grade_run(
                             notes="Agent diff truncated (exceeded max_diff_bytes cap)",
                             details={"diff_truncated": True},
                         )
-                        results.append(res)
-                        if chk.required:
-                            short_circuited = True
+                        record(chk, res)
                         continue
                     if materialized_ws is None and materialize_err is None:
                         ws_meta = run.workspace or {}
@@ -248,10 +266,7 @@ def grade_run(
                             except MaterializeError as exc:
                                 materialize_err = str(exc)
                     if materialize_err is not None:
-                        res = error_result(chk, materialize_err)
-                        results.append(res)
-                        if chk.required:
-                            short_circuited = True
+                        record(chk, error_result(chk, materialize_err))
                         continue
                     ws_for_check = materialized_ws
 
@@ -269,9 +284,7 @@ def grade_run(
                     res = _run_exec_check(chk, ctx)
                 else:
                     res = run_builtin_check(chk, ctx)
-                results.append(res)
-                if chk.required and res.verdict in ("fail", "error"):
-                    short_circuited = True
+                record(chk, res)
         finally:
             if materialized_ws is not None:
                 shutil.rmtree(materialized_ws, ignore_errors=True)
@@ -305,6 +318,7 @@ def grade_suite(
     configs: Sequence[str] | None = None,
     regrade: bool = False,
     jobs: int = 1,
+    all_checks: bool = False,
 ) -> GradeSummary:
     gname = grader_name or suite.default_grader
     if gname not in suite.graders:
@@ -346,6 +360,7 @@ def grade_suite(
             passthrough_env=passthrough,
             config_env=cfg_env,
             regrade=regrade,
+            all_checks=all_checks,
         )
         return rdir, grade, action
 
