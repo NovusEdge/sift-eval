@@ -12,7 +12,7 @@ Python 3.11 or newer. No dependencies outside the standard library.
 uv tool install git+https://github.com/NovusEdge/sift-eval
 ```
 
-## A first session
+## Quickstart
 
 The scaffolded suite uses `echo` as its agent, so these commands work before you connect a real one.
 
@@ -64,7 +64,7 @@ The agent did not run again. `sift gate` exits 1, so it can fail a CI job.
 
 To evaluate a real agent, point `configs/default.toml` at a runner and give the task a `workspace`. [quickstart.md](docs/quickstart.md) has both.
 
-## What a trial keeps
+## Trial files
 
 ```text
 runs/<suite>/<task>/<config>/<trial_id>/
@@ -119,14 +119,14 @@ Runners and sandboxes are single scripts in `snippets/`. Copy one into your repo
 
 Reviews do not change grades or pass rates. They show which check to fix.
 
-## Where this is going
+## Roadmap
 
 The goal is an eval that improves in rounds: a person writes down what they want from the agent, a second agent drafts the eval, people review the grades, and the eval is revised wherever they disagree. Sift has the parts that make a round cheap, which are saved trials, regrading and the disagreement report. A person still revises the eval by hand. A separate place for intent and the agent that drafts evals are not built.
 
 - [north-star.md](docs/north-star.md) lists each step and whether it exists.
 - [formalism.md](docs/formalism.md) works out the model behind it: outcomes, verdicts that can say "cannot tell", and when to stop revising.
 
-## More
+## Documentation
 
 - [Why sift](docs/why.md): the problems it addresses, other tools, and when to use one of them instead
 - [Design](docs/design.md): the reason for each decision
