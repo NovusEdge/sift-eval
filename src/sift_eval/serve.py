@@ -980,7 +980,7 @@ __DARK_THEME_VARS__
   }
 
   function renderTrace(events) {
-    if (!events || !events.length) return '<div class="muted">No trace events.</div>';
+    if (!events || !events.length) return '<div class="muted">No steps recorded.</div>';
     return events.map((ev, idx) => {
       const t = ev.type || "event";
       const cls = ev.is_error ? "err" : (t === "tool_call" || t === "tool_result" ? "tool" : "");
@@ -1014,7 +1014,7 @@ __DARK_THEME_VARS__
           return '<div class="check-card">' +
             '<div class="check-head">' +
               '<div><strong class="mono">' + esc(chk.name) + '</strong> <span class="muted">(' + esc(chk.type) + " / " + esc(chk.layer) + ")</span></div>" +
-              "<div>" + (score ? '<span class="mono muted" style="margin-right:6px">' + esc(score) + "</span>" : "") + badge(chk.verdict) + "</div>" +
+              "<div>" + (score ? '<span class="mono muted" style="margin-right:6px">' + esc(score) + "</span>" : "") + badge(chk.verdict) + (chk.counted === false ? ' <span class="muted">(not counted)</span>' : "") + "</div>" +
             "</div>" +
             (chk.notes ? '<div class="muted" style="margin-top:4px">' + esc(chk.notes) + "</div>" : "") +
             renderCheckProbabilities(chk) +

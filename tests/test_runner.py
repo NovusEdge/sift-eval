@@ -428,3 +428,16 @@ def test_steps_are_recorded_from_the_program_the_runner_reports(tmp_path: Path):
 
     (t2_dir,) = [d for d, run in discover_runs(suite / "runs", "demo")[0] if run.task == "t2"]
     assert not (t2_dir / "trace.jsonl").exists()
+
+
+def test_python_target_with_unknown_status_is_an_agent_error(tmp_path: Path):
+    suite = _make_suite(tmp_path, "")
+
+    def target(task: dict, ctx: TrialContext) -> TargetOutput:
+        return TargetOutput(output="done", status="failed")
+
+    summary = run_suite(suite, target=target, tasks=["t1"], n=1)
+
+    _, rec = summary.runs[0]
+    assert rec.status == "agent_error"
+    assert "failed" in rec.error
