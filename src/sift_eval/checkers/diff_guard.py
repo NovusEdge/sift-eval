@@ -23,7 +23,7 @@ _DEFAULT_ANTI_CHEAT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
-def matches_any_glob(path_str: str, patterns: list[str]) -> bool:
+def _matches_any_glob(path_str: str, patterns: list[str]) -> bool:
     posix = PurePosixPath(path_str).as_posix()
     for pat in patterns:
         if fnmatch.fnmatch(posix, pat):
@@ -77,7 +77,7 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     immutable = list(ctx.task.immutable_paths) + [
         str(p) for p in check.config.get("immutable_paths", [])
     ]
-    violations = [p for p in all_changed if matches_any_glob(p, immutable)]
+    violations = [p for p in all_changed if _matches_any_glob(p, immutable)]
 
     anti_cheat_hits: list[dict[str, str]] = []
     if bool(check.config.get("anti_cheat", False)):

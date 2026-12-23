@@ -520,3 +520,55 @@ def test_a_decision_naming_a_missing_check_is_refused(tmp_path: Path):
 
     with pytest.raises(ValueError, match="removed_check"):
         build_undecided(suite, "default")
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        'behaviour = "tool:Bash"\nignored = true\ntask = ["t1"]',
+        'behaviour = "tool:Bash"\nignored = true\ntasks = []',
+        'behaviour = "tool:Bash"\nignored = true\ntasks = "t1"',
+        'behaviour = "tool:Bash"\nignored = "true"',
+    ],
+)
+def test_a_malformed_decision_is_refused_and_not_widened(tmp_path: Path, entry: str):
+    suite = _one_task_suite(tmp_path)
+    (suite.root_dir / "decisions").mkdir()
+    (suite.root_dir / "decisions" / "default.toml").write_text(f"[[decisions]]\n{entry}\n")
+
+    with pytest.raises(ValueError, match="default.toml: decision 1"):
+        build_undecided(suite, "default")
+
+
+def test_a_pattern_covers_no_more_than_it_says(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    _seed_trial_with_behaviours(
+        suite,
+        "r1",
+        tools=[],
+        files=["src/a.py", "src/auth/secret.py", "app/[id]/page.tsx", "app/i/page.tsx"],
+    )
+    (suite.root_dir / "decisions").mkdir()
+    (suite.root_dir / "decisions" / "default.toml").write_text(
+        '[[decisions]]\nbehaviour = "file:src/*.py"\nignored = true\n'
+        '[[decisions]]\nbehaviour = "file:app/[id]/page.tsx"\nignored = true\n'
+    )
+
+    assert _undecided_lines(suite) == {"file:src/auth/secret.py": 1, "file:app/i/page.tsx": 1}
+
+
+def test_undecided_counts_what_it_cannot_read(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    timed_out = _seed_trial_with_behaviours(suite, "timed-out", tools=["Edit"], files=[])
+    run = json.loads((timed_out / "run.json").read_text())
+    atomic_write_json(timed_out / "run.json", {**run, "timed_out": True})
+    no_run_json = _seed_trial_with_behaviours(suite, "half-written", tools=[], files=[])
+    (no_run_json / "run.json").unlink()
+
+    report = build_undecided(suite, "default")
+
+    assert report["incomplete_dirs"] == 1
+    assert _undecided_lines(suite) == {
+        "tool:Edit": 1,
+        "incomplete record: run stopped at its timeout": 1,
+    }

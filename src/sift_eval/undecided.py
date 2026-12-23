@@ -8,17 +8,34 @@ if it did, one check that lists every tool would empty the list with nobody deci
 
 from __future__ import annotations
 
+import re
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from sift_eval.checkers.diff_guard import matches_any_glob
+from sift_eval.metrics import escape_unprintable
 from sift_eval.models import DEFAULT_IGNORE_GLOBS, RunRecord, SuiteSpec
 from sift_eval.store import discover_runs, load_trace
 
 INCOMPLETE_PREFIX = "incomplete record: "
+
+
+_DECISION_KEYS = {"behaviour", "check", "ignored", "tasks"}
+
+
+@lru_cache(maxsize=None)
+def _pattern_regex(pattern: str) -> re.Pattern[str]:
+    """`**` matches anything, `*` and `?` stay inside one path segment, the rest is literal.
+
+    Narrower than fnmatch on purpose: a pattern that covers more than it reads as hides
+    behaviours, so `src/*.py` must not reach `src/auth/secret.py` and `[id]` is no character class.
+    """
+    wildcards = {"**": ".*", "*": "[^/]*", "?": "[^/]"}
+    parts = re.split(r"(\*\*|\*|\?)", pattern)
+    return re.compile("".join(wildcards.get(part) or re.escape(part) for part in parts), re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -29,7 +46,7 @@ class Decision:
 
     def covers(self, behaviour: str, task: str) -> bool:
         in_scope = not self.tasks or task in self.tasks
-        return in_scope and matches_any_glob(behaviour, [self.behaviour])
+        return in_scope and _pattern_regex(self.behaviour).fullmatch(behaviour) is not None
 
 
 def decisions_path(suite: SuiteSpec, grader_name: str) -> Path:
@@ -42,7 +59,10 @@ def load_decisions(suite: SuiteSpec, grader_name: str) -> list[Decision]:
         return []
     grader = suite.graders.get(grader_name)
     check_names = {check.name for check in grader.checks} if grader else set()
-    entries = tomllib.loads(path.read_text(encoding="utf-8")).get("decisions", [])
+    try:
+        entries = tomllib.loads(path.read_text(encoding="utf-8")).get("decisions", [])
+    except tomllib.TOMLDecodeError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
     if not isinstance(entries, list):
         raise ValueError(f"{path}: 'decisions' must be a list of tables")
 
@@ -52,18 +72,29 @@ def load_decisions(suite: SuiteSpec, grader_name: str) -> list[Decision]:
         behaviour = entry.get("behaviour") if isinstance(entry, dict) else None
         if not isinstance(behaviour, str) or not behaviour:
             raise ValueError(f"{where} needs a 'behaviour' such as \"tool:Bash\" or \"file:src/**\"")
+        where = f"{where} ({behaviour})"
+        # A misspelled key such as `task` would otherwise widen the entry to every task.
+        unknown_keys = sorted(set(entry) - _DECISION_KEYS)
+        if unknown_keys:
+            raise ValueError(f"{where} has unknown key(s): {', '.join(unknown_keys)}")
         check = entry.get("check")
         ignored = entry.get("ignored", False)
-        if (check is None) == (ignored is not True):
-            raise ValueError(f"{where} ({behaviour}) needs either check = \"<name>\" or ignored = true")
+        if not isinstance(ignored, bool) or not isinstance(check, str | None):
+            raise ValueError(f"{where} needs 'ignored' as true or false and 'check' as a name")
+        if (check is None) == (not ignored):
+            raise ValueError(f"{where} needs either check = \"<name>\" or ignored = true")
         if check is not None and check not in check_names:
             # The behaviour was decided as read by this check, so without the check it is undecided.
-            raise ValueError(f"{where} ({behaviour}) names check {check!r}, not in grader {grader_name!r}")
-        tasks = entry.get("tasks", [])
-        unknown_tasks = sorted(set(tasks) - set(suite.tasks))
-        if unknown_tasks:
-            raise ValueError(f"{where} ({behaviour}) names unknown task(s): {', '.join(unknown_tasks)}")
-        decisions.append(Decision(behaviour=behaviour, check=check, tasks=tuple(tasks)))
+            raise ValueError(f"{where} names check {check!r}, not in grader {grader_name!r}")
+        tasks = entry.get("tasks")
+        if tasks is not None:
+            is_name_list = isinstance(tasks, list) and all(isinstance(t, str) for t in tasks)
+            if not is_name_list or not tasks:
+                raise ValueError(f"{where} needs 'tasks' as a non-empty list of task names")
+            unknown_tasks = sorted(set(tasks) - set(suite.tasks))
+            if unknown_tasks:
+                raise ValueError(f"{where} names unknown task(s): {', '.join(unknown_tasks)}")
+        decisions.append(Decision(behaviour=behaviour, check=check, tasks=tuple(tasks or ())))
     return decisions
 
 
@@ -77,6 +108,9 @@ def trial_behaviours(trial_dir: Path, run: RunRecord) -> set[str]:
         behaviours.add(INCOMPLETE_PREFIX + "no steps recorded")
     if bad_lines:
         behaviours.add(INCOMPLETE_PREFIX + "unreadable line in trace.jsonl")
+    if run.timed_out:
+        # The trace parsers drop a line cut off by the kill, so the trace can look whole.
+        behaviours.add(INCOMPLETE_PREFIX + "run stopped at its timeout")
     for event in events:
         if event.get("type") != "tool_call":
             continue
@@ -103,7 +137,9 @@ def build_undecided(
     configs: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     decisions = load_decisions(suite, grader_name)
-    runs, _ = discover_runs(suite.runs_dir, suite.name, tasks=tasks, configs=configs)
+    runs, incomplete_dirs = discover_runs(
+        suite.runs_dir, suite.name, tasks=tasks, configs=configs
+    )
 
     trial_counts: dict[str, int] = {}
     undecided_counts: dict[str, dict[str, int]] = {}
@@ -143,7 +179,13 @@ def build_undecided(
             }
             for task in sorted(trial_counts)
         },
-        "unused_decisions": [d.behaviour for d in decisions if d not in used_decisions],
+        "incomplete_dirs": incomplete_dirs,
+        # Under a task or config filter an entry can look unused while other trials use it.
+        "unused_decisions": (
+            None
+            if tasks or configs
+            else [d.behaviour for d in decisions if d not in used_decisions]
+        ),
         # Files under a config's own ignore_globs never reach the record, so they cannot be listed.
         "custom_ignore_globs": sorted(custom_ignore_globs),
     }
@@ -156,9 +198,18 @@ def format_undecided_text(report: dict[str, Any]) -> str:
             lines.append(f"{task}: nothing undecided ({entry['trials']} trials)")
             continue
         lines.append(f"{task}: not decided ({entry['trials']} trials)")
-        lines.extend(f"  {row['trials']:>4}  {row['behaviour']}" for row in entry["undecided"])
+        # Tool and file names come from the agent and can hold newlines or terminal codes.
+        lines.extend(
+            f"  {row['trials']:>4}  {escape_unprintable(row['behaviour'])}"
+            for row in entry["undecided"]
+        )
     if not report["tasks"]:
         lines.append("No trials.")
+    if report["incomplete_dirs"]:
+        lines.append("")
+        lines.append(
+            f"Warning: {report['incomplete_dirs']} run dir(s) without run.json are not listed"
+        )
     if report["unused_decisions"]:
         lines.append("")
         lines.append("Decisions that match no trial: " + ", ".join(report["unused_decisions"]))
