@@ -1,5 +1,6 @@
 import argparse
 import io
+import sys
 from types import SimpleNamespace
 
 from rich.console import Console
@@ -42,7 +43,19 @@ def test_piped_report_is_exactly_the_plain_text(tmp_path, capsys):
     assert capsys.readouterr().out == expected
 
 
-def test_piped_help_keeps_the_argparse_formatter():
+def test_console_on_a_terminal_when_rich_is_installed():
+    assert pretty.console_for(_Terminal()) is not None
+
+
+def test_piped_help_keeps_the_argparse_formatter(monkeypatch):
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    assert build_parser().formatter_class is argparse.HelpFormatter
+
+
+def test_help_falls_back_when_rich_is_installed_without_rich_argparse(monkeypatch):
+    monkeypatch.setattr(sys, "stdout", _Terminal())
+    monkeypatch.setattr(sys, "stderr", _Terminal())
+    monkeypatch.setitem(sys.modules, "rich_argparse", None)
     assert build_parser().formatter_class is argparse.HelpFormatter
 
 
@@ -67,7 +80,7 @@ def test_square_brackets_in_names_and_notes_print_as_written():
 
 
 def test_styled_run_summary_has_the_same_text_as_the_plain_one():
-    console = Console(file=io.StringIO(), width=200)
+    console = Console(file=io.StringIO(), width=40)
     summary = SimpleNamespace(executed=3, ok=2, agent_error=1, infra_error=0, graded=3)
     pretty.print_run_summary(console, summary)
     assert _printed(console) == "executed=3 ok=2 agent_error=1 infra_error=0 graded=3\n"

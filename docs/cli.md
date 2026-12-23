@@ -13,16 +13,16 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders |
 | `sift serve <suite> [--host HOST] [--port PORT] [-g GRADER]` | Local web UI for diffs, traces and human review |
 
-With the `pretty` extra installed, the plain `report` tables, `gate` results, the grades in `inspect`, `--help` and a progress bar during `run` are styled on a terminal. Piped, `--json` and `--md` output are unchanged.
+With the `pretty` extra installed, the plain `report` tables, `gate` results, the grades in `inspect`, `--help`, and the progress bar and summary line of `run` are styled on a terminal. Piped, `--json` and `--md` output are unchanged.
 
 ## JSON output
 
-`run`, `grade`, `report`, `gate`, `inspect` and `compare` take `--json` and print one JSON object on stdout. Exit codes are the same as without it. Warnings stay on stderr.
+`run`, `grade`, `report`, `gate`, `inspect` and `compare` take `--json` and print one JSON object on stdout. Exit codes are the same as without it. Warnings stay on stderr. When the command itself fails, for example on a missing suite, stdout is empty and the exit code is 1, so treat empty stdout as an error.
 
 | Command | Keys |
 |---|---|
 | `run --json` | `executed`, `ok`, `agent_error`, `infra_error`, `graded`, and `trials`: a list of `dir`, `task`, `config`, `status` |
-| `grade --json` | `graded`, `current`, `stale`, `infra_skipped`, and `grades`: a list of `dir`, `verdict` for every trial it looked at, including grades that were already current or stale |
+| `grade --json` | `graded`, `current`, `stale`, `infra_skipped`, and `grades`: a list of `dir`, `verdict` for every trial it looked at, including grades that were already current or stale. Trials counted in `infra_skipped` are not listed |
 | `gate --json` | `passed`, `config`, `reasons`. Printed on stdout for a failure too; without `--json` a failure goes to stderr |
 | `inspect --json` | `run` (the contents of `run.json`), `trace` (every event, where the text form shows the first 30), `grades` keyed by grader |
 

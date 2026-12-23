@@ -285,9 +285,15 @@ def _grader_names(trial_dir: Path, only: str | None) -> list[str]:
 
 def _inspect_payload(trial_dir: Path, run: RunRecord, grader: str | None) -> dict[str, Any]:
     grades = {name: read_grade(trial_dir, name) for name in _grader_names(trial_dir, grader)}
+    try:
+        trace = read_trace_jsonl(trial_dir / "trace.jsonl")
+    except json.JSONDecodeError as exc:
+        # A runner killed at its timeout can leave a cut-off last line; the run record and grades are still good.
+        print(f"Warning: trace.jsonl is not valid JSON Lines ({exc}); trace omitted.", file=sys.stderr)
+        trace = []
     return {
         "run": run.to_dict(),
-        "trace": read_trace_jsonl(trial_dir / "trace.jsonl"),
+        "trace": trace,
         "grades": {name: grade.to_dict() for name, grade in grades.items() if grade is not None},
     }
 

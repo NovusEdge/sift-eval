@@ -125,7 +125,7 @@ def print_run_summary(console: Console, summary: Any) -> None:
         line.append(f"{name}=", style="dim")
         line.append(f"{count} ", style="bold red" if failed else "bold")
     line.rstrip()
-    console.print(line)
+    console.print(line, soft_wrap=True)
 
 
 def print_grade(console: Console, grader_name: str, grade: Any) -> None:

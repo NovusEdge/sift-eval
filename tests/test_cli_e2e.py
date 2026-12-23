@@ -78,6 +78,13 @@ def test_cli_full_lifecycle_init_run_grade_regrade_report_gate_inspect(tmp_path:
     assert "fix-add" in inspected and "pass" in inspected
 
 
+def test_snippet_scripts_are_executable():
+    # A suite names these files as its runner or sandbox and sift executes the path directly.
+    scripts = sorted((REPO_ROOT / "snippets").glob("*/*.py"))
+    assert scripts
+    assert [str(s) for s in scripts if not os.access(s, os.X_OK)] == []
+
+
 def test_claude_runner_exits_75_on_rate_limit_in_stderr(tmp_path: Path):
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
