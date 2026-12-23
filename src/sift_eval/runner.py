@@ -41,6 +41,7 @@ from sift_eval.store import (
     utc_now_iso,
     write_trace_jsonl,
 )
+from sift_eval.trajectory_file import record_trajectory
 from sift_eval.workspace import (
     ProvisionedWorkspace,
     WorkspaceError,
@@ -422,6 +423,16 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
                 write_trace_jsonl(trace_file, events)
             if usage is None and parsed_usage is not None:
                 usage = parsed_usage
+
+        warnings.extend(
+            record_trajectory(
+                run_dir,
+                agent=agent,
+                raw_output=proc.stdout,
+                succeeded=status == "ok",
+                timed_out=proc.timed_out,
+            )
+        )
 
         (run_dir / "output.txt").write_text(output_text, encoding="utf-8")
         if proc.stderr:

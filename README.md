@@ -22,6 +22,8 @@ For coloured tables and a progress bar in the terminal, install the `pretty` ext
 uv tool install "sift-eval[pretty] @ git+https://github.com/NovusEdge/sift-eval"
 ```
 
+The `trajectory` extra, on Python 3.12 or later, also saves each Claude Code or Codex trial as an [ATIF](https://github.com/harbor-framework/atif) trajectory file: the session id, the model, token counts, every step, and each subagent on its own. Extras combine as `sift-eval[pretty,trajectory]`.
+
 ## Quickstart
 
 The scaffolded suite uses `echo` as its agent, so these commands work before you connect a real one.
@@ -82,6 +84,7 @@ runs/<suite>/<task>/<config>/<trial_id>/
   output.txt                      what the agent printed
   diff.patch                      what it changed in the task's workspace
   trace.jsonl                     its tool calls, when the runner records them
+  trajectory.atif.jsonl           its session, models and steps, with the `trajectory` extra
   grades/<grader>/grade.json      verdict, each check's result, hash of the grader
   grades/_human/<reviewer>.json   a review saved from `sift serve`
 ```
