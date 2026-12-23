@@ -170,7 +170,7 @@ def _parse_config(raw: dict[str, Any], source_path: Path) -> ConfigSpec:
         runner=runner,
         model=str(raw["model"]) if raw.get("model") is not None else None,
         sandbox=sandbox,
-        trace_parser=str(raw.get("trace_parser", "none")),
+        trace_parser=str(raw.get("trace_parser", "auto")),
         timeout_secs=float(raw.get("timeout_secs", 300.0)),
         max_diff_bytes=int(raw.get("max_diff_bytes", DEFAULT_MAX_DIFF_BYTES)),
         inherit_env=bool(raw.get("inherit_env", True)),

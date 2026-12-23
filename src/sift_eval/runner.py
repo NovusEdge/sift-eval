@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from sift_eval import __version__
-from sift_eval.adapters.trace_parsers import parse_agent_output, reported_model
+from sift_eval.adapters.trace_parsers import parse_agent_output, reported_model, resolve_parser
 from sift_eval.grader import grade_run
 from sift_eval.models import (
     EX_TEMPFAIL,
@@ -450,15 +450,16 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
         output_text = proc.stdout
         usage = _read_runner_json(run_dir / "usage.json", warnings)
         agent = _read_runner_json(run_dir / "agent.json", warnings)
-        if cfg.trace_parser != "none" and not (agent or {}).get("model"):
-            model_from_output = reported_model(cfg.trace_parser, proc.stdout)
+        parser = resolve_parser(cfg.trace_parser, agent)
+        if parser != "none" and not (agent or {}).get("model"):
+            model_from_output = reported_model(parser, proc.stdout)
             if model_from_output:
                 agent = {**(agent or {}), "model": model_from_output}
 
         trace_file = run_dir / "trace.jsonl"
-        if cfg.trace_parser != "none" and not trace_file.is_file() and output_text:
+        if parser != "none" and not trace_file.is_file() and output_text:
             parsed_out, events, parsed_usage, parse_warnings = parse_agent_output(
-                cfg.trace_parser, output_text
+                parser, output_text
             )
             warnings.extend(parse_warnings)
             output_text = parsed_out

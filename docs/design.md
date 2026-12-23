@@ -4,13 +4,15 @@ Each section below is a choice sift has already shipped, the reason for it, and 
 
 ## Running a trial and grading it are separate steps
 
-`sift run` launches the agent once and writes the trial to disk: `run.json`, `output.txt`, `diff.patch` and, when a trace parser or the runner provides one, `trace.jsonl`. `sift grade` reads those files and never starts the agent.
+`sift run` launches the agent once and writes the trial to disk: `run.json`, `output.txt`, `diff.patch` and `trace.jsonl`, the agent's steps. `sift grade` reads those files and never starts the agent.
+
+Steps come from the agent program's own output. `trace_parser` in a config names the parser (`claude`, `codex` or `pi`) and defaults to `auto`, which uses the `program` the runner reports in `agent.json` when that is one of the three. The bundled runners report it, so their trials have steps without any setting. `trace_parser = "none"` turns parsing off, and a runner can write `trace.jsonl` itself. With a parser, `output.txt` holds the agent's final message, not its raw JSON output. A trial with no `trace.jsonl` says so in `sift inspect`, and `sift report` counts such trials.
 
 `run.json` also says what produced the trial, so later analysis can leave out trials from an older agent or model:
 
 - `sift_version` is the sift that ran the trial.
 - `agent` holds what the runner reported: `program`, `version` and `model`, each optional. A runner reports them by writing `agent.json` into `$SIFT_RUN_DIR`, for example `{"program": "claude", "version": "2.1.355 (Claude Code)"}`. The bundled runners do this.
-- `agent.model` is the model the provider says answered, which can differ from the `model` you asked for when that name is an alias. If `agent.json` does not give one, sift reads it from the agent's output when `trace_parser` is `claude` or `pi`. `codex exec --json` does not print a model, so the field stays empty for Codex.
+- `agent.model` is the model the provider says answered, which can differ from the `model` you asked for when that name is an alias. If `agent.json` does not give one, sift reads it from the agent's output when the trace parser is `claude` or `pi`. `codex exec --json` does not print a model, so the field stays empty for Codex.
 
 Both fields are `null` on runs saved before sift recorded them.
 

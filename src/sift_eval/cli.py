@@ -338,6 +338,8 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
                 print(f"  [t{ev.get('turn', 0)}] RES  {ev.get('name')}{err}: {str(ev.get('output', ''))[:120]}")
             elif et == "message":
                 print(f"  [t{ev.get('turn', 0)}] MSG  {ev.get('role')}: {str(ev.get('content', ''))[:120]}")
+    elif run.status != "infra_error":
+        print("\nTrace: no steps recorded")
 
     for gname in _grader_names(trial_dir, args.grader):
         grade = read_grade(trial_dir, gname)

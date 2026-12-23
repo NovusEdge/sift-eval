@@ -62,7 +62,7 @@ class ConfigSpec:
     runner: str | None = None
     model: str | None = None
     sandbox: Path | None = None
-    trace_parser: str = "none"
+    trace_parser: str = "auto"
     timeout_secs: float = 300.0
     max_diff_bytes: int = DEFAULT_MAX_DIFF_BYTES
     inherit_env: bool = True
