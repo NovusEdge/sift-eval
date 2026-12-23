@@ -1,6 +1,8 @@
-# sift
-
-Iterative evals for coding agents.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg">
+  <img alt="sift: Iterative evals for coding agents" src="docs/assets/banner-light.svg" width="100%">
+</picture>
 
 `sift run` runs each trial once and saves it to disk. `sift grade` reads the saved trial and never starts the agent. When a grade turns out to be wrong, you fix the check and regrade the trials you already paid for.
 
