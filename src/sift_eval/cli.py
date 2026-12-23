@@ -110,8 +110,12 @@ def _cmd_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_json(payload: dict[str, Any]) -> None:
+    print(json.dumps(payload, indent=2, sort_keys=True))
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
-    console = pretty.console_for(sys.stdout)
+    console = None if args.json else pretty.console_for(sys.stdout)
     progress = nullcontext() if console is None else pretty.run_progress(console)
     with progress as on_progress:
         summary = run_suite(
@@ -125,7 +129,21 @@ def _cmd_run(args: argparse.Namespace) -> int:
             runs_dir=args.runs_dir,
             on_progress=on_progress,
         )
-    if console is not None:
+    if args.json:
+        _print_json(
+            {
+                "executed": summary.executed,
+                "ok": summary.ok,
+                "agent_error": summary.agent_error,
+                "infra_error": summary.infra_error,
+                "graded": summary.graded,
+                "trials": [
+                    {"dir": str(trial_dir), "task": run.task, "config": run.config_slug, "status": run.status}
+                    for trial_dir, run in summary.runs
+                ],
+            }
+        )
+    elif console is not None:
         pretty.print_run_summary(console, summary)
     else:
         print(
@@ -149,10 +167,23 @@ def _cmd_grade(args: argparse.Namespace) -> int:
         regrade=args.regrade,
         jobs=args.jobs,
     )
-    print(
-        f"graded={summary.graded} current={summary.skipped_current} "
-        f"stale={summary.stale_detected} infra_skipped={summary.skipped_infra}"
-    )
+    if args.json:
+        _print_json(
+            {
+                "graded": summary.graded,
+                "current": summary.skipped_current,
+                "stale": summary.stale_detected,
+                "infra_skipped": summary.skipped_infra,
+                "grades": [
+                    {"dir": str(trial_dir), "verdict": grade.verdict} for trial_dir, grade in summary.results
+                ],
+            }
+        )
+    else:
+        print(
+            f"graded={summary.graded} current={summary.skipped_current} "
+            f"stale={summary.stale_detected} infra_skipped={summary.skipped_infra}"
+        )
     if summary.stale_detected > 0 and not args.regrade:
         print(
             f"Warning: {summary.stale_detected} stale grade(s) detected; pass --regrade to refresh.",
@@ -227,6 +258,10 @@ def _cmd_gate(args: argparse.Namespace) -> int:
         baseline=baseline_obj,
         **{name: getattr(args, name) for name in _GATE_ARG_NAMES},
     )
+    if args.json:
+        # On stdout for a failure too, so a caller parses one stream and reads the exit code.
+        _print_json({"passed": res.passed, "config": res.config_slug, "reasons": res.reasons})
+        return 0 if res.passed else 1
     console = pretty.console_for(sys.stdout if res.passed else sys.stderr)
     if console is not None:
         pretty.print_gate(console, passed=res.passed, config_slug=res.config_slug, reasons=res.reasons)
@@ -239,6 +274,24 @@ def _cmd_gate(args: argparse.Namespace) -> int:
     return 0 if res.passed else 1
 
 
+def _grader_names(trial_dir: Path, only: str | None) -> list[str]:
+    grades_dir = trial_dir / "grades"
+    if only:
+        return [only]
+    if not grades_dir.is_dir():
+        return []
+    return sorted(p.name for p in grades_dir.iterdir() if p.is_dir())
+
+
+def _inspect_payload(trial_dir: Path, run: RunRecord, grader: str | None) -> dict[str, Any]:
+    grades = {name: read_grade(trial_dir, name) for name in _grader_names(trial_dir, grader)}
+    return {
+        "run": run.to_dict(),
+        "trace": read_trace_jsonl(trial_dir / "trace.jsonl"),
+        "grades": {name: grade.to_dict() for name, grade in grades.items() if grade is not None},
+    }
+
+
 def _cmd_inspect(args: argparse.Namespace) -> int:
     trial_dir = Path(args.trial_dir).resolve()
     run_json = trial_dir / "run.json"
@@ -246,6 +299,9 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         print(f"Missing run.json in {trial_dir}", file=sys.stderr)
         return 1
     run = RunRecord.from_dict(json.loads(run_json.read_text(encoding="utf-8")))
+    if args.json:
+        _print_json(_inspect_payload(trial_dir, run, args.grader))
+        return 0
     print(f"Trial: {run.trial_id}")
     print(f"Suite/Task/Config: {run.suite} / {run.task} / {run.config_slug} (model={run.model})")
     print(f"Status: {run.status} (exit={run.exit_code}, timed_out={run.timed_out}, duration={run.duration_ms}ms)")
@@ -273,21 +329,18 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
             elif et == "message":
                 print(f"  [t{ev.get('turn', 0)}] MSG  {ev.get('role')}: {str(ev.get('content', ''))[:120]}")
 
-    grades_dir = trial_dir / "grades"
-    if grades_dir.is_dir():
-        gnames = [args.grader] if args.grader else sorted(p.name for p in grades_dir.iterdir() if p.is_dir())
-        for gname in gnames:
-            grade = read_grade(trial_dir, gname)
-            if grade is None:
-                continue
-            console = pretty.console_for(sys.stdout)
-            if console is not None:
-                pretty.print_grade(console, gname, grade)
-                continue
-            print(f"\nGrade ({gname}): {grade.verdict} (hash={grade.grader_hash[:12]})")
-            for chk in grade.checks:
-                score_s = f" score={chk.score:.2f}" if chk.score is not None else ""
-                print(f"  - [{chk.verdict}] {chk.name} ({chk.type}/{chk.layer}){score_s}: {chk.notes}")
+    for gname in _grader_names(trial_dir, args.grader):
+        grade = read_grade(trial_dir, gname)
+        if grade is None:
+            continue
+        console = pretty.console_for(sys.stdout)
+        if console is not None:
+            pretty.print_grade(console, gname, grade)
+            continue
+        print(f"\nGrade ({gname}): {grade.verdict} (hash={grade.grader_hash[:12]})")
+        for chk in grade.checks:
+            score_s = f" score={chk.score:.2f}" if chk.score is not None else ""
+            print(f"  - [{chk.verdict}] {chk.name} ({chk.type}/{chk.layer}){score_s}: {chk.notes}")
     return 0
 
 
@@ -359,6 +412,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("-j", "--jobs", type=int, default=1)
     p_run.add_argument("-g", "--grade", nargs="?", const="", default=None)
     p_run.add_argument("--runs-dir", default=None)
+    p_run.add_argument("--json", action="store_true", help="Print counts and each trial's directory as JSON")
     p_run.set_defaults(func=_cmd_run)
 
     p_grade = sub.add_parser("grade", help="Grade saved runs")
@@ -369,6 +423,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_grade.add_argument("--regrade", action="store_true")
     p_grade.add_argument("-j", "--jobs", type=int, default=1)
     p_grade.add_argument("--runs-dir", default=None)
+    p_grade.add_argument("--json", action="store_true", help="Print counts and each trial's verdict as JSON")
     p_grade.set_defaults(func=_cmd_grade)
 
     p_rep = sub.add_parser("report", help="Summarize metrics across runs")
@@ -403,6 +458,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_gate.add_argument("--max-infra-errors", type=int, default=0)
     p_gate.add_argument("--baseline", default=None)
     p_gate.add_argument("--max-regression", type=float, default=0.05)
+    p_gate.add_argument("--json", action="store_true", help="Print the result and its reasons as JSON on stdout")
     p_gate.add_argument("--min-regression-trials", type=int, default=3)
     p_gate.add_argument("--runs-dir", default=None)
     p_gate.set_defaults(func=_cmd_gate)
@@ -410,6 +466,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_insp = sub.add_parser("inspect", help="Inspect a single trial directory")
     p_insp.add_argument("trial_dir")
     p_insp.add_argument("--grader", default=None)
+    p_insp.add_argument("--json", action="store_true", help="Print the run record, full trace and grades as JSON")
     p_insp.set_defaults(func=_cmd_inspect)
 
     p_cmp = sub.add_parser("compare", help="Order-swapped pairwise A/B comparison across two configs")

@@ -540,3 +540,30 @@ def test_cli_regrade_preserves_previous_grade_on_unexpected_exception(
     after = read_grade(trial_dirs[0], "default")
     assert after == before
 
+
+def test_json_output_lets_a_caller_go_from_run_to_inspect(tmp_path: Path, capsys):
+    suite_dir = tmp_path / "evals"
+    assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
+    capsys.readouterr()
+
+    assert main(["run", str(suite_dir), "-n", "2", "--json"]) == 0
+    ran = json.loads(capsys.readouterr().out)
+    assert (ran["executed"], ran["ok"]) == (2, 2)
+    trial_dir = ran["trials"][0]["dir"]
+
+    assert main(["grade", str(suite_dir), "--json"]) == 0
+    graded = json.loads(capsys.readouterr().out)
+    assert graded["graded"] == 2
+    assert {g["verdict"] for g in graded["grades"]} == {"pass"}
+
+    assert main(["inspect", trial_dir, "--json"]) == 0
+    inspected = json.loads(capsys.readouterr().out)
+    assert inspected["run"]["status"] == "ok"
+    assert inspected["grades"]["default"]["verdict"] == "pass"
+
+    assert main(["gate", str(suite_dir), "--min-pass-rate", "1.1", "--json"]) == 1
+    captured = capsys.readouterr()
+    gate = json.loads(captured.out)
+    assert gate["passed"] is False
+    assert gate["reasons"]
+
