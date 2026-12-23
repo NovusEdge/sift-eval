@@ -1,4 +1,4 @@
-"""Writes banner-light.svg and banner-dark.svg next to this file: python docs/assets/make_banner.py
+"""Writes the banner and logo SVGs, light and dark, next to this file: python docs/assets/make_banner.py
 
 Needs rsvg-convert and the IBM Plex Sans font. Text is converted to outlines,
 because an SVG shown through an image tag cannot load fonts.
@@ -38,10 +38,26 @@ def _two_decimals(match):
     return f"{float(match.group()):.2f}".rstrip("0").rstrip(".")
 
 
+def mark(t):
+    """The logo, drawn in a 96 x 96 box: a sigma, the selection operator, holding the one item it kept."""
+    return (
+        f'<circle cx="40" cy="56" r="29" fill="none" stroke="{t["ink"]}" stroke-width="13"/>'
+        f'<path d="M40 27 H88" fill="none" stroke="{t["ink"]}" stroke-width="13" stroke-linecap="round"/>'
+        f'<circle cx="40" cy="56" r="9" fill="{t["ok"]}"/>'
+    )
+
+
+def logo(t):
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 12 96 88" width="96" height="88" '
+        f'role="img" aria-label="sift">\n{mark(t)}\n</svg>\n'
+    )
+
+
 def outlined_text(t):
     src = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">'
-        f'<text x="80" y="168" font-family="IBM Plex Sans" font-weight="700" font-size="124" '
+        f'<text x="192" y="168" font-family="IBM Plex Sans" font-weight="700" font-size="124" '
         f'letter-spacing="-5" fill="{t["ink"]}">sift</text>'
         f'<text x="84" y="220" font-family="IBM Plex Sans" font-weight="500" font-size="25" '
         f'fill="{t["sub"]}">{TAGLINE}</text></svg>'
@@ -117,10 +133,14 @@ def banner(t):
         f'role="img" aria-label="sift: {TAGLINE}">\n'
         f"<style>{css(t)}</style>\n"
         f'<rect x="0.5" y="0.5" width="{W - 1}" height="{H - 1}" rx="16" fill="{t["bg"]}" stroke="{t["edge"]}"/>\n'
-        f"{dots()}\n{meshes}\n{outlined_text(t)}\n</svg>\n"
+        f"{dots()}\n{meshes}\n"
+        # Sits the mark's lowest point on the wordmark's baseline at y = 168.
+        f'<g transform="translate(75.5,76.5)">{mark(t)}</g>\n'
+        f"{outlined_text(t)}\n</svg>\n"
     )
 
 
 if __name__ == "__main__":
     for theme, t in THEMES.items():
         (OUT / f"banner-{theme}.svg").write_text(banner(t))
+        (OUT / f"logo-{theme}.svg").write_text(logo(t))
