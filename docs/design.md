@@ -36,7 +36,7 @@ Without this, editing a checker script would leave old grades looking current, a
 
 ## Cheap checks run first and can stop the pipeline
 
-A grader is an ordered list of checks. When a check marked `required = true` returns `fail` or `error`, the remaining checks are recorded as `skipped`. Put `diff_guard` first and a diff that deletes the tests never reaches the test runner or the judge model.
+A grader is an ordered list of checks. When a check marked `required = true` returns `fail` or `error`, the verdict is settled: nothing after it can change the grade. The remaining checks still run, so every trial has an answer from every check, and their results are saved with `"counted": false`. Judge checks (`decision_model`) are the exception, because each costs a model call: after a required failure they are recorded as `skipped`, and `sift grade --regrade --all-checks` runs them. Put `diff_guard` first and a diff that deletes the tests can no longer pass, whatever the test runner says, and never reaches the judge model.
 
 ## Checks look at what the agent did, not what it said
 

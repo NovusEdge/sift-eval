@@ -76,7 +76,13 @@ def test_report_table_has_a_border_only_when_it_fits():
 def test_square_brackets_print_as_written():
     console = _console(200)
     check = SimpleNamespace(
-        verdict="fail", name="says_fixed", type="output", layer="outcome", score=None, notes="output missing [bold]fixed[/bold]"
+        verdict="fail",
+        name="says_fixed",
+        type="output",
+        layer="outcome",
+        score=None,
+        counted=True,
+        notes="output missing [bold]fixed[/bold]",
     )
     pretty.print_report(console, [], [(None, ["Task"], [["fix[red]bug"]])])
     pretty.print_grade(console, "default", SimpleNamespace(verdict="fail", grader_hash="8391cbb4c60b", checks=[check]))
