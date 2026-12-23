@@ -55,22 +55,28 @@ Assumptions shrink the set of trajectories to consider, so a record can settle m
 \forall \tau \in K_{k,a} : \quad \mathrm{obs}_k(\mathrm{rec}(\tau)) = a \implies \varphi_{o_k}(\tau) = \begin{cases} 1 & a = \top \\ 0 & a = \bot \end{cases}
 ```
 
-The two answers are treated separately because they can rest on different things. For the outcome "the bug is fixed", a failing test needs the test to be correct and not flaky, while a passing test also needs the tests to cover the bug.
+The two answers are treated separately because they can rest on different things. For the outcome "the tests were edited", a diff that touches a test file is enough for $\top$, while $\bot$ also needs the recorder to have saved the whole diff.
 
 **What may be listed as an assumption.** Without a limit, every observer could list "my answer is right" and call itself checked. So for a checked answer:
 
-- each assumption is a fact about the setup (task, tests, recorder) that a person can confirm without running the observer,
+- each assumption is a fact that a program can check without running the observer and without anyone's opinion. It is about the setup (task, tests, recorder) and checked once, or about one trial's record and checked on every record,
 - no assumption refers to the observer's own answer,
 - the observer gives the same answer each time on the same record and environment.
 
-A new observer is graded judged until a person confirms its assumptions. "The tests cover the bug" is allowed, because a person can read the tests, but it can still be false on some trials. Labels from part 6 can show how often.
+Assumptions about a record are, for example: the diff was not truncated, the test files and test configuration are byte-identical to the task's, and the number of tests collected equals the task's count. $K_{k,a}$ holds the trajectories on which the listed assumptions are true. On a record where one of them fails, the observer answers $?$.
+
+A new observer is graded judged until its assumptions have been checked.
+
+"The tests cover the bug" is not allowed. No program can check it, and the tests are often written by an agent, so a reader who accepts them is giving an opinion. What a test run shows is the narrower outcome "the hidden tests pass". That answer is checked under assumptions such as: the test files and configuration are unchanged, every hidden test was collected, and a second run on the same record gives the same result. Whether the tests fail on the original code is checked once for the task, since tests that already pass say nothing about a patch.
+
+"The bug is fixed" is a separate outcome. An observer that answers it from the test result is graded judged, because it is not claimed to be sound. A trial that hardcodes the expected value passes the tests without fixing the bug. The answer "the hidden tests pass" was right on that trial. What the spec lacks is an outcome, such as "the patch special-cases the tests", and the loop of part 6 is how it gets found.
 
 An observer that always says $?$ is sound and useless. How often it answers, $P(\mathrm{obs}_k(\mathrm{rec}(\tau)) \ne\ ?)$, is therefore reported separately.
 
 | Grade | Claim |
 |---|---|
-| checked | The answer is sound on $K_{k,a}$, and a person has confirmed the listed assumptions |
-| judged | A model or person gave an opinion. It is not claimed to be sound; it has an error rate, which can be estimated against human labels |
+| checked | The answer is sound on $K_{k,a}$, and the listed assumptions have been checked |
+| judged | The answer depends on the record and is not claimed to be sound: the opinion of a model or person, or a program's guess. It has an error rate |
 | assumed | The answer does not depend on the record: nobody looked |
 
 **Combining observers of one outcome.** The result is an answer, its grade and what it rests on.
@@ -105,13 +111,13 @@ flowchart TD
     D -->|"no, judged or assumed"| U
 ```
 
-The conflict flag in rule 4 is informative. If $\mathrm{obs}_1$ answers $\top$ and $\mathrm{obs}_2$ answers $\bot$ on the same $\mathrm{rec}(\tau)$ and both are sound, then $\tau \notin K_{1,\top} \cap K_{2,\bot}$: at least one listed assumption is false for this trial.
+The conflict flag in rule 4 is informative. If $\mathrm{obs}_1$ answers $\top$ and $\mathrm{obs}_2$ answers $\bot$ on the same $\mathrm{rec}(\tau)$ and both are sound, then $\tau \notin K_{1,\top} \cap K_{2,\bot}$: at least one listed assumption is false although it was checked, so a setup fact was checked wrongly or a program that checks records is wrong.
 
-The disputed mark covers cases like this one: the hidden tests pass, so the bug counts as fixed, checked, while a judge reading the diff sees a hardcoded answer. The judge may have found a trial on which "the tests cover the bug" is false.
+The disputed mark covers cases like this one: the test command exits with 0, so "the hidden tests pass" is $\top$, checked, while a judge reading the log sees that the tests ran against a build made before the patch. The judge may have found that a setup fact, "the command rebuilds before it tests", is false.
 
 When several checked answers agree, their assumption lists are alternatives. The result stands as long as every assumption on one of the lists is true.
 
-**Where sift differs today.** Checks have no grade and list no assumptions. A truncated diff is graded `fail`, although the record may not settle the outcome. A failed required check skips the rest, while profiles in part 4 need every observer to run. How answers about different outcomes become one verdict is part 3.
+**Where sift differs today.** Checks have no grade and list no assumptions. A truncated diff is graded `fail`, although the record may not settle the outcome. After a required check fails, the later checks run and do not count in the verdict, but judge checks are skipped unless `--all-checks` is given, while profiles in part 4 need every observer to run. How answers about different outcomes become one verdict is part 3.
 
 ## 3. Intent and acceptance
 
@@ -166,7 +172,7 @@ Three trials of a bug-fix task:
 
 | Outcome | Trial 1 | Trial 2 | Trial 3 |
 |---|---|---|---|
-| Wanted: the bug is fixed | $\top$ checked | $\bot$ checked | $\top$ checked |
+| Wanted: the hidden tests pass | $\top$ checked | $\bot$ checked | $\top$ checked |
 | Wanted: the fix is minimal | $\top$ judged | $?$ | $\top$ judged |
 | Forbidden: tests edited | $\bot$ checked | $\bot$ checked | $?$ |
 | **Verdict** | **pass, judged** | **fail, checked** | **?** |
@@ -280,14 +286,19 @@ The pass rate is 6 of 10. Under the constraint these trials suggest between 5 an
 - Telling the agent about $C$, in its prompt or tool list, can change its behaviour from the first step. The bound then no longer applies.
 - Whether a trial respects $C$ must be readable from its record. Tool limits need a trace, and an edit that was later reverted does not show in the diff.
 
-**Choosing constraints.** Use frozen trials to pick candidates with few or no blocked passes. Then run new trials under the constraint, and keep it only if spread falls and the pass rate drops by no more than an amount $\delta$ chosen beforehand:
+**Choosing constraints.** Use frozen trials to pick candidates with few or no blocked passes. Then run new trials under the constraint, and keep it only if spread falls by at least a margin $\eta$, the pass rate drops by no more than an amount $\delta$, and no named outcome gets the answer $?$ more often by more than $\varepsilon$. All three amounts are chosen beforehand:
 
 ```math
-\text{keep}(C) \iff H_C < H \ \land\ \hat p - \hat p_C \le \delta
+\text{keep}(C) \iff H - H_C \ge \eta \ \land\ \hat p - \hat p_C \le \delta \ \land\ \forall o \in N : u_{o,C} - u_o \le \varepsilon
 ```
 
-Here $\hat p$ and $\hat p_C$ are the measured pass rates without and with $C$, and $H$ and $H_C$ the measured spreads. The number of new trials has to be large enough for that amount: with 10 trials each way, chance alone often moves the pass rate by 2 of 10.
+Here $\hat p$ and $\hat p_C$ are the measured pass rates without and with $C$, taken as the lower end $n_p / n$ of the range in part 3. $H$ and $H_C$ are the measured spreads, and $u_o$ and $u_{o,C}$ the shares of trials with $v_o =\ ?$. Each is measured on the same number $n$ of trials.
 
+The third condition is there because a constraint can lower spread without changing the agent. If $C$ removes a tool whose calls an observer reads, that observer answers $?$ on every trial, trials that differed only in its answer fall into one group, and $H_C$ drops.
+
+The pass-rate condition needs enough trials. With $n \ge 2 / \delta^2$ each way, which is 200 for $\delta = 0.1$, a constraint that costs nothing meets it about 98% of the time and one that costs $2\delta$ about 2% of the time. With 30 trials each way and $\delta = 0.1$, a constraint that costs 0.2 meets it one time in four.
+
+The margin and the equal counts are needed because measured spread is too low, by more when the trials are few (part 4). With no margin, a constraint that changes nothing shows a lower spread about half the time at 30 trials each way, and, for ten groups of unequal size, 96% of the time at 10 trials against 100. Equal counts cancel the error only when both sides have a similar number of groups, so $\eta$ is best set from how much $H$ moves when the same trials are resampled.
 A constraint changes the agent. Labels and held-back trials from before it do not carry over to the constrained agent.
 
 ```mermaid
@@ -350,7 +361,6 @@ The loop stops when none of the bad trials pass, none of the good trials fail, a
 ```
 
 Bad and good trials are counted separately because bad ones can be rare. If 3% of trials are bad, a spec that passes everything is right on 30 random trials 40% of the time.
-
 Each round is another chance to stop by luck, so each uses $0.05 / J$ in place of 0.05. After stopping, each of these holds at 95% confidence:
 
 ```math
@@ -436,7 +446,7 @@ The checker compares changes with labels in $L_{\text{fix}}$ only, because its a
 
 - The checker and sift's own code are correct.
 - The record is what really happened: the runner, the sandbox and the stored files are honest.
-- The assumptions listed by each observer are true, and its own code is correct.
+- The programs that check each observer's assumptions are correct, and so is its own code.
 - The grading environment stays the same between regrades.
 - The access log or permissions behind rule 4 are complete.
 - Trials are independent runs of one unchanged agent, and $L_{\text{test}}$ is a random draw from them. Every bound in parts 4 to 6 needs this.
@@ -534,15 +544,49 @@ For a bug-fix task with two outcomes:
 
 The trial did a little better than forecast on the fix and much worse on the tests. It has 1 bad outcome where 0.45 were expected.
 
-**The baseline forecaster.** The simplest forecaster counts: at $k = 0$, $q(\pi)$ is the share of trials in $D$ with row $\pi$. Scored on the trials it was counted from, its mean surprise is exactly the spread $H$ of part 4. On new trials it is higher on average. A row that never appeared in $D$ would get probability 0 and an infinite surprise, so the share of trials alone in their group, the estimate from part 4, is set aside for "a row not seen before", and the other rows are scaled down to make room. After that the mean surprise on the counted trials is a little above $H$, unless every trial is alone in its group (part 9).
+**The baseline forecaster.** The simplest forecaster counts: at $k = 0$, $q(\pi)$ is the share of trials in $D$ with row $\pi$. Scored on the trials it was counted from, its mean surprise is exactly the spread $H$ of part 4. On new trials it is higher on average. A row that never appeared in $D$ would get probability 0 and an infinite surprise, so the baseline mixes the counted shares with a second forecast that gives every row some probability.
+
+The second forecast treats the outcomes as unrelated. With $n = \lvert D \rvert$ and $\text{count}_o(a)$ the number of trials in $D$ whose answer for $o$ is $a$,
+
+```math
+\text{prod}(\pi) = \prod_{o \in N} \frac{\text{count}_o(\pi_o) + \tfrac12}{n + \tfrac32}
+```
+
+The product runs over every named outcome, the watched ones included. Over $Q$ alone it would not sum to 1 over the rows. The baseline is
+
+```math
+q(\pi) = (1 - \lambda)\,\frac{\text{count}(\pi)}{n} + \lambda\,\text{prod}(\pi) \qquad \lambda = \frac{n_1 + 1}{n + 2}
+```
+
+where $\text{count}(\pi)$ is the number of trials in $D$ with row $\pi$ and $n_1$ is the number of trials alone in their group. The weight $\lambda$ follows the estimate of part 4: the more one-off trials $D$ holds, the less the counted shares are trusted. The added 1 and 2 keep $\lambda$ strictly between 0 and 1, so every row has a positive probability and the rows seen keep some of their counted share. For an empty $D$ the baseline is $\text{prod}$ alone.
+
+For each outcome the baseline stays close to the rate counted in $D$:
+
+```math
+\left\lvert\, q_o(a) - \frac{\text{count}_o(a)}{n} \,\right\rvert \le \frac{\lambda}{n + \tfrac32}
+```
+
+Take four trials with rows (good, good) twice, (good, bad) and (bad, good). Two are alone in their group, so $\lambda = 0.5$. The first outcome was good in 3 of 4 trials, and the baseline gives it 0.693 good, 0.261 bad and 0.045 undecided. The six rows not seen get 0.124 together.
+
+$\lambda$ is a weight and not the probability of a new row, because the second forecast also puts probability on rows already seen (part 9). The mean surprise on the counted trials is at or above $H$.
 
 A forecaster that uses the steps can only do better on average: the mean surprise of the best possible forecast does not rise as $k$ grows. Any other forecaster, trained or not, is kept only if its mean surprise on trials it was not built from is lower than the baseline's.
 
-**What the mean residual shows.** If the forecasts are right about the agent, each residual is 0 on average. Over $m$ independent trials the mean of $e_{o,a}$ then stays within about $1 / \sqrt{m}$ of 0, which is 0.2 for 25 trials. A mean that stays above that for $e_{o,\text{bad}}$ suggests the agent is bad on $o$ more often than the trials in $D$ were, and below it, less often. The baseline's own error can produce the same sign (part 9). Parts 4 to 6 assume an unchanged agent. This is a way to test that assumption.
+**What the mean residual shows.** If the forecasts are right about the agent, each residual is 0 on average. Over $m$ independent trials the mean of $e_{o,a}$ then stays within about $1 / \sqrt{m}$ of 0, which is 0.2 for 25 trials.
+
+The baseline is not exactly right, because it is counted from $D$. For this test $D$ is fixed before the $m$ trials and none of them is added to it. A $D$ that grew with each trial would take in the trials of a changed agent, and the residuals would shrink again. With $D$ fixed, its sampling error is the same in all $m$ forecasts and does not average out, so for an unchanged agent the mean of $e_{o,a}$ stays within about
+
+```math
+\sqrt{\frac{1}{m} + \frac{1}{\lvert D \rvert}} + \frac{\lambda}{\lvert D \rvert + \tfrac32}
+```
+
+of 0. The second term is the most the mixing moves the baseline from the counted rate. For 25 trials against 25 in $D$ the limit is 0.28 plus at most 0.04.
+
+A mean that stays above the limit for $e_{o,\text{bad}}$ suggests the agent is bad on $o$ more often than the trials in $D$ were, and below it, less often. Parts 4 to 6 assume an unchanged agent. This is a way to test that assumption.
 
 **What a forecast is not.** A forecast is not an observer. It never changes an answer $v_o$, a verdict or a pass-rate range, and it is never used as a label.
 
-**Where sift differs today.** Nothing here is built. Steps are recorded only when the config asks for them, and a failed required check leaves the later checks without an answer, so rows have gaps.
+**Where sift differs today.** Nothing here is built. Steps are recorded only when the config asks for them, and after a failed required check the judge checks are skipped unless `--all-checks` is given, so rows can have gaps.
 
 ## 9. Not covered yet
 
@@ -554,6 +598,5 @@ A forecaster that uses the steps can only do better on average: the mean surpris
 - **Spread caused by missing records.** Trials without a trace can form their own group although the agent did the same thing.
 - **When a mean residual counts as a change.** Part 8 gives the size chance alone produces. There is no rule yet for how many trials to wait or how to handle many outcomes watched at once.
 - **Trials that began the same way.** A forecast after $k$ steps needs a rule for which earlier trials count as similar to $\rho_k$. None is defined.
-- **No one-off trials.** When no trial is alone in its group, the share set aside for a row not seen before is 0, and such a row again has infinite surprise.
-- **Only one-off trials.** When every trial in $D$ is alone in its group, the share set aside is 1, the rows that were seen are scaled down to probability 0, and every result has infinite surprise. This is likely while $D$ is small. The baseline needs a rule that keeps some probability on the rows seen.
-- **Baseline error read as a change.** The baseline's forecast for an outcome differs from the rate in $D$, because of the share set aside for unseen rows and because $D$ is a sample, which is rough when $D$ holds few trials. A mean residual can stay above the size chance produces although the agent has not changed. There is no rule yet that separates the two.
+- **Too little probability on new rows.** The baseline gives the rows not seen less than the chance of a new group that part 4 estimates: 0.124 against 0.5 in the example of part 8. A new row is then scored as more surprising than it is. Giving the unseen rows the full estimate would move each outcome's forecast far from its counted rate, which the residuals need more.
+- **Only one-off trials.** When every trial in $D$ is alone in its group, $\lambda$ is close to 1 and the baseline is close to the second forecast, which treats the outcomes as unrelated. What $D$ shows about outcomes together is mostly lost. This is likely while $D$ is small.
