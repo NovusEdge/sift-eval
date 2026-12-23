@@ -57,6 +57,7 @@ def _seed_trial(
     cost: float = 0.01,
     duration_ms: int = 100,
     grader_hash: str | None = None,
+    checks: list[CheckResult] | None = None,
 ):
     rdir = run_dir_for(suite_runs, suite_name, task, slug, tid)
     rdir.mkdir(parents=True)
@@ -96,7 +97,8 @@ def _seed_trial(
             verdict=verdict,
             graded_at="2026-12-21T00:00:02Z",
             run_status=status,
-            checks=[CheckResult(name="c1", type="output", layer="outcome", verdict=verdict)],
+            checks=checks
+            or [CheckResult(name="c1", type="output", layer="outcome", verdict=verdict)],
         )
         write_grade(rdir, default_grader, g)
 
@@ -431,6 +433,47 @@ def test_report_counts_runs_without_steps(tmp_path: Path):
     rep = build_report(suite, "default", k=1)
 
     assert rep["configs"]["cand"]["counts"]["no_steps"] == 1
+
+
+def test_report_counts_each_checks_failures_per_task(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+
+    def check(name: str, verdict: str, *, counted: bool = True) -> CheckResult:
+        return CheckResult(
+            name=name, type="output", layer="outcome", verdict=verdict, counted=counted
+        )
+
+    trials = {
+        ("t1", "a"): [check("tests", "pass"), check("lint", "fail")],
+        # lint ran after tests had already failed the trial, so it does not count.
+        ("t1", "b"): [check("tests", "fail"), check("lint", "fail", counted=False)],
+        ("t2", "c"): [check("tests", "error"), check("lint", "skipped")],
+        ("t2", "d"): [check("tests", "pass"), check("lint", "uncertain")],
+    }
+    for (task, trial_id), checks in trials.items():
+        _seed_trial(
+            suite.runs_dir, suite.name, task, "cand", trial_id,
+            status="ok", verdict="fail", checks=checks,
+        )
+
+    by_check = build_report(suite, "default", k=1)["configs"]["cand"]["checks"]
+
+    assert by_check["tests"] == {
+        "layer": "outcome",
+        "ran": 4, "fail": 1, "uncertain": 0, "error": 1,
+        "tasks": {
+            "t1": {"ran": 2, "fail": 1, "uncertain": 0, "error": 0},
+            "t2": {"ran": 2, "fail": 0, "uncertain": 0, "error": 1},
+        },
+    }
+    assert by_check["lint"] == {
+        "layer": "outcome",
+        "ran": 2, "fail": 1, "uncertain": 1, "error": 0,
+        "tasks": {
+            "t1": {"ran": 1, "fail": 1, "uncertain": 0, "error": 0},
+            "t2": {"ran": 1, "fail": 0, "uncertain": 1, "error": 0},
+        },
+    }
 
 
 def _seed_trial_with_behaviours(
