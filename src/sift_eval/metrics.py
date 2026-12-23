@@ -121,6 +121,7 @@ def build_report(
             "error": 0,
             "ungraded": 0,
             "stale": 0,
+            "no_steps": 0,
             "agent_error": 0,
             "infra_error": 0,
         }
@@ -173,6 +174,8 @@ def build_report(
                 continue
             if run.status == "agent_error":
                 counts["agent_error"] += 1
+            if not (rdir / "trace.jsonl").is_file():
+                counts["no_steps"] += 1
             durations.append(run.duration_ms)
             cost_val = (run.usage or {}).get("cost_usd")
             if isinstance(cost_val, (int, float)):
@@ -386,6 +389,9 @@ def report_tables(
         lines.append(
             f"Warning: {total_ungraded} ungraded run(s) excluded from pass rates"
         )
+    total_no_steps = sum(c["counts"].get("no_steps", 0) for c in report.get("configs", {}).values())
+    if total_no_steps > 0:
+        lines.append(f"Note: {total_no_steps} run(s) have no recorded steps (no trace.jsonl)")
     review_counts = report["human_review"]["counts"]
     if review_counts["reviewed"] > 0:
         summary = " | ".join(

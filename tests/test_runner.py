@@ -8,7 +8,7 @@ import pytest
 
 import sift_eval
 from sift_eval import InfraError, TargetOutput, TrialContext, run_suite
-from sift_eval.store import discover_runs, read_grade
+from sift_eval.store import discover_runs, read_grade, read_trace_jsonl
 
 
 def _make_suite(tmp_path: Path, runner_code: str, *, timeout_secs: float = 10.0) -> Path:
@@ -402,3 +402,29 @@ def test_bad_agent_json_is_only_a_warning(tmp_path: Path):
     assert run.agent is None
     assert any("agent.json" in warning for warning in run.warnings)
 
+
+
+def test_steps_are_recorded_from_the_program_the_runner_reports(tmp_path: Path):
+    code = (
+        "import json, os, pathlib\n"
+        "pathlib.Path(os.environ['SIFT_RUN_DIR'], 'agent.json').write_text(\n"
+        "    json.dumps({'program': 'claude'}))\n"
+        "print(json.dumps({'type': 'assistant', 'message': {'content': [\n"
+        "    {'type': 'tool_use', 'id': 'c1', 'name': 'Edit', 'input': {}}]}}))\n"
+        "print(json.dumps({'type': 'result', 'result': 'done'}))\n"
+    )
+    suite = _make_suite(tmp_path, code)
+
+    run_suite(suite, tasks=["t1"], n=1)
+
+    (run_dir, _), = discover_runs(suite / "runs", "demo")[0]
+    (tool_call,) = read_trace_jsonl(run_dir / "trace.jsonl")
+    assert tool_call["name"] == "Edit"
+    assert (run_dir / "output.txt").read_text() == "done"
+
+    config = suite / "configs" / "default.toml"
+    config.write_text(config.read_text() + 'trace_parser = "none"\n')
+    run_suite(suite, tasks=["t2"], n=1)
+
+    (t2_dir,) = [d for d, run in discover_runs(suite / "runs", "demo")[0] if run.task == "t2"]
+    assert not (t2_dir / "trace.jsonl").exists()
