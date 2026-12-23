@@ -286,16 +286,19 @@ The pass rate is 6 of 10. Under the constraint these trials suggest between 5 an
 - Telling the agent about $C$, in its prompt or tool list, can change its behaviour from the first step. The bound then no longer applies.
 - Whether a trial respects $C$ must be readable from its record. Tool limits need a trace, and an edit that was later reverted does not show in the diff.
 
-**Choosing constraints.** Use frozen trials to pick candidates with few or no blocked passes. Then run new trials under the constraint, and keep it only if spread falls by at least a margin $\eta$ and the pass rate drops by no more than an amount $\delta$, both chosen beforehand:
+**Choosing constraints.** Use frozen trials to pick candidates with few or no blocked passes. Then run new trials under the constraint, and keep it only if spread falls by at least a margin $\eta$, the pass rate drops by no more than an amount $\delta$, and no named outcome gets the answer $?$ more often by more than $\varepsilon$. All three amounts are chosen beforehand:
 
 ```math
-\text{keep}(C) \iff H - H_C \ge \eta \ \land\ \hat p - \hat p_C \le \delta
+\text{keep}(C) \iff H - H_C \ge \eta \ \land\ \hat p - \hat p_C \le \delta \ \land\ \forall o \in N : u_{o,C} - u_o \le \varepsilon
 ```
 
-Here $\hat p$ and $\hat p_C$ are the measured pass rates without and with $C$, and $H$ and $H_C$ the measured spreads, each from the same number of trials.
+Here $\hat p$ and $\hat p_C$ are the measured pass rates without and with $C$, taken as the lower end $n_p / n$ of the range in part 3. $H$ and $H_C$ are the measured spreads, and $u_o$ and $u_{o,C}$ the shares of trials with $v_o =\ ?$. Each is measured on the same number $n$ of trials.
 
-The margin and the equal counts are needed because measured spread is too low, by more when the trials are few (part 4). With no margin, a constraint that changes nothing shows a lower spread about half the time at 30 trials each way, and, for ten groups of unequal size, 96% of the time at 10 trials against 100. Equal counts cancel the error only when both sides have a similar number of groups, so $\eta$ is best set from how much $H$ moves when the same trials are resampled. The number of new trials has to be large enough for that amount: with 10 trials each way, chance alone often moves the pass rate by 2 of 10.
+The third condition is there because a constraint can lower spread without changing the agent. If $C$ removes a tool whose calls an observer reads, that observer answers $?$ on every trial, trials that differed only in its answer fall into one group, and $H_C$ drops.
 
+The pass-rate condition needs enough trials. With $n \ge 2 / \delta^2$ each way, which is 200 for $\delta = 0.1$, a constraint that costs nothing meets it about 98% of the time and one that costs $2\delta$ about 2% of the time. With 30 trials each way and $\delta = 0.1$, a constraint that costs 0.2 meets it one time in four.
+
+The margin and the equal counts are needed because measured spread is too low, by more when the trials are few (part 4). With no margin, a constraint that changes nothing shows a lower spread about half the time at 30 trials each way, and, for ten groups of unequal size, 96% of the time at 10 trials against 100. Equal counts cancel the error only when both sides have a similar number of groups, so $\eta$ is best set from how much $H$ moves when the same trials are resampled.
 A constraint changes the agent. Labels and held-back trials from before it do not carry over to the constrained agent.
 
 ```mermaid
