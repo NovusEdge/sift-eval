@@ -17,6 +17,11 @@ class _Terminal(io.StringIO):
         return True
 
 
+def _console(width: int) -> Console:
+    # force_terminal=False: with TERM=dumb, rich otherwise reports 80 columns whatever width is given.
+    return Console(file=io.StringIO(), width=width, force_terminal=False)
+
+
 def _printed(console: Console) -> str:
     return console.file.getvalue()
 
@@ -61,7 +66,7 @@ def test_help_falls_back_when_rich_is_installed_without_rich_argparse(monkeypatc
 
 def test_report_table_has_a_border_only_when_it_fits():
     table = (None, ["Config", "Suite Pass"], [["default", "100.0%"]])
-    wide, narrow = Console(file=io.StringIO(), width=80), Console(file=io.StringIO(), width=12)
+    wide, narrow = _console(80), _console(12)
     pretty.print_report(wide, [], [table])
     pretty.print_report(narrow, [], [table])
     assert "╭" in _printed(wide)
@@ -69,7 +74,7 @@ def test_report_table_has_a_border_only_when_it_fits():
 
 
 def test_square_brackets_in_names_and_notes_print_as_written():
-    console = Console(file=io.StringIO(), width=200)
+    console = _console(200)
     check = SimpleNamespace(
         verdict="fail", name="says_fixed", type="output", layer="outcome", score=None, notes="output missing [bold]fixed[/bold]"
     )
@@ -80,7 +85,7 @@ def test_square_brackets_in_names_and_notes_print_as_written():
 
 
 def test_styled_run_summary_has_the_same_text_as_the_plain_one():
-    console = Console(file=io.StringIO(), width=40)
+    console = _console(40)
     summary = SimpleNamespace(executed=3, ok=2, agent_error=1, infra_error=0, graded=3)
     pretty.print_run_summary(console, summary)
     assert _printed(console) == "executed=3 ok=2 agent_error=1 infra_error=0 graded=3\n"
