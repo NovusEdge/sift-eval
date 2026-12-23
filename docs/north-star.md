@@ -41,6 +41,8 @@ Two properties make the loop affordable and trustworthy:
 | Agreement between people and grades | Shipped | `sift report --disagreements`, see [cli.md](cli.md#comparing-grades-with-human-reviews) |
 | Intent as its own input | Proposed | a task has a `prompt`, which is the instruction to the agent, not a statement of what a good outcome is |
 | Eval-shaping agent | Proposed | none |
+| Records complete enough to learn from | Partly shipped | `trace.jsonl` exists only when the runner or a trace parser provides one; a failed required check leaves the later checks `skipped`, so a trial's answers have gaps; a run does not save the agent program's version, the model the provider reports or the sift version |
+| Forecast of a trial's answers | Proposed | none |
 
 The loop is open after the review step: `sift report` shows where people and grades disagree, but a person has to revise the eval by hand.
 
@@ -49,8 +51,14 @@ The loop is open after the review step: `sift report` shows where people and gra
 Each step is useful without the ones after it.
 
 1. **Measure agreement (shipped).** `sift report` compares human review files with grader verdicts and shows where they disagree. This turns review into a signal that a check may be wrong, and needs no new agent.
-2. **Give intent a home.** Add a place for intent that is separate from the prompt, so a grader and a reviewer can both be held to the same description of a good outcome.
-3. **Shape evals from intent.** An agent reads the intent, the starting state and the disagreements from step 1, and proposes changes to graders, rubric questions and overlay tests. Its output is a diff for a person to accept, not an edit applied directly. After a change is accepted, `sift grade --regrade` rescores the existing trials.
+2. **Record enough to learn from.** Save the steps of every trial, the answer of every check, and the versions of the agent, its model, the task and the eval. None of this can be added to a trial after it ran, so it comes before any use for it.
+   - **Steps.** Recording is on by default for the bundled agents. A trial without steps is marked, and the report counts them. Steps let a check see what the final diff hides, such as a test that was edited and then put back. They come from the agent program's own output, so they are self-reported. A recorder outside the agent waits until a real case gets past them.
+   - **Answers.** A failed required check still fails the trial, but it no longer stops the checks after it: the ones that cost nothing run anyway, and judge calls run later on request.
+   - **Versions.** A run already keeps a copy of the task and the agent config and a hash of the starting files, and a grade keeps a hash of the eval. Three fields are added to the run: the agent program's version, the model the provider reports, and the sift version. A provider can still change a model behind the same name, and no field shows that.
+3. **Give intent a home.** Add a place for intent that is separate from the prompt, so a grader and a reviewer can both be held to the same description of a good outcome.
+4. **Shape evals from intent.** An agent reads the intent, the starting state and the disagreements from step 1, and proposes changes to graders, rubric questions and overlay tests. Its output is a diff for a person to accept, not an edit applied directly. After a change is accepted, `sift grade --regrade` rescores the existing trials.
+5. **Forecast a trial from saved trials.** Before a trial is graded, say how likely each answer is. The forecast comes from counts over earlier trials of the same task and, where steps are recorded, from the trials that began the same way. It is saved before the result is known. The gap between forecast and result ranks trials for review, and a gap that grows over many trials suggests the agent has changed. A forecast never replaces a grade in the pass rate. This step needs step 2 and not steps 3 or 4.
+6. **Train a forecaster (optional).** Once step 2 has collected enough trials, train a model to make the same forecast. Keep it only if it beats step 5 on trials held back from training. It has to be retrained when the agent changes.
 
 ## Open questions
 
@@ -58,3 +66,5 @@ Each step is useful without the ones after it.
 - How does the eval avoid overfitting to the trials people happened to review? Holding back some reviewed trials to test each revision is one option.
 - What counts as the shaping agent agreeing with people: matching verdicts only, or also matching the reasons given in the review notes?
 - Who reviews the shaping agent's changes once there are too many to read one by one?
+- How many trials does a trained forecaster need? One person's use may give hundreds per task, so trials may have to be pooled across users.
+- Should a forecast be allowed to stop a trial early? A wrong forecast would end a trial that would have passed, which lowers the pass rate.
