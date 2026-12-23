@@ -324,6 +324,9 @@ class CheckResult:
     metrics: dict[str, Any] = field(default_factory=dict)
     notes: str = ""
     details: dict[str, Any] = field(default_factory=dict)
+    # False for a check that ran after a required check had already failed the trial:
+    # its answer is recorded but the grade's verdict ignores it.
+    counted: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -331,6 +334,7 @@ class CheckResult:
             "type": self.type,
             "layer": self.layer,
             "verdict": self.verdict,
+            "counted": self.counted,
             "score": self.score,
             "metrics": dict(self.metrics),
             "notes": self.notes,
@@ -348,6 +352,7 @@ class CheckResult:
             metrics=dict(data.get("metrics", {})),
             notes=str(data.get("notes", "")),
             details=dict(data.get("details", {})),
+            counted=bool(data.get("counted", True)),
         )
 
 

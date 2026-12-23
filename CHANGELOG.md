@@ -8,7 +8,11 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - `sift report` compares human reviews with grades and shows the counts. `--disagreements` lists the trials where they differ, where one side is uncertain, or where reviewers gave different verdicts.
 - An optional `pretty` extra (`rich`, `rich-argparse`) adds coloured output for `report`, `gate`, `inspect` and `--help`, and a progress bar for `run`, on a terminal. Piped, `--json` and `--md` output are unchanged. `run_suite` takes a new `on_progress` callback.
 - `run.json` records `sift_version` and `agent` (`program`, `version`, `model`). A runner reports the first two by writing `agent.json` into `$SIFT_RUN_DIR`, which the bundled runners now do. The model the provider reports is read from the agent's output for the `claude` and `pi` trace parsers. `sift inspect` shows them.
+- `sift grade --all-checks` also runs judge checks on trials a required check already failed.
 - `run`, `grade`, `gate` and `inspect` take `--json`, joining `report` and `compare`. `gate --json` prints its result on stdout whether it passes or fails.
+
+### Changed
+- After a required check fails, the checks after it now run instead of being recorded as `skipped`. Their results are saved with `"counted": false` and do not change the verdict. Judge checks (`decision_model`) are still skipped there. Trials that fail early take longer to grade. Grades saved earlier keep their `skipped` entries and are not marked stale; `sift grade <suite> --regrade` fills them in.
 
 ### Fixed
 - `exec` checks without a JSON verdict now follow the documented exit codes: `2` is `uncertain` and anything other than `0`, `1` or `2` is `error`. Both were graded `fail`. Run `sift grade <suite> --regrade` to update grades stored by 0.1.2 or earlier.

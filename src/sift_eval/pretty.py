@@ -139,6 +139,8 @@ def print_grade(console: Console, grader_name: str, grade: Any) -> None:
     )
     for check in grade.checks:
         score = f" score={check.score:.2f}" if check.score is not None else ""
+        if not check.counted:
+            score += " (not counted)"
         console.print(
             Text.assemble(
                 "  - [",

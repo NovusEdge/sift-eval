@@ -166,6 +166,7 @@ def _cmd_grade(args: argparse.Namespace) -> int:
         configs=args.config,
         regrade=args.regrade,
         jobs=args.jobs,
+        all_checks=args.all_checks,
     )
     if args.json:
         _print_json(
@@ -349,7 +350,10 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         print(f"\nGrade ({gname}): {grade.verdict} (hash={grade.grader_hash[:12]})")
         for chk in grade.checks:
             score_s = f" score={chk.score:.2f}" if chk.score is not None else ""
-            print(f"  - [{chk.verdict}] {chk.name} ({chk.type}/{chk.layer}){score_s}: {chk.notes}")
+            uncounted = "" if chk.counted else " (not counted)"
+            print(
+                f"  - [{chk.verdict}] {chk.name} ({chk.type}/{chk.layer}){score_s}{uncounted}: {chk.notes}"
+            )
     return 0
 
 
@@ -430,6 +434,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_grade.add_argument("-c", "--config", action="append")
     p_grade.add_argument("-t", "--task", action="append")
     p_grade.add_argument("--regrade", action="store_true")
+    p_grade.add_argument(
+        "--all-checks",
+        action="store_true",
+        help="Also run judge checks on trials a required check already failed",
+    )
     p_grade.add_argument("-j", "--jobs", type=int, default=1)
     p_grade.add_argument("--runs-dir", default=None)
     p_grade.add_argument("--json", action="store_true", help="Print counts and each trial's verdict as JSON")
