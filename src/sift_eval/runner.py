@@ -15,7 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sift_eval.adapters.trace_parsers import parse_agent_output
+from sift_eval import __version__
+from sift_eval.adapters.trace_parsers import parse_agent_output, reported_model
 from sift_eval.grader import grade_run
 from sift_eval.models import (
     EX_TEMPFAIL,
@@ -183,7 +184,7 @@ def _finalize_workspace_diff(
     )
 
 
-def _write_infra_error_record(
+def _write_infra_error(
     suite: SuiteSpec,
     task: TaskSpec,
     cfg: ConfigSpec,
@@ -219,6 +220,7 @@ def _write_infra_error_record(
         workspace=ws_meta,
         task_snapshot=task.to_dict(),
         config_snapshot=cfg.to_dict(),
+        sift_version=__version__,
     )
     atomic_write_json(run_dir / "run.json", rec.to_dict())
     return run_dir, rec
@@ -258,7 +260,7 @@ def _begin_trial(
         if task.workspace:
             ws = provision_workspace(task.workspace, ignore_globs=cfg.ignore_globs)
     except WorkspaceError as exc:
-        failure = _write_infra_error_record(
+        failure = _write_infra_error(
             suite,
             task,
             cfg,
@@ -288,6 +290,7 @@ def _finalize_trial(
     error: str | None,
     usage: dict[str, Any] | None,
     warnings: list[str] | None = None,
+    agent: dict[str, Any] | None = None,
 ) -> tuple[Path, RunRecord]:
     suite, task, cfg, run_dir = start.suite, start.task, start.cfg, start.run_dir
     ws_meta, diff_error = _finalize_workspace_diff(
@@ -316,9 +319,26 @@ def _finalize_trial(
         task_snapshot=task.to_dict(),
         config_snapshot=cfg.to_dict(),
         warnings=warnings or [],
+        sift_version=__version__,
+        agent=agent,
     )
     atomic_write_json(run_dir / "run.json", rec.to_dict())
     return run_dir, rec
+
+
+def _read_runner_json(path: Path, warnings: list[str]) -> dict[str, Any] | None:
+    """A JSON object the runner may leave in the run directory; a bad file becomes a warning."""
+    if not path.is_file():
+        return None
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        warnings.append(f"invalid {path.name}: {exc.msg}")
+        return None
+    if not isinstance(parsed, dict):
+        warnings.append(f"invalid {path.name}: expected JSON object")
+        return None
+    return parsed
 
 
 def _execute_subprocess_trial(
@@ -346,7 +366,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
         try:
             raw_cmd = shlex.split(cfg.runner)
         except ValueError as exc:
-            return _write_infra_error_record(
+            return _write_infra_error(
                 suite,
                 task,
                 cfg,
@@ -360,7 +380,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
                 error=f"Invalid runner command: {exc}",
             )
         if not raw_cmd:
-            return _write_infra_error_record(
+            return _write_infra_error(
                 suite,
                 task,
                 cfg,
@@ -398,7 +418,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
         try:
             proc = run_process(argv, cwd=cwd, env=env, timeout_secs=cfg.timeout_secs)
         except OSError as exc:
-            return _write_infra_error_record(
+            return _write_infra_error(
                 suite,
                 task,
                 cfg,
@@ -428,18 +448,12 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
 
         warnings: list[str] = []
         output_text = proc.stdout
-        usage: dict[str, Any] | None = None
-
-        usage_file = run_dir / "usage.json"
-        if usage_file.is_file():
-            try:
-                parsed_u = json.loads(usage_file.read_text(encoding="utf-8"))
-                if isinstance(parsed_u, dict):
-                    usage = parsed_u
-                else:
-                    warnings.append("invalid usage.json: expected JSON object")
-            except json.JSONDecodeError as exc:
-                warnings.append(f"invalid usage.json: {exc.msg}")
+        usage = _read_runner_json(run_dir / "usage.json", warnings)
+        agent = _read_runner_json(run_dir / "agent.json", warnings)
+        if cfg.trace_parser != "none" and not (agent or {}).get("model"):
+            model_from_output = reported_model(cfg.trace_parser, proc.stdout)
+            if model_from_output:
+                agent = {**(agent or {}), "model": model_from_output}
 
         trace_file = run_dir / "trace.jsonl"
         if cfg.trace_parser != "none" and not trace_file.is_file() and output_text:
@@ -467,6 +481,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             error=error,
             usage=usage,
             warnings=warnings,
+            agent=agent,
         )
     finally:
         if ws is not None:

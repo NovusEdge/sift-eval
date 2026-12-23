@@ -27,7 +27,7 @@ def _make_fixture_repo(root: Path) -> Path:
     return root
 
 
-def test_clean_git_strips_history_keeps_deps_and_captures_untracked_diff(tmp_path: Path):
+def test_provision_strips_history_keeps_deps(tmp_path: Path):
     fixture = _make_fixture_repo(tmp_path / "fixture")
     ws = provision_workspace(str(fixture), ignore_globs=("node_modules", ".venv"))
     try:
@@ -58,7 +58,7 @@ def test_clean_git_strips_history_keeps_deps_and_captures_untracked_diff(tmp_pat
         shutil.rmtree(ws.path, ignore_errors=True)
 
 
-def test_materialize_verifies_baseline_applies_diff_and_overlay(tmp_path: Path):
+def test_materialize_baseline_diff_and_overlay(tmp_path: Path):
     fixture = _make_fixture_repo(tmp_path / "fixture")
     overlay = tmp_path / "overlay"
     overlay.mkdir()
@@ -111,7 +111,7 @@ def test_capture_diff_truncation_flag(tmp_path: Path):
         shutil.rmtree(ws.path, ignore_errors=True)
 
 
-def test_provision_workspace_bypasses_gpgsign_and_hooks(
+def test_provision_bypasses_gpgsign_and_hooks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     fixture = _make_fixture_repo(tmp_path / "fixture")
@@ -136,7 +136,7 @@ def test_provision_workspace_bypasses_gpgsign_and_hooks(
         shutil.rmtree(ws.path, ignore_errors=True)
 
 
-def test_agent_commits_are_captured_in_diff_and_materialized(tmp_path: Path):
+def test_diff_includes_agent_commits(tmp_path: Path):
     fixture = tmp_path / "fixture"
     fixture.mkdir()
     (fixture / "a.txt").write_text("original\n")
@@ -173,7 +173,7 @@ def test_agent_commits_are_captured_in_diff_and_materialized(tmp_path: Path):
         shutil.rmtree(mat, ignore_errors=True)
 
 
-def test_fixture_directory_containing_at_sign_provisions_as_directory(tmp_path: Path):
+def test_fixture_dir_with_at_sign(tmp_path: Path):
     fixture = tmp_path / "tool@v2"
     fixture.mkdir()
     (fixture / "main.py").write_text("print('ok')\n")
@@ -185,7 +185,7 @@ def test_fixture_directory_containing_at_sign_provisions_as_directory(tmp_path: 
         shutil.rmtree(ws.path, ignore_errors=True)
 
 
-def test_global_gitignore_is_ignored_in_baseline_and_diff(
+def test_global_gitignore_has_no_effect(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     fixture = tmp_path / "fixture"
@@ -212,7 +212,7 @@ def test_global_gitignore_is_ignored_in_baseline_and_diff(
         shutil.rmtree(ws.path, ignore_errors=True)
 
 
-def test_materialize_rejects_symlink_at_overlay_path_and_parent_dir(tmp_path: Path):
+def test_materialize_rejects_overlay_symlinks(tmp_path: Path):
     fixture = _make_fixture_repo(tmp_path / "fixture")
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -269,7 +269,7 @@ def test_materialize_rejects_symlink_at_overlay_path_and_parent_dir(tmp_path: Pa
     assert not (outside / "test_hidden.py").exists()
 
 
-def test_provision_workspace_wraps_oserror_in_workspace_error_and_cleans_temp_dir(
+def test_provision_oserror_cleans_temp_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     import sift_eval.workspace as ws_mod

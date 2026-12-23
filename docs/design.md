@@ -6,6 +6,14 @@ Each section below is a choice sift has already shipped, the reason for it, and 
 
 `sift run` launches the agent once and writes the trial to disk: `run.json`, `output.txt`, `diff.patch` and, when a trace parser or the runner provides one, `trace.jsonl`. `sift grade` reads those files and never starts the agent.
 
+`run.json` also says what produced the trial, so later analysis can leave out trials from an older agent or model:
+
+- `sift_version` is the sift that ran the trial.
+- `agent` holds what the runner reported: `program`, `version` and `model`, each optional. A runner reports them by writing `agent.json` into `$SIFT_RUN_DIR`, for example `{"program": "claude", "version": "2.1.355 (Claude Code)"}`. The bundled runners do this.
+- `agent.model` is the model the provider says answered, which can differ from the `model` you asked for when that name is an alias. If `agent.json` does not give one, sift reads it from the agent's output when `trace_parser` is `claude` or `pi`. `codex exec --json` does not print a model, so the field stays empty for Codex.
+
+Both fields are `null` on runs saved before sift recorded them.
+
 An agent run is slow and costs money; a grader is a few checks and maybe one judge call. When the two are coupled, every edit to a check pays for the agent again. When they are separate, you can rewrite a rubric, add a hidden test or swap the judge model and run `sift grade --regrade` over trials you already paid for.
 
 The cost is that the trial directory must hold everything a grader could ever need. That is why sift records the diff against a verified baseline rather than keeping the workspace around.

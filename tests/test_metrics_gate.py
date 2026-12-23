@@ -92,7 +92,7 @@ def _seed_trial(
         write_grade(rdir, default_grader, g)
 
 
-def test_report_unweighted_mean_cpst_and_gate_anti_flapping(tmp_path: Path):
+def test_report_rates_cost_and_regression_gate(tmp_path: Path):
     sdir = tmp_path / "evals"
     (sdir / "tasks").mkdir(parents=True)
     (sdir / "configs").mkdir()
@@ -142,7 +142,7 @@ def test_report_unweighted_mean_cpst_and_gate_anti_flapping(tmp_path: Path):
     assert any("regressed" in r for r in gate_res.reasons)
 
 
-def test_format_markdown_and_gate_thresholds_and_dict_baseline(tmp_path: Path):
+def test_markdown_and_gate_thresholds(tmp_path: Path):
     sdir = tmp_path / "evals"
     (sdir / "tasks").mkdir(parents=True)
     (sdir / "configs").mkdir()
@@ -186,7 +186,7 @@ def test_format_markdown_and_gate_thresholds_and_dict_baseline(tmp_path: Path):
     assert any("pass^2=" in r for r in res_thresh.reasons)
 
 
-def test_stale_grades_reported_warned_and_fail_gate_by_default(tmp_path: Path):
+def test_stale_grades_warn_and_fail_gate(tmp_path: Path):
     sdir = tmp_path / "evals"
     (sdir / "tasks").mkdir(parents=True)
     (sdir / "configs").mkdir()
@@ -228,7 +228,7 @@ def test_stale_grades_reported_warned_and_fail_gate_by_default(tmp_path: Path):
     assert gate_allow.passed is True
 
 
-def test_ungraded_runs_warned_and_fail_gate_even_when_min_trials_met(tmp_path: Path):
+def test_ungraded_runs_warn_and_fail_gate(tmp_path: Path):
     sdir = tmp_path / "evals"
     (sdir / "tasks").mkdir(parents=True)
     (sdir / "configs").mkdir()
@@ -319,7 +319,7 @@ def test_report_compares_grade_with_human_reviews(
     assert listed == ([outcome] if outcome in ("disagree", "undecided", "split") else [])
 
 
-def test_report_counts_reviewed_infra_error_run_as_not_compared(tmp_path: Path):
+def test_reviewed_infra_error_is_not_compared(tmp_path: Path):
     suite = _one_task_suite(tmp_path)
     _seed_reviewed_trial(suite, "r1", None, {"alice": "fail"}, status="infra_error")
 
@@ -328,7 +328,7 @@ def test_report_counts_reviewed_infra_error_run_as_not_compared(tmp_path: Path):
     assert counts["reviewed"] == counts["not_compared"] == 1
 
 
-def test_disagreements_text_orders_rows_marks_stale_and_keeps_notes_on_one_line(tmp_path: Path):
+def test_disagreements_text_rows(tmp_path: Path):
     suite = _one_task_suite(tmp_path)
     _seed_reviewed_trial(suite, "a-split", "pass", {"alice": "pass", "bob": "fail"})
     _seed_reviewed_trial(suite, "b-undecided", "uncertain", {"alice": "pass"})
@@ -375,7 +375,7 @@ def test_report_ignores_review_file_that_is_not_utf8(tmp_path: Path):
     assert build_report(suite, "default")["human_review"]["counts"]["disagree"] == 1
 
 
-def test_disagreements_text_escapes_control_characters_but_keeps_accents(tmp_path: Path):
+def test_disagreements_text_escaping(tmp_path: Path):
     suite = _one_task_suite(tmp_path)
     _seed_reviewed_trial(
         suite, "r1", "pass", {"alice": "fail"}, notes="geändert \x9b2J \x7f \u202e \ud800"
@@ -388,7 +388,7 @@ def test_disagreements_text_escapes_control_characters_but_keeps_accents(tmp_pat
     assert 'ali\\u001bce: "geändert \\u009b2J \\u007f \\u202e \\ud800"' in text
 
 
-def test_cli_report_disagreements_survives_ascii_stdout(
+def test_cli_disagreements_on_ascii_stdout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     suite = _one_task_suite(tmp_path)

@@ -58,6 +58,33 @@ def _extract_terminal_errors(stdout: str) -> str:
     return "\n".join(out)
 
 
+def _write_agent_json(program: str, binary: str) -> None:
+    """Tell sift which agent program and version ran, through agent.json in the run directory."""
+    run_dir = os.environ.get("SIFT_RUN_DIR")
+    if not run_dir:
+        return
+    version = None
+    try:
+        # stdin is closed so a CLI that reads it cannot hang here.
+        res = subprocess.run(
+            [binary, "--version"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            version = res.stdout.strip().splitlines()[0]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        with open(os.path.join(run_dir, "agent.json"), "w", encoding="utf-8") as fh:
+            json.dump({"program": program, "version": version}, fh)
+    except OSError:
+        pass
+
+
 def main() -> int:
     prompt = os.environ.get("SIFT_PROMPT")
     if prompt is None:
@@ -72,6 +99,8 @@ def main() -> int:
     if not os.environ.get("ANTHROPIC_API_KEY") and not (Path.home() / ".claude").is_dir():
         print("Missing ANTHROPIC_API_KEY and ~/.claude credentials", file=sys.stderr)
         return EX_TEMPFAIL
+
+    _write_agent_json("claude", claude_bin)
 
     args = [
         claude_bin,

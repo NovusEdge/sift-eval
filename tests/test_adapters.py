@@ -2,7 +2,7 @@ import json
 from dataclasses import dataclass
 
 from sift_eval.adapters.pydantic_ai import from_pydantic_result
-from sift_eval.adapters.trace_parsers import parse_agent_output
+from sift_eval.adapters.trace_parsers import parse_agent_output, reported_model
 
 
 @dataclass
@@ -61,7 +61,7 @@ class _FakePydanticResult:
         return _Usage()
 
 
-def test_from_pydantic_result_extracts_output_trace_and_usage():
+def test_from_pydantic_result():
     out = from_pydantic_result(_FakePydanticResult())
     assert out.output == "Refund issued."
     assert out.usage == {"input_tokens": 120, "output_tokens": 40}
@@ -72,7 +72,7 @@ def test_from_pydantic_result_extracts_output_trace_and_usage():
     assert tc["args"] == {"id": "A1"}
 
 
-def test_trace_parsers_handle_claude_codex_pi_and_soft_fallback():
+def test_trace_parsers_and_fallback():
     claude_jsonl = "\n".join(
         [
             json.dumps(
@@ -195,7 +195,7 @@ def test_trace_parsers_handle_claude_codex_pi_and_soft_fallback():
     assert len(warnings2) == 1
 
 
-def test_trace_parsers_handle_malformed_shapes_without_crashing():
+def test_trace_parsers_survive_bad_shapes():
     claude_bad = "\n".join(
         [
             json.dumps({"type": "assistant", "message": "not-a-dict"}),
@@ -283,3 +283,28 @@ def test_trace_parsers_handle_malformed_shapes_without_crashing():
     assert any(e["type"] == "message" and e["content"] == "Pi ok." for e in p_events)
     assert p_usage == {"input_tokens": 7, "output_tokens": 3}
     assert p_warnings == []
+
+
+def test_reported_model_uses_first_reply():
+    # Shapes copied from real output of claude 2.1.355, pi 1.10.0 and codex-cli 0.179.0.
+    claude = "\n".join(
+        json.dumps(row)
+        for row in [
+            {"type": "system", "subtype": "init", "model": "model-a"},
+            {"type": "assistant", "message": {"model": "model-a", "content": []}},
+            {"type": "assistant", "message": {"model": "model-b", "content": []}},
+        ]
+    )
+    pi = "\n".join(
+        json.dumps(row)
+        for row in [
+            {"type": "message_end", "message": {"role": "user", "content": []}},
+            {"type": "message_end", "message": {"role": "assistant", "model": "model-c", "provider": "p"}},
+        ]
+    )
+    codex = json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}})
+
+    assert reported_model("claude", claude) == "model-a"
+    assert reported_model("pi", pi) == "model-c"
+    assert reported_model("codex", codex) is None
+    assert reported_model("claude", "not json at all") is None

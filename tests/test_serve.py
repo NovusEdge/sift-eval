@@ -319,7 +319,7 @@ def test_api_trials_filters_and_live_refresh(tmp_path: Path) -> None:
         assert failed[0]["trial_id"] == "20261221T000004Z-ddd444"
 
 
-def test_api_trial_detail_returns_artifacts_and_annotations(tmp_path: Path) -> None:
+def test_api_trial_detail(tmp_path: Path) -> None:
     sdir = _make_suite(tmp_path)
     with _running_server(sdir) as base_url:
         status, _, raw = _request(

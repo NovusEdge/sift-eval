@@ -71,7 +71,7 @@ def test_load_suite_rejects_duplicate_task_names(tmp_path: Path):
         load_suite(suite_dir)
 
 
-def test_grader_hash_invalidates_on_script_overlay_spec_and_version(tmp_path: Path):
+def test_grader_hash_covers_every_input(tmp_path: Path):
     suite_dir = _create_sample_suite(tmp_path / "evals")
     suite = load_suite(suite_dir)
     grader = suite.graders["default"]
@@ -95,7 +95,7 @@ def test_grader_hash_invalidates_on_script_overlay_spec_and_version(tmp_path: Pa
     assert h4 != h3
 
 
-def test_discover_runs_ignores_incomplete_dirs_and_writes_grades_atomically(tmp_path: Path):
+def test_discover_runs_skips_incomplete_dirs(tmp_path: Path):
     suite_dir = _create_sample_suite(tmp_path / "evals")
     suite = load_suite(suite_dir)
     slug = make_config_slug("base", "m1", "anthropic/claude-sonnet-5-5")
@@ -155,7 +155,7 @@ def test_discover_runs_ignores_incomplete_dirs_and_writes_grades_atomically(tmp_
 
 
 @pytest.mark.parametrize("bad_name", ["", ".", "..", "foo\n", "a/b", "bad name"])
-def test_validate_name_rejects_invalid_names_dots_and_newlines(bad_name: str):
+def test_validate_name_rejects_bad_names(bad_name: str):
     with pytest.raises(ValueError, match="Invalid task name"):
         _validate_name(bad_name, "task")
 
@@ -200,7 +200,7 @@ def test_discover_runs_empty_filter_lists_return_empty(tmp_path: Path):
     assert inc_configs == 0
 
 
-def test_jsonl_null_name_rejected_and_null_prompt_coerced(tmp_path: Path):
+def test_jsonl_null_name_and_prompt(tmp_path: Path):
     suite_dir = _create_sample_suite(tmp_path / "evals")
     (suite_dir / "tasks" / "bulk.jsonl").write_text(
         json.dumps({"name": "t_null_prompt", "prompt": None}) + "\n"
@@ -215,7 +215,7 @@ def test_jsonl_null_name_rejected_and_null_prompt_coerced(tmp_path: Path):
         load_suite(suite_dir)
 
 
-def test_resolve_workspace_ref_prefers_existing_dir_with_at_sign(tmp_path: Path):
+def test_workspace_ref_prefers_existing_dir(tmp_path: Path):
     suite_dir = _create_sample_suite(tmp_path / "evals")
     at_dir = suite_dir / "fixtures" / "tool@v2"
     at_dir.mkdir(parents=True)
@@ -230,7 +230,7 @@ def test_resolve_workspace_ref_prefers_existing_dir_with_at_sign(tmp_path: Path)
     assert suite.tasks["t_ref"].workspace == f"{(suite_dir / 'fixtures' / 'repo').resolve()}@HEAD"
 
 
-def test_resolve_executable_ref_and_grader_hash_with_args_and_spaces(tmp_path: Path):
+def test_executable_ref_with_args_and_spaces(tmp_path: Path):
     # (a) bare command with relative arg keeps argv[0] untouched
     suite_dir = _create_sample_suite(tmp_path / "evals")
     (suite_dir / "configs" / "base.toml").write_text(

@@ -109,7 +109,7 @@ def test_runner_mode_without_image_exits_75(tmp_path: Path):
     assert _read_calls(log_file) == []
 
 
-def test_runner_mode_lifecycle_env_forwarding_and_multiline_prompt(tmp_path: Path):
+def test_runner_mode_lifecycle_and_env(tmp_path: Path):
     fake_bin, log_file = _make_fake_incus(tmp_path)
     ws = tmp_path / "ws"
     ws.mkdir()

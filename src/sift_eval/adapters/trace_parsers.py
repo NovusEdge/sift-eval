@@ -45,6 +45,26 @@ def _message_blocks(row: dict[str, Any]) -> list[dict[str, Any]]:
     return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
 
 
+def reported_model(parser: str, raw_text: str) -> str | None:
+    """The model the agent's own output names for its first reply, or None.
+
+    Claude Code and pi put it on each assistant message. `codex exec --json` does not
+    print a model anywhere, so codex always gives None.
+    """
+    kind = parser.lower().strip()
+    for row in _parse_json_lines(raw_text):
+        message = row.get("message")
+        if not isinstance(message, dict):
+            continue
+        is_reply = (kind == "claude" and row.get("type") == "assistant") or (
+            kind == "pi" and row.get("type") == "message_end" and message.get("role") == "assistant"
+        )
+        model = message.get("model")
+        if is_reply and isinstance(model, str) and model:
+            return model
+    return None
+
+
 def parse_agent_output(
     parser: str, raw_text: str
 ) -> tuple[str, list[dict[str, Any]], dict[str, Any] | None, list[str]]:

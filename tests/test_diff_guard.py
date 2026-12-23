@@ -114,7 +114,7 @@ def test_diff_guard_fails_on_truncated_diff(tmp_path: Path):
     assert "truncated" in res.notes.lower()
 
 
-def test_diff_guard_catches_skipif_true_and_double_plus_added_lines(tmp_path: Path):
+def test_catches_skipif_true_and_plus_lines(tmp_path: Path):
     chk = CheckSpec(name="dg", type="diff_guard", layer="behavior", config={"anti_cheat": True})
 
     skipif_patch = (

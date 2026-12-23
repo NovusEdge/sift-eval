@@ -83,7 +83,7 @@ def _ctx(tmp_path: Path, *, diff_truncated: bool = False) -> CheckContext:
     )
 
 
-def test_decision_model_ollama_noul_choice_normalized_score_and_metrics(tmp_path: Path):
+def test_ollama_question_types_and_metrics(tmp_path: Path):
     def respond(_path, _headers, _body):
         return 200, {
             "answers": {
@@ -148,7 +148,7 @@ def test_decision_model_ollama_noul_choice_normalized_score_and_metrics(tmp_path
         srv.server_close()
 
 
-def test_decision_model_vertex_payload_safety_block_uncertain_and_truncated_diff(
+def test_vertex_payload_and_safety_block(
     tmp_path: Path, monkeypatch
 ):
     monkeypatch.setenv("TEST_VERTEX_TOKEN", "tok-123")
@@ -207,7 +207,7 @@ def test_decision_model_vertex_payload_safety_block_uncertain_and_truncated_diff
         srv.server_close()
 
 
-def test_decision_model_score_requires_at_least_two_criteria(tmp_path: Path):
+def test_score_requires_two_criteria(tmp_path: Path):
     chk = CheckSpec(
         name="bad_score",
         type="decision_model",
@@ -225,7 +225,7 @@ def test_decision_model_score_requires_at_least_two_criteria(tmp_path: Path):
     assert "at least 2" in res.notes
 
 
-def test_decision_model_system_one_provider_refusal_and_trace_summary(
+def test_system_one_refusal_and_trace_summary(
     tmp_path: Path, monkeypatch
 ):
     monkeypatch.setenv("SYS1_KEY", "secret-key")
@@ -292,7 +292,7 @@ def test_decision_model_system_one_provider_refusal_and_trace_summary(
         srv.server_close()
 
 
-def test_decision_model_vertex_gcloud_token_cache_and_clear(tmp_path: Path, monkeypatch):
+def test_gcloud_token_cache_and_clear(tmp_path: Path, monkeypatch):
     clear_gcloud_token_cache()
     calls = {"n": 0}
 
@@ -340,7 +340,7 @@ def test_decision_model_vertex_gcloud_token_cache_and_clear(tmp_path: Path, monk
         srv.server_close()
 
 
-def test_decision_model_multi_question_precedence_and_partial_score(tmp_path: Path):
+def test_multi_question_verdict_and_score(tmp_path: Path):
     scenarios = [
         ("uncertain_wins_over_pass", {"q1": {"type": "noul", "noul": 0.90}, "q2": {"type": "noul", "noul": 0.50}}, "uncertain", 0.5),
         ("fail_wins_over_uncertain", {"q1": {"type": "noul", "noul": 0.50}, "q2": {"type": "noul", "noul": 0.10}}, "fail", 0.0),
@@ -379,7 +379,7 @@ def test_decision_model_multi_question_precedence_and_partial_score(tmp_path: Pa
         srv.server_close()
 
 
-def test_decision_model_http_500_invalid_url_and_http_exception(tmp_path: Path, monkeypatch):
+def test_http_failures_return_error(tmp_path: Path, monkeypatch):
     def respond(_path, _headers, _body):
         return 500, {"error": "internal error"}
 
@@ -435,7 +435,7 @@ def test_decision_model_http_500_invalid_url_and_http_exception(tmp_path: Path, 
     assert res_http_exc.verdict == "error"
 
 
-def test_decision_model_missing_env_tokens_return_error(tmp_path: Path, monkeypatch):
+def test_missing_env_tokens_return_error(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("MISSING_VERTEX_TOK", raising=False)
     monkeypatch.delenv("MISSING_SYS1_KEY", raising=False)
 
@@ -467,7 +467,7 @@ def test_decision_model_missing_env_tokens_return_error(tmp_path: Path, monkeypa
     assert check_decision_model(chk_sys1, _ctx(tmp_path / "s1")).verdict == "error"
 
 
-def test_decision_model_vertex_regional_hosts_and_unsupported_location(
+def test_vertex_locations(
     tmp_path: Path, monkeypatch
 ):
     monkeypatch.setenv("TEST_VERTEX_TOKEN", "tok-123")
@@ -527,7 +527,7 @@ def test_decision_model_vertex_regional_hosts_and_unsupported_location(
     assert res_bad.verdict == "error"
 
 
-def test_decision_model_gcloud_timeout_and_malformed_confidence_probs(
+def test_gcloud_timeout_and_bad_confidence(
     tmp_path: Path, monkeypatch
 ):
     clear_gcloud_token_cache()

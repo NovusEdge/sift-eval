@@ -257,10 +257,16 @@ class RunRecord:
     task_snapshot: dict[str, Any]
     config_snapshot: dict[str, Any]
     warnings: list[str] = field(default_factory=list)
+    # Both are None on runs saved before sift recorded them.
+    sift_version: str | None = None
+    # What the runner reported about the agent: "program", "version" and "model", each optional.
+    agent: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "schema_version": self.schema_version,
+            "sift_version": self.sift_version,
+            "agent": self.agent,
             "suite": self.suite,
             "task": self.task,
             "config": self.config,
@@ -303,6 +309,8 @@ class RunRecord:
             task_snapshot=dict(data.get("task_snapshot", {})),
             config_snapshot=dict(data.get("config_snapshot", {})),
             warnings=list(data.get("warnings", [])),
+            sift_version=data.get("sift_version"),
+            agent=data.get("agent"),
         )
 
 
