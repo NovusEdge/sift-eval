@@ -60,7 +60,7 @@ def _make_run(
     return rdir, run
 
 
-def test_grader_short_circuits_required_and_supports_exec_json_and_exit_fallback(tmp_path: Path):
+def test_required_failure_skips_rest_and_regrade(tmp_path: Path):
     exec_json = tmp_path / "chk_json.py"
     exec_json.write_text(
         f"#!{sys.executable}\n"
@@ -110,7 +110,7 @@ def test_grader_short_circuits_required_and_supports_exec_json_and_exit_fallback
     assert grade4.verdict == "pass"
 
 
-def test_agent_error_always_grades_fail_even_when_checker_errors(tmp_path: Path):
+def test_agent_error_always_grades_fail(tmp_path: Path):
     rdir, run = _make_run(tmp_path, status="agent_error", output="timed out")
     task = TaskSpec(name="t1", prompt="p")
     # trajectory check with required_tools on missing trace.jsonl returns "error"
@@ -133,7 +133,7 @@ def test_agent_error_always_grades_fail_even_when_checker_errors(tmp_path: Path)
     assert "traj" in grade.checker_errors
 
 
-def test_exec_exit_code_fallback_env_contract_and_timeout(tmp_path: Path):
+def test_exec_exit_codes_env_and_timeout(tmp_path: Path):
     exec_exit = tmp_path / "chk_exit.py"
     exec_exit.write_text(
         f"#!{sys.executable}\n"
@@ -230,7 +230,7 @@ def test_exec_exit_code_maps_to_documented_verdict(
     assert grade.verdict == verdict
 
 
-def test_shared_workspace_materialization_reuses_single_temp_dir_and_cleans_up(
+def test_checks_share_one_workspace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     fixture = tmp_path / "fixture"
@@ -315,7 +315,7 @@ def test_shared_workspace_materialization_reuses_single_temp_dir_and_cleans_up(
     assert not seen_ws[0].exists()
 
 
-def test_diff_truncated_fails_workspace_checks_without_materializing(
+def test_truncated_diff_fails_workspace_checks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     import sift_eval.grader as grader_mod
@@ -363,7 +363,7 @@ def test_diff_truncated_fails_workspace_checks_without_materializing(
     assert grade.checks[1].verdict == "skipped"
 
 
-def test_grade_suite_skips_infra_error_tracks_counts_and_parallel_jobs(tmp_path: Path):
+def test_grade_suite_counts_and_jobs(tmp_path: Path):
     runs_dir = tmp_path / "runs"
     _make_run(
         tmp_path,
@@ -463,7 +463,7 @@ def test_grade_suite_skips_infra_error_tracks_counts_and_parallel_jobs(tmp_path:
         grade_suite(suite_v2, grader_name="missing")
 
 
-def test_run_builtin_check_dispatches_trajectory_and_decision_model(
+def test_dispatch_trajectory_and_decision_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     rdir, run = _make_run(tmp_path, output="done")
@@ -515,7 +515,7 @@ def test_run_builtin_check_dispatches_trajectory_and_decision_model(
     assert dm_res.verdict == "pass"
 
 
-def test_exec_sandbox_wrapping_respects_use_sandbox_flag(tmp_path: Path):
+def test_exec_respects_use_sandbox(tmp_path: Path):
     fixture = tmp_path / "fixture"
     fixture.mkdir()
     (fixture / "hello.txt").write_text("hi\n", encoding="utf-8")
@@ -670,7 +670,7 @@ def test_exec_error_handling_and_ambient_env_scrubbing(
     assert grade.verdict == "error"
 
 
-def test_zero_check_grader_fails_closed_as_error_and_fail_on_agent_error(tmp_path: Path):
+def test_grader_without_checks_fails_closed(tmp_path: Path):
     empty_grader = GraderSpec(name="empty", checks=())
     task = TaskSpec(name="t1", prompt="p")
 
@@ -688,7 +688,7 @@ def test_zero_check_grader_fails_closed_as_error_and_fail_on_agent_error(tmp_pat
     assert grade_err.checker_errors == ["grader has zero checks"]
 
 
-def test_regrade_is_atomic_on_exception_and_rewrites_artifact_paths(
+def test_regrade_is_atomic_and_fixes_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     import sift_eval.grader as grader_mod

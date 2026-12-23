@@ -37,7 +37,7 @@ def _make_suite(tmp_path: Path, runner_code: str, *, timeout_secs: float = 10.0)
     return suite
 
 
-def test_runner_exit_codes_diff_on_agent_error_and_top_up(tmp_path: Path, monkeypatch):
+def test_exit_codes_diff_and_top_up(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("KEEP_ME", "yes")
     monkeypatch.setenv("DROP_ME", "no")
 
@@ -73,7 +73,7 @@ def test_runner_exit_codes_diff_on_agent_error_and_top_up(tmp_path: Path, monkey
     assert summary2.executed == 0
 
 
-def test_runner_exit_75_is_infra_error_and_excluded_from_n(tmp_path: Path):
+def test_exit_75_does_not_count_toward_n(tmp_path: Path):
     suite = _make_suite(tmp_path, "import sys; print('rate limit', file=sys.stderr); sys.exit(75)")
     summary = run_suite(suite, tasks=["t1"], n=1, grade="default")
     assert summary.infra_error == 1
@@ -88,7 +88,7 @@ def test_runner_exit_75_is_infra_error_and_excluded_from_n(tmp_path: Path):
     assert summary2.executed == 1
 
 
-def test_python_in_process_async_targets_isolated_workspaces_and_infra_error(tmp_path: Path):
+def test_async_targets_get_isolated_workspaces(tmp_path: Path):
     suite = _make_suite(tmp_path, "pass")
     orig_cwd = os.getcwd()
     seen_workspaces: list[Path] = []
@@ -113,7 +113,7 @@ def test_python_in_process_async_targets_isolated_workspaces_and_infra_error(tmp
     assert summary.infra_error == 2
 
 
-def test_runner_timeout_is_agent_error_with_diff_captured(tmp_path: Path):
+def test_runner_timeout_keeps_diff(tmp_path: Path):
     code = (
         "import pathlib, time\n"
         "pathlib.Path('partial.txt').write_text('wip\\n')\n"
@@ -173,7 +173,7 @@ def test_runner_missing_binary_is_infra_error(tmp_path: Path):
     assert read_grade(rdir, "default") is None
 
 
-def test_runner_no_ambient_env_leak_and_captures_committed_diff(tmp_path: Path, monkeypatch):
+def test_no_ambient_env_leak_and_committed_diff(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("SIFT_WORKSPACE", "/ambient/leaked/workspace")
     monkeypatch.setenv("SIFT_PASSTHROUGH_ENV", "AMBIENT_LEAK")
 
@@ -248,7 +248,7 @@ def test_runner_sandbox_wrapping(tmp_path: Path):
     assert g is not None and g.verdict == "pass"
 
 
-def test_runner_deleting_git_records_agent_error_without_crashing(tmp_path: Path):
+def test_deleting_git_is_agent_error(tmp_path: Path):
     code = (
         "import shutil\n"
         "shutil.rmtree('.git')\n"
@@ -289,7 +289,7 @@ def test_run_suite_config_kwarg_and_mutual_exclusion(tmp_path: Path):
         run_suite(suite, target=target, config="default", configs=["default"], tasks=["t1"], n=1)
 
 
-def test_runner_env_secrets_reach_runner_but_never_written_to_disk_or_config_json(tmp_path: Path):
+def test_env_secrets_are_not_saved(tmp_path: Path):
     secret = "sk-super-secret-value-999"
     code = (
         "import json, os\n"
@@ -335,7 +335,7 @@ def test_runner_env_secrets_reach_runner_but_never_written_to_disk_or_config_jso
     assert secret not in (summary_py.runs[0][0] / "run.json").read_text(encoding="utf-8")
 
 
-def test_python_sync_target_timeout_and_concurrent_jobs(tmp_path: Path):
+def test_sync_target_timeout_and_jobs(tmp_path: Path):
     import threading
     import time
 

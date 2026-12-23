@@ -61,7 +61,7 @@ class _FakePydanticResult:
         return _Usage()
 
 
-def test_from_pydantic_result_extracts_output_trace_and_usage():
+def test_from_pydantic_result():
     out = from_pydantic_result(_FakePydanticResult())
     assert out.output == "Refund issued."
     assert out.usage == {"input_tokens": 120, "output_tokens": 40}
@@ -72,7 +72,7 @@ def test_from_pydantic_result_extracts_output_trace_and_usage():
     assert tc["args"] == {"id": "A1"}
 
 
-def test_trace_parsers_handle_claude_codex_pi_and_soft_fallback():
+def test_trace_parsers_and_fallback():
     claude_jsonl = "\n".join(
         [
             json.dumps(
@@ -195,7 +195,7 @@ def test_trace_parsers_handle_claude_codex_pi_and_soft_fallback():
     assert len(warnings2) == 1
 
 
-def test_trace_parsers_handle_malformed_shapes_without_crashing():
+def test_trace_parsers_survive_bad_shapes():
     claude_bad = "\n".join(
         [
             json.dumps({"type": "assistant", "message": "not-a-dict"}),

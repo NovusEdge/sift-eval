@@ -183,7 +183,7 @@ def _finalize_workspace_diff(
     )
 
 
-def _write_infra_error_record(
+def _write_infra_error(
     suite: SuiteSpec,
     task: TaskSpec,
     cfg: ConfigSpec,
@@ -258,7 +258,7 @@ def _begin_trial(
         if task.workspace:
             ws = provision_workspace(task.workspace, ignore_globs=cfg.ignore_globs)
     except WorkspaceError as exc:
-        failure = _write_infra_error_record(
+        failure = _write_infra_error(
             suite,
             task,
             cfg,
@@ -346,7 +346,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
         try:
             raw_cmd = shlex.split(cfg.runner)
         except ValueError as exc:
-            return _write_infra_error_record(
+            return _write_infra_error(
                 suite,
                 task,
                 cfg,
@@ -360,7 +360,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
                 error=f"Invalid runner command: {exc}",
             )
         if not raw_cmd:
-            return _write_infra_error_record(
+            return _write_infra_error(
                 suite,
                 task,
                 cfg,
@@ -398,7 +398,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
         try:
             proc = run_process(argv, cwd=cwd, env=env, timeout_secs=cfg.timeout_secs)
         except OSError as exc:
-            return _write_infra_error_record(
+            return _write_infra_error(
                 suite,
                 task,
                 cfg,

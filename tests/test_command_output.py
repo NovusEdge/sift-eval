@@ -112,7 +112,7 @@ def test_run_builtin_check_dispatch_and_unknown(tmp_path: Path):
     assert "Unknown checker type" in unknown.notes
 
 
-def test_register_checker_before_first_dispatch_loads_builtins_and_preserves_custom(
+def test_custom_checker_survives_builtin_loading(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(checkers, "_REGISTRY", {})
@@ -166,7 +166,7 @@ def test_output_checker_json_null_fails_json_subset(tmp_path: Path):
     assert "parsed JSON did not satisfy json_subset" in res.notes
 
 
-def test_command_checker_malformed_quotes_missing_binary_and_env_isolation(
+def test_command_bad_cmd_and_env_isolation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     ctx = _ctx(tmp_path, "")

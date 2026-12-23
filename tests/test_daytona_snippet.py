@@ -78,7 +78,7 @@ def test_daytona_missing_binary_exits_75(tmp_path: Path):
         assert "daytona not found" in res.stderr
 
 
-def test_daytona_runner_and_checker_lifecycle_and_exit_codes(tmp_path: Path):
+def test_daytona_lifecycle_and_exit_codes(tmp_path: Path):
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     log_path = tmp_path / "daytona.log"
