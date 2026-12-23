@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -17,21 +18,29 @@ TRAJECTORY_FILE = "trajectory.atif.jsonl"
 # Agent programs the atif package converts itself, by the name of its adapter.
 _ADAPTER_FORMATS = {"claude": "claude-code", "codex": "codex"}
 
+_JsonLine = tuple[bytes, dict[str, Any]]
+
 
 def trajectory_available() -> bool:
     """Whether the `trajectory` extra is installed."""
     return all(importlib.util.find_spec(name) is not None for name in ("atif", "pydantic"))
 
 
-def _json_objects(raw_output: str) -> list[tuple[bytes, dict[str, Any]]]:
+def _json_objects(raw_output: str) -> list[_JsonLine]:
+    """Each JSON object the program printed, with the line to hand to an adapter.
+
+    The line is written again in ASCII because the adapters split their input with
+    `splitlines`, which also breaks on U+2028 and U+0085. JSON allows both raw inside a
+    string, so a tool result holding one would be cut in two and dropped.
+    """
     objects = []
-    for line in raw_output.splitlines():
+    for line in raw_output.split("\n"):
         try:
             parsed = json.loads(line)
         except ValueError:
             continue
         if isinstance(parsed, dict):
-            objects.append((line.encode("utf-8"), parsed))
+            objects.append((json.dumps(parsed).encode("ascii"), parsed))
     return objects
 
 
@@ -50,14 +59,14 @@ def _patch_event(
     }
 
 
-def _claude_init(objects: list[tuple[bytes, dict[str, Any]]]) -> tuple[bytes, dict[str, Any]] | None:
+def _claude_init(objects: list[_JsonLine]) -> _JsonLine | None:
     for line, obj in objects:
         if obj.get("type") == "system" and obj.get("subtype") == "init":
             return line, obj
     return None
 
 
-def _claude_loaded(objects: list[tuple[bytes, dict[str, Any]]]) -> dict[str, Any]:
+def _claude_loaded(objects: list[_JsonLine]) -> dict[str, Any]:
     """Names of the tools, MCP servers and skills Claude Code says it loaded."""
     init = _claude_init(objects)
     if init is None:
@@ -75,19 +84,63 @@ def _claude_loaded(objects: list[tuple[bytes, dict[str, Any]]]) -> dict[str, Any
     return loaded
 
 
-def _claude_reported_cost(objects: list[tuple[bytes, dict[str, Any]]]) -> float | None:
+def _count(value: Any) -> float | None:
+    """A reported amount, or None when it is not a finite number of zero or more."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        amount = float(value)
+    except OverflowError:
+        return None
+    return amount if math.isfinite(amount) and amount >= 0 else None
+
+
+def _claude_reported_totals(objects: list[_JsonLine]) -> dict[str, Any]:
+    """Session totals from Claude Code's last result line.
+
+    The output token count has to come from here. Each reply line carries the usage as it
+    stood when the reply began, so the adapter's sum of them is far below what was billed.
+    """
     results = [obj for _, obj in objects if obj.get("type") == "result"]
-    cost = results[-1].get("total_cost_usd") if results else None
-    return float(cost) if isinstance(cost, (int, float)) else None
+    if not results:
+        return {}
+    totals: dict[str, Any] = {}
+    cost = _count(results[-1].get("total_cost_usd"))
+    if cost is not None:
+        totals.update(total_cost_usd=cost, cost_source="reported")
+    usage_by_model = results[-1].get("modelUsage")
+    if isinstance(usage_by_model, dict) and usage_by_model:
+        output_counts = [
+            _count(usage.get("outputTokens")) if isinstance(usage, dict) else None
+            for usage in usage_by_model.values()
+        ]
+        if all(count is not None for count in output_counts):
+            totals["total_output_tokens"] = int(sum(output_counts))
+    return totals
 
 
-def _claude_events(objects: list[tuple[bytes, dict[str, Any]]], status: str) -> list[dict[str, Any]]:
+def _claude_call_owners(objects: list[_JsonLine]) -> dict[str, str | None]:
+    """For each tool call id, the Agent call whose subagent made it, or None for the root."""
+    owners: dict[str, str | None] = {}
+    for _, obj in objects:
+        message = obj.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if obj.get("type") != "assistant" or not isinstance(content, list):
+            continue
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "tool_use":
+                owners[str(part.get("id"))] = obj.get("parent_tool_use_id") or None
+    return owners
+
+
+def _claude_events(objects: list[_JsonLine], succeeded: bool) -> list[dict[str, Any]]:
     """Events for a Claude Code stream, with each subagent as a trajectory of its own.
 
     The adapter puts a subagent's steps into its parent's trajectory. Claude Code marks them
     with `parent_tool_use_id`, the id of the Agent call that started the subagent, so they
     are converted apart from the parent's lines and linked back to that call.
     """
+    import atif
     from atif import adapters
 
     root_lines = [line for line, obj in objects if not obj.get("parent_tool_use_id")]
@@ -101,45 +154,56 @@ def _claude_events(objects: list[tuple[bytes, dict[str, Any]]], status: str) -> 
     if not events:
         return []
     session_id = events[0]["session_id"]
+    call_owners = _claude_call_owners(objects)
     # The init line names the model, which the adapter needs to label a subagent's steps.
     init = _claude_init(objects)
     init_lines = [init[0]] if init else []
     for parent_call, lines in subagent_lines.items():
-        child = list(
-            adapters.iter_events_bytes(b"\n".join(init_lines + lines), from_format="claude-code")
-        )
+        try:
+            child = list(
+                adapters.iter_events_bytes(
+                    b"\n".join(init_lines + lines), from_format="claude-code"
+                )
+            )
+        except atif.UnsupportedFormatError:
+            # The adapter refuses lines that hold no step, such as a subagent cut off before
+            # its first reply. The other trajectories are still worth keeping.
+            continue
         if not child:
             continue
         child_id = f"{session_id}#{parent_call}"
         for event in child:
             event["trajectory_id"] = child_id
             event["event"]["event_id"] = f"{parent_call}:{event['event']['event_id']}"
+        # A subagent can start another, so the parent is whichever trajectory made the call.
+        owner = call_owners.get(parent_call)
         lineage = {
-            "parent_trajectory_id": session_id,
+            "parent_trajectory_id": f"{session_id}#{owner}" if owner else session_id,
             "parent_reason": "subagent",
             "parent_action_id": parent_call,
-            "status": status,
         }
+        # A failed or timed-out trial says nothing about how each subagent ended.
+        if succeeded:
+            lineage["status"] = "completed"
         first_timestamp = child[0]["event"]["timestamp"]
         events.append(_patch_event(session_id, child_id, "lineage", first_timestamp, lineage))
         events.extend(child)
     return events
 
 
-def _set_session_cost(records: list[dict[str, Any]], cost_usd: float) -> None:
-    """Record the cost the program reported for the whole session.
+def _set_session_totals(records: list[dict[str, Any]], totals: dict[str, Any]) -> None:
+    """Put the totals the program reported into the session's summary.
 
-    A patch event cannot carry it: a patch replaces `final_metrics`, which would drop the
-    token totals the package computes. The manifest in the first record repeats each
-    session's summary, so both copies are set.
+    A patch event cannot carry them: a patch replaces `final_metrics`, which would drop the
+    totals the package computes. The manifest in the first record repeats each session's
+    summary, so both copies are set.
     """
-    cost = {"total_cost_usd": cost_usd, "cost_source": "reported"}
     for record in records:
         if record.get("type") == "session":
-            record["session"].setdefault("final_metrics", {}).update(cost)
+            record["session"].setdefault("final_metrics", {}).update(totals)
         if record.get("type") == "meta":
             for session in record["meta"].get("manifest", {}).get("sessions", []):
-                session["session"].setdefault("final_metrics", {}).update(cost)
+                session["session"].setdefault("final_metrics", {}).update(totals)
 
 
 def _convert(
@@ -155,24 +219,23 @@ def _convert(
     import atif
     from atif import adapters
 
-    status = "completed" if succeeded else ("cancelled" if timed_out else "failed")
-    reported_cost = None
+    objects = _json_objects(raw_output)
+    reported_totals: dict[str, Any] = {}
     agent_patch: dict[str, Any] = {"version": agent_version} if agent_version else {}
     if program == "claude":
-        objects = _json_objects(raw_output)
-        events = _claude_events(objects, status)
-        reported_cost = _claude_reported_cost(objects)
+        events = _claude_events(objects, succeeded)
+        reported_totals = _claude_reported_totals(objects)
         agent_patch.update(_claude_loaded(objects))
+    elif objects:
+        lines = b"\n".join(line for line, _ in objects)
+        events = list(adapters.iter_events_bytes(lines, from_format=_ADAPTER_FORMATS[program]))
     else:
-        events = list(
-            adapters.iter_events_bytes(
-                raw_output.encode("utf-8"), from_format=_ADAPTER_FORMATS[program]
-            )
-        )
+        events = []
     if not events:
         return False
 
     session_id = events[0]["session_id"]
+    status = "completed" if succeeded else ("cancelled" if timed_out else "failed")
     root_patch: dict[str, Any] = {"status": status}
     if agent_patch:
         root_patch["agent"] = agent_patch
@@ -183,16 +246,16 @@ def _convert(
 
     meta = {"type": "meta", "meta": {"schema_version": "ATIF-v2.0", "document_type": "events"}}
     # The package consolidates an events document it has loaded, so the events go through
-    # a file of their own first.
-    events_file = target.with_name("trajectory.atif-e.jsonl")
+    # a file of their own first. The name is sift's own so a runner's file is never touched.
+    events_file = target.with_name(".sift-trajectory.atif-e.jsonl")
     try:
         atif.write_raw_records([meta, *events], events_file)
         atif.dump(atif.hydrate(atif.consolidate(atif.load(events_file))), target)
     finally:
         events_file.unlink(missing_ok=True)
-    if reported_cost is not None:
+    if reported_totals:
         records = list(atif.iter_raw_records(target))
-        _set_session_cost(records, reported_cost)
+        _set_session_totals(records, reported_totals)
         atif.write_raw_records(records, target)
     return True
 
@@ -213,14 +276,18 @@ def record_trajectory(
     """
     if not trajectory_available():
         return []
-    import atif
-
     target = run_dir / TRAJECTORY_FILE
     program = (agent or {}).get("program")
+    written_here = False
+    # The trial has already run and must be saved whatever happens here, including an
+    # `atif` that fails to import or is an older major version under the same name.
     try:
-        if not target.is_file():
+        import atif
+
+        if not target.exists():
             if program not in _ADAPTER_FORMATS or not raw_output.strip():
                 return []
+            written_here = True
             version = (agent or {}).get("version")
             written = _convert(
                 target,
@@ -236,8 +303,11 @@ def record_trajectory(
             f"trajectory: {finding.rule_id}: {finding.message}"
             for finding in atif.validate(target)
         ]
-    # The trial is already run and must be saved whatever the conversion does. ValueError
-    # covers pydantic's ValidationError; the lookups cover an event the adapter left short.
-    except (atif.AtifError, ValueError, LookupError, TypeError, OSError) as exc:
-        target.unlink(missing_ok=True)
-        return [f"trajectory: not recorded: {exc}"]
+    except Exception as exc:  # noqa: BLE001
+        if not written_here:
+            return [f"trajectory: could not be validated: {type(exc).__name__}: {exc}"]
+        try:
+            target.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return [f"trajectory: not recorded: {type(exc).__name__}: {exc}"]

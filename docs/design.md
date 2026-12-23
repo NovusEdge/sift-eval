@@ -90,6 +90,8 @@ An optional `trajectory` extra installs `atif` with its pydantic models, and nee
 
 - The package's own adapters do the conversion. Sift adds the agent program's version, the trial's outcome as the trajectory status (`completed`, `failed`, or `cancelled` for a timeout), and for Claude Code the reported cost and the names of the loaded tools, MCP servers and skills.
 - A Claude Code subagent becomes a trajectory of its own, linked to the `Agent` call that started it. Its id is the session id, `#`, and that call's id.
+- For Claude Code, the session's cost and output token total are the ones its final result line reports. A step's own output token count is what Claude Code printed when that reply began, so the steps add up to less than the session total.
+- A subagent is marked `completed` only when the trial succeeded. After a failure or a timeout its status is left as the adapter set it, because the output does not say how each subagent ended.
 - A trial cut off at its timeout keeps the steps printed before the cut.
 - A runner can write `trajectory.atif.jsonl` into `$SIFT_RUN_DIR` itself. Sift then validates it and leaves it as it is.
 - Anything the package's validator reports, and any failure to convert, goes into `warnings` in `run.json`. The trial's status and grade are never affected, and no check reads the file.

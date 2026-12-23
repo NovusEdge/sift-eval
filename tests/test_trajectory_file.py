@@ -18,7 +18,8 @@ AGENT_CALL = "toolu_01KxbKLqUAkygGFSvczanisr"
 
 
 def _records(run_dir: Path, kind: str) -> list[dict]:
-    lines = (run_dir / TRAJECTORY_FILE).read_text().splitlines()
+    # Not splitlines: it also breaks on U+2028, which the file may hold inside a string.
+    lines = filter(None, (run_dir / TRAJECTORY_FILE).read_text().split("\n"))
     return [record for record in map(json.loads, lines) if record["type"] == kind]
 
 
@@ -37,6 +38,8 @@ def test_claude_output_becomes_a_trajectory_with_its_subagent_apart(tmp_path: Pa
     assert session["session"]["final_metrics"]["total_cost_usd"] == pytest.approx(0.016068675)
     assert session["session"]["final_metrics"]["cost_source"] == "reported"
     assert session["session"]["final_metrics"]["total_input_tokens"] > 0
+    # The reply lines alone add up to 54. Claude Code's result line reports the real total.
+    assert session["session"]["final_metrics"]["total_output_tokens"] == 1287
 
     root, subagent = _records(tmp_path, "trajectory")
     assert root["trajectory"]["status"] == "completed"
@@ -97,6 +100,77 @@ def test_a_run_cut_off_at_its_timeout_keeps_the_steps_before_the_cut(tmp_path: P
 
 def test_output_that_cannot_be_converted_leaves_a_warning_and_no_file(tmp_path: Path):
     warnings = _record(tmp_path, "codex", "the agent crashed before printing any JSON\n")
+
+    assert len(warnings) == 1
+    assert not (tmp_path / TRAJECTORY_FILE).exists()
+
+
+def test_a_subagent_started_by_a_subagent_links_to_the_one_that_started_it(tmp_path: Path):
+    lines = (FIXTURES / "claude_stream.jsonl").read_text().splitlines()
+    # Line 6 is the first subagent's Read call. Here that call stands in for an Agent call,
+    # and line 11, a later reply, is made to come from the subagent it started.
+    inner_call = json.loads(lines[6])["message"]["content"][0]["id"]
+    nested_reply = json.loads(lines[11])
+    nested_reply["parent_tool_use_id"] = inner_call
+    nested_reply["uuid"] = "00000000-0000-4000-8000-000000000001"
+    nested_reply["message"]["content"][0]["id"] = "toolu_nested"
+
+    warnings = _record(tmp_path, "claude", "\n".join([*lines, json.dumps(nested_reply)]))
+
+    assert warnings == []
+    parents = {
+        record["trajectory_id"]: record["trajectory"].get("parent_trajectory_id")
+        for record in _records(tmp_path, "trajectory")
+    }
+    assert parents[f"{CLAUDE_SESSION}#{inner_call}"] == f"{CLAUDE_SESSION}#{AGENT_CALL}"
+    assert parents[f"{CLAUDE_SESSION}#{AGENT_CALL}"] == CLAUDE_SESSION
+
+
+def test_a_subagent_with_no_step_does_not_cost_the_other_trajectories(tmp_path: Path):
+    lines = (FIXTURES / "claude_stream.jsonl").read_text().splitlines()
+    stray = {"type": "system", "subtype": "status", "parent_tool_use_id": "toolu_never_replied"}
+
+    warnings = _record(tmp_path, "claude", "\n".join([*lines, json.dumps(stray)]))
+
+    assert warnings == []
+    assert len(_records(tmp_path, "trajectory")) == 2
+
+
+def test_a_tool_result_holding_a_line_separator_character_is_kept(tmp_path: Path):
+    text = (FIXTURES / "claude_stream.jsonl").read_text()
+    # U+2028 is legal unescaped inside a JSON string, and str.splitlines breaks on it.
+    with_separator = text.replace('"1\\thello\\n2\\t"', '"1\\thello\u2028more\\n2\\t"', 1)
+    assert with_separator != text
+
+    _record(tmp_path, "claude", with_separator)
+
+    outputs = [
+        action["output"][0]["text"]
+        for step in _records(tmp_path, "step")
+        for action in step["step"].get("actions", [])
+        if action["name"] == "Read"
+    ]
+    assert any("hello\u2028more" in output for output in outputs)
+
+
+def test_a_trajectory_the_runner_wrote_is_kept_even_when_it_cannot_be_read(tmp_path: Path):
+    own_file = tmp_path / TRAJECTORY_FILE
+    # Gzip's magic bytes with nothing after them: the package raises on it.
+    own_file.write_bytes(b"\x1f\x8b\x08\x00")
+
+    warnings = _record(tmp_path, "claude", (FIXTURES / "claude_stream.jsonl").read_text())
+
+    assert len(warnings) == 1
+    assert own_file.read_bytes() == b"\x1f\x8b\x08\x00"
+
+
+def test_a_crash_while_converting_is_a_warning_and_never_an_exception(tmp_path, monkeypatch):
+    def crash(*args, **kwargs):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr("sift_eval.trajectory_file._convert", crash)
+
+    warnings = _record(tmp_path, "claude", (FIXTURES / "claude_stream.jsonl").read_text())
 
     assert len(warnings) == 1
     assert not (tmp_path / TRAJECTORY_FILE).exists()
