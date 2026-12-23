@@ -573,7 +573,8 @@ async def _run_python_trial(
             stderr_text = error
             events = list(trace_rec.events)
             usage = trace_rec.summary_usage()
-        except Exception as exc:
+        # The target is the user's code and can raise anything; one failure must not end the suite.
+        except Exception as exc:  # noqa: BLE001
             status = "agent_error"
             error = f"{type(exc).__name__}: {exc}"
             stderr_text = traceback.format_exc()

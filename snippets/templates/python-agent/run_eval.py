@@ -1,5 +1,7 @@
 from pathlib import Path
+
 from sift_eval import TargetOutput, TrialContext, run_suite
+
 
 async def target(task: dict, ctx: TrialContext) -> TargetOutput:
     ctx.trace.tool_call('c1', 'lookup_order', {'order': 'A1'}, turn=1)

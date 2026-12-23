@@ -21,7 +21,13 @@ from sift_eval.models import (
     RunRecord,
     SuiteSpec,
 )
-from sift_eval.store import atomic_write_json, compute_grader_hash, load_suite, run_dir_for, write_grade
+from sift_eval.store import (
+    atomic_write_json,
+    compute_grader_hash,
+    load_suite,
+    run_dir_for,
+    write_grade,
+)
 
 
 def test_combinatorial_pass_at_k_and_pass_pow_k():
