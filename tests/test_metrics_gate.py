@@ -415,3 +415,16 @@ def test_cli_report_disagreements_lists_reviewed_run(tmp_path: Path, capsys: pyt
 
     out = capsys.readouterr().out
     assert out.startswith('sift fail, human pass  cand  t1  r1  bob: "valid fix"')
+
+
+def test_report_counts_runs_without_steps(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    for trial_id in ("with-steps", "no-steps", "never-ran"):
+        status = "infra_error" if trial_id == "never-ran" else "ok"
+        _seed_trial(suite.runs_dir, suite.name, "t1", "cand", trial_id, status=status, verdict=None)
+    with_steps = run_dir_for(suite.runs_dir, suite.name, "t1", "cand", "with-steps")
+    (with_steps / "trace.jsonl").write_text('{"type": "message"}\n')
+
+    rep = build_report(suite, "default", k=1)
+
+    assert rep["configs"]["cand"]["counts"]["no_steps"] == 1

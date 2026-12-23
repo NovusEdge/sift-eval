@@ -5,6 +5,16 @@ from typing import Any
 
 from sift_eval.models import TraceRecorder
 
+KNOWN_PARSERS = ("claude", "codex", "pi")
+
+
+def resolve_parser(configured: str, agent: dict[str, Any] | None) -> str:
+    """The parser for a trial: the configured one, or for "auto" the program the runner reported."""
+    if configured != "auto":
+        return configured
+    program = (agent or {}).get("program")
+    return program if program in KNOWN_PARSERS else "none"
+
 
 def _as_int(v: Any, default: int = 0) -> int:
     if isinstance(v, bool) or v is None:

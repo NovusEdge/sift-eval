@@ -29,7 +29,6 @@ Point a config at one of the bundled cross-OS Python runners (`snippets/runners/
 name = "pi"
 runner = "../../snippets/runners/run-pi.py"
 sandbox = "../../snippets/sandboxes/docker.py"   # optional
-trace_parser = "pi"
 timeout_secs = 300
 passthrough_env = ["HOME", "USER", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_CLOUD_PROJECT"]
 ```
