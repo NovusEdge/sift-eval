@@ -85,6 +85,31 @@ def test_snippet_scripts_are_executable():
     assert [str(s) for s in scripts if not os.access(s, os.X_OK)] == []
 
 
+def test_bundled_runners_write_agent_json(tmp_path: Path):
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    for name in ("claude", "codex", "pi"):
+        script = fake_bin / name
+        script.write_text(
+            "#!/usr/bin/env bash\n"
+            f'if [[ "$1" == "--version" ]]; then echo "{name} 9.9.9"; echo "second line"; exit 0; fi\n'
+            "cat > /dev/null\n"
+        )
+        script.chmod(0o755)
+    env = dict(os.environ, PATH=f"{fake_bin}:{os.environ.get('PATH', '')}", SIFT_PROMPT="hi")
+    env.update(ANTHROPIC_API_KEY="dummy", OPENAI_API_KEY="dummy")
+
+    for name in ("claude", "codex", "pi"):
+        run_dir = tmp_path / f"run-{name}"
+        run_dir.mkdir()
+        runner = REPO_ROOT / "snippets" / "runners" / f"run-{name}.py"
+        res = subprocess.run(
+            [sys.executable, str(runner)], env=dict(env, SIFT_RUN_DIR=str(run_dir)), capture_output=True, text=True
+        )
+        assert res.returncode == 0, res.stderr
+        assert json.loads((run_dir / "agent.json").read_text()) == {"program": name, "version": f"{name} 9.9.9"}
+
+
 def test_claude_runner_rate_limit_exits_75(tmp_path: Path):
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()

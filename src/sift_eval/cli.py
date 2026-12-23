@@ -310,6 +310,9 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         return 0
     print(f"Trial: {run.trial_id}")
     print(f"Suite/Task/Config: {run.suite} / {run.task} / {run.config_slug} (model={run.model})")
+    if run.agent:
+        reported = ", ".join(f"{key}={run.agent[key]}" for key in ("program", "version", "model") if run.agent.get(key))
+        print(f"Agent: {reported}")
     print(f"Status: {run.status} (exit={run.exit_code}, timed_out={run.timed_out}, duration={run.duration_ms}ms)")
     if run.error:
         print(f"Error: {run.error}")

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+import sift_eval
 from sift_eval import InfraError, TargetOutput, TrialContext, run_suite
 from sift_eval.store import discover_runs, read_grade
 
@@ -366,4 +367,38 @@ def test_sync_target_timeout_and_jobs(tmp_path: Path):
     assert summary_conc.executed == 2
     assert summary_conc.ok == 2
 
+
+def test_run_records_sift_and_agent_versions(tmp_path: Path):
+    code = (
+        "import json, os, pathlib\n"
+        "pathlib.Path(os.environ['SIFT_RUN_DIR'], 'agent.json').write_text(\n"
+        "    json.dumps({'program': 'myagent', 'version': '3.2.1'}))\n"
+        # One line of Claude Code's stream-json output: the reply names the model that answered.
+        "print(json.dumps({'type': 'assistant', 'message': {'model': 'model-the-provider-used', 'content': []}}))\n"
+    )
+    suite = _make_suite(tmp_path, code)
+    config = suite / "configs" / "default.toml"
+    config.write_text(config.read_text() + 'trace_parser = "claude"\n')
+
+    run_suite(suite, tasks=["t1"], n=1)
+
+    (_, run), = discover_runs(suite / "runs", "demo")[0]
+    assert run.sift_version == sift_eval.__version__
+    assert run.agent == {"program": "myagent", "version": "3.2.1", "model": "model-the-provider-used"}
+
+
+def test_bad_agent_json_is_only_a_warning(tmp_path: Path):
+    code = (
+        "import os, pathlib\n"
+        "pathlib.Path(os.environ['SIFT_RUN_DIR'], 'agent.json').write_text('[1, 2')\n"
+        "print('done')\n"
+    )
+    suite = _make_suite(tmp_path, code)
+
+    run_suite(suite, tasks=["t1"], n=1)
+
+    (_, run), = discover_runs(suite / "runs", "demo")[0]
+    assert run.status == "ok"
+    assert run.agent is None
+    assert any("agent.json" in warning for warning in run.warnings)
 
