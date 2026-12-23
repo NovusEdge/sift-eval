@@ -71,6 +71,10 @@ def _review_outcome(sift_verdict: str | None, human_verdicts: set[str]) -> str:
 UNTRACKED = "untracked"
 
 
+def _new_check_tally() -> dict[str, int]:
+    return {"ran": 0, "fail": 0, "uncertain": 0, "error": 0}
+
+
 def build_report(
     suite: SuiteSpec,
     grader_name: str,
@@ -141,6 +145,7 @@ def build_report(
         costs: list[float] = []
         layer_checks: dict[str, dict[str, dict[str, int]]] = {}
         by_task_raw: dict[str, dict[str, int]] = {}
+        check_counts: dict[str, dict[str, Any]] = {}
         agents: dict[str, dict[str, Any]] = {}
         batches: dict[str, int] = {}
         experiments: dict[str, int] = {}
@@ -258,6 +263,18 @@ def build_report(
                 cmap["total"] += 1
                 if chk.verdict == "pass":
                     cmap["pass"] += 1
+                # A check that ran after a required check had already failed the trial
+                # did not decide it, so it is left out here (the layer shares include it).
+                if not chk.counted:
+                    continue
+                by_check = check_counts.setdefault(
+                    chk.name, {"layer": chk.layer, **_new_check_tally(), "tasks": {}}
+                )
+                by_task = by_check["tasks"].setdefault(run.task, _new_check_tally())
+                for tally in (by_check, by_task):
+                    tally["ran"] += 1
+                    if chk.verdict in ("fail", "uncertain", "error"):
+                        tally[chk.verdict] += 1
 
         task_metrics: dict[str, Any] = {}
         task_rates: list[float] = []
@@ -317,6 +334,7 @@ def build_report(
                 }
                 for layer, cdict in sorted(layer_checks.items())
             },
+            "checks": check_counts,
             "tasks": task_metrics,
         }
 
