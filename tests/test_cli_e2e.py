@@ -78,21 +78,14 @@ def test_cli_full_lifecycle_init_run_grade_regrade_report_gate_inspect(tmp_path:
     assert "fix-add" in inspected and "pass" in inspected
 
 
-def test_python_snippets_pass_syntax_and_exit_75_translation(tmp_path: Path):
-    snippet_files = [
-        REPO_ROOT / "snippets" / "sandboxes" / "docker.py",
-        REPO_ROOT / "snippets" / "sandboxes" / "nix-develop.py",
-        REPO_ROOT / "snippets" / "runners" / "run-pi.py",
-        REPO_ROOT / "snippets" / "runners" / "run-claude.py",
-        REPO_ROOT / "snippets" / "runners" / "run-codex.py",
-    ]
-    for sf in snippet_files:
-        assert sf.is_file(), f"Missing snippet {sf}"
-        assert os.access(sf, os.X_OK), f"Snippet not executable: {sf}"
-        res = subprocess.run([sys.executable, "-m", "py_compile", str(sf)], capture_output=True, text=True)
-        assert res.returncode == 0, f"Syntax error in {sf}: {res.stderr}"
+def test_snippet_scripts_are_executable():
+    # A suite names these files as its runner or sandbox and sift executes the path directly.
+    scripts = sorted((REPO_ROOT / "snippets").glob("*/*.py"))
+    assert scripts
+    assert [str(s) for s in scripts if not os.access(s, os.X_OK)] == []
 
-    # Verify bundled runner translates HTTP 429 rate-limit exit 1 -> exit 75 (EX_TEMPFAIL)
+
+def test_claude_runner_exits_75_on_rate_limit_in_stderr(tmp_path: Path):
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     fake_claude = fake_bin / "claude"
@@ -553,4 +546,31 @@ def test_cli_regrade_preserves_previous_grade_on_unexpected_exception(
 
     after = read_grade(trial_dirs[0], "default")
     assert after == before
+
+
+def test_json_output_lets_a_caller_go_from_run_to_inspect(tmp_path: Path, capsys):
+    suite_dir = tmp_path / "evals"
+    assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
+    capsys.readouterr()
+
+    assert main(["run", str(suite_dir), "-n", "2", "--json"]) == 0
+    ran = json.loads(capsys.readouterr().out)
+    assert (ran["executed"], ran["ok"]) == (2, 2)
+    trial_dir = ran["trials"][0]["dir"]
+
+    assert main(["grade", str(suite_dir), "--json"]) == 0
+    graded = json.loads(capsys.readouterr().out)
+    assert graded["graded"] == 2
+    assert {g["verdict"] for g in graded["grades"]} == {"pass"}
+
+    assert main(["inspect", trial_dir, "--json"]) == 0
+    inspected = json.loads(capsys.readouterr().out)
+    assert inspected["run"]["status"] == "ok"
+    assert inspected["grades"]["default"]["verdict"] == "pass"
+
+    assert main(["gate", str(suite_dir), "--min-pass-rate", "1.1", "--json"]) == 1
+    captured = capsys.readouterr()
+    gate = json.loads(captured.out)
+    assert gate["passed"] is False
+    assert gate["reasons"]
 

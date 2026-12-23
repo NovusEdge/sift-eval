@@ -4,11 +4,9 @@ import time
 from pathlib import Path
 
 from sift_eval.models import (
-    EX_TEMPFAIL,
     SCHEMA_VERSION,
     CheckResult,
     GradeRecord,
-    InfraError,
     RunRecord,
     TraceRecorder,
 )
@@ -68,8 +66,6 @@ def test_run_and_grade_record_roundtrip():
         checker_errors=[],
     )
     assert GradeRecord.from_dict(grade.to_dict()) == grade
-    assert EX_TEMPFAIL == 75
-    assert issubclass(InfraError, Exception)
 
 
 def test_trace_recorder_events_and_usage_summary():

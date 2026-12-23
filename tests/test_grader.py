@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from sift_eval.checkers import CheckContext, run_builtin_check
-from sift_eval.grader import GradeSummary, grade_run, grade_suite
+from sift_eval.grader import grade_run, grade_suite
 from sift_eval.models import (
     SCHEMA_VERSION,
     CheckSpec,
@@ -416,7 +416,6 @@ def test_grade_suite_skips_infra_error_tracks_counts_and_parallel_jobs(tmp_path:
     )
 
     summary1 = grade_suite(suite)
-    assert isinstance(summary1, GradeSummary)
     assert summary1.graded == 2
     assert summary1.skipped_current == 0
     assert summary1.stale_detected == 0

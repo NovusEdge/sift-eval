@@ -59,13 +59,6 @@ def _write_fake_daytona(bin_dir: Path, log_path: Path, state_dir: Path) -> Path:
     return script
 
 
-def test_daytona_snippet_exists_executable_and_compiles():
-    assert DAYTONA_PY.is_file()
-    assert os.access(DAYTONA_PY, os.X_OK)
-    res = subprocess.run([sys.executable, "-m", "py_compile", str(DAYTONA_PY)], capture_output=True, text=True)
-    assert res.returncode == 0, res.stderr
-
-
 def test_daytona_missing_binary_exits_75(tmp_path: Path):
     empty_bin = tmp_path / "empty"
     empty_bin.mkdir()

@@ -7,6 +7,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ### Added
 - `sift report` compares human reviews with grades and shows the counts. `--disagreements` lists the trials where they differ, where one side is uncertain, or where reviewers gave different verdicts.
 - An optional `pretty` extra (`rich`, `rich-argparse`) adds coloured output for `report`, `gate`, `inspect` and `--help`, and a progress bar for `run`, on a terminal. Piped, `--json` and `--md` output are unchanged. `run_suite` takes a new `on_progress` callback.
+- `run`, `grade`, `gate` and `inspect` take `--json`, joining `report` and `compare`. `gate --json` prints its result on stdout whether it passes or fails.
 
 ### Fixed
 - `exec` checks without a JSON verdict now follow the documented exit codes: `2` is `uncertain` and anything other than `0`, `1` or `2` is `error`. Both were graded `fail`. Run `sift grade <suite> --regrade` to update grades stored by 0.1.2 or earlier.
