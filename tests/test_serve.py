@@ -255,15 +255,22 @@ def test_api_summary_returns_suite_metrics(tmp_path: Path) -> None:
         assert len(data["uncertain_trials"]) == 1
 
 
-def test_api_summary_and_trials_filter_by_batch_and_experiment(tmp_path: Path) -> None:
+def test_api_summary_and_trials_filter_by_batch_experiment_and_agent(tmp_path: Path) -> None:
     sdir = _make_suite(tmp_path)
     suite = load_suite(sdir)
     _seed_trial(
         suite.runs_dir, "demo_suite", "t1", "base", "base", "20261222T000001Z-ddd444",
         verdict="fail", batch_id="batch-1", experiment="exp",
     )
+    # A different model gives the new trial an agent id of its own.
+    run_json = (
+        run_dir_for(suite.runs_dir, "demo_suite", "t1", "base", "20261222T000001Z-ddd444")
+        / "run.json"
+    )
+    run = RunRecord.from_dict({**json.loads(run_json.read_text()), "model": "other-model"})
+    atomic_write_json(run_json, run.to_dict())
     with _running_server(sdir) as base_url:
-        for query in ("batch=batch-1", "experiment=exp"):
+        for query in ("batch=batch-1", "experiment=exp", f"agent={run.agent_id}"):
             _, _, raw = _request(base_url, f"/api/summary?{query}")
             counts = json.loads(raw.decode("utf-8"))["configs"]["base"]["counts"]
             assert (counts["pass"], counts["fail"], counts["uncertain"]) == (0, 1, 0)

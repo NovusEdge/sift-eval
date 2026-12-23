@@ -504,6 +504,9 @@ def test_agent_id_follows_the_agent_and_its_config(tmp_path: Path):
 
     assert before.agent_id == same.agent_id
     assert after.agent_id != before.agent_id
+    runs_dir = suite / "runs"
+    assert len(discover_runs(runs_dir, "demo", agent=before.agent_id)[0]) == 2
+    assert len(discover_runs(runs_dir, "demo", agent=after.agent_id)[0]) == 1
 
 
 def test_report_filters_by_experiment_and_names_the_agents(tmp_path: Path, capsys):

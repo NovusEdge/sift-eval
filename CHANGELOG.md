@@ -9,7 +9,8 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - `run.json` records `batch_id`, the same for every trial one `sift run` call starts, and `experiment`, the name given with the new `sift run --experiment <name>`. With an experiment, `-n` counts only that experiment's trials. `sift report` takes `--batch` and `--experiment` to read only those trials. Trials saved earlier have neither and are counted as `untracked`.
 - An agent id, a hash of the agent program, its version, the model and the saved config, worked out when a trial is read. `sift inspect`, `sift report --json` (per config: `agents`, `batches`, `experiments`) and the review server's trial list show it. See [docs/design.md](docs/design.md).
 - `sift report --json` lists, per config under `checks`, how many trials each check ran on, failed, left uncertain and errored on, in total and per task. Only checks that counted toward the verdict are included.
-- The review server's `/api/summary` accepts `?batch=` and `?experiment=`, with the same meaning as the `sift report` flags.
+- `sift report --agent <id>` reads only the trials with that agent id. The id changes with any config value, so the filter stops at each config edit.
+- The review server's `/api/summary` accepts `?batch=`, `?experiment=` and `?agent=`, with the same meaning as the `sift report` flags. `/api/trials` accepts `?agent=` too.
 
 ### Changed
 - A trial whose steps were recorded has a `trace.jsonl` even when it holds no event, so a run that made no tool call differs from one that was not recorded. A Python target always gets the file. With a trace parser the file is written whenever the parser could read the agent's output.

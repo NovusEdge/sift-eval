@@ -171,6 +171,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             grader_name=grader_name,
             batch=_query_value(query, "batch"),
             experiment=_query_value(query, "experiment"),
+            agent=_query_value(query, "agent"),
         )
         task_names = set(suite.tasks.keys())
         for cfg_report in report["configs"].values():
@@ -198,6 +199,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             configs=[config_filter] if config_filter else None,
             batch=_query_value(query, "batch"),
             experiment=_query_value(query, "experiment"),
+            agent=_query_value(query, "agent"),
         )
 
         items: list[dict[str, Any]] = []

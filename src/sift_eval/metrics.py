@@ -84,6 +84,7 @@ def build_report(
     configs: Sequence[str] | None = None,
     batch: str | None = None,
     experiment: str | None = None,
+    agent: str | None = None,
 ) -> dict[str, Any]:
     runs, incomplete_dirs = discover_runs(
         suite.runs_dir,
@@ -92,6 +93,7 @@ def build_report(
         configs=configs,
         batch=batch,
         experiment=experiment,
+        agent=agent,
     )
     grouped: dict[str, list[tuple[Any, Any, Any]]] = {}
     for rdir, run in runs:
