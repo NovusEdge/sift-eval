@@ -7,7 +7,7 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift init [dir] [--template coding-agent\|python-agent] [--force]` | Scaffold a suite |
 | `sift run <suite> [-c CONFIG] [-t TASK] [-m MODEL] [-n N] [-j JOBS] [-g [GRADER]] [--json]` | Run trials until each task and config has `N`, optionally grading each one |
 | `sift grade <suite> [-g GRADER] [-c CONFIG] [-t TASK] [--regrade] [--all-checks] [-j JOBS] [--json]` | Grade saved trials; `--regrade` replaces existing grades; `--all-checks` also runs judge checks on trials a required check already failed |
-| `sift report <suite> [-g GRADER] [--by-task] [--k K] [--uncertain] [--disagreements] [--json\|--md]` | Pass rates, `pass@k` and `pass^k`, cost per successful task, p50/p95 duration, agreement with human reviews |
+| `sift report <suite> [-g GRADER] [--by-task] [--k K] [--uncertain] [--disagreements] [--undecided] [--json\|--md]` | Pass rates, `pass@k` and `pass^k`, cost per successful task, p50/p95 duration, agreement with human reviews |
 | `sift gate <suite> [--min-pass-rate R] [--min-trials N] [--baseline FILE] [--max-regression R] [--json] ...` | Exit 1 if a CI threshold is not met |
 | `sift inspect <trial_dir> [--grader GRADER] [--json]` | Print one trial and its grades |
 | `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders |
@@ -47,6 +47,38 @@ When trials have reviews saved by `sift serve`, `sift report` adds a line that c
 | `error` or none | Any | not compared |
 
 `sift report --disagreements` lists the disagree, undecided and split trials with the review notes and the trial directory. Stale grades are compared too, and their rows are marked. Reviews do not change grades, pass rates or `sift gate`.
+
+## Listing what no decision covers
+
+`sift report <suite> --undecided` reads the saved trials and prints, per task, each tool the agent called and each file it changed that nobody has decided on, with the number of trials that show it:
+
+```text
+example-task: not decided (6 trials)
+     6  tool:Edit
+     2  tool:Bash
+     1  file:notes.md
+```
+
+A person decides a line in `<suite>/decisions/<grader>.toml`. A behaviour is either read by a named check or ignored, and a pattern decides many at once:
+
+```toml
+[[decisions]]
+behaviour = "tool:delete_order"
+check = "no_delete"
+
+[[decisions]]
+behaviour = "file:src/**"
+ignored = true
+tasks = ["example-task"]   # optional; without it the entry applies to every task
+```
+
+- sift does not work out a decision from a check's settings. A `trajectory` check that forbids `delete_order` leaves `tool:delete_order` on the list until an entry names that check.
+- An entry that names a check the grader does not have is refused, so removing a check puts its behaviours back up for a decision.
+- A trial with no recorded steps, an unreadable trace line, a truncated diff or a failed diff capture shows as `incomplete record: <reason>`. No entry can cover that line.
+- The file is separate from the grader, so editing it never makes a grade stale. The list reads no grades, and `sift gate` does not use it.
+- The output ends with the entries that match no trial, and with any `ignore_globs` a config added, because files under those are never recorded.
+
+`--json` prints the same data: `tasks` (each with `trials` and `undecided`), `unused_decisions`, `custom_ignore_globs` and `decisions_file`.
 
 ## What `sift gate` checks
 

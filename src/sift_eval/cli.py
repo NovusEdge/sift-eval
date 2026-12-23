@@ -21,6 +21,7 @@ from sift_eval.pairwise import compare_configs, format_pairwise_text
 from sift_eval.runner import run_suite
 from sift_eval.serve import serve_suite
 from sift_eval.store import load_suite, load_trace, read_grade, read_trace_jsonl
+from sift_eval.undecided import build_undecided, format_undecided_text
 
 _CODING_TEMPLATE: dict[str, str] = {
     "eval.toml": (
@@ -215,6 +216,19 @@ def _build_suite_report(args: argparse.Namespace, **filters: Any) -> dict:
 
 
 def _cmd_report(args: argparse.Namespace) -> int:
+    if args.undecided:
+        suite = load_suite(
+            Path(args.suite),
+            runs_dir_override=Path(args.runs_dir) if args.runs_dir else None,
+        )
+        undecided = build_undecided(
+            suite, args.grader or suite.default_grader, tasks=args.task, configs=args.config
+        )
+        if args.json:
+            _print_json(undecided)
+        else:
+            print(format_undecided_text(undecided), end="")
+        return 0
     rep = _build_suite_report(args, tasks=args.task, configs=args.config)
     if args.json:
         print(json.dumps(rep, indent=2, sort_keys=True))
@@ -455,6 +469,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--disagreements",
         action="store_true",
         help="List runs where human reviews and the grade differ, or reviewers differ",
+    )
+    p_rep.add_argument(
+        "--undecided",
+        action="store_true",
+        help="List tools called and files changed that decisions/<grader>.toml does not cover",
     )
     p_rep.add_argument("--json", action="store_true")
     p_rep.add_argument("--md", action="store_true")

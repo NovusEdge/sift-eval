@@ -4,6 +4,9 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- `sift report --undecided` lists, per task, each tool the agent called and each file it changed that no decision covers, with the number of trials that show it. Decisions are written by hand in `<suite>/decisions/<grader>.toml`: a behaviour or pattern is read by a named check or ignored. A trial with an incomplete record gets a line no decision can cover. See [docs/cli.md](docs/cli.md#listing-what-no-decision-covers).
+
 ### Changed
 - A trial whose steps were recorded has a `trace.jsonl` even when it holds no event, so a run that made no tool call differs from one that was not recorded. A Python target always gets the file. With a trace parser the file is written whenever the parser could read the agent's output.
 - `run.json` sets `workspace.diff_capture_failed` when the diff could not be captured, for example after the agent deleted `.git`. Such a trial used to look like one that changed no file.

@@ -1,4 +1,5 @@
 import io
+import json
 import math
 from pathlib import Path
 
@@ -27,7 +28,9 @@ from sift_eval.store import (
     load_suite,
     run_dir_for,
     write_grade,
+    write_trace_jsonl,
 )
+from sift_eval.undecided import build_undecided
 
 
 def test_combinatorial_pass_at_k_and_pass_pow_k():
@@ -428,3 +431,92 @@ def test_report_counts_runs_without_steps(tmp_path: Path):
     rep = build_report(suite, "default", k=1)
 
     assert rep["configs"]["cand"]["counts"]["no_steps"] == 1
+
+
+def _seed_trial_with_behaviours(
+    suite: SuiteSpec, trial_id: str, *, tools: list[str], files: list[str], **workspace_flags: bool
+) -> Path:
+    _seed_trial(suite.runs_dir, suite.name, "t1", "cand", trial_id, status="ok", verdict=None)
+    trial_dir = run_dir_for(suite.runs_dir, suite.name, "t1", "cand", trial_id)
+    write_trace_jsonl(
+        trial_dir / "trace.jsonl",
+        [{"type": "tool_call", "id": str(i), "name": name} for i, name in enumerate(tools)],
+    )
+    run = json.loads((trial_dir / "run.json").read_text())
+    run["workspace"] = {
+        "changed_files": {"added": [], "modified": files, "deleted": []},
+        **workspace_flags,
+    }
+    atomic_write_json(trial_dir / "run.json", run)
+    return trial_dir
+
+
+def _undecided_lines(suite: SuiteSpec) -> dict[str, int]:
+    task = build_undecided(suite, "default")["tasks"]["t1"]
+    return {row["behaviour"]: row["trials"] for row in task["undecided"]}
+
+
+def test_undecided_lists_behaviours_no_decision_covers(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    (suite.root_dir / "graders" / "default.toml").write_text(
+        'name = "default"\n[[checks]]\nname = "no_delete"\ntype = "trajectory"\n'
+        'forbidden_tools = ["delete_order"]\n'
+    )
+    suite = load_suite(suite.root_dir)
+    _seed_trial_with_behaviours(
+        suite, "r1", tools=["search_orders", "delete_order"], files=["src/orders.py", "notes.md"]
+    )
+    _seed_trial_with_behaviours(suite, "r2", tools=["search_orders"], files=["src/util/x.py"])
+
+    assert _undecided_lines(suite) == {
+        "tool:search_orders": 2,
+        "tool:delete_order": 1,
+        "file:src/orders.py": 1,
+        "file:src/util/x.py": 1,
+        "file:notes.md": 1,
+    }
+
+    # A check that forbids the tool does not decide it: only an entry a person wrote does.
+    (suite.root_dir / "decisions").mkdir()
+    (suite.root_dir / "decisions" / "default.toml").write_text(
+        '[[decisions]]\nbehaviour = "tool:delete_order"\ncheck = "no_delete"\n'
+        '[[decisions]]\nbehaviour = "file:src/**"\nignored = true\n'
+        '[[decisions]]\nbehaviour = "tool:never_called"\nignored = true\n'
+    )
+
+    assert _undecided_lines(suite) == {"tool:search_orders": 2, "file:notes.md": 1}
+    assert build_undecided(suite, "default")["unused_decisions"] == ["tool:never_called"]
+
+
+def test_undecided_marks_trials_whose_record_is_incomplete(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    no_steps = _seed_trial_with_behaviours(suite, "no-steps", tools=[], files=[])
+    (no_steps / "trace.jsonl").unlink()
+    cut_off = _seed_trial_with_behaviours(suite, "cut-off", tools=["Edit"], files=[])
+    with (cut_off / "trace.jsonl").open("a") as trace:
+        trace.write('{"type": "tool_ca')
+    _seed_trial_with_behaviours(suite, "truncated", tools=[], files=[], diff_truncated=True)
+    _seed_trial_with_behaviours(suite, "no-diff", tools=[], files=[], diff_capture_failed=True)
+    _seed_trial_with_behaviours(suite, "complete-and-empty", tools=[], files=[])
+    (suite.root_dir / "decisions").mkdir()
+    (suite.root_dir / "decisions" / "default.toml").write_text(
+        '[[decisions]]\nbehaviour = "*"\nignored = true\n'
+    )
+
+    assert _undecided_lines(suite) == {
+        "incomplete record: no steps recorded": 1,
+        "incomplete record: unreadable line in trace.jsonl": 1,
+        "incomplete record: diff truncated": 1,
+        "incomplete record: diff capture failed": 1,
+    }
+
+
+def test_a_decision_naming_a_missing_check_is_refused(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    (suite.root_dir / "decisions").mkdir()
+    (suite.root_dir / "decisions" / "default.toml").write_text(
+        '[[decisions]]\nbehaviour = "tool:delete_order"\ncheck = "removed_check"\n'
+    )
+
+    with pytest.raises(ValueError, match="removed_check"):
+        build_undecided(suite, "default")
