@@ -34,7 +34,7 @@ Several tools cover part of this. The table reflects each project's public docum
 
 If you already use Inspect, its `inspect score` covers offline rescoring, and its sandbox ecosystem is larger than sift's. If you want a coding agent graded against a workspace diff inside a broader prompt-testing setup, Promptfoo does that. smevals is closest to sift in spirit: runs on disk, executable checks, grading as its own step.
 
-Sift exists because I wanted the combination in one small package: a workspace rebuilt from a verified baseline on every grade, staleness tracking, hidden tests, anti-gaming checks and an `uncertain` verdict, with no dependencies beyond the Python standard library. Runners and sandboxes are standalone scripts in `snippets/` that you copy and edit rather than plugins you configure. That is what I mean by hackable, and it is also what the eval-shaping agent in the north star will need: a format simple enough that another agent can write graders and tests for it.
+Sift exists because I wanted the combination in one small package: a workspace rebuilt from a verified baseline on every grade, staleness tracking, hidden tests, anti-gaming checks and an `uncertain` verdict, with no required dependencies beyond the Python standard library. Runners and sandboxes are standalone scripts in `snippets/` that you copy and edit rather than plugins you configure. That is what I mean by hackable, and it is also what the eval-shaping agent in the north star will need: a format simple enough that another agent can write graders and tests for it.
 
 ## When sift is the wrong tool
 

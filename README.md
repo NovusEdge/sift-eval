@@ -10,10 +10,16 @@ Sift evaluates coding agents. It saves each trial to disk and grades it from the
 
 ## Install
 
-Python 3.11 or newer. No dependencies outside the standard library.
+Python 3.11 or newer. The core has no dependencies outside the standard library.
 
 ```bash
 uv tool install "git+https://github.com/NovusEdge/sift-eval"
+```
+
+For coloured tables and a progress bar in the terminal, install the `pretty` extra instead:
+
+```bash
+uv tool install "sift-eval[pretty] @ git+https://github.com/NovusEdge/sift-eval"
 ```
 
 ## Quickstart

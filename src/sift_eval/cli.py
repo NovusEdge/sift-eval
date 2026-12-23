@@ -3,15 +3,18 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
+from sift_eval import pretty
 from sift_eval.grader import grade_suite
 from sift_eval.metrics import (
     build_report,
     evaluate_gate,
     format_disagreements_text,
     format_report_text,
+    report_tables,
 )
 from sift_eval.models import RunRecord
 from sift_eval.pairwise import compare_configs, format_pairwise_text
@@ -108,16 +111,20 @@ def _cmd_init(args: argparse.Namespace) -> int:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
-    summary = run_suite(
-        args.suite,
-        configs=args.config,
-        tasks=args.task,
-        models=args.model,
-        n=args.n,
-        jobs=args.jobs,
-        grade=args.grade,
-        runs_dir=args.runs_dir,
-    )
+    console = pretty.console_for(sys.stdout)
+    progress = nullcontext() if console is None else pretty.run_progress(console)
+    with progress as on_progress:
+        summary = run_suite(
+            args.suite,
+            configs=args.config,
+            tasks=args.task,
+            models=args.model,
+            n=args.n,
+            jobs=args.jobs,
+            grade=args.grade,
+            runs_dir=args.runs_dir,
+            on_progress=on_progress,
+        )
     print(
         f"executed={summary.executed} ok={summary.ok} "
         f"agent_error={summary.agent_error} infra_error={summary.infra_error} "
@@ -191,7 +198,11 @@ def _cmd_report(args: argparse.Namespace) -> int:
         text = format_disagreements_text(rep).encode(encoding, "backslashreplace").decode(encoding)
         print(text, end="")
         return 0
-    print(format_report_text(rep, by_task=args.by_task, markdown=args.md), end="")
+    console = None if args.md else pretty.console_for(sys.stdout)
+    if console is None:
+        print(format_report_text(rep, by_task=args.by_task, markdown=args.md), end="")
+        return 0
+    pretty.print_report(console, *report_tables(rep, by_task=args.by_task))
     return 0
 
 
@@ -213,13 +224,16 @@ def _cmd_gate(args: argparse.Namespace) -> int:
         baseline=baseline_obj,
         **{name: getattr(args, name) for name in _GATE_ARG_NAMES},
     )
-    if res.passed:
+    console = pretty.console_for(sys.stdout if res.passed else sys.stderr)
+    if console is not None:
+        pretty.print_gate(console, passed=res.passed, config_slug=res.config_slug, reasons=res.reasons)
+    elif res.passed:
         print(f"GATE PASS ({res.config_slug})")
-        return 0
-    print(f"GATE FAIL ({res.config_slug}):", file=sys.stderr)
-    for reason in res.reasons:
-        print(f"  - {reason}", file=sys.stderr)
-    return 1
+    else:
+        print(f"GATE FAIL ({res.config_slug}):", file=sys.stderr)
+        for reason in res.reasons:
+            print(f"  - {reason}", file=sys.stderr)
+    return 0 if res.passed else 1
 
 
 def _cmd_inspect(args: argparse.Namespace) -> int:
@@ -262,6 +276,10 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         for gname in gnames:
             grade = read_grade(trial_dir, gname)
             if grade is None:
+                continue
+            console = pretty.console_for(sys.stdout)
+            if console is not None:
+                pretty.print_grade(console, gname, grade)
                 continue
             print(f"\nGrade ({gname}): {grade.verdict} (hash={grade.grader_hash[:12]})")
             for chk in grade.checks:
@@ -315,7 +333,12 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="sift", description="Contract-first AI and agent evaluation CLI")
+    formatter = pretty.help_formatter()
+    p = argparse.ArgumentParser(
+        prog="sift",
+        description="Contract-first AI and agent evaluation CLI",
+        formatter_class=formatter,
+    )
     sub = p.add_subparsers(dest="command", required=True)
 
     p_init = sub.add_parser("init", help="Scaffold a starter evals/ directory")
@@ -413,6 +436,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("-g", "--grader", default=None)
     p_srv.set_defaults(func=_cmd_serve)
 
+    for subparser in sub.choices.values():
+        subparser.formatter_class = formatter
     return p
 
 
