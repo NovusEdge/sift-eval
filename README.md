@@ -4,14 +4,16 @@
   <img alt="sift: Iterative evals for coding agents" src="docs/assets/banner-light.svg" width="100%">
 </picture>
 
-`sift run` runs each trial once and saves it to disk. `sift grade` reads the saved trial and never starts the agent. When a grade turns out to be wrong, you fix the check and regrade the trials you already paid for.
+<br>
+
+Sift evaluates coding agents. It saves each trial to disk and grades it from the saved copy, so you can change a check and regrade without running the agent again.
 
 ## Install
 
 Python 3.11 or newer. No dependencies outside the standard library.
 
 ```bash
-uv tool install git+https://github.com/NovusEdge/sift-eval
+uv tool install "git+https://github.com/NovusEdge/sift-eval"
 ```
 
 ## Quickstart
