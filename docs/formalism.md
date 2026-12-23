@@ -59,24 +59,24 @@ The two answers are treated separately because they can rest on different things
 
 **What may be listed as an assumption.** Without a limit, every observer could list "my answer is right" and call itself checked. So for a checked answer:
 
-- each assumption is a fact about the setup (task, tests, recorder) that a program can check without running the observer and without anyone's opinion,
+- each assumption is a fact that a program can check without running the observer and without anyone's opinion. It is about the setup (task, tests, recorder) and checked once, or about one trial's record and checked on every record,
 - no assumption refers to the observer's own answer,
 - the observer gives the same answer each time on the same record and environment.
 
-An assumption is about the setup and not about one trial, so it is true for every trial of the task or for none, and $K_{k,a}$ is all of $T$ or empty.
+Assumptions about a record are, for example: the diff was not truncated, the test files and test configuration are byte-identical to the task's, and the number of tests collected equals the task's count. $K_{k,a}$ holds the trajectories on which the listed assumptions are true. On a record where one of them fails, the observer answers $?$.
 
 A new observer is graded judged until its assumptions have been checked.
 
-"The tests cover the bug" is not allowed. No program can check it, and the tests are often written by an agent, so a reader who accepts them is giving an opinion. What a test run shows is the narrower outcome "the hidden tests pass". That answer is checked under assumptions such as: the command runs the task's hidden tests unchanged, and they give the same result on every run. Whether the tests fail on the original code is checked once for the task, since tests that already pass say nothing about a patch.
+"The tests cover the bug" is not allowed. No program can check it, and the tests are often written by an agent, so a reader who accepts them is giving an opinion. What a test run shows is the narrower outcome "the hidden tests pass". That answer is checked under assumptions such as: the test files and configuration are unchanged, every hidden test was collected, and a second run on the same record gives the same result. Whether the tests fail on the original code is checked once for the task, since tests that already pass say nothing about a patch.
 
-"The bug is fixed" is a separate outcome. An observer that answers it from the test result is graded judged, and labels from part 6 show how often it is wrong. A trial that hardcodes the expected value passes the tests without fixing the bug. The answer "the hidden tests pass" was right on that trial. What the spec lacks is an outcome, such as "the patch special-cases the tests", and the loop of part 6 is how it gets found.
+"The bug is fixed" is a separate outcome. An observer that answers it from the test result is graded judged, because it is not claimed to be sound. A trial that hardcodes the expected value passes the tests without fixing the bug. The answer "the hidden tests pass" was right on that trial. What the spec lacks is an outcome, such as "the patch special-cases the tests", and the loop of part 6 is how it gets found.
 
 An observer that always says $?$ is sound and useless. How often it answers, $P(\mathrm{obs}_k(\mathrm{rec}(\tau)) \ne\ ?)$, is therefore reported separately.
 
 | Grade | Claim |
 |---|---|
 | checked | The answer is sound on $K_{k,a}$, and the listed assumptions have been checked |
-| judged | A model or person gave an opinion. It is not claimed to be sound; it has an error rate, which can be estimated against human labels |
+| judged | The answer depends on the record and is not claimed to be sound: the opinion of a model or person, or a program's guess. It has an error rate |
 | assumed | The answer does not depend on the record: nobody looked |
 
 **Combining observers of one outcome.** The result is an answer, its grade and what it rests on.
@@ -111,9 +111,9 @@ flowchart TD
     D -->|"no, judged or assumed"| U
 ```
 
-The conflict flag in rule 4 is informative. If $\mathrm{obs}_1$ answers $\top$ and $\mathrm{obs}_2$ answers $\bot$ on the same $\mathrm{rec}(\tau)$ and both are sound, then $\tau \notin K_{1,\top} \cap K_{2,\bot}$: at least one listed assumption is false, and the answer that rests on it is not checked on any trial.
+The conflict flag in rule 4 is informative. If $\mathrm{obs}_1$ answers $\top$ and $\mathrm{obs}_2$ answers $\bot$ on the same $\mathrm{rec}(\tau)$ and both are sound, then $\tau \notin K_{1,\top} \cap K_{2,\bot}$: at least one listed assumption is false although it was checked, so a setup fact was checked wrongly or a program that checks records is wrong.
 
-The disputed mark covers cases like this one: the test command exits with 0, so "the hidden tests pass" is $\top$, checked, while a judge reading the log sees that no test was collected. The judge may have found that "the command runs the task's hidden tests" is false.
+The disputed mark covers cases like this one: the test command exits with 0, so "the hidden tests pass" is $\top$, checked, while a judge reading the log sees that the tests ran against a build made before the patch. The judge may have found that a setup fact, "the command rebuilds before it tests", is false.
 
 When several checked answers agree, their assumption lists are alternatives. The result stands as long as every assumption on one of the lists is true.
 
@@ -294,7 +294,7 @@ The pass rate is 6 of 10. Under the constraint these trials suggest between 5 an
 
 Here $\hat p$ and $\hat p_C$ are the measured pass rates without and with $C$, and $H$ and $H_C$ the measured spreads, each from the same number of trials.
 
-The margin and the equal counts are needed because measured spread is too low, by more when the trials are few (part 4). With no margin, a constraint that changes nothing shows a lower spread about half the time at 30 trials each way, and 96% of the time at 10 trials against 100. Equal counts cancel the error only when both sides have a similar number of groups, so $\eta$ is best set from how much $H$ moves when the same trials are resampled. The number of new trials has to be large enough for that amount: with 10 trials each way, chance alone often moves the pass rate by 2 of 10.
+The margin and the equal counts are needed because measured spread is too low, by more when the trials are few (part 4). With no margin, a constraint that changes nothing shows a lower spread about half the time at 30 trials each way, and, for ten groups of unequal size, 96% of the time at 10 trials against 100. Equal counts cancel the error only when both sides have a similar number of groups, so $\eta$ is best set from how much $H$ moves when the same trials are resampled. The number of new trials has to be large enough for that amount: with 10 trials each way, chance alone often moves the pass rate by 2 of 10.
 
 A constraint changes the agent. Labels and held-back trials from before it do not carry over to the constrained agent.
 
@@ -443,7 +443,7 @@ The checker compares changes with labels in $L_{\text{fix}}$ only, because its a
 
 - The checker and sift's own code are correct.
 - The record is what really happened: the runner, the sandbox and the stored files are honest.
-- The assumptions listed by each observer are true, and its own code is correct.
+- The programs that check each observer's assumptions are correct, and so is its own code.
 - The grading environment stays the same between regrades.
 - The access log or permissions behind rule 4 are complete.
 - Trials are independent runs of one unchanged agent, and $L_{\text{test}}$ is a random draw from them. Every bound in parts 4 to 6 needs this.
@@ -555,7 +555,7 @@ The product runs over every named outcome, the watched ones included. Over $Q$ a
 q(\pi) = (1 - \lambda)\,\frac{\text{count}(\pi)}{n} + \lambda\,\text{prod}(\pi) \qquad \lambda = \frac{n_1 + 1}{n + 2}
 ```
 
-where $\text{count}(\pi)$ is the number of trials in $D$ with row $\pi$ and $n_1$ is the number of trials alone in their group. The weight $\lambda$ follows the estimate of part 4: the more one-off trials $D$ holds, the less the counted shares are trusted. The added 1 and 2 keep $\lambda$ strictly between 0 and 1, so every row has a positive probability and the rows seen keep some of their counted share.
+where $\text{count}(\pi)$ is the number of trials in $D$ with row $\pi$ and $n_1$ is the number of trials alone in their group. The weight $\lambda$ follows the estimate of part 4: the more one-off trials $D$ holds, the less the counted shares are trusted. The added 1 and 2 keep $\lambda$ strictly between 0 and 1, so every row has a positive probability and the rows seen keep some of their counted share. For an empty $D$ the baseline is $\text{prod}$ alone.
 
 For each outcome the baseline stays close to the rate counted in $D$:
 
@@ -565,7 +565,7 @@ For each outcome the baseline stays close to the rate counted in $D$:
 
 Take four trials with rows (good, good) twice, (good, bad) and (bad, good). Two are alone in their group, so $\lambda = 0.5$. The first outcome was good in 3 of 4 trials, and the baseline gives it 0.693 good, 0.261 bad and 0.045 undecided. The six rows not seen get 0.124 together.
 
-$\lambda$ is a weight and not the probability of a new row, because the second forecast also puts probability on rows already seen (part 9). The mean surprise on the counted trials is above $H$.
+$\lambda$ is a weight and not the probability of a new row, because the second forecast also puts probability on rows already seen (part 9). The mean surprise on the counted trials is at or above $H$.
 
 A forecaster that uses the steps can only do better on average: the mean surprise of the best possible forecast does not rise as $k$ grows. Any other forecaster, trained or not, is kept only if its mean surprise on trials it was not built from is lower than the baseline's.
 
