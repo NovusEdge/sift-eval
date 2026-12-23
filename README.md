@@ -128,5 +128,3 @@ The goal is an eval that improves in rounds: a person writes down what they want
 - [Why sift](docs/why.md): the problems it addresses, other tools, and when to use one of them instead
 - [Design](docs/design.md): the reason for each decision
 - [CLI](docs/cli.md): every command and what `sift gate` checks
-
-Apache-2.0.
