@@ -57,7 +57,7 @@ def test_piped_help_keeps_the_argparse_formatter(monkeypatch):
     assert build_parser().formatter_class is argparse.HelpFormatter
 
 
-def test_help_falls_back_when_rich_is_installed_without_rich_argparse(monkeypatch):
+def test_help_without_rich_argparse(monkeypatch):
     monkeypatch.setattr(sys, "stdout", _Terminal())
     monkeypatch.setattr(sys, "stderr", _Terminal())
     monkeypatch.setitem(sys.modules, "rich_argparse", None)
@@ -73,7 +73,7 @@ def test_report_table_has_a_border_only_when_it_fits():
     assert "╭" not in _printed(narrow)
 
 
-def test_square_brackets_in_names_and_notes_print_as_written():
+def test_square_brackets_print_as_written():
     console = _console(200)
     check = SimpleNamespace(
         verdict="fail", name="says_fixed", type="output", layer="outcome", score=None, notes="output missing [bold]fixed[/bold]"
@@ -84,7 +84,7 @@ def test_square_brackets_in_names_and_notes_print_as_written():
     assert "output missing [bold]fixed[/bold]" in _printed(console)
 
 
-def test_styled_run_summary_has_the_same_text_as_the_plain_one():
+def test_styled_run_summary_matches_plain():
     console = _console(40)
     summary = SimpleNamespace(executed=3, ok=2, agent_error=1, infra_error=0, graded=3)
     pretty.print_run_summary(console, summary)

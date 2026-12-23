@@ -178,7 +178,7 @@ def test_ael_checker_pass_fail_tamper_and_tool_errors(tmp_path: Path):
     assert res_missing.verdict == "error"
 
 
-def test_ael_defaults_needs_workspace_true_in_suite_loader(tmp_path: Path):
+def test_ael_needs_workspace_by_default(tmp_path: Path):
     suite_dir = tmp_path / "suite"
     (suite_dir / "tasks").mkdir(parents=True)
     (suite_dir / "configs").mkdir(parents=True)

@@ -39,7 +39,7 @@ def _ctx(tmp_path: Path, events: list[dict] | None, *, cost: float = 0.02, ms: i
     )
 
 
-def test_trajectory_enforces_required_forbidden_order_args_and_budgets(tmp_path: Path):
+def test_trajectory_rules_and_budgets(tmp_path: Path):
     events = [
         {"type": "tool_call", "id": "1", "name": "lookup_order", "args": {"order_id": "A1"}, "turn": 1},
         {"type": "tool_result", "id": "1", "name": "lookup_order", "output": {"ok": True}, "is_error": False, "turn": 1},
@@ -85,7 +85,7 @@ def test_trajectory_enforces_required_forbidden_order_args_and_budgets(tmp_path:
     assert check_trajectory(chk_same_ok, _ctx(tmp_path / "same_ok", same_turn)).verdict == "pass"
 
 
-def test_trajectory_errors_when_trace_missing_for_tool_rules(tmp_path: Path):
+def test_tool_rules_need_a_trace(tmp_path: Path):
     ctx = _ctx(tmp_path, events=None)
     chk = CheckSpec(
         name="path",
@@ -120,7 +120,7 @@ def test_trajectory_budget_only_works_without_trace(tmp_path: Path):
     assert "duration_ms" in res.notes
 
 
-def test_trajectory_ordered_pairs_requires_successful_prior_call(tmp_path: Path):
+def test_ordered_pairs_need_prior_success(tmp_path: Path):
     events = [
         {"type": "tool_call", "id": "1", "name": "lookup_order", "args": {"order_id": "A1"}, "turn": 1},
         {"type": "tool_result", "id": "1", "name": "lookup_order", "output": "err", "is_error": True, "turn": 1},

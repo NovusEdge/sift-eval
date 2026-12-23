@@ -232,7 +232,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             self._send_error_json(400, str(exc))
             return None
 
-    def _resolve_trial_dir_or_error(
+    def _trial_dir_or_error(
         self, suite: SuiteSpec, segments: tuple[str, str, str]
     ) -> Path | None:
         try:
@@ -247,7 +247,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             return
 
         suite, grader_name = self._load_context()
-        trial_dir = self._resolve_trial_dir_or_error(suite, segments)
+        trial_dir = self._trial_dir_or_error(suite, segments)
         if trial_dir is None:
             return
 
@@ -292,7 +292,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             return
 
         suite, _ = self._load_context()
-        trial_dir = self._resolve_trial_dir_or_error(suite, segments)
+        trial_dir = self._trial_dir_or_error(suite, segments)
         if trial_dir is None:
             return
 

@@ -43,6 +43,9 @@ packages = ["src/sift_eval"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
+[tool.ruff]
+line-length = 99
+
 [tool.ruff.lint]
-select = ["E", "F", "W"]
+select = ["E", "F", "W", "I", "N", "BLE"]
 ignore = ["E501"]

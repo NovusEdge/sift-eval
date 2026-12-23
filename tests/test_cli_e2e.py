@@ -11,7 +11,7 @@ from sift_eval.store import load_suite
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_cli_full_lifecycle_init_run_grade_regrade_report_gate_inspect(tmp_path: Path, capsys):
+def test_cli_full_lifecycle(tmp_path: Path, capsys):
     suite_dir = tmp_path / "evals"
     assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
     assert (suite_dir / "eval.toml").is_file()
@@ -85,7 +85,32 @@ def test_snippet_scripts_are_executable():
     assert [str(s) for s in scripts if not os.access(s, os.X_OK)] == []
 
 
-def test_claude_runner_exits_75_on_rate_limit_in_stderr(tmp_path: Path):
+def test_bundled_runners_write_agent_json(tmp_path: Path):
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    for name in ("claude", "codex", "pi"):
+        script = fake_bin / name
+        script.write_text(
+            "#!/usr/bin/env bash\n"
+            f'if [[ "$1" == "--version" ]]; then echo "{name} 9.9.9"; echo "second line"; exit 0; fi\n'
+            "cat > /dev/null\n"
+        )
+        script.chmod(0o755)
+    env = dict(os.environ, PATH=f"{fake_bin}:{os.environ.get('PATH', '')}", SIFT_PROMPT="hi")
+    env.update(ANTHROPIC_API_KEY="dummy", OPENAI_API_KEY="dummy")
+
+    for name in ("claude", "codex", "pi"):
+        run_dir = tmp_path / f"run-{name}"
+        run_dir.mkdir()
+        runner = REPO_ROOT / "snippets" / "runners" / f"run-{name}.py"
+        res = subprocess.run(
+            [sys.executable, str(runner)], env=dict(env, SIFT_RUN_DIR=str(run_dir)), capture_output=True, text=True
+        )
+        assert res.returncode == 0, res.stderr
+        assert json.loads((run_dir / "agent.json").read_text()) == {"program": name, "version": f"{name} 9.9.9"}
+
+
+def test_claude_runner_rate_limit_exits_75(tmp_path: Path):
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     fake_claude = fake_bin / "claude"
@@ -106,7 +131,7 @@ def test_claude_runner_exits_75_on_rate_limit_in_stderr(tmp_path: Path):
     assert res.returncode == 75
 
 
-def test_docker_sandbox_preserves_exit_codes_across_cleanup_trap(tmp_path: Path):
+def test_docker_sandbox_keeps_exit_codes(tmp_path: Path):
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     docker_log = tmp_path / "docker.log"
@@ -190,7 +215,7 @@ def test_bundled_templates_load_cleanly_via_load_suite():
         assert suite.graders
 
 
-def test_cli_gate_exposes_allow_ungraded_and_allow_stale(tmp_path: Path):
+def test_gate_allow_ungraded_and_stale_flags(tmp_path: Path):
     suite_dir = tmp_path / "evals"
     assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
 
@@ -225,7 +250,7 @@ def test_cli_gate_exposes_allow_ungraded_and_allow_stale(tmp_path: Path):
     assert main(["gate", str(suite_dir), "--min-trials", "1", "--allow-stale", "1"]) == 0
 
 
-def test_docker_sandbox_exits_75_when_docker_missing_and_handles_multiline_prompt(
+def test_docker_missing_and_multiline_prompt(
     tmp_path: Path,
 ):
     docker_py = REPO_ROOT / "snippets" / "sandboxes" / "docker.py"
@@ -314,7 +339,7 @@ def test_docker_sandbox_exits_75_when_docker_missing_and_handles_multiline_promp
     assert "SIFT_RUN_DIR=/run" not in logged_args
 
 
-def test_runner_scripts_pass_required_flags_and_tight_exit_75_detection(tmp_path: Path):
+def test_runner_scripts_flags_and_exit_75(tmp_path: Path):
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     args_log = tmp_path / "args.log"
@@ -499,7 +524,7 @@ def test_runner_scripts_pass_required_flags_and_tight_exit_75_detection(tmp_path
         assert res_term.returncode == 75, f"{runner_name} missed terminal error event exit 75"
 
 
-def test_cli_regrade_preserves_previous_grade_on_unexpected_exception(
+def test_failed_regrade_keeps_old_grade(
     tmp_path: Path, monkeypatch
 ):
     import sift_eval.grader as grader_mod
@@ -548,7 +573,7 @@ def test_cli_regrade_preserves_previous_grade_on_unexpected_exception(
     assert after == before
 
 
-def test_json_output_lets_a_caller_go_from_run_to_inspect(tmp_path: Path, capsys):
+def test_json_output_from_run_to_inspect(tmp_path: Path, capsys):
     suite_dir = tmp_path / "evals"
     assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
     capsys.readouterr()

@@ -83,8 +83,8 @@ _PYTHON_TEMPLATE: dict[str, str] = {
         'json_valid = true\n'
     ),
     "run_eval.py": (
-        "from pathlib import Path\n"
-        "from sift_eval import TargetOutput, TrialContext, run_suite\n\n"
+        "from pathlib import Path\n\n"
+        "from sift_eval import TargetOutput, TrialContext, run_suite\n\n\n"
         "async def target(task: dict, ctx: TrialContext) -> TargetOutput:\n"
         "    ctx.trace.tool_call('c1', 'lookup_order', {'order': 'A1'}, turn=1)\n"
         "    ctx.trace.tool_result('c1', 'lookup_order', {'ok': True}, turn=1)\n"
@@ -310,6 +310,9 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         return 0
     print(f"Trial: {run.trial_id}")
     print(f"Suite/Task/Config: {run.suite} / {run.task} / {run.config_slug} (model={run.model})")
+    if run.agent:
+        reported = ", ".join(f"{key}={run.agent[key]}" for key in ("program", "version", "model") if run.agent.get(key))
+        print(f"Agent: {reported}")
     print(f"Status: {run.status} (exit={run.exit_code}, timed_out={run.timed_out}, duration={run.duration_ms}ms)")
     if run.error:
         print(f"Error: {run.error}")

@@ -74,7 +74,7 @@ def _ctx(tmp_path: Path) -> CheckContext:
     )
 
 
-def test_test_truth_fails_on_hidden_skips_and_errors_on_unparseable(tmp_path: Path):
+def test_hidden_skips_and_unparseable_output(tmp_path: Path):
     ctx = _ctx(tmp_path)
     # Exit 0 but 1 skipped -> FAIL
     chk_skip = CheckSpec(
@@ -142,7 +142,7 @@ def test_test_truth_fails_on_hidden_skips_and_errors_on_unparseable(tmp_path: Pa
     assert res_bf.score == 0.0
 
 
-def test_test_truth_malformed_quotes_missing_binary_and_env_isolation(
+def test_test_truth_bad_cmd_and_env_isolation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     ctx = _ctx(tmp_path)

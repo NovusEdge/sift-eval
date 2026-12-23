@@ -132,7 +132,7 @@ def _combine_grade_verdict(run_status: str, checks: list[CheckResult]) -> tuple[
     return "pass", []
 
 
-def _rewrite_staged_artifact_paths(
+def _unstage_artifact_paths(
     results: list[CheckResult], staging_dir: Path, grade_dir: Path
 ) -> None:
     staging_prefix = str(staging_dir)
@@ -276,7 +276,7 @@ def grade_run(
             if materialized_ws is not None:
                 shutil.rmtree(materialized_ws, ignore_errors=True)
 
-        _rewrite_staged_artifact_paths(results, staging_dir, grade_dir)
+        _unstage_artifact_paths(results, staging_dir, grade_dir)
         verdict, checker_errors = _combine_grade_verdict(run.status, results)
         grade = GradeRecord(
             schema_version=SCHEMA_VERSION,

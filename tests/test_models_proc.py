@@ -85,7 +85,7 @@ def test_trace_recorder_events_and_usage_summary():
     }
 
 
-def test_run_process_kills_entire_process_group_on_timeout(tmp_path: Path):
+def test_timeout_kills_process_group(tmp_path: Path):
     pid_file = tmp_path / "child.pid"
     script = (
         "import pathlib, subprocess, sys, time\n"
@@ -137,7 +137,7 @@ def test_build_sandbox_argv():
     ]
 
 
-def test_run_process_background_child_holding_fds_does_not_timeout(tmp_path: Path):
+def test_background_child_does_not_time_out(tmp_path: Path):
     res = run_process(
         ["sh", "-c", "sleep 30 & echo done"],
         cwd=tmp_path,
@@ -150,7 +150,7 @@ def test_run_process_background_child_holding_fds_does_not_timeout(tmp_path: Pat
     assert res.duration_ms < 2000
 
 
-def test_run_process_sigterm_ignoring_child_escalates_to_sigkill(tmp_path: Path):
+def test_ignored_sigterm_becomes_sigkill(tmp_path: Path):
     script = (
         "import signal, time\n"
         "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
