@@ -205,7 +205,9 @@ def _download_workspace(daytona_bin: str, name: str, workspace: Path) -> bool:
     try:
         raw = base64.b64decode(payload_b64)
         _safe_extract_tar_gz(raw, workspace)
-    except Exception as exc:
+    # The archive comes from the sandbox, and tarfile leaks KeyError, OverflowError and others on
+    # a malformed one. Any escape would exit 1, which sift blames on the agent.
+    except Exception as exc:  # noqa: BLE001
         print(f"Failed to extract workspace from Daytona sandbox: {exc}", file=sys.stderr)
         return False
     return True

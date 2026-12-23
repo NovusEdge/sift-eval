@@ -33,7 +33,7 @@ def _extract_terminal_errors(stdout: str) -> str:
             continue
         try:
             obj = json.loads(s)
-        except Exception:
+        except (ValueError, RecursionError):
             continue
         if not isinstance(obj, dict):
             continue
