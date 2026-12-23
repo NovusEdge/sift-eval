@@ -1,6 +1,7 @@
 """Writes the banner and logo SVGs, light and dark, next to this file: python docs/assets/make_banner.py
 
-Needs rsvg-convert and the IBM Plex Sans font. Text is converted to outlines,
+Needs rsvg-convert and the fonts Noto Serif Display, Martian Mono (Nerd Font build)
+and IBM Plex Sans. Text is converted to outlines,
 because an SVG shown through an image tag cannot load fonts.
 """
 
@@ -12,6 +13,8 @@ from pathlib import Path
 OUT = Path(__file__).parent
 W, H = 1200, 300
 TAGLINE = "Iterative evals for coding agents"
+SIGMA_FONT = "Noto Serif Display"
+WORD_FONT = "MartianMono Nerd Font"
 
 THEMES = {
     "light": dict(bg="#f6f7f4", edge="#e1e4dd", ink="#101815", sub="#5c6660", faint="#c9cec6",
@@ -38,36 +41,47 @@ def _two_decimals(match):
     return f"{float(match.group()):.2f}".rstrip("0").rstrip(".")
 
 
-def mark(t):
-    """The logo, drawn in a 96 x 96 box: a sigma, the selection operator, holding the one item it kept."""
-    return (
-        f'<circle cx="40" cy="56" r="29" fill="none" stroke="{t["ink"]}" stroke-width="13"/>'
-        f'<path d="M40 27 H88" fill="none" stroke="{t["ink"]}" stroke-width="13" stroke-linecap="round"/>'
-        f'<circle cx="40" cy="56" r="9" fill="{t["ok"]}"/>'
-    )
-
-
-def logo(t):
-    return (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 12 96 88" width="96" height="88" '
-        f'role="img" aria-label="sift">\n{mark(t)}\n</svg>\n'
-    )
-
-
-def outlined_text(t):
+def outlined(texts, width, height):
+    """Returns the <text> elements as outline paths, one per element."""
     src = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">'
-        f'<text x="192" y="168" font-family="IBM Plex Sans" font-weight="700" font-size="124" '
-        f'letter-spacing="-5" fill="{t["ink"]}">sift</text>'
-        f'<text x="84" y="220" font-family="IBM Plex Sans" font-weight="500" font-size="25" '
-        f'fill="{t["sub"]}">{TAGLINE}</text></svg>'
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+        f'width="{width}" height="{height}">{"".join(texts)}</svg>'
     )
     out = subprocess.run(
         ["rsvg-convert", "-f", "svg"], input=src.encode(), capture_output=True, check=True
     ).stdout.decode()
     paths = re.findall(r"<path[^>]*/>", out)
-    assert len(paths) == 2, "expected one outline per text element"
+    assert len(paths) == len(texts), "expected one outline per text element"
     return "\n".join(re.sub(r"-?\d+\.\d{3,}", _two_decimals, p) for p in paths)
+
+
+def sigma(t, x, y, size):
+    """The logo: a sigma, the selection operator of relational algebra."""
+    return (
+        f'<text x="{x}" y="{y}" font-family="{SIGMA_FONT}" font-style="italic" font-weight="600" '
+        f'font-size="{size}" fill="{t["ink"]}">σ</text>'
+    )
+
+
+def logo(t):
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" '
+        f'role="img" aria-label="sift">\n{outlined([sigma(t, 9, 77, 104)], 96, 96)}\n</svg>\n'
+    )
+
+
+def lockup(t):
+    return outlined(
+        [
+            sigma(t, 78, 166, 112),
+            f'<text x="166" y="166" font-family="{WORD_FONT}" font-weight="600" font-size="84" '
+            f'letter-spacing="-5" fill="{t["ink"]}">sift</text>',
+            f'<text x="84" y="220" font-family="IBM Plex Sans" font-weight="500" font-size="25" '
+            f'fill="{t["sub"]}">{TAGLINE}</text>',
+        ],
+        W,
+        H,
+    )
 
 
 def css(t):
@@ -133,10 +147,7 @@ def banner(t):
         f'role="img" aria-label="sift: {TAGLINE}">\n'
         f"<style>{css(t)}</style>\n"
         f'<rect x="0.5" y="0.5" width="{W - 1}" height="{H - 1}" rx="16" fill="{t["bg"]}" stroke="{t["edge"]}"/>\n'
-        f"{dots()}\n{meshes}\n"
-        # Sits the mark's lowest point on the wordmark's baseline at y = 168.
-        f'<g transform="translate(75.5,76.5)">{mark(t)}</g>\n'
-        f"{outlined_text(t)}\n</svg>\n"
+        f"{dots()}\n{meshes}\n{lockup(t)}\n</svg>\n"
     )
 
 
