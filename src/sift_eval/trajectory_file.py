@@ -13,10 +13,13 @@ import math
 from pathlib import Path
 from typing import Any
 
+from sift_eval.trajectory_pi import pi_events
+
 TRAJECTORY_FILE = "trajectory.atif.jsonl"
 
 # Agent programs the atif package converts itself, by the name of its adapter.
 _ADAPTER_FORMATS = {"claude": "claude-code", "codex": "codex"}
+_CONVERTED_PROGRAMS = {*_ADAPTER_FORMATS, "pi"}
 
 _JsonLine = tuple[bytes, dict[str, Any]]
 
@@ -226,6 +229,8 @@ def _convert(
         events = _claude_events(objects, succeeded)
         reported_totals = _claude_reported_totals(objects)
         agent_patch.update(_claude_loaded(objects))
+    elif program == "pi":
+        events = pi_events([obj for _, obj in objects])
     elif objects:
         lines = b"\n".join(line for line, _ in objects)
         events = list(adapters.iter_events_bytes(lines, from_format=_ADAPTER_FORMATS[program]))
@@ -285,7 +290,7 @@ def record_trajectory(
         import atif
 
         if not target.exists():
-            if program not in _ADAPTER_FORMATS or not raw_output.strip():
+            if program not in _CONVERTED_PROGRAMS or not raw_output.strip():
                 return []
             written_here = True
             version = (agent or {}).get("version")
