@@ -351,9 +351,25 @@ def format_disagreements_text(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+ReportTable = tuple[str | None, list[str], list[list[str]]]
+
+
 def format_report_text(
     report: dict[str, Any], *, by_task: bool = False, markdown: bool = False
 ) -> str:
+    lines, tables = report_tables(report, by_task=by_task)
+    for title, headers, rows in tables:
+        if title is not None:
+            lines.append("")
+            lines.append(title)
+        lines.extend(_render_table(headers, rows, markdown=markdown))
+    return "\n".join(lines) + "\n"
+
+
+def report_tables(
+    report: dict[str, Any], *, by_task: bool = False
+) -> tuple[list[str], list[ReportTable]]:
+    """The report as preamble lines and (title, headers, rows) tables, for any renderer."""
     k = int(report["k"])
     lines: list[str] = [
         f"Suite: {report['suite']} | Grader: {report['grader']} | k={k}",
@@ -411,12 +427,10 @@ def format_report_text(
             ]
         )
 
-    lines.extend(_render_table(headers, rows, markdown=markdown))
+    tables: list[ReportTable] = [(None, headers, rows)]
 
     if by_task:
         for slug, c in report["configs"].items():
-            lines.append("")
-            lines.append(f"Per-task breakdown ({slug}):")
             t_headers = ["Task", "c/n", "Pass%", f"pass@{k}", f"pass^{k}", "U", "E", "Infra"]
             t_rows = [
                 [
@@ -431,9 +445,9 @@ def format_report_text(
                 ]
                 for tname, tm in c["tasks"].items()
             ]
-            lines.extend(_render_table(t_headers, t_rows, markdown=markdown))
+            tables.append((f"Per-task breakdown ({slug}):", t_headers, t_rows))
 
-    return "\n".join(lines) + "\n"
+    return lines, tables
 
 
 def _render_table(headers: list[str], rows: list[list[str]], *, markdown: bool) -> list[str]:

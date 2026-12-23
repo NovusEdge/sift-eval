@@ -71,6 +71,8 @@ The bundled runners exit 75 for problems that are not the agent's fault: a missi
 
 `sift_eval` uses only the Python 3.11 standard library: `tomllib` for configs, `urllib` for judge calls, `http.server` for `sift serve`. Heavy tools stay outside as commands. Test runners, linters and `ael` are invoked by the `test_truth`, `command` and `ael` checkers. Docker, Incus, Daytona and Nix sit behind small wrapper scripts in `snippets/sandboxes/`.
 
+An optional `pretty` extra installs `rich` and `rich-argparse`. They are used only on a terminal, and all of the code that uses them is in `pretty.py`.
+
 Those runner and sandbox snippets are standalone scripts you copy into a repo and edit. They are meant to be changed per project, so they are not imported from the package.
 
 ## Everything on disk is plain JSON

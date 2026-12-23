@@ -13,6 +13,8 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders |
 | `sift serve <suite> [--host HOST] [--port PORT] [-g GRADER]` | Local web UI for diffs, traces and human review |
 
+With the `pretty` extra installed, the plain `report` tables, `gate` results, the grades in `inspect`, `--help` and a progress bar during `run` are styled on a terminal. Piped, `--json` and `--md` output are unchanged.
+
 ## Comparing grades with human reviews
 
 When trials have reviews saved by `sift serve`, `sift report` adds a line that counts how they compare with the selected grader:

@@ -600,7 +600,13 @@ def run_suite(
     grade: str | None = None,
     runs_dir: Path | str | None = None,
     target: Callable[[dict[str, Any], TrialContext], Any] | None = None,
+    on_progress: Callable[[int, int, RunRecord | None], None] | None = None,
 ) -> RunSummary:
+    """Run every scheduled trial and return a summary.
+
+    ``on_progress(done, total, record)`` is called once before the first trial,
+    with ``done`` 0 and ``record`` None, and once after each trial finishes.
+    """
     if config is not None and configs is not None:
         raise ValueError("Pass either 'config' or 'configs', not both")
     suite = load_suite(
@@ -642,6 +648,16 @@ def run_suite(
     schedule = _build_schedule(suite, selected_tasks, pairs, n=n)
     results: list[tuple[Path, RunRecord]] = []
     graded_count = 0
+    finished = 0
+
+    def _notify(rec: RunRecord | None) -> None:
+        nonlocal finished
+        if rec is not None:
+            finished += 1
+        if on_progress is not None:
+            on_progress(finished, len(schedule), rec)
+
+    _notify(None)
 
     def _maybe_grade(rdir: Path, rec: RunRecord, task: TaskSpec, cfg: ConfigSpec) -> int:
         if grader is None or rec.status == "infra_error":
@@ -666,6 +682,7 @@ def run_suite(
                 task, cfg, model, slug = item
                 async with sem:
                     rdir, rec = await _execute_python_trial(suite, task, cfg, model, slug, target)
+                    _notify(rec)
                     return rdir, rec, task, cfg
 
             return list(await asyncio.gather(*(_wrapped(it) for it in schedule)))
@@ -679,6 +696,7 @@ def run_suite(
             rdir, rec = _execute_subprocess_trial(suite, task, cfg, model, slug)
             results.append((rdir, rec))
             graded_count += _maybe_grade(rdir, rec, task, cfg)
+            _notify(rec)
     else:
         with ThreadPoolExecutor(max_workers=jobs) as pool:
             fut_map = {
@@ -690,6 +708,7 @@ def run_suite(
                 rdir, rec = fut.result()
                 results.append((rdir, rec))
                 graded_count += _maybe_grade(rdir, rec, task, cfg)
+                _notify(rec)
 
     ok_c = sum(1 for _, r in results if r.status == "ok")
     ae_c = sum(1 for _, r in results if r.status == "agent_error")
