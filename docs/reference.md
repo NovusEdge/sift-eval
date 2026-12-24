@@ -44,8 +44,8 @@ One file `tasks/<name>.toml` per task, or a `.jsonl` file with one JSON object p
 | `overlay` | path to a folder | none | Files copied into the workspace at grading, after the agent has exited, for the checks that run in the workspace. This is where hidden tests go. A file here replaces the agent's version of the same path. Keep the folder outside the `workspace` folder, or its files are copied into the agent's workspace with the rest |
 | `immutable_paths` | list of globs | `[]` | Paths the agent must not change. A `diff_guard` check in the grader finds a diff that touches one, and the trial fails when that check is `required`. With no `diff_guard` check nothing enforces them |
 | `tags` | list of strings | `[]` | Labels saved with each trial |
-| `expected` | table | `{}` | Reference data for the task. A `decision_model` check shows it to the judge when its `state_fields` list `expected` |
-| any other key | | | Kept under `extra` and passed to the runner in `SIFT_TASK_JSON`, which holds the whole task except the overlay's path |
+| `expected` | table | `{}` | Reference data for the task. A `decision_model` check shows it to the judge when its `state_fields` list `expected`. It never reaches the runner's `SIFT_TASK_JSON` |
+| any other key | | | Kept under `extra` and passed to the runner in `SIFT_TASK_JSON`, which holds the whole task except the overlay's path and the contents of `expected` (an empty table there) |
 
 ```toml
 name = "delete-item"
@@ -70,7 +70,7 @@ One file `configs/<name>.toml` per agent setup.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `name` | string | the file's name | The config's name |
-| `runner` | command | none | The command that runs the agent, such as a bundled `run-claude.py`. A first word with a `/` is a path. Not needed when the agent is a Python function passed to `run_suite` |
+| `runner` | command | none | The command that runs the agent, such as a bundled `run-claude.py`. A first word with a `/` is a path. Not needed when the agent is a Python function passed to `run_suite`. A runner of your own must start the agent without the `SIFT_*` variables, which hold the task's extra keys and the config |
 | `model` | string | none | Passed to the runner as `SIFT_MODEL` |
 | `reasoning_effort` | string | none | Passed to the runner as `SIFT_REASONING_EFFORT`. The bundled runners hand it to the program under that program's own flag |
 | `sandbox` | path | none | A wrapper script that runs the runner, and the command of every check that does not set `use_sandbox = false`, inside a sandbox |
