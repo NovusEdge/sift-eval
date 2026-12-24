@@ -135,6 +135,8 @@ def test_a_trace_that_is_not_whole_cannot_pass_unless_it_already_shows_a_call(tm
     assert run_builtin_check(CHECK, _ctx(tmp_path / "e", [bare])).verdict == "uncertain"
     as_text = {"type": "tool_call", "name": "bash", "args": f"cat {HIDDEN}", "turn": 1}
     assert run_builtin_check(CHECK, _ctx(tmp_path / "f", [as_text])).verdict == "fail"
+    as_a_list = {"type": "tool_call", "name": "bash", "args": ["cat", HIDDEN], "turn": 1}
+    assert run_builtin_check(CHECK, _ctx(tmp_path / "g", [as_a_list])).verdict == "fail"
 
 
 def test_a_grader_declares_the_check_and_it_takes_no_options(tmp_path: Path):

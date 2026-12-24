@@ -111,6 +111,30 @@ def test_a_path_spelt_from_the_home_folder_is_found(monkeypatch):
     ]
 
 
+def test_arguments_nested_deeper_than_python_recurses_are_still_searched():
+    nested: object = f"cat {HIDDEN}"
+    for _ in range(5000):
+        nested = [nested]
+
+    (found,) = overlay_reads([_call("bash", {"command": nested})], OVERLAY, WORKSPACE)
+
+    assert found.paths == [HIDDEN]
+
+
+def test_the_home_folder_spelling_is_found_when_home_is_reached_through_a_link(
+    tmp_path: Path, monkeypatch
+):
+    overlay = tmp_path / "real" / "home" / "evals" / "overlays" / "t"
+    overlay.mkdir(parents=True)
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    monkeypatch.setenv("HOME", str(tmp_path / "link" / "home"))
+
+    by_tilde = _call("bash", {"command": "cat ~/evals/overlays/t/test_hidden.py"})
+    (found,) = overlay_reads([by_tilde], overlay)
+
+    assert found.paths == ["~/evals/overlays/t/test_hidden.py"]
+
+
 def test_a_call_with_a_mistyped_turn_is_still_found():
     (found,) = overlay_reads([{**_call("read", {"filePath": HIDDEN}), "turn": "x"}], OVERLAY)
 

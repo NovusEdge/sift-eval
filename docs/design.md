@@ -133,7 +133,7 @@ It can still go looking. Without a `sandbox` in the config the agent runs as the
     - a path in a command's text that is relative, not in normal form or spelt through a link, unless it still spells the whole folder.
   - It fails two kinds of trial that opened nothing: one whose call only mentions the path, such as a file the agent wrote that quotes it, and one that names a path that only ends like the overlay's, such as a copy of the eval under another root.
   - A trace that records no tool call with its arguments gives `uncertain`, because it shows nothing. A missing `trace.jsonl` gives `error`, and so does an unreadable line in a trace that shows no such call.
-  - Under a config with a `sandbox`, the trace holds the sandbox's own paths. Only the overlay's path on this machine is searched for, and a trial with no such call passes whatever else its trace holds or lacks. That is right for a wrapper that hides the disk. A wrapper that leaves it in view, such as `snippets/sandboxes/nix-develop.py`, is covered only as far as the agent names the folder by its full path. A Python target is never run in the config's sandbox.
+  - Under a config with a `sandbox`, the trace holds the sandbox's own paths. Only the overlay's path on this machine is searched for, and a trial with no such call passes whatever else its trace holds or lacks. That is right for a wrapper that hides the disk. A wrapper that leaves it in view, such as `snippets/sandboxes/nix-develop.py`, is covered only as far as the agent names the folder by its full path, or by `~` or `$HOME`. A Python target is never run in the config's sandbox.
 
 Only a sandbox that does not mount the eval folder keeps the hidden tests unread.
 

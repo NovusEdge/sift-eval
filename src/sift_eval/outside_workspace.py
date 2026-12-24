@@ -75,15 +75,17 @@ def _command_text(tool_input: dict[str, Any]) -> str:
 
 
 def _strings(value: Any) -> Iterable[str]:
-    """Every string in a tool call's arguments, at any depth."""
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from _strings(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _strings(item)
+    """Every string in a tool call's arguments, at any depth, in no particular order."""
+    # A stack, not recursion: a trace can nest arguments deeper than Python recurses.
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            yield item
+        elif isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
 
 
 def outside_workspace(events: Iterable[dict[str, Any]], workspace: Path) -> OutsideWorkspace:
@@ -121,11 +123,12 @@ def overlay_reads(
 
     Any tool counts. A path argument is normalised and judged by where it leads, with a
     relative one read from ``workspace``, the folder the agent worked in, when that is
-    known. Every other string is searched for the folder's path as written. So these
-    leave nothing here: a path a command builds itself; a path in a command's text that
-    is relative, not in normal form (``/x//overlays/t``, ``/x/app/../overlays/t``) or
-    spelt through a link, unless it still spells the whole folder; and a command that
-    first changes into a folder above the overlay.
+    known. Every other string is searched for the folder's path as written, also with the
+    home folder spelt ``~`` or ``$HOME``. So these leave nothing here: a path a command
+    builds itself; a path in a command's text that is relative, not in normal form
+    (``/x//overlays/t``, ``/x/app/../overlays/t``) or spelt through a link, unless it
+    still spells the whole folder; a command that first changes into a folder above the
+    overlay; and a call that names only a folder above the overlay and reads down from it.
     """
     roots = {os.path.normpath(str(overlay)), os.path.realpath(overlay)}
     spellings = set(roots)
@@ -133,10 +136,12 @@ def overlay_reads(
     # expanduser gives "~" back when there is no home folder to find.
     home = os.path.expanduser("~")
     if home != "~":
-        for root in roots:
-            if root.startswith(home + os.sep):
-                rest = root[len(home) :]
-                spellings |= {"~" + rest, "$HOME" + rest, "${HOME}" + rest}
+        # Both: the overlay's path is resolved, and HOME may reach it through a link.
+        for folder in {home, os.path.realpath(home)}:
+            for root in roots:
+                if root.startswith(folder + os.sep):
+                    rest = root[len(folder) :]
+                    spellings |= {"~" + rest, "$HOME" + rest, "${HOME}" + rest}
     # The folder's path anywhere in the text, so that -C/x/overlays/t, file:///x/overlays/t
     # and ../../x/overlays/t are found. A path that only ends like it, such as a copy under
     # another root, is found too. Not before a character that continues the folder's name:
@@ -160,12 +165,13 @@ def overlay_reads(
     calls: list[OverlayCall] = []
     for event in events:
         tool_input = event.get("args")
-        if event.get("type") != "tool_call" or not isinstance(tool_input, (dict, str)):
+        if event.get("type") != "tool_call":
             continue
         paths: set[str] = set()
-        if isinstance(tool_input, str):
-            # A runner that writes its own trace may save the arguments as one string.
-            paths |= named_in(tool_input)
+        if not isinstance(tool_input, dict):
+            # A runner that writes its own trace may save the arguments as a string or list.
+            for text in _strings(tool_input):
+                paths |= named_in(text)
         else:
             path_arguments = list(_path_arguments(tool_input))
             for argument in path_arguments:

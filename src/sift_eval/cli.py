@@ -546,8 +546,8 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         for chk in grade.checks:
             score_s = f" score={chk.score:.2f}" if chk.score is not None else ""
             uncounted = "" if chk.counted else " (not counted)"
-            print(
-                f"  - [{chk.verdict}] {chk.name} ({chk.type}/{chk.layer}){score_s}{uncounted}: {chk.notes}"
+            _print_encodable(
+                f"  - [{chk.verdict}] {chk.name} ({chk.type}/{chk.layer}){score_s}{uncounted}: {chk.notes}\n"
             )
     return 0
 
