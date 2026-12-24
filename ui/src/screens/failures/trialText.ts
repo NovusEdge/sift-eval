@@ -19,6 +19,32 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
+// Laying out megabytes of text blocks the page for over a second.
+const MOST_LINES = 500
+const MOST_CHARACTERS = 50_000
+
+/** The start of a long text, and how much of it is left out: nothing when it is short. */
+export function firstPart(text: string): {
+  shown: string
+  /** Lines that are left out whole; a cut inside a line does not count that line. */
+  hiddenLines: number
+  hiddenCharacters: number
+} {
+  const shown = text
+    .slice(0, MOST_CHARACTERS)
+    .split("\n", MOST_LINES)
+    .join("\n")
+  const rest = text.slice(shown.length)
+  if (rest.trim() === "") {
+    return { shown, hiddenLines: 0, hiddenCharacters: 0 }
+  }
+  return {
+    shown,
+    hiddenLines: rest.trimEnd().split("\n").length - 1,
+    hiddenCharacters: rest.length,
+  }
+}
+
 /** The names Claude Code, Codex, pi and opencode give the argument that says what a call did. */
 const MAIN_ARGUMENTS = [
   "command",

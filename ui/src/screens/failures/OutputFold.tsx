@@ -1,4 +1,5 @@
 import { Fold } from "./Fold"
+import { firstPart } from "./trialText"
 
 /** Enough to fill the header's one line, since an output can be megabytes long. */
 const PREVIEW_LENGTH = 200
@@ -41,14 +42,14 @@ export function OutputFold({
         className="max-h-100 [scrollbar-width:thin] overflow-y-auto rounded-sm border border-line px-3 py-2 font-mono text-xs leading-5 outline-ring focus-visible:outline-2"
       >
         {hasOutput ? (
-          <Text>{output}</Text>
+          <Text file="output.txt">{output}</Text>
         ) : (
           <p className="text-muted">No output</p>
         )}
         {hasStderr && (
           <>
             <h4 className="mt-4 mb-1 text-muted">stderr</h4>
-            <Text>{stderr}</Text>
+            <Text file="stderr.txt">{stderr}</Text>
           </>
         )}
       </div>
@@ -56,6 +57,25 @@ export function OutputFold({
   )
 }
 
-const Text = ({ children }: { children: string }) => (
-  <pre className="font-mono break-words whitespace-pre-wrap">{children}</pre>
-)
+/** The start of a file that the run folder holds in full. */
+function Text({ file, children }: { file: string; children: string }) {
+  const { shown, hiddenLines, hiddenCharacters } = firstPart(children)
+  const hidden = [
+    hiddenLines > 0 && counted(hiddenLines, "more line"),
+    counted(hiddenCharacters, hiddenLines > 0 ? "character" : "more character"),
+  ]
+  return (
+    <>
+      <pre className="font-mono break-words whitespace-pre-wrap">{shown}</pre>
+      {hiddenCharacters > 0 && (
+        <p className="mt-2 text-muted">
+          {hidden.filter(Boolean).join(", ")}. The full text is in {file} in the
+          run folder.
+        </p>
+      )}
+    </>
+  )
+}
+
+const counted = (count: number, noun: string) =>
+  `${count.toLocaleString("en-US")} ${noun}${count === 1 ? "" : "s"}`
