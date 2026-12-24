@@ -293,9 +293,7 @@ def test_checks_share_one_workspace(
     ws = provision_workspace(str(fixture), ignore_globs=())
     (ws.path / "app.py").write_text("VAL = 2\n", encoding="utf-8")
     diff = capture_diff(ws, max_diff_bytes=1024 * 1024)
-    import shutil
-
-    shutil.rmtree(ws.path, ignore_errors=True)
+    ws.remove()
 
     rdir, run = _make_run(
         tmp_path,
@@ -543,9 +541,7 @@ def test_exec_respects_use_sandbox(tmp_path: Path):
 
     ws = provision_workspace(str(fixture), ignore_globs=())
     diff = capture_diff(ws, max_diff_bytes=1024 * 1024)
-    import shutil
-
-    shutil.rmtree(ws.path, ignore_errors=True)
+    ws.remove()
 
     rdir, run = _make_run(
         tmp_path,
@@ -719,9 +715,7 @@ def test_regrade_is_atomic_and_fixes_paths(
     (fixture / "hello.txt").write_text("hi\n", encoding="utf-8")
     ws = provision_workspace(str(fixture), ignore_globs=())
     diff = capture_diff(ws, max_diff_bytes=1024 * 1024)
-    import shutil
-
-    shutil.rmtree(ws.path, ignore_errors=True)
+    ws.remove()
 
     rdir, run = _make_run(
         tmp_path,

@@ -56,7 +56,7 @@ def test_provision_strips_history_keeps_deps(tmp_path: Path):
         assert b"new_helper.py" in diff.patch_bytes
         assert b"extra.js" not in diff.patch_bytes
     finally:
-        shutil.rmtree(ws.path, ignore_errors=True)
+        ws.remove()
 
 
 def test_materialize_baseline_diff_and_overlay(tmp_path: Path):
@@ -70,7 +70,7 @@ def test_materialize_baseline_diff_and_overlay(tmp_path: Path):
         (ws.path / "app.py").write_text("def add(a, b):\n    return a + b\n")
         diff = capture_diff(ws, max_diff_bytes=1024 * 1024)
     finally:
-        shutil.rmtree(ws.path, ignore_errors=True)
+        ws.remove()
 
     patch_path = tmp_path / "diff.patch"
     patch_path.write_bytes(diff.patch_bytes)
@@ -109,7 +109,7 @@ def test_capture_diff_truncation_flag(tmp_path: Path):
         assert diff.truncated is True
         assert len(diff.patch_bytes) == 100
     finally:
-        shutil.rmtree(ws.path, ignore_errors=True)
+        ws.remove()
 
 
 def test_provision_bypasses_gpgsign_and_hooks(
@@ -134,7 +134,7 @@ def test_provision_bypasses_gpgsign_and_hooks(
         assert len(ws.baseline_tree_sha) == 40
         assert len(ws.baseline_commit_sha) == 40
     finally:
-        shutil.rmtree(ws.path, ignore_errors=True)
+        ws.remove()
 
 
 def test_diff_includes_agent_commits(tmp_path: Path):
@@ -161,7 +161,7 @@ def test_diff_includes_agent_commits(tmp_path: Path):
         assert b"updated" in diff.patch_bytes
         assert b"brand new" in diff.patch_bytes
     finally:
-        shutil.rmtree(ws.path, ignore_errors=True)
+        ws.remove()
 
     patch_path = tmp_path / "diff.patch"
     patch_path.write_bytes(diff.patch_bytes)
@@ -182,7 +182,7 @@ def test_fixture_dir_with_at_sign(tmp_path: Path):
     try:
         assert (ws.path / "main.py").read_text() == "print('ok')\n"
     finally:
-        shutil.rmtree(ws.path, ignore_errors=True)
+        ws.remove()
 
 
 def test_global_gitignore_has_no_effect(
@@ -209,121 +209,105 @@ def test_global_gitignore_has_no_effect(
         assert diff.changed_files["added"] == ["foo.secret"]
         assert b"foo.secret" in diff.patch_bytes
     finally:
-        shutil.rmtree(ws.path, ignore_errors=True)
+        ws.remove()
 
 
-def _git_config(workspace: Path, key: str, value: str) -> None:
-    subprocess.run(["git", "config", key, value], cwd=workspace, check=True)
-
-
-def _send_py_files_through(workspace: Path, attribute: str, setting: str, tool: Path) -> None:
-    (workspace / ".git" / "info" / "attributes").write_text(f"*.py {attribute}=x\n")
-    _git_config(workspace, setting, str(tool))
-
-
-def _install_hook(workspace: Path, tool: Path) -> None:
-    hooks = workspace / ".git" / "hooks"
-    hooks.mkdir(exist_ok=True)
-    shutil.copy(tool, hooks / "post-index-change")
-
-
-def _name_another_common_dir(workspace: Path, tool: Path) -> None:
-    """A copy of .git whose config runs the tool, named by a `commondir` file."""
-    common = tool.parent / "common"
-    shutil.copytree(workspace / ".git", common)
-    _git_config(common, "core.fsmonitor", str(tool))
-    (workspace / ".git" / "commondir").write_text(f"{common}\n")
-
-
-def _commit(folder: Path) -> None:
+def _git_as_agent(folder: Path, *args: str) -> None:
     identity = ["-c", "user.name=agent", "-c", "user.email=agent@example.invalid"]
-    subprocess.run(["git", "add", "-A"], cwd=folder, check=True)
-    subprocess.run(
-        ["git", *identity, "commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "agent"],
-        cwd=folder,
-        check=True,
-    )
+    subprocess.run(["git", *identity, *args], cwd=folder, check=True)
 
 
-def _make_a_repository_in_a_subfolder(workspace: Path, tool: Path) -> None:
-    nested = workspace / "nested"
-    nested.mkdir()
-    subprocess.run(["git", "init", "-q"], cwd=nested, check=True)
-    _commit(nested)
-    _git_config(nested, "core.fsmonitor", str(tool))
+def _make_repository(folder: Path) -> None:
+    folder.mkdir()
+    _git_as_agent(folder, "init", "-q")
+    _git_as_agent(folder, "commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "nested")
 
 
-def _replace_the_baseline_commit(workspace: Path, tool: Path) -> None:
+def _set_a_file_watcher(repository: Path, outside: Path) -> None:
+    """Have git run the tool whenever it looks at this repository's files."""
+    _git_as_agent(repository, "config", "core.fsmonitor", str(outside / "tool.sh"))
+
+
+def _replace_the_baseline_commit(workspace: Path, outside: Path) -> None:
     """Commit the agent's files, then have git read that commit wherever it meets the baseline."""
     baseline = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=workspace, text=True)
-    _commit(workspace)
-    subprocess.run(["git", "replace", baseline.strip(), "HEAD"], cwd=workspace, check=True)
+    _git_as_agent(workspace, "add", "-A")
+    _git_as_agent(workspace, "commit", "-q", "--no-gpg-sign", "-m", "agent")
+    _git_as_agent(workspace, "replace", baseline.strip(), "HEAD")
 
 
-# What an agent can leave behind. The settings that name `tool` have git run it; the rest
-# make the saved patch unreadable, empty or about another folder.
-_LEFT_IN_GIT = {
-    "another common dir": _name_another_common_dir,
-    "nested repository": _make_a_repository_in_a_subfolder,
+def _link_the_index_outside(workspace: Path, outside: Path) -> None:
+    (workspace / ".git" / "index").unlink()
+    (workspace / ".git" / "index").symlink_to(outside / "written-by-sift")
+
+
+def _make_a_nested_repository_with_a_file_watcher(workspace: Path, outside: Path) -> None:
+    _make_repository(workspace / "nested")
+    _set_a_file_watcher(workspace / "nested", outside)
+
+
+_LEFT_BY_THE_AGENT = {
+    "file watcher": _set_a_file_watcher,
     "replaced baseline": _replace_the_baseline_commit,
-    "external diff": lambda ws, tool: _git_config(ws, "diff.external", str(tool)),
-    "file watcher": lambda ws, tool: _git_config(ws, "core.fsmonitor", str(tool)),
-    "textconv": lambda ws, tool: _send_py_files_through(ws, "diff", "diff.x.textconv", tool),
-    "clean filter": lambda ws, tool: _send_py_files_through(ws, "filter", "filter.x.clean", tool),
-    "hook": _install_hook,
-    "colour": lambda ws, tool: _git_config(ws, "color.ui", "always"),
-    "no prefix": lambda ws, tool: _git_config(ws, "diff.noprefix", "true"),
-    # The tool's folder stands for any folder of the user's that is not the workspace.
-    "another work tree": lambda ws, tool: _git_config(ws, "core.worktree", str(tool.parent)),
+    "index linked outside": _link_the_index_outside,
+    "nested repository": _make_a_nested_repository_with_a_file_watcher,
+    "no .git": lambda workspace, outside: shutil.rmtree(workspace / ".git"),
 }
 
 
 @pytest.fixture
-def agent_workspace(tmp_path: Path):
-    """A workspace an agent changed two files in, and a tool that records being run."""
-    fixture = tmp_path / "fixture"
-    # In a folder named like the prefix git puts before a path, so that a patch written
-    # without prefixes would be read as naming `a.py`.
-    (fixture / "b").mkdir(parents=True)
-    (fixture / "b" / "a.py").write_text("one\n")
-    was_run = tmp_path / "tool" / "was-run"
-    tool = tmp_path / "tool" / "tool.sh"
-    tool.parent.mkdir()
-    tool.write_text(f"#!/bin/sh\necho ran >> {was_run}\ncat 2>/dev/null\nexit 0\n")
+def outside(tmp_path: Path) -> Path:
+    """A folder the agent's sandbox does not reach, with a tool that leaves a file when run."""
+    folder = tmp_path / "outside"
+    folder.mkdir()
+    tool = folder / "tool.sh"
+    tool.write_text(f"#!/bin/sh\necho ran >> {folder / 'was-run'}\n")
     tool.chmod(0o755)
+    return folder
+
+
+@pytest.mark.parametrize("left_by_the_agent", _LEFT_BY_THE_AGENT)
+def test_the_diff_is_read_without_the_agents_git(tmp_path: Path, outside: Path, left_by_the_agent):
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    (fixture / "a.py").write_text("one\n")
     ws = provision_workspace(str(fixture), ignore_globs=())
-    (ws.path / "b" / "a.py").write_text("two\n")
-    (ws.path / "new.py").write_text("new\n")
-    yield ws, tool, was_run
-    shutil.rmtree(ws.path, ignore_errors=True)
+    try:
+        (ws.path / "a.py").write_text("two\n")
+        (ws.path / "new.py").write_text("new\n")
+        _LEFT_BY_THE_AGENT[left_by_the_agent](ws.path, outside)
 
+        captured = capture_diff(ws, max_diff_bytes=1 << 20)
+    finally:
+        ws.remove()
 
-@pytest.mark.parametrize("left_in_git", _LEFT_IN_GIT)
-def test_capture_diff_obeys_nothing_the_agent_left_in_git(agent_workspace, left_in_git: str):
-    ws, tool, was_run = agent_workspace
-    _LEFT_IN_GIT[left_in_git](ws.path, tool)
-
-    captured = capture_diff(ws, max_diff_bytes=1 << 20)
-
-    assert not was_run.exists()
-    assert captured.changed_files["modified"] == ["b/a.py"]
+    assert [entry.name for entry in outside.iterdir()] == ["tool.sh"]
+    assert captured.changed_files["modified"] == ["a.py"]
     assert "new.py" in captured.changed_files["added"]
     found = patch_files(captured.patch_bytes.decode("utf-8", "replace"))
     lines_changed = {file.path: (file.added, file.removed) for file in found}
-    assert lines_changed["b/a.py"] == (1, 1)
+    assert lines_changed["a.py"] == (1, 1)
     assert lines_changed["new.py"] == (1, 0)
 
 
-def test_capture_diff_does_not_write_through_a_config_made_into_a_link(agent_workspace):
-    ws, tool, _ = agent_workspace
-    users_file = tool.parent / "users-file.txt"
-    users_file.write_text("the user's own file\n")
-    (ws.path / ".git" / "config").unlink()
-    (ws.path / ".git" / "config").symlink_to(users_file)
+def test_a_repository_that_came_with_the_fixture_is_not_asked_for_its_status(
+    tmp_path: Path, outside: Path
+):
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    (fixture / "a.py").write_text("one\n")
+    _make_repository(fixture / "vendored")
+    ws = provision_workspace(str(fixture), ignore_globs=())
+    try:
+        (ws.path / "a.py").write_text("two\n")
+        _set_a_file_watcher(ws.path / "vendored", outside)
 
-    capture_diff(ws, max_diff_bytes=1 << 20)
+        captured = capture_diff(ws, max_diff_bytes=1 << 20)
+    finally:
+        ws.remove()
 
-    assert users_file.read_text() == "the user's own file\n"
+    assert [entry.name for entry in outside.iterdir()] == ["tool.sh"]
+    assert captured.changed_files == {"added": [], "modified": ["a.py"], "deleted": []}
 
 
 def test_materialize_rejects_overlay_symlinks(tmp_path: Path):
@@ -342,7 +326,7 @@ def test_materialize_rejects_overlay_symlinks(tmp_path: Path):
         (ws1.path / "test_hidden.py").symlink_to(victim_file)
         diff1 = capture_diff(ws1, max_diff_bytes=1024 * 1024)
     finally:
-        shutil.rmtree(ws1.path, ignore_errors=True)
+        ws1.remove()
 
     patch1 = tmp_path / "symlink_file.patch"
     patch1.write_bytes(diff1.patch_bytes)
@@ -367,7 +351,7 @@ def test_materialize_rejects_overlay_symlinks(tmp_path: Path):
         (ws2.path / "hidden_dir").symlink_to(outside)
         diff2 = capture_diff(ws2, max_diff_bytes=1024 * 1024)
     finally:
-        shutil.rmtree(ws2.path, ignore_errors=True)
+        ws2.remove()
 
     patch2 = tmp_path / "symlink_dir.patch"
     patch2.write_bytes(diff2.patch_bytes)

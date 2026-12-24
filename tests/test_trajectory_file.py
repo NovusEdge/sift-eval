@@ -376,8 +376,12 @@ def test_a_trial_run_by_a_known_program_gets_a_trajectory_file(tmp_path: Path):
     }
 
 
-def test_a_trial_whose_diff_cannot_be_captured_is_not_recorded_as_completed(tmp_path: Path):
-    suite = _suite_with_a_claude_runner(tmp_path, "import shutil; shutil.rmtree('.git')\n")
+def test_a_trial_whose_diff_cannot_be_captured_is_not_recorded_as_completed(
+    tmp_path: Path, monkeypatch
+):
+    # git waits for a writer on a FIFO it takes for a file, so the capture runs out of time.
+    monkeypatch.setattr("sift_eval.workspace._CAPTURE_TIMEOUT_SECS", 1.0)
+    suite = _suite_with_a_claude_runner(tmp_path, "os.mkfifo('.gitignore')\n")
 
     run_suite(suite, n=1)
 

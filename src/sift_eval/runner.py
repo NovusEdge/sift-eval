@@ -5,7 +5,6 @@ import inspect
 import json
 import os
 import shlex
-import shutil
 import subprocess
 import time
 import traceback
@@ -160,7 +159,7 @@ def _finalize_workspace_diff(
         return empty_meta, None
     try:
         captured = capture_diff(ws, max_diff_bytes=max_diff_bytes)
-    except (subprocess.CalledProcessError, OSError) as exc:
+    except (subprocess.SubprocessError, OSError) as exc:
         if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
             stderr_text = (
                 exc.stderr.decode("utf-8", "replace").strip()
@@ -170,9 +169,10 @@ def _finalize_workspace_diff(
             detail = f": {stderr_text}" if stderr_text else ""
         else:
             detail = f": {exc}"
-        # Without the flag a trial whose .git was deleted reads as one that changed no file.
+        # Without the flag a trial whose diff could not be read looks like one that changed
+        # no file.
         failed_meta = {**empty_meta, "diff_capture_failed": True}
-        return failed_meta, f"Workspace diff capture failed (corrupted or deleted .git){detail}"
+        return failed_meta, f"Workspace diff capture failed{detail}"
     if captured.patch_bytes:
         (run_dir / "diff.patch").write_bytes(captured.patch_bytes)
     return (
@@ -466,7 +466,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
         )
     finally:
         if ws is not None:
-            shutil.rmtree(ws.path, ignore_errors=True)
+            ws.remove()
 
 
 async def _execute_python_trial(
@@ -587,7 +587,7 @@ async def _run_python_trial(
         )
     finally:
         if ws is not None:
-            shutil.rmtree(ws.path, ignore_errors=True)
+            ws.remove()
 
 
 def run_suite(

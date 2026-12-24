@@ -227,10 +227,12 @@ def test_runner_malformed_command_is_infra_error(tmp_path: Path):
     assert rec.error
 
 
-def test_deleting_git_is_agent_error(tmp_path: Path):
+def test_a_diff_that_cannot_be_read_is_an_agent_error(tmp_path: Path, monkeypatch):
+    # git waits for a writer on a FIFO it takes for a file, so the capture runs out of time.
+    monkeypatch.setattr("sift_eval.workspace._CAPTURE_TIMEOUT_SECS", 1.0)
     code = (
-        "import shutil\n"
-        "shutil.rmtree('.git')\n"
+        "import os\n"
+        "os.mkfifo('.gitignore')\n"
         "print('done')\n"
     )
     suite = _make_suite(tmp_path, code)
@@ -244,7 +246,7 @@ def test_deleting_git_is_agent_error(tmp_path: Path):
     rdir, rec = summary.runs[0]
     assert (rdir / "run.json").is_file()
     assert rec.status == "agent_error"
-    assert rec.error and ".git" in rec.error
+    assert rec.error
     assert rec.workspace is not None
     assert rec.workspace["changed_files"] == {"added": [], "modified": [], "deleted": []}
     assert rec.workspace["has_diff"] is False
