@@ -54,6 +54,8 @@ def reason_matches(blood_reason: dict[str, str], python_reason: str) -> bool:
     if kind in ("args_not_all", "args_none"):
         opening = {"args_not_all": f"not all {tool!r} calls ", "args_none": f"no {tool!r} call "}
         return python_reason.startswith(opening[kind] + "matched args ")
+    if kind == "args_unrecorded":
+        return python_reason.startswith(f"args of a {tool!r} call were not recorded, cannot match ")
     return python_reason == {
         "missing_required": f"missing required tool {tool!r}",
         "called_forbidden": f"called forbidden tool {tool!r}",
@@ -117,8 +119,11 @@ def random_trace(rng: random.Random) -> str:
     lines = []
     turn = 0
     for call_id in range(rng.randint(0, 8)):
-        turn += rng.randint(0, 2)
+        # Turns can go down: a trace is in the order the program printed it.
+        turn += rng.randint(-1, 2)
         call: dict[str, Any] = {"type": "tool_call", "name": rng.choice(TOOLS), "turn": turn}
+        if rng.random() < 0.2:
+            call["args_recorded"] = rng.random() < 0.3
         if rng.random() < 0.9:
             call["id"] = rng.choice([str(call_id), call_id])
         if rng.random() < 0.7:

@@ -50,7 +50,7 @@ from sift_eval.store import (
     utc_now_iso,
     write_trace_jsonl,
 )
-from sift_eval.trajectory_file import record_trajectory, trajectory_summary
+from sift_eval.trajectory_file import TRAJECTORY_FILE, record_trajectory, trajectory_summary
 from sift_eval.workspace import (
     ProvisionedWorkspace,
     WorkspaceError,
@@ -431,6 +431,7 @@ def _finalize_trial(
     warnings: list[str] | None = None,
     agent: dict[str, Any] | None = None,
     env_kept_out: list[str] | None = None,
+    trace_written_by: str | None = None,
 ) -> tuple[Path, RunRecord]:
     suite, task, cfg, run_dir = start.suite, start.task, start.cfg, start.run_dir
     rec = RunRecord(
@@ -458,9 +459,46 @@ def _finalize_trial(
         batch_id=start.batch.batch_id,
         experiment=start.batch.experiment,
         env_kept_out=env_kept_out or [],
+        trace_written_by=trace_written_by,
     )
     atomic_write_json(run_dir / "run.json", rec.to_dict())
     return run_dir, rec
+
+
+_FILES_ONLY_SIFT_WRITES = ("grades", "run.json", "output.txt", "diff.patch", "stdout.txt", "stderr.txt")
+# With a trace parser sift makes these from the program's output. Without one they are
+# the runner's to write.
+_FILES_A_PARSER_REPLACES = ("trace.jsonl", "usage.json", TRAJECTORY_FILE)
+
+
+def _set_aside_found(run_dir: Path, names: Sequence[str]) -> list[str]:
+    """Move files sift is about to write, or would later read as its own, out of the way.
+
+    The trial folder is in reach of the agent, so a file found there may be the agent's:
+    an empty trace.jsonl hid a forbidden tool call from the trajectory check, and a
+    grade.json with the right hash would be read as a grade sift made. A link there made
+    sift write through it: one from output.txt to trace.jsonl replaced the trace sift had
+    just written. Each one is kept beside the record as NAME.found, for whoever looks
+    into the trial.
+    """
+    warnings: list[str] = []
+    for name in names:
+        found = run_dir / name
+        if not (found.is_symlink() or found.exists()):
+            continue
+        # A free name, with nothing deleted: the agent can leave a NAME.found too, and
+        # make it one that cannot be removed.
+        kept_as = run_dir / f"{name}.found"
+        taken = 1
+        while kept_as.is_symlink() or kept_as.exists():
+            taken += 1
+            kept_as = run_dir / f"{name}.found.{taken}"
+        found.rename(kept_as)
+        warnings.append(
+            f"{name} was in the trial folder and sift did not write it; "
+            f"not used, kept as {kept_as.name}"
+        )
+    return warnings
 
 
 def _shows_no_model_call(parser: str, trace_file: Path, usage: dict[str, Any] | None) -> bool:
@@ -535,7 +573,14 @@ def _execute_subprocess_trial(
     batch: _Batch,
 ) -> tuple[Path, RunRecord]:
     start = _begin_trial(suite, task, cfg, model, slug, batch)
-    return start.failure or _run_subprocess_trial(start)
+    if start.failure:
+        return start.failure
+    try:
+        return _run_subprocess_trial(start)
+    except OSError as exc:
+        # The trial folder is in reach of the agent, which can leave it in a state sift
+        # cannot save into. One such trial must not end the whole run.
+        return _write_infra_error(start, f"could not save the trial: {exc}")
 
 
 def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
@@ -595,8 +640,10 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             error = proc.stderr.strip()[:500] or f"runner exited with code {proc.exit_code}"
 
         warnings: list[str] = _overlay_named_warnings(task, cfg, proc.stdout)
+        # Before anything is read or written: sift writes these names itself, some only
+        # when there is something to keep, so one that is there now is not sift's.
+        warnings.extend(_set_aside_found(run_dir, _FILES_ONLY_SIFT_WRITES))
         output_text = proc.stdout
-        usage = _read_runner_json(run_dir / "usage.json", warnings)
         agent = _read_agent_json(run_dir, warnings)
         parser = resolve_parser(cfg.trace_parser, agent)
         if parser != "none" and not (agent or {}).get("model"):
@@ -609,18 +656,41 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
         warnings.extend(_isolation_warnings(cfg, agent))
 
         trace_file = run_dir / "trace.jsonl"
-        if parser != "none" and not trace_file.is_file() and output_text:
-            parsed_out, events, parsed_usage, parse_warnings = parse_agent_output(
-                parser, output_text
-            )
-            warnings.extend(parse_warnings)
-            output_text = parsed_out
-            # A parser warns only when it could not read the output. Otherwise the file is
-            # written even with no event, so "made no tool call" differs from "not recorded".
-            if events or not parse_warnings:
-                write_trace_jsonl(trace_file, events)
-            if usage is None and parsed_usage is not None:
-                usage = parsed_usage
+        usage: dict[str, Any] | None = None
+        trace_written_by: str | None = None
+        if parser == "none":
+            # With no parser the runner's own files are the only record there is. A link
+            # is not a file a runner wrote.
+            runner_files = [run_dir / name for name in _FILES_A_PARSER_REPLACES]
+            links = [path.name for path in runner_files if path.is_symlink()]
+            warnings.extend(_set_aside_found(run_dir, links))
+            usage = _read_runner_json(run_dir / "usage.json", warnings)
+            if trace_file.is_file():
+                trace_written_by = "runner"
+            if cfg.trace_parser != "none" and (trace_written_by or usage is not None):
+                # Which program ran is read from agent.json in this same folder, so an
+                # agent that rewrites it gets here.
+                warnings.append(
+                    "trace.jsonl or usage.json from the trial folder was used, because "
+                    "agent.json names no program sift can parse. The agent could have "
+                    'written them. Set trace_parser = "none" if the runner writes them, '
+                    "or name the parser"
+                )
+        else:
+            # What the program printed reaches sift through a pipe. A file in the folder
+            # could be the agent's, so it never stands in for the parsed output.
+            warnings.extend(_set_aside_found(run_dir, _FILES_A_PARSER_REPLACES))
+            if output_text:
+                output_text, events, usage, parse_warnings = parse_agent_output(
+                    parser, output_text
+                )
+                warnings.extend(parse_warnings)
+                # A parser warns only when it could not read the output. Otherwise the
+                # file is written even with no event, so "made no tool call" differs
+                # from "not recorded".
+                if events or not parse_warnings:
+                    write_trace_jsonl(trace_file, events)
+                    trace_written_by = "sift"
 
         # In a sandbox the trace holds the sandbox's own paths, which say nothing here.
         if ws is not None and cfg.sandbox is None and trace_file.is_file():
@@ -675,6 +745,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             warnings=warnings,
             agent=agent,
             env_kept_out=_inherited_env_kept_out(cfg),
+            trace_written_by=trace_written_by,
         )
     finally:
         if ws is not None:
@@ -778,6 +849,8 @@ async def _run_python_trial(
 
         finished_at = utc_now_iso()
         duration_ms = int((time.monotonic() - t0) * 1000)
+        # The target gets the folder's path, and so does an agent it starts.
+        found_warnings = _set_aside_found(run_dir, (*_FILES_ONLY_SIFT_WRITES, "trace.jsonl"))
         (run_dir / "output.txt").write_text(output_text, encoding="utf-8")
         if stderr_text:
             (run_dir / "stderr.txt").write_text(stderr_text, encoding="utf-8")
@@ -797,7 +870,8 @@ async def _run_python_trial(
             usage=usage,
             ws_meta=ws_meta,
             # A Python target is started by the caller's own code, which sift cannot isolate.
-            warnings=_isolation_warnings(cfg, None),
+            warnings=[*found_warnings, *_isolation_warnings(cfg, None)],
+            trace_written_by="sift",
         )
     finally:
         if ws is not None:
