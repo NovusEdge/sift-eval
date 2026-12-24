@@ -102,7 +102,19 @@ Top to bottom: the pass rate chart at full width, the table of configs, and pass
 
 ### Failures
 
-- By task: a grid of tasks against configs, worst task first. Each cell shows one mark per trial and passed over trials. A click on a mark opens that trial. A cell with more than 20 trials draws the newest 20 and counts the earlier ones as `+N`; a batch or date filter brings them into view. Hovering a mark, or moving keyboard focus to it, shows a card with the trial's verdict, run status, task, config, repeat, start, batch, duration, cost, agent and record gaps, then its checks, failed and undecided first. The checks are fetched once per trial, only after the card has been open for a moment; there is no card on touch.
+The screen scrolls as one column: Findings, then By task, then By check and Consistency side by side.
+
+- Findings: statements about the trials under the filters, one row each. A row has the statement, a line of detail, one mark per trial of the cells it is about (a cell is one task under one config), a tag naming the check behind it, and "Open N trials" for its trials that did not pass. The header counts all the trials and each verdict among them.
+  - No verdict: a config with at least 2 trials and none graded ("never got a verdict"), then, leaving those configs out, a task with at least 2 trials and none graded. Graded means passed, failed or undecided. When every one of the trials ended in an agent or infra error, the detail and the tag say which.
+  - Task: a task with at least 3 graded trials that no trial passed ("never passes"), or that at least half of 2 or more configs with graded trials of it never passed ("N of M configs never pass it").
+  - Cell: a config with at least 3 graded trials of a task and no pass, when it passed some other task and the task has no finding of its own ("fails every time"). The configs of one task share one row.
+  - Check: a check with at least 2 failed trials, all under one config while 2 or more configs have graded trials ("fails only under"), or else all on one task while 2 or more tasks have graded trials ("fails only on").
+  - Tag: the check that failed the most trials of the row's cells, or for a row with no verdict the check that could not grade the most.
+  - Order: most trials not passed first, then no verdict, task, check and cell findings, then by name. The first 6 show, with "Show N more".
+  - Under the list, a line counts the passes of the tasks that no row names. With failures and no finding it says there is no pattern, and with every trial passed that nothing failed.
+  - The marks are grouped by config, in run order, up to the newest 20 of a config, with the earlier ones counted as `+N`. A mark opens its trial. Each strip is one tab stop: Left, Right, Home and End move inside it. Hovering a mark, or moving keyboard focus to it, shows a card with the trial's verdict, run status, task, config, repeat, start, batch, duration, cost, agent and record gaps, then its checks, failed and undecided first. The checks are fetched once per trial, only after the card has been open for a moment; there is no card on touch.
+  - "Open N trials" opens the first of them, and the panel's previous and next then go through those trials only. The address names the finding (`finding=`).
+- By task: a table of tasks against configs, worst task first. A cell reads passed over graded trials, or "no verdict N" when none of its N trials was graded. A click opens its first trial that did not pass, or its first trial when all passed. Each config's header carries its count of failed trials. The task column stays in place while the table scrolls sideways.
 - By check: a ranked list, one line per check, the most failed first, with a rule between lines. The name is at the left, then the count of trials it failed and its share of the failed trials under the filters. Both figures count the trials the check failed that were graded as failed (`failed_trials` in the summary). A trial it failed that an error in grading left without a verdict is named in the line's hover text and is in neither figure. A trial counts under each check it failed, so the shares can add up to more than 100%. A check with no failed trial shows a dash for its share. Undecided trials follow the count in amber ("2 + 11"). The lines start at the top of the tile and the footnote sits at the bottom. Only checks that counted toward the verdict are tallied, so a check that ran after a required check had already failed the trial adds nothing. The lines do not open trials in v1: no route lists the trials a check failed.
 - Consistency: per config, tasks that always fail against tasks that sometimes fail, as two bars, expanded as on a dashboard with the groups always fail and sometimes fail. A click on either of a config's bars sets the config filter. The other configs stay in the tile, greyed, and a second click clears the filter.
 
@@ -110,7 +122,7 @@ Top to bottom: the pass rate chart at full width, the table of configs, and pass
 
 A 560px panel over the Failures screen, with its own URL. In order:
 
-- Task, config, which repeat, previous and next.
+- Task, config, which repeat, previous and next. They go through a cell's repeats, then the next cell of By task, or through a finding's trials when the panel was opened by its "Open N trials". Closing returns the focus to the mark of the trial shown, in the finding it was opened from, or to the cell of By task that opened it.
 - Verdict, duration, cost.
 - The check that decided the verdict, with its note.
 - When the agent itself failed (crashed, timed out, diff not captured), that is the reason shown, with the run's error and exit code, and any failed check named after it.
@@ -165,16 +177,25 @@ Settling a line:
 - Each line has two symbols. Hover text says what each means: "Ignore: this does not matter for the eval" and "Checked by: a check in the eval already looks at this".
 - Checked by opens a popup with a search field over the grader's checks in run order. The person picks one; the UI suggests none. For a grader without checks, or one the eval does not have, the popup says so and Checked by is off.
 - A right click on a line opens a menu with Ignore, a Checked by submenu with the same search field and list, and, once the line is settled, Undo alone.
-- A decision covers that one behaviour in every task, whatever the filters are. It is saved at once.
-- A line settled during this visit stays in its place, dimmed, with its decision in words ("ignored", or the check's name) and an Undo symbol ("Undo: put this back in the list"). It stays there when the list loads again, which happens whenever the window regains focus. It leaves the list for Decided when the filters change or the screen is opened again.
+- A decision made on a line covers that one behaviour in every task, whatever the filters are. It is saved at once.
+- A line settled during this visit stays in its place, dimmed, with its decision in words ("ignored", or the check's name, and "by" the pattern when a pattern settled it) and an Undo symbol ("Undo: put this back in the list"). For a pattern, Undo removes that one decision, which brings back every line it covers, and its hover text says so. A settled line stays there when the list loads again, which happens whenever the window regains focus. It leaves the list for Decided when the filters change or the screen is opened again.
 - If a save or an undo fails, the line stays as it was and shows the server's message.
+
+Settling several lines:
+
+- Each line still to decide starts with a checkbox, and the header's checkbox ticks or unticks every such line now shown. A shift-click ticks the range from the last ticked line. Ticks clear when the filters change.
+- While a line is ticked, a bar takes the pattern box's place above the table, so that nothing moves: how many are selected, Ignore, Checked by, Clear, and "Saved as 3 separate decisions. New files are not covered." Each ticked line gets its own exact decision, as if settled by itself. A line whose save fails stays ticked and shows the server's message.
+- The pattern box takes one decision for every behaviour that matches, such as `file:app/**`. `**` matches anything, `*` and `?` stay within one folder or file name, and the rest is literal; the field's hover text says this.
+- Once typing pauses, the server says what the pattern covers, saving nothing: "covers 1 line, 4 trials", or for several lines only "covers 3 lines", because a sum of their trials would count a trial in two lines twice. It counts every saved trial, whatever the filters are. The covered lines that are shown stand out.
+- A pattern with a wildcard carries a warning: "Also covers matching files and tools that no trial has touched yet." One that would cover every tool, every file or both (it matches a tool, or a file in a folder, whatever its name, so `t*` and `*:**` too, while `file:*`, the top-level files, passes) is refused by the UI with a warning. Ignore and Checked by are off then, and when the pattern covers no line. A refusal by the server shows its message under the field.
+- After a save the field is cleared, and the covered lines stay in place as lines settled during this visit.
 
 Decided:
 
 - A section below the list, closed at first. First the decided lines not already shown in the list: behaviour, how many trials show it, how those were graded (the same bar, with the counts in words), and what covers it. A line decided in only some of the filtered tasks stays in the list for the others and is listed here too, with the trials of the decided tasks and what covers them; settling it leaves it where it was in the list.
 - What covers a line is "ignored" or the check's name, the pattern when the decision is one, the tasks it is limited to, and when it was made if the server has the time. A line that several decisions cover names each.
 - Then the decisions that cover no line of the filtered trials, without counts.
-- A decision saved from the UI, for one exact behaviour, has an Undo. No other has one. One from the hand-edited file is marked with that file's name, because sift never writes that file.
+- A decision saved from the UI, for one behaviour or a pattern, has an Undo, and undoing a pattern brings back every behaviour it covers. One from the hand-edited file has none and is marked with that file's name, because sift never writes that file.
 - A decision whose check or tasks are gone from the eval carries a warning that names what is gone. It covers nothing, and its behaviours are back in the list. The section's header counts these. A decision that matches no trial says so; under a filter this is not known and not shown.
 
 Filters: every filter of the bar, the dates included. Evidence follows them too.
@@ -182,7 +203,7 @@ Filters: every filter of the bar, the dates included. Evidence follows them too.
 States:
 
 - Empty: no trials, no trials under these filters, or nothing left to decide. The last keeps the progress figure, the incomplete records and Decided on the screen.
-- A server that refuses writes (code `remote_writes_off`) shows this at the first refused save: a line under the header with the server's message, and the settle and undo controls are off until the screen is opened again. The list and evidence keep working.
+- A server that refuses writes (code `remote_writes_off`) shows this at the first refused save: a line under the header with the server's message, and the settle and undo controls, ticking and the pattern box included, are off until the screen is opened again. Such a server also refuses the pattern box's coverage request, whose message shows under the field. The list and evidence keep working.
 - A decisions file that cannot be read (code `decisions_invalid`) stops the list from loading. The screen shows the server's message, which names the file and the entry. The file is corrected by hand, and the screen loads again when the window regains focus.
 
 ### Agents
@@ -203,7 +224,7 @@ Each named experiment and its batches, newest first: when, trials, pass rate, ch
 
 ### Dashboards
 
-A tile grid the person arranges. A custom chart is a measure, a grouping and a chart type, with a second measure for scatter and a second grouping for grid. Chart types: line, bar, dot with range, scatter, strip, split, grid. Dashboards are saved in the browser, separately for each eval name. A tile moves by its header or its grip, and a mouse click on the grip does nothing else. A right click on the tile opens edit, move, resize and remove; so do Enter or Space on the grip and a tap on it, since the keyboard and touch have no right click. A grid cell draws its newest 20 trials and counts the rest, and its marks show the same hover card as the Failures grid. A chart of failures by check counts what By check on Failures counts. Scatter dots at the same position are drawn as one dot with a count, and its readout lists each item. A config tile shows the name, average cost, pass rate, outcome split and last batch, and its expand button opens the dialog Overview's rows open.
+A tile grid the person arranges. A custom chart is a measure, a grouping and a chart type, with a second measure for scatter and a second grouping for grid. Chart types: line, bar, dot with range, scatter, strip, split, grid. Dashboards are saved in the browser, separately for each eval name. A tile moves by its header or its grip, and a mouse click on the grip does nothing else. A right click on the tile opens edit, move, resize and remove; so do Enter or Space on the grip and a tap on it, since the keyboard and touch have no right click. A grid cell draws its newest 20 trials and counts the rest, and its marks show the same hover card as the marks on Failures. A chart of failures by check counts what By check on Failures counts. Scatter dots at the same position are drawn as one dot with a count, and its readout lists each item. A config tile shows the name, average cost, pass rate, outcome split and last batch, and its expand button opens the dialog Overview's rows open.
 
 - Consistency: per config, two bars out of the config's tasks: a thick one for the tasks passing every repeat and a thin one for those passing only sometimes. The tile gives the two counts and the task count ("5 + 3 of 8") with a legend below.
 - The expanded Consistency chart has no sentence and no legend. Each bar carries its count and name just past its fill ("5 every repeat", "3 only sometimes"). A scale of tasks from 0 to the largest task count runs above the rows, all bars are drawn against it, and a row's track ends at that config's own task count. The tasks are not named here: with a dozen configs the names were a wall of text. A row's config name is a link to Failures with that config filtered, where its tasks are listed one by one.
@@ -220,7 +241,10 @@ A tile grid the person arranges. A custom chart is a measure, a grouping and a c
 Every chart tile opens in a dialog over the dimmed screen: time range (7d, 30d, 90d, all), a choice of which series are drawn, axes, the previous batch as a dashed line where it applies, a crosshair with each series' value and trial count, and a click on a point that opens its trials. The dialog grows out of its tile and shrinks back, in about 300ms.
 
 - A line chart's header has one button that says how many configs are drawn ("5 of 15 configs"). It opens a searchable list with a check for each config, its shape and its pass rate in the chosen time range, in rank order, with "Top 5" and "All" above it. The dialog opens on the top five, and a legend names the drawn ones. Scatter and consistency charts label each config directly.
-- A pass rate axis always runs from 0 to 100%.
+- A pass rate axis of the lines always runs from 0 to 100%.
+- A pass rate dialog has a switch beside the config button: "lines", "failures", "trials". The config choice and the time range apply to all three. It opens on lines, unless every config of the top five is at 90% or more in every batch it has a rate in, when it opens on trials. A later choice of configs or range does not change the form. A line chart of another measure has lines only.
+- "failures" draws the share not passed as dithered bars, a group for each batch in time order. A group holds the shown configs that ran in that batch, each with its shape on top. A config that ran and failed nothing has its shape on the baseline, and one that did not run takes no room. The axis starts at zero and ends at a round number above the largest value, never below 10%. A batch where no shown config ran is left out. The readout gives each config's share and "N of M passed", and a click on a bar or its shape opens those trials.
+- "trials" draws a row for each shown config in rank order: a mark for each trial, oldest first, with a wider space between batches and the trials of no batch last, then "N of M" graded trials passed and the pass rate. A passed trial is dithered in the config's colour, a failed one solid red and taller, an undecided one outlined in amber, and one with no verdict dashed. A mark has the trial hover card and opens its trial; each row is one tab stop. A row that does not fit draws its newest trials and counts the rest as "+N". The count is of trials and the rate is the mean over tasks, so the two can differ, as the rate's hover text says.
 - The by-check dialog has no time range in v1: its counts come from the summary, and each range would need a summary request of its own.
 - A dialog opens at "all" every time, so it starts with the figures its tile shows.
 
