@@ -1,9 +1,14 @@
 # sift UI
 
-A web UI for the results of one eval: pass rates, failures, single trials, agents and experiments. It reads them from `sift serve`, which must run on exactly one eval, on port 8765:
+A web UI for the results of one eval: pass rates, failures, single trials, agents and experiments. It reads them from `sift serve`, which must run on exactly one eval, on port 8765, and keeps its terminal:
 
 ```bash
 sift serve <eval> --port 8765
+```
+
+Then, in a second terminal, from this `ui/` directory:
+
+```bash
 pnpm install
 pnpm dev
 ```
