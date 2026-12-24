@@ -2,17 +2,17 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import importlib.metadata
 import importlib.resources
 import json
 import os
 import sys
+import tempfile
 import traceback
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
-from sift_eval import __version__, pretty
+from sift_eval import __version__, install, pretty
 from sift_eval.agent_runners import AGENTS, add_runner, runner_paths
 from sift_eval.grader import grade_suite
 from sift_eval.metrics import (
@@ -706,16 +706,72 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
 def _version_line() -> str:
     line = f"sift {__version__}"
-    # Several commits on main share one version number. An install from git records its
-    # commit in direct_url.json (PEP 610); other installs record none.
-    try:
-        recorded = importlib.metadata.distribution("sift-eval").read_text("direct_url.json")
-        commit = json.loads(recorded or "{}")["vcs_info"]["commit_id"]
-    # The parser is built on every start, so a file that is absent or not as expected
-    # must cost the commit and nothing else.
-    except (importlib.metadata.PackageNotFoundError, ValueError, KeyError, TypeError):
+    # Several commits on main share one version number. A wheel built by CI carries its
+    # commit in the version; an install from git does not, so it is added here.
+    commit = install.installed_commit(__version__, install.direct_url_text())
+    if commit is None or commit in __version__:
         return line
     return f"{line} (commit {commit})"
+
+
+def _cmd_update(args: argparse.Namespace) -> int:
+    state = install.installed_state()
+    latest = install.read_latest(args.source)
+    update_available = install.is_update_available(state["version"], latest["commit"])
+    updated = update_available and not args.check
+    if updated:
+        if state["managed_by"] != "uv-tool":
+            raise install.InstallError(
+                "this sift is not a uv tool install, so sift does not change it. To install the "
+                f"newest build: {install.manual_install_command()}"
+            )
+        if state["uv"] is None:
+            raise install.InstallError(
+                "uv was not found; see https://docs.astral.sh/uv/getting-started/installation/"
+            )
+        receipt = install.read_receipt()
+        if receipt["sift"] is None:
+            raise install.InstallError(
+                "uv's receipt lists no sift program; reinstall with: "
+                f"{install.manual_install_command()}"
+            )
+        added = install.with_packages(receipt["others"])
+        environment = install.tool_environment(receipt["sift"])
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            wheel = install.download_wheel(latest, Path(folder))
+            install.run_uv_install(state["uv"], wheel, state["extras"], added, environment)
+        install.check_sift_version(receipt["sift"], latest["version"])
+    if args.json:
+        _print_json(
+            {
+                "installed": {"version": state["version"], "commit": state["commit"]},
+                "latest": {"version": latest["version"], "commit": latest["commit"]},
+                "update_available": update_available,
+                "updated": updated,
+            }
+        )
+    elif updated:
+        print(f"Updated sift {state['version']} to {latest['version']}")
+    elif update_available:
+        print(
+            f"A different build is published: {latest['version']} "
+            f"(installed: {state['version']})"
+        )
+    else:
+        print(f"sift {state['version']} is current")
+    return 1 if args.check and update_available else 0
+
+
+def _cmd_info(args: argparse.Namespace) -> int:
+    state = install.installed_state()
+    if args.json:
+        _print_json(state)
+        return 0
+    for name, value in state.items():
+        if isinstance(value, list):
+            value = ", ".join(value) or None
+        _print_encodable(f"{name:<13}{'none' if value is None else value}\n")
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1018,6 +1074,27 @@ def build_parser() -> argparse.ArgumentParser:
         "what makes a result believable",
     )
     p_guide.set_defaults(func=_cmd_guide)
+
+    update_help = "Update the installed sift to the published build of main; no eval is touched"
+    p_upd = sub.add_parser("update", help=update_help, description=update_help)
+    p_upd.add_argument(
+        "--check",
+        action="store_true",
+        help="Change nothing, and exit 1 when a different build is published",
+    )
+    p_upd.add_argument(
+        "--from",
+        dest="source",
+        default=install.DEFAULT_SOURCE,
+        help="Another latest.json to read, a file or a URL. Default: %(default)s",
+    )
+    p_upd.add_argument("--json", action="store_true", help="Print the result as JSON on stdout")
+    p_upd.set_defaults(func=_cmd_update)
+
+    info_help = "Show how the installed sift was installed; no eval is read"
+    p_info = sub.add_parser("info", help=info_help, description=info_help)
+    p_info.add_argument("--json", action="store_true", help="Print the fields as JSON on stdout")
+    p_info.set_defaults(func=_cmd_info)
 
     p_insp = sub.add_parser("inspect", help="Inspect a single trial directory")
     p_insp.add_argument(
