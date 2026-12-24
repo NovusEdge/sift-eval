@@ -77,7 +77,7 @@ tasks = ["example-task"]   # optional; without it the entry applies to every tas
 - An entry with a misspelled key, an empty `tasks` list or an unknown task is refused. A typo never widens an entry to every task.
 - sift does not work out a decision from a check's settings. A `trajectory` check that forbids `delete_order` leaves `tool:delete_order` on the list until an entry names that check.
 - An entry that names a check the grader does not have is skipped, and the output warns about it. Its behaviours are back up for a decision unless another entry covers them, so one behaviour can be read by two checks, each with its own entry, and either check can be removed later.
-- A trial with no `trace.jsonl`, an unreadable trace line, a truncated diff or a failed diff capture, or one that stopped at its timeout, shows as `incomplete record: <reason>`. No entry can cover that line.
+- A trial with no `trace.jsonl`, an unreadable trace line, a truncated diff or a failed diff capture, files that a `.gitignore` or git itself kept out of the diff, or one that stopped at its timeout, shows as `incomplete record: <reason>`. No entry can cover that line. For ignored files, `sift inspect` names them; take the pattern out of the fixture's `.gitignore`, or add it to the config's `ignore_globs` when the files are not part of the answer.
 - The file is separate from the grader, so editing it never makes a grade stale. The list reads no grades, and `sift gate` does not use it.
 - The output ends with the entries that match no trial, and with any `ignore_globs` a config added, because files under those are never recorded. With `-t` or `-c` the unused entries are left out, since other trials may use them.
 
@@ -169,7 +169,7 @@ A decision is posted as `{"behaviour": "tool:delete_order", "check": "no_delete"
 
 `since` and `until` take an ISO 8601 time such as `2026-12-21T09:30:00Z`, with or without fractions of a second, and UTC when it has no offset. They keep the trials started at or after `since` and before `until`, so `until` of one request can be `since` of the next.
 
-Each item of `trials` has `record_gaps`, a list of the ways its record is incomplete: `no steps recorded`, `run stopped at its timeout`, `diff truncated`, `diff capture failed`. These are the gaps that show without reading the trial's trace. `sift report --undecided` reads the trace and also reports an unreadable line in it and a tool call without a name.
+Each item of `trials` has `record_gaps`, a list of the ways its record is incomplete: `no steps recorded`, `run stopped at its timeout`, `diff truncated`, `diff capture failed`, `files left out of the diff by a .gitignore`, `files git could not record`. These are the gaps that show without reading the trial's trace. `sift report --undecided` reads the trace and also reports an unreadable line in it and a tool call without a name.
 
 `verdicts` in `undecided/grades` counts how the trials were graded: `pass`, `fail`, `uncertain`, `error` and `ungraded`, plus any other verdict a grade file holds, under its own name. The counts add up to `trials`. A task's `verdicts` cover all its trials and a line's cover the trials that show that behaviour, so the two can be compared: three of the four trials that call a tool failing says little when the task fails three times in four anyway.
 

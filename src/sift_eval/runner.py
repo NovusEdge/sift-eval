@@ -163,6 +163,9 @@ def _build_schedule(
     return schedule
 
 
+_MAX_LISTED_PATHS = 20
+
+
 def _finalize_workspace_diff(
     ws: ProvisionedWorkspace | None,
     run_dir: Path,
@@ -206,6 +209,11 @@ def _finalize_workspace_diff(
             "changed_files": captured.changed_files,
             "has_diff": captured.has_diff,
             "diff_truncated": captured.truncated,
+            # A list of every ignored file would let one build folder fill run.json.
+            "ignored_paths": captured.ignored[:_MAX_LISTED_PATHS],
+            "ignored_paths_count": len(captured.ignored),
+            "uncaptured_paths": captured.not_captured[:_MAX_LISTED_PATHS],
+            "uncaptured_paths_count": len(captured.not_captured),
         },
         None,
     )

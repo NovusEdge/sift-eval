@@ -365,6 +365,10 @@ def record_gaps(trial_dir: Path, run: RunRecord) -> list[str]:
     # Trials saved before the flag existed carry only the error text.
     if workspace.get("diff_capture_failed") or "diff capture failed" in (run.error or ""):
         gaps.append("diff capture failed")
+    if workspace.get("ignored_paths_count"):
+        gaps.append("files left out of the diff by a .gitignore")
+    if workspace.get("uncaptured_paths_count"):
+        gaps.append("files git could not record")
     return gaps
 
 
