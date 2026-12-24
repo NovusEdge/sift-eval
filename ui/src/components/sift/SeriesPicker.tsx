@@ -60,7 +60,7 @@ export function SeriesPicker({
       >
         {label}
       </ComboboxTrigger>
-      <ComboboxContent align="end" className="w-80">
+      <ComboboxContent align="end" className="w-80" aria-label="Configs shown">
         <ComboboxInput
           showTrigger={false}
           placeholder="Find config"

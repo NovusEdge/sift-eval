@@ -247,6 +247,8 @@ function Fill({
   const chart = useChart()
   const isKnown = chart.data.map((row) => row[seriesKey] !== null)
   if (!isKnown.includes(true)) return null
+  // dither-kit centres a lone batch, where the mask below would keep a strip at the left edge.
+  if (chart.data.length < 2) return null
   const lastIndex = Math.max(isKnown.length - 1, 1)
   const from = (isKnown.indexOf(true) / lastIndex) * 100
   const to = (isKnown.lastIndexOf(true) / lastIndex) * 100

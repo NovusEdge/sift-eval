@@ -191,10 +191,11 @@ describe("seriesStyles", () => {
   it("gives the accent to the best shown config when a filter hides the lead", () => {
     const trials = [...good, ...lucky, ...poor]
     // By pass rate over every trial, `poor` ranks below `lucky`; only `poor` has enough
-    // trials to lead, so it takes the accent, and `lucky` keeps the colour of its rank.
-    expect(colors(trials, ["lucky", "poor"])).toEqual([
-      ["poor", "accent"],
-      ["lucky", "pink"],
+    // trials to lead, so it takes the accent. Both keep the shape of their rank, and `lucky`
+    // the colour.
+    expect(seriesStyles(trials, new Set(["lucky", "poor"]))).toMatchObject([
+      { config: "poor", color: "accent", shape: "triangle" },
+      { config: "lucky", color: "pink", shape: "square" },
     ])
   })
 })

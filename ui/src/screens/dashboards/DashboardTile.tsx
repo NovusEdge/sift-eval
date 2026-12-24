@@ -3,6 +3,7 @@ import { type ReactNode, useMemo, useRef, useState } from "react"
 
 import { BatchesDialog } from "@/components/sift/BatchesDialog"
 import { ConsistencyBars } from "@/components/sift/charts/ConsistencyBars"
+import type { Filters } from "@/lib/filters"
 import { leadSeries } from "@/components/sift/charts/leadSeries"
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import { ExpandingTile } from "@/components/sift/ExpandingTile"
@@ -101,11 +102,12 @@ function ConsistencyTile({ data, menu }: TileProps) {
       trials={data.trials}
       actions={menu}
       className="h-full"
-      chartOf={(trials, { isExpanded }) => (
+      chartOf={(trials, { isExpanded, rangeFilter }) => (
         <ConsistencyChart
           trials={trials}
           series={data.series}
           isExpanded={isExpanded}
+          rangeFilter={rangeFilter}
         />
       )}
     />
@@ -116,7 +118,11 @@ function ConsistencyChart({
   trials,
   series,
   isExpanded,
-}: Pick<DashboardData, "trials" | "series"> & { isExpanded?: boolean }) {
+  rangeFilter,
+}: Pick<DashboardData, "trials" | "series"> & {
+  isExpanded?: boolean
+  rangeFilter?: Filters
+}) {
   const rows = consistencyByConfig(trials)
   if (rows.length === 0) return <NothingToDraw>No graded trials</NothingToDraw>
   return (
@@ -124,6 +130,7 @@ function ConsistencyChart({
       rows={rows}
       show="passes"
       isExpanded={isExpanded}
+      rangeFilter={rangeFilter}
       leadConfig={leadSeries(series)?.config}
     />
   )

@@ -58,8 +58,8 @@ export type LastBatch = {
 }
 
 /**
- * What each config's tile shows, by config name. `baseline` is where previous batches come
- * from, so it holds batches that a filter keeps out of `trials`.
+ * Each config's figures, for its table row or tile, by config name. `baseline` is where
+ * previous batches come from, so it holds batches that a filter keeps out of `trials`.
  */
 export function figuresByConfig(
   trials: readonly TrialListItem[],

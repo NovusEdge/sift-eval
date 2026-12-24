@@ -59,6 +59,7 @@ export function useLineChart({
   return {
     range: { value: rangeId, onChange: setRangeId },
     selection: { picked: shownSeries, onPick: setPickedConfigs },
+    shownPoints,
     chart:
       series.length > 0 && shownSeries.length === 0 ? (
         <NothingToDraw>No config picked</NothingToDraw>

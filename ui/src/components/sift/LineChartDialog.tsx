@@ -3,7 +3,6 @@ import { type RefObject, useState } from "react"
 import type { TrialListItem } from "@/lib/api"
 
 import { ChartDialog } from "./ChartDialog"
-import { itemsInRange } from "./charts/timeRange"
 import { LineLegend } from "./LineLegend"
 import { SeriesPicker } from "./SeriesPicker"
 import { type LineChartOptions, useLineChart } from "./useLineChart"
@@ -28,10 +27,17 @@ export function LineChartDialog({
   originRef: RefObject<Element | null>
   title: string
 }) {
-  const { range, selection, chart, reset } = useLineChart({
+  const { range, selection, shownPoints, chart, reset } = useLineChart({
     ...options,
     name: title,
   })
+  // The chart's range counts back from its newest batch, which can be older than the newest
+  // trial, so the pass rates start where the chart does.
+  const chartStart = Date.parse(shownPoints[0]?.startedAt)
+  const trialsInRange =
+    range.value === "all"
+      ? trials
+      : trials.filter((trial) => Date.parse(trial.started_at) >= chartStart)
 
   // On opening, since on closing the chart would change while the dialog shrinks away.
   const [wasOpen, setWasOpen] = useState(open)
@@ -51,11 +57,7 @@ export function LineChartDialog({
         <SeriesPicker
           series={options.series}
           {...selection}
-          trials={itemsInRange(
-            trials,
-            range.value,
-            (trial) => trial.started_at
-          )}
+          trials={trialsInRange}
         />
       }
       legend={
