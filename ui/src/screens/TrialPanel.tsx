@@ -90,6 +90,11 @@ export function TrialPanel({
             >
               <span className="sr-only">Trial of </span>
               {task}
+              <span className="sr-only">
+                , {configSlug}
+                {position &&
+                  `, repeat ${position.repeat} of ${position.repeats}`}
+              </span>
             </Dialog.Title>
             <div className="flex min-w-0 items-center gap-2 font-mono text-sm text-muted">
               <StepButton label="Previous trial" to={position?.previous}>
