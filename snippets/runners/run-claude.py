@@ -38,6 +38,65 @@ _SIGNS_IN_WITHOUT_A_SAVED_LOGIN = (
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
 )
+# The CLAUDE variables an isolated agent keeps: without them Claude Code cannot sign in
+# or reach its model provider. Every other CLAUDE variable is a setting, and one that a
+# session's settings file exported would otherwise reach the trial unasked. From
+# code.claude.com/docs/en/env-vars and /authentication, read 2026-12-24 (newest version
+# named there: 2.1.354): provider choice, sign-in, credential refresh, TLS, and the proxy
+# and gateway transport. A variable missing here goes in the config's passthrough_env.
+_CLAUDE_ENV_A_LOGIN_NEEDS = frozenset(
+    {
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_MANTLE",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+        "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+        "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+        "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
+        "CLAUDE_CODE_PROXY_RESOLVES_HOSTS",
+        "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY",
+        "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
+        "CLAUDE_CODE_SKIP_MANTLE_AUTH",
+        "CLAUDE_CODE_SKIP_VERTEX_AUTH",
+        "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
+        "CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH",
+        "CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+        "CLAUDE_CODE_OAUTH_SCOPES",
+        "CLAUDE_CODE_API_KEY_HELPER_TTL_MS",
+        "CLAUDE_CODE_CUSTOM_HEADERS_HELPER_TTL_MS",
+        "CLAUDE_CODE_DISABLE_AUTH_REFRESH_LOCK",
+        "CLAUDE_CODE_AWS_CHAIN_RESOLVE_TIMEOUT_MS",
+        "CLAUDE_CODE_SKIP_AWS_CRED_CACHE",
+        "CLAUDE_CODE_GOOGLE_CREDENTIAL_HOSTS",
+        "CLAUDE_CODE_CLIENT_CERT",
+        "CLAUDE_CODE_CLIENT_KEY",
+        "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
+        "CLAUDE_CODE_CERT_STORE",
+        "CLAUDE_CODE_DISABLE_MTLS_RELOAD_ON_STALE_CONNECTION",
+        "CLAUDE_CODE_DISABLE_LOOPED_CROSS_CERT_DROP",
+        "CLAUDE_CODE_DISABLE_PROXY_SCHEME_REPAIR",
+        "CLAUDE_CODE_GATEWAY_HINT_HEADERS",
+        "CLAUDE_CODE_DISABLE_RESPONSE_COMPRESSION",
+    }
+)
+
+
+def _drop_claude_settings(env: dict[str, str]) -> list[str]:
+    """Remove from ``env`` the CLAUDE variables neither a login nor the config needs,
+    and return their names."""
+    asked_for_by_the_config = set(env.get("SIFT_PASSTHROUGH_ENV", "").split(","))
+    dropped = sorted(
+        name
+        for name in env
+        if name.startswith("CLAUDE")
+        and name not in _CLAUDE_ENV_A_LOGIN_NEEDS
+        and name not in asked_for_by_the_config
+    )
+    for name in dropped:
+        del env[name]
+    return dropped
 TRANSIENT_RE = re.compile(
     r"((HTTP[/ ]+(1\.[01] )?|status[_ ]?(code)?[ :=]+|error[_ ]?(code)?[ :=]+)"
     r"(401|403|429|502|503)\b|rate[_ -]?limit|too many requests|overloaded_error|"
@@ -98,9 +157,9 @@ def _time_limit_secs() -> float:
         return 0.0
 
 
-def _write_agent_json(program: str, binary: str, settings: str) -> None:
-    """Tell sift which agent program and version ran, and whose settings it started with,
-    through agent.json in the run directory."""
+def _write_agent_json(program: str, binary: str, settings: str, env_kept_out: list[str]) -> None:
+    """Tell sift which agent program and version ran, whose settings it started with and
+    which variables it was started without, through agent.json in the run directory."""
     run_dir = os.environ.get("SIFT_RUN_DIR")
     if not run_dir:
         return
@@ -121,7 +180,10 @@ def _write_agent_json(program: str, binary: str, settings: str) -> None:
         pass
     try:
         with open(os.path.join(run_dir, "agent.json"), "w", encoding="utf-8") as fh:
-            json.dump({"program": program, "version": version, "settings": settings}, fh)
+            report = {"program": program, "version": version, "settings": settings}
+            if env_kept_out:
+                report["env_kept_out"] = env_kept_out
+            json.dump(report, fh)
     except OSError:
         pass
 
@@ -188,7 +250,11 @@ def main() -> int:
 
     env = dict(os.environ)
     is_isolated = env.get("SIFT_AGENT_SETTINGS") == "isolated"
+    env_kept_out: list[str] = []
     if is_isolated:
+        # CLAUDE_CONFIG_DIR goes too: the saved login is read below from the person's
+        # own folder, and the agent gets a folder of its own.
+        env_kept_out = _drop_claude_settings(env)
         if not any(env.get(name) for name in _SIGNS_IN_WITHOUT_A_SAVED_LOGIN):
             # The token goes in the environment and the login file stays where it is: a
             # copy in the new directory could renew the login there, and the refresh
@@ -207,7 +273,7 @@ def main() -> int:
         print("Missing ANTHROPIC_API_KEY and ~/.claude credentials", file=sys.stderr)
         return EX_TEMPFAIL
 
-    _write_agent_json("claude", claude_bin, "isolated" if is_isolated else "user")
+    _write_agent_json("claude", claude_bin, "isolated" if is_isolated else "user", env_kept_out)
 
     args = [
         claude_bin,

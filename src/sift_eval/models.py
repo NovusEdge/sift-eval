@@ -345,6 +345,12 @@ class RunRecord:
     # variables and those of an agent session sift was started from. A name starting with
     # CLAUDE says the trial was started from inside a Claude Code session.
     env_kept_out: list[str] = field(default_factory=list)
+    # Names of the variables an agent program reads (CLAUDE*, ANTHROPIC_*, CODEX_*,
+    # OPENAI_*) that sift gave the runner, less those the runner said it dropped. They
+    # change how the agent behaves and no config asked for most of them: a session's
+    # settings file exports them like a profile does. None on a trial saved before this
+    # was recorded and on one whose agent is a Python target.
+    agent_env: list[str] | None = None
     # Who wrote trace.jsonl: "sift", from what the agent program printed, or "runner", for
     # a file the runner left in the trial folder, which the agent could have written too.
     # None when the trial has no trace, and on trials saved before this was recorded.
@@ -377,6 +383,7 @@ class RunRecord:
             "batch_id": self.batch_id,
             "experiment": self.experiment,
             "env_kept_out": list(self.env_kept_out),
+            "agent_env": None if self.agent_env is None else list(self.agent_env),
             "trace_written_by": self.trace_written_by,
             "suite": self.suite,
             "task": self.task,
@@ -425,6 +432,11 @@ class RunRecord:
             batch_id=data.get("batch_id"),
             experiment=data.get("experiment"),
             env_kept_out=[str(name) for name in data.get("env_kept_out") or []],
+            agent_env=(
+                [str(name) for name in data["agent_env"]]
+                if isinstance(data.get("agent_env"), list)
+                else None
+            ),
             trace_written_by=data.get("trace_written_by"),
         )
 
