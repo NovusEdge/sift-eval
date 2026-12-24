@@ -245,11 +245,23 @@ describe("checks", () => {
 
   it("reads only the tasks the filter keeps", () => {
     const summary = summaryOf(
-      ["guard", "y", "a", { fail: 1 }],
-      ["guard", "y", "b", { fail: 1 }]
+      ["guard", "y", "a", { fail: 2, failed_trials: 2 }],
+      ["guard", "y", "b", { fail: 1, failed_trials: 1 }],
+      ["guard", "x", "a", {}]
     )
-    const ofTaskA = trials.filter((trial) => trial.task === "a")
-    expect(findFindings(ofTaskA, summary, { task: "a" })).toEqual([])
+    const ofTaskA = [
+      ...cell("a", "x", "pass", 3),
+      ...cell("a", "y", "pass", 1),
+      ...cell("a", "y", "fail", 2),
+    ]
+    expect(findFindings(ofTaskA, summary, { task: "a" })).toMatchObject([
+      {
+        statement: "guard fails only under y",
+        detail: "2 of y's 2 failed trials, on a",
+        cells: [{ task: "a", config: "y" }],
+        tag: { check: "guard", text: "failed 2" },
+      },
+    ])
   })
 })
 
