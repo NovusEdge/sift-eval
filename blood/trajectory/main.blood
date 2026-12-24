@@ -1,0 +1,44 @@
+namespace trajectory
+
+fn usage() -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("usage: trajectory CONFIG_JSON TRACE_JSONL DURATION_MS [COST_USD]")
+    2
+}
+
+/// Prints the trajectory outcome as JSON. Exits 3 when the input is outside what the port models.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() != 3 && args.len() != 4 { return usage() }
+    let duration_ms = try { std.num.parse_i64(args[2])? } catch {
+        std.Malformed { .. } | std.Overflow { .. } => return usage()
+    }
+    let cost_usd: Option<f64> = .None
+    if args.len() == 4 {
+        cost_usd = .Some(try { std.num.parse_f64(args[3])? } catch { std.Malformed { .. } => return usage() })
+    }
+
+    let outcome = try {
+        let rules = parse_rules(std.sys.Fs.read_text(args[0])?)?
+        let trace: Option<Trace> = .None
+        if std.sys.Fs.exists(args[1])? { trace = .Some(load_trace(std.sys.Fs.read_text(args[1])?)?) }
+        check(rules, trace, Run { duration_ms, cost_usd })?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("trajectory: cannot read ${args[0]} or ${args[1]}")
+            return 1
+        }
+        // Python reads a trace with invalid UTF-8 by replacing the bad bytes.
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("trajectory: out of domain: input is not UTF-8")
+            return 3
+        }
+        OutOfDomain { why } => {
+            std.sys.Stdio.eprintln("trajectory: out of domain: ${why}")
+            return 3
+        }
+    }
+    let out = std.json.encode(outcome)
+    out.push("\n")
+    try { std.sys.Stdio.write_out(out)? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}
