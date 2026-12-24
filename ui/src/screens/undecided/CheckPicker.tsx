@@ -39,6 +39,8 @@ export function CheckPicker({
       itemToStringLabel={(check: GraderCheck) => check.name}
       value={null}
       onValueChange={(check) => check && onPick(check.name)}
+      // So that Enter after typing takes the first match; without it Enter only closes the list.
+      autoHighlight
     >
       <ComboboxPrimitive.Trigger
         disabled={disabled || hasNoChecks || (!problem && !checks)}

@@ -110,6 +110,8 @@ function FilterChoice({
       value={selected}
       onValueChange={(option) => onChange(option?.value || undefined)}
       isItemEqualToValue={(item, current) => item.value === current.value}
+      // So that Enter after typing takes the first match; without it Enter only closes the list.
+      autoHighlight
     >
       <ComboboxTrigger
         id={filterControlId(name)}
