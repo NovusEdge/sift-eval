@@ -9,13 +9,13 @@ import { isTooFewGraded } from "./trust"
 /** One task under one config. */
 export type Cell = { task: string; config: string }
 
-/** In the order that settles a tie between findings with as many trials not passed. */
-const KINDS = ["no-verdict", "task", "check", "cell"] as const
+/** Settles a tie between findings with as many trials not passed, the lowest first. */
+const RANK = { "no-verdict": 0, task: 1, config: 1, check: 2, cell: 3 }
 
 export type Finding = {
   /** Stays the same across refetches, so that an address can name it. */
   id: string
-  kind: (typeof KINDS)[number]
+  kind: keyof typeof RANK
   statement: string
   detail: string
   cells: Cell[]
@@ -48,22 +48,33 @@ export function findFindings(
   filtered: Filtered = {}
 ): Finding[] {
   const silent = noVerdictClaims(trials)
-  const tasks = taskClaims(trials)
-  const claims = [
-    ...silent,
-    ...tasks,
-    ...cellClaims(trials, tasks),
-    ...checkClaims(trials, summary, filtered),
-  ]
-  return claims
+  // A config with a finding of its own for having no verdict says nothing about a task.
+  const silentIds = new Set(silent.map((claim) => claim.id))
+  const heard = trials.filter(
+    (trial) => !silentIds.has(`config:${trial.config_slug}`)
+  )
+  const tasks = taskClaims(heard)
+  const cells = cellClaims(trials, tasks)
+  const configs = configClaims(trials)
+  // A check's finding over the very cells of another would list its trials a second time.
+  const listedCells = new Set([...tasks, ...cells, ...configs].map(cellsKey))
+  const checks = checkClaims(summary, filtered).filter(
+    (claim) => !listedCells.has(cellsKey(claim))
+  )
+  return [...silent, ...tasks, ...configs, ...checks, ...cells]
     .map((claim) => finding(claim, trials, summary))
     .sort(
       (a, b) =>
         b.notPassed.length - a.notPassed.length ||
-        KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) ||
-        a.id.localeCompare(b.id)
+        RANK[a.kind] - RANK[b.kind] ||
+        nameOf(a).localeCompare(nameOf(b))
     )
 }
+
+/** The config, task or check that a finding's id names. */
+const nameOf = ({ id }: Finding) => id.slice(id.indexOf(":") + 1)
+
+const cellsKey = ({ cells }: Claim) => JSON.stringify(cells.map(cellKey).sort())
 
 /** The line under the list, for what no finding covers, or null when there is nothing to add. */
 export function findingsNote(
@@ -73,10 +84,10 @@ export function findingsNote(
   const failed = trials.filter((trial) => trial.verdict === "fail").length
   if (findings.length === 0) {
     if (failed === 1) {
-      return "No pattern: 1 trial failed."
+      return "No finding for the 1 failed trial; the table below shows where it is."
     }
     if (failed > 1) {
-      return `No pattern: the ${failed} failed trials are spread over tasks and configs.`
+      return `No finding for the ${failed} failed trials; the table below shows where they are.`
     }
     const unsettled = trials.filter((trial) => trial.verdict !== "pass").length
     return unsettled === 0
@@ -164,6 +175,11 @@ function taskClaims(trials: readonly TrialListItem[]): Claim[] {
       )
     }
     if (byConfig.length < 2 || never * 2 < byConfig.length) return []
+    // One failed trial under one config would otherwise make "1 of 2 configs never pass it".
+    const neverTrials = byConfig
+      .filter((cell) => passes(cell).length === 0)
+      .flat()
+    if (isTooFewGraded(neverTrials.length)) return []
     const verb = never === 1 ? "passes" : "pass"
     return claim(
       `${task}: ${never} of ${byConfig.length} configs never ${verb} it`,
@@ -172,9 +188,34 @@ function taskClaims(trials: readonly TrialListItem[]): Claim[] {
   })
 }
 
+/** A config that passed nothing, while another config passed something. */
+function configClaims(trials: readonly TrialListItem[]): Claim[] {
+  const passing = passes(trials)
+  return [...groupBy(trials, (trial) => trial.config_slug)].flatMap(
+    ([config, own]) => {
+      const graded = own.filter(isGraded)
+      const isBehind =
+        !isTooFewGraded(graded.length) &&
+        passes(graded).length === 0 &&
+        passing.length > 0
+      if (!isBehind) return []
+      const tasks = new Set(graded.map((trial) => trial.task)).size
+      return [
+        {
+          id: `config:${config}`,
+          kind: "config" as const,
+          statement: `${config} never passes`,
+          detail: `0 of ${graded.length} passed, on ${counted(tasks, "task")}`,
+          cells: cellsOf(own),
+        },
+      ]
+    }
+  )
+}
+
 /**
- * A config that fails a task every time while passing others. There is no wording for a
- * single config: its cell is the whole task, which the task's own finding covers.
+ * A config that passes no trial of a task while passing other tasks. There is no wording for
+ * a single config: its cell is the whole task, which the task's own finding covers.
  */
 function cellClaims(
   trials: readonly TrialListItem[],
@@ -207,15 +248,23 @@ function cellClaims(
         : ""
     const who =
       failing.length === 1
-        ? `${failing[0]} fails`
+        ? failing[0]
         : failing.length === 2
-          ? `${failing[0]} and ${failing[1]} fail`
-          : `${failing.length} configs fail`
+          ? `${failing[0]} and ${failing[1]}`
+          : `${failing.length} configs`
+    // An undecided trial did not fail, so "fails every time" needs every one to be a fail.
+    const isAllFailed = graded
+      .filter(isFailing)
+      .every((trial) => trial.verdict === "fail")
+    const isOne = failing.length === 1
+    const claim = isAllFailed
+      ? `${isOne ? "fails" : "fail"} every time`
+      : `never ${isOne ? "passes" : "pass"}`
     return [
       {
         id: `cells:${task}`,
         kind: "cell" as const,
-        statement: `${task}: ${who} every time`,
+        statement: `${task}: ${who} ${claim}`,
         detail: `0 of ${graded.filter(isFailing).length} passed${elsewhere}`,
         cells: failing.map((config) => ({ task, config })),
       },
@@ -225,31 +274,26 @@ function cellClaims(
 
 /** A check whose failed trials are all under one config, or else all on one task. */
 function checkClaims(
-  trials: readonly TrialListItem[],
   summary: Pick<Summary, "configs">,
   { config, task }: Filtered
 ): Claim[] {
-  const fails = new Map<string, (Cell & { count: number })[]>()
+  const runs = new Map<string, (Cell & { tally: CheckTally })[]>()
   for (const [slug, report] of Object.entries(summary.configs)) {
     if (!matchesConfig(slug, config)) continue
     for (const [name, check] of Object.entries(report.checks)) {
       for (const [onTask, tally] of Object.entries(check.tasks)) {
         if (task && onTask !== task) continue
-        const count = failedUnder(tally)
-        if (count === 0) continue
-        const cells = fails.get(name) ?? []
-        cells.push({ task: onTask, config: slug, count })
-        fails.set(name, cells)
+        if (tally.ran === 0) continue
+        const own = runs.get(name) ?? []
+        own.push({ task: onTask, config: slug, tally })
+        runs.set(name, own)
       }
     }
   }
 
-  const graded = trials.filter(isGraded)
-  const gradedConfigs = new Set(graded.map((trial) => trial.config_slug)).size
-  const gradedTasks = new Set(graded.map((trial) => trial.task)).size
-
-  return [...fails].flatMap(([name, cells]) => {
-    const failed = cells.reduce((sum, cell) => sum + cell.count, 0)
+  return [...runs].flatMap(([name, ran]) => {
+    const cells = ran.filter((cell) => failedUnder(cell.tally) > 0)
+    const failed = cells.reduce((sum, cell) => sum + failedUnder(cell.tally), 0)
     if (failed < FEWEST_CHECK_FAILS) return []
     const configs = [...new Set(cells.map((cell) => cell.config))].sort()
     const tasks = [...new Set(cells.map((cell) => cell.task))].sort()
@@ -263,18 +307,29 @@ function checkClaims(
         tag: { check: name, text: `failed ${failed}` },
       },
     ]
-    if (configs.length === 1 && gradedConfigs >= 2) {
+    // "Only" needs somewhere else that the check ran and did not fail.
+    const ranOn = (key: "task" | "config") =>
+      new Set(ran.map((cell) => cell[key])).size
+    // Without the server's own count, `fail` includes trials that ended in a grading error.
+    const isCounted = cells.every(
+      (cell) => cell.tally.failed_trials !== undefined
+    )
+    const share = (whose: string, all: number) =>
+      isCounted && failed <= all
+        ? `${failed} of ${whose}'s ${counted(all, "failed trial")}, `
+        : ""
+    if (configs.length === 1 && ranOn("config") >= 2) {
       const all = failedTrialCount(summary, { config: configs[0], task })
       return claim(
         `under ${configs[0]}`,
-        `${failed} of ${configs[0]}'s ${counted(all, "failed trial")}, on ${listed(tasks, "tasks")}`
+        `${share(configs[0], all)}on ${listed(tasks, "tasks")}`
       )
     }
-    if (tasks.length === 1 && gradedTasks >= 2) {
+    if (tasks.length === 1 && ranOn("task") >= 2) {
       const all = failedTrialCount(summary, { config, task: tasks[0] })
       return claim(
         `on ${tasks[0]}`,
-        `${failed} of ${tasks[0]}'s ${counted(all, "failed trial")}, under ${listed(configs, "configs")}`
+        `${share(tasks[0], all)}under ${listed(configs, "configs")}`
       )
     }
     return []

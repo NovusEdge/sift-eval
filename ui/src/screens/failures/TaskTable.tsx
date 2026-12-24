@@ -1,6 +1,10 @@
 import { useMemo } from "react"
 
 import {
+  nextMarkByPosition,
+  useMarkNavigation,
+} from "@/components/sift/charts/useMarkNavigation"
+import {
   Table,
   TableBody,
   TableCell,
@@ -17,13 +21,24 @@ import { cn } from "@/lib/utils"
 /** The task column, which stays in place while the configs scroll sideways under it. */
 const TASK_COLUMN = "sticky left-0 z-10 bg-surface pr-6 font-mono"
 
-/** Tasks against configs, worst task first: passed over graded trials of each cell. */
+/**
+ * Tasks against configs, worst task first: passed over graded trials of each cell. The cells
+ * are one tab stop, and the arrow keys, Home and End move between them.
+ */
 export function TaskTable({ trials }: { trials: TrialListItem[] }) {
   const { configs, rows } = useMemo(() => failuresGrid(trials), [trials])
+  const { tabIndexOf, navigationProps } = useMarkNavigation(
+    rows.flatMap(({ cells }) =>
+      cells.filter((cell) => cell.trials.length > 0).map(cellId)
+    ),
+    nextMarkByPosition
+  )
   return (
     <section
       aria-label="By task"
-      className="min-w-0 rounded-sm border border-line bg-surface px-6 py-4 text-sm *:[scrollbar-width:thin]"
+      // The scroll padding keeps a focused cell clear of the sticky task column.
+      className="min-w-0 rounded-sm border border-line bg-surface px-6 py-4 text-sm *:scroll-pl-56 *:[scrollbar-width:thin]"
+      {...navigationProps}
     >
       <Table>
         <TableHeader>
@@ -52,6 +67,7 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
           {rows.map(({ task, passRate, cells }) => (
             <TableRow
               key={task}
+              data-mark-row
               className="h-8 border-line hover:bg-transparent"
             >
               <TableHead
@@ -65,8 +81,20 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
                 {task}
               </TableHead>
               {cells.map((cell) => (
-                <TableCell key={cell.config} className="py-0 font-mono">
-                  <Cell task={task} cell={cell} />
+                <TableCell
+                  key={cell.config}
+                  data-mark-id={
+                    cell.trials.length > 0 ? cellId(cell) : undefined
+                  }
+                  className="py-0 font-mono"
+                >
+                  <Cell
+                    task={task}
+                    cell={cell}
+                    tabIndex={
+                      cell.trials.length > 0 ? tabIndexOf(cellId(cell)) : -1
+                    }
+                  />
                 </TableCell>
               ))}
             </TableRow>
@@ -77,13 +105,18 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
   )
 }
 
+/** A cell with trials is named by its first: no two cells share a trial. */
+const cellId = (cell: GridCell) => cell.trials[0].trial_id
+
 /** Opens the cell's first trial that did not pass, or its first when all of them did. */
 function Cell({
   task,
   cell: { config, trials, passed },
+  tabIndex,
 }: {
   task: string
   cell: GridCell
+  tabIndex: number
 }) {
   if (trials.length === 0) return null
   const graded = trials.filter(isGraded).length
@@ -97,6 +130,7 @@ function Cell({
   return (
     <button
       type="button"
+      tabIndex={tabIndex}
       title={meaning}
       aria-label={`${task}, ${config}: ${meaning}`}
       onClick={() => navigate(trialPath(task, config, toOpen.trial_id))}

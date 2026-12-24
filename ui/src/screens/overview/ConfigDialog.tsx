@@ -373,8 +373,8 @@ function Tasks({ own }: { own: TrialListItem[] }) {
       return { ...cell, all: cell.trials, trials: drawn, notDrawn }
     }),
   }))
-  // One tab stop for all the marks, as in the Failures grid: 100 tasks of 5 repeats would
-  // otherwise put 500 stops before the dialog's links.
+  // One tab stop for all the marks: 100 tasks of 5 repeats would otherwise put 500 stops
+  // before the dialog's links.
   const { tabIndexOf, navigationProps } = useMarkNavigation(
     drawnRows.flatMap(({ cells }) =>
       cells.flatMap((cell) => cell.trials.map(({ trial_id }) => trial_id))

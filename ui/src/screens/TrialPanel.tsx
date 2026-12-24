@@ -32,7 +32,10 @@ export function TrialPanel({
   )
   const { data: shownTrials } = useShownTrials()
   const findingId = findingIn(useSearch()) ?? undefined
-  const walk = useFindingWalk(findingId, shownTrials)
+  const { walk, isPending: isWalkPending } = useFindingWalk(
+    findingId,
+    shownTrials
+  )
   const position = useMemo(
     () => shownTrials && trialPosition(shownTrials, trialId, walk),
     [shownTrials, trialId, walk]
@@ -44,7 +47,10 @@ export function TrialPanel({
 
   /** The mark of the trial shown last, in the finding the panel was opened from if any. */
   function whereFocusReturns() {
-    if (openerFinding) return markOf(trialId, openerFinding) ?? opener
+    // A refetch can remove the finding while the panel is open.
+    if (openerFinding?.isConnected) {
+      return markOf(trialId, openerFinding) ?? opener
+    }
     // A cell of the table, unless the screen under the panel has changed since.
     if (opener && opener !== document.body && opener.isConnected) return opener
     return markOf(trialId)
@@ -112,7 +118,7 @@ export function TrialPanel({
             <div className="flex min-w-0 items-center gap-2 font-mono text-sm text-muted">
               <StepButton
                 label="Previous trial"
-                to={position?.previous}
+                to={isWalkPending ? null : position?.previous}
                 finding={findingId}
               >
                 <ChevronLeft />
@@ -133,7 +139,7 @@ export function TrialPanel({
               </p>
               <StepButton
                 label="Next trial"
-                to={position?.next}
+                to={isWalkPending ? null : position?.next}
                 finding={findingId}
               >
                 <ChevronRight />

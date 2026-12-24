@@ -30,7 +30,7 @@ function summaryOf(
     configs[config] ??= { checks: {} }
     configs[config].checks[check] ??= { tasks: {} }
     configs[config].checks[check].tasks[task] = {
-      ran: 0,
+      ran: 3,
       fail: 0,
       uncertain: 0,
       error: 0,
@@ -89,19 +89,60 @@ describe("tasks and cells", () => {
     const trials = [
       ...cell("never", "x", "fail", 2),
       ...cell("never", "y", "uncertain", 1),
-      ...cell("half", "x", "fail", 1),
+      ...cell("half", "x", "fail", 3),
       ...cell("half", "y", "pass", 3),
+      // Without this x would pass nothing and have a finding of its own.
+      ...cell("other", "x", "pass", 1),
     ]
     expect(findFindings(trials, NO_CHECKS)).toMatchObject([
+      {
+        statement: "half: 1 of 2 configs never passes it",
+        detail: "3 of 6 passed",
+      },
       {
         statement: "never never passes",
         detail: "0 of 3 passed, under 2 configs",
       },
+    ])
+  })
+
+  it("does not rest half the configs on one failed trial", () => {
+    const trials = [...cell("a", "x", "fail", 1), ...cell("a", "y", "pass", 2)]
+    expect(statements(trials)).toEqual([])
+  })
+
+  it("does not say undecided trials failed", () => {
+    const trials = [
+      ...cell("a", "x", "uncertain", 3),
+      ...["p", "q", "r"].flatMap((config) => cell("a", config, "pass", 1)),
+      ...cell("other", "x", "pass", 1),
+    ]
+    expect(statements(trials)).toEqual(["a: x never passes"])
+  })
+
+  it("names a config that passes nothing while others pass", () => {
+    const trials = ["a", "b"].flatMap((task) => [
+      ...cell(task, "z", "fail", 3),
+      ...["p", "q", "r"].flatMap((config) => cell(task, config, "pass", 3)),
+    ])
+    expect(findFindings(trials, NO_CHECKS)).toMatchObject([
       {
-        statement: "half: 1 of 2 configs never passes it",
-        detail: "3 of 4 passed",
+        id: "config:z",
+        statement: "z never passes",
+        detail: "0 of 6 passed, on 2 tasks",
       },
     ])
+  })
+
+  it("leaves a config that never got a verdict out of a task's trials", () => {
+    const trials = [
+      ...cell("a", "broken", "ungraded", 4),
+      ...cell("a", "x", "fail", 3),
+    ]
+    const task = findFindings(trials, NO_CHECKS).find(
+      (finding) => finding.id === "task:a"
+    )
+    expect(task?.notPassed).toHaveLength(3)
   })
 
   it("does not name the config when only one is shown", () => {
@@ -116,7 +157,7 @@ describe("tasks and cells", () => {
       ...cell("a", "y", "fail", 3),
       ...["p", "q", "r", "s"].flatMap((config) => cell("a", config, "pass", 1)),
       ...["x", "y"].flatMap((config) => cell("other", config, "pass", 1)),
-      // Fails everything it tried, so its cell says nothing about this task.
+      // Fails everything it tried, so it is a finding about z and not about this task.
       ...cell("a", "z", "fail", 3),
     ]
     expect(findFindings(trials, NO_CHECKS)).toMatchObject([
@@ -127,6 +168,7 @@ describe("tasks and cells", () => {
           { task: "a", config: "y" },
         ],
       },
+      { statement: "z never passes" },
     ])
   })
 
@@ -147,7 +189,7 @@ describe("tasks and cells", () => {
     const findings = findFindings(trials, NO_CHECKS)
     expect(findings).toEqual([])
     expect(findingsNote(trials, findings)).toBe(
-      "No pattern: the 2 failed trials are spread over tasks and configs."
+      "No finding for the 2 failed trials; the table below shows where they are."
     )
   })
 })
@@ -166,8 +208,10 @@ describe("checks", () => {
     const summary = summaryOf(
       ["guard", "y", "a", { fail: 1, failed_trials: 1 }],
       ["guard", "y", "b", { fail: 1, failed_trials: 1 }],
+      ["guard", "x", "a", {}],
       ["lint", "x", "a", { fail: 1 }],
-      ["lint", "y", "a", { fail: 1 }]
+      ["lint", "y", "a", { fail: 1 }],
+      ["lint", "x", "b", {}]
     )
     expect(findFindings(trials, summary)).toMatchObject([
       {
@@ -177,6 +221,35 @@ describe("checks", () => {
       },
       { statement: "lint fails only on a" },
     ])
+  })
+
+  it("says nothing of a check that ran on one task and one config", () => {
+    const summary = summaryOf(["unit_b", "y", "b", { fail: 2 }])
+    expect(findFindings(trials, summary)).toEqual([])
+  })
+
+  it("leaves out a share it cannot count", () => {
+    // No `failed_trials`: `fail` may hold trials that ended in a grading error.
+    const summary = summaryOf(
+      ["guard", "y", "a", { fail: 4 }],
+      ["guard", "x", "a", {}]
+    )
+    expect(findFindings(trials, summary)).toMatchObject([
+      { statement: "guard fails only under y", detail: "on a" },
+    ])
+  })
+
+  it("does not list the cells of another finding a second time", () => {
+    const failing = [
+      ...cell("a", "x", "fail", 3),
+      ...["p", "q", "r"].flatMap((config) => cell("a", config, "pass", 1)),
+      ...cell("other", "x", "pass", 1),
+    ]
+    const summary = summaryOf(
+      ["guard", "x", "a", { fail: 3, failed_trials: 3 }],
+      ["guard", "p", "a", {}]
+    )
+    expect(statements(failing, summary)).toEqual(["a: x fails every time"])
   })
 
   it("reads only the tasks the filter keeps", () => {

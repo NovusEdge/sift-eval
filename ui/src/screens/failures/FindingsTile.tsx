@@ -136,13 +136,17 @@ const FindingRow = memo(function FindingRow({ finding }: { finding: Finding }) {
   )
 })
 
+/** The trial's place among its task's trials in a config's group, which is in run order. */
+const repeatOf = (group: TrialListItem[], trial: TrialListItem) =>
+  group.filter((other) => other.task === trial.task).indexOf(trial) + 1
+
 /**
  * One mark for each trial of the finding, a group for each config. The marks are one tab
  * stop: Left, Right, Home and End move between them.
  */
 function Strip({ finding }: { finding: Finding }) {
   const groups = [...groupBy(finding.trials, (trial) => trial.config_slug)].map(
-    ([config, own]) => ({ config, ...newestMarks(own) })
+    ([config, own]) => ({ config, own, ...newestMarks(own) })
   )
   const { tabIndexOf, navigationProps } = useMarkNavigation(
     groups.flatMap(({ drawn }) => drawn.map((trial) => trial.trial_id)),
@@ -160,11 +164,11 @@ function Strip({ finding }: { finding: Finding }) {
         data-mark-row
         className="flex flex-wrap items-center gap-x-3 gap-y-1"
       >
-        {groups.map(({ config, drawn, notDrawn }) => (
+        {groups.map(({ config, own, drawn, notDrawn }) => (
           <div key={config} title={config} className="flex items-center gap-1">
             <NotDrawnCount count={notDrawn} />
             <ul className="flex flex-wrap gap-[3px]">
-              {drawn.map((trial, index) => (
+              {drawn.map((trial) => (
                 <li
                   key={trial.trial_id}
                   data-mark-id={trial.trial_id}
@@ -174,7 +178,7 @@ function Strip({ finding }: { finding: Finding }) {
                   <VerdictMark
                     verdict={trial.verdict}
                     size={10}
-                    subject={`${trial.task}, ${config}, trial ${notDrawn + index + 1}`}
+                    subject={`${trial.task}, ${config}, repeat ${repeatOf(own, trial)}`}
                     tabIndex={tabIndexOf(trial.trial_id)}
                     hasHoverCard
                     onClick={() =>
