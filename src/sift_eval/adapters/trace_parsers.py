@@ -57,6 +57,42 @@ def _message_blocks(row: dict[str, Any]) -> list[dict[str, Any]]:
     return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
 
 
+# Items of `codex exec --json` that are not something the agent did.
+_CODEX_ITEMS_THAT_ARE_NOT_CALLS = frozenset(
+    {"reasoning", "todo_list", "error", "function_call_output", "hook_prompt", "sub_agent_activity"}
+)
+_CODEX_RESULT_FIELDS = frozenset({"aggregated_output", "output", "error", "result", "exit_code"})
+
+
+def _codex_call(item: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The name and arguments of the call one Codex item reports.
+
+    The field names follow ThreadItemDetails in codex-rs/exec/src/exec_events.rs.
+    """
+    itype = str(item.get("type", ""))
+    if itype == "command_execution":
+        return itype, {"command": item.get("command", "")}
+    if itype == "tool_call" and item.get("tool"):
+        # Codex prints the tool's name for these and never its input or output.
+        return str(item["tool"]), {}
+    if itype == "mcp_tool_call":
+        # Named as Claude Code names an MCP tool, so one decision pattern covers both.
+        name = f"mcp__{item.get('server', '')}__{item.get('tool', '')}"
+        arguments = item.get("arguments")
+        return name, arguments if isinstance(arguments, dict) else {"arguments": arguments}
+    arguments = item.get("arguments")
+    if isinstance(arguments, dict):
+        return str(item.get("name") or itype), arguments
+    # An item this parser has no case for keeps every field it came with, so the trial
+    # stays readable when Codex adds an item type.
+    kept = {
+        key: value
+        for key, value in item.items()
+        if key not in ("id", "type") and key not in _CODEX_RESULT_FIELDS
+    }
+    return str(item.get("name") or item.get("tool") or itype), kept
+
+
 def reported_model(parser: str, raw_text: str) -> str | None:
     """The model the agent's own output names for its first reply, or None.
 
@@ -140,37 +176,34 @@ def parse_agent_output(
     elif kind == "codex":
         for row in rows:
             rtype = str(row.get("type", ""))
-            if rtype == "item.started":
+            # An item is printed when it starts, as it changes and when it is done. Only
+            # the last print holds the outcome, and counting the others repeats the call.
+            if rtype in ("item.started", "item.updated"):
                 continue
             raw_item = row.get("item")
             item: dict[str, Any] = raw_item if isinstance(raw_item, dict) else row
             itype = str(item.get("type", ""))
+            is_done_item = rtype == "item.completed" and isinstance(raw_item, dict) and bool(itype)
             if rtype in ("item.completed", "message") and itype in ("agent_message", "message"):
                 turn += 1
                 txt = str(item.get("text", item.get("content", "")))
                 if txt:
                     last_text = txt
                     rec.message("assistant", txt, turn=turn)
-            elif itype in ("command_execution", "tool_call", "function_call"):
+            elif itype in _CODEX_ITEMS_THAT_ARE_NOT_CALLS:
+                continue
+            elif is_done_item or itype in ("command_execution", "tool_call", "function_call"):
                 turn = max(turn, 1)
                 cid = str(item.get("id", f"codex_{len(rec.events)}"))
-                name = str(item.get("name", itype))
-                raw_args = item.get("arguments")
-                args: dict[str, Any] = (
-                    raw_args
-                    if isinstance(raw_args, dict)
-                    else {"command": item.get("command", "")}
-                )
+                name, args = _codex_call(item)
                 rec.tool_call(cid, name, args, turn=turn)
-                if "aggregated_output" in item or "output" in item:
-                    exit_c = item.get("exit_code", 0)
-                    rec.tool_result(
-                        cid,
-                        name,
-                        item.get("aggregated_output", item.get("output", "")),
-                        is_error=bool(exit_c not in (0, None)),
-                        turn=turn,
-                    )
+                failed = item.get("exit_code") not in (0, None) or item.get("status") == "failed"
+                for result_field in ("aggregated_output", "output", "error", "result"):
+                    if item.get(result_field) is not None:
+                        rec.tool_result(
+                            cid, name, item[result_field], is_error=failed, turn=turn
+                        )
+                        break
             elif rtype == "turn.completed":
                 raw_u = row.get("usage")
                 u = raw_u if isinstance(raw_u, dict) else {}
