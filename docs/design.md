@@ -100,7 +100,7 @@ An optional `trajectory` extra installs `atif` with its pydantic models, and nee
 - `sift inspect` prints a `Trajectory:` line with these facts, or says the trajectory was not recorded.
 - A config can set `reasoning_effort = "<level>"`. Sift passes it to the runner as `SIFT_REASONING_EFFORT`, and the bundled runners hand it to the program as `--effort` (Claude Code), `-c model_reasoning_effort=` (Codex) or `--thinking` (pi). Sift does not check the level; the program rejects one it does not know. The value is part of the saved config, so it changes the agent id. A config without the key keeps the id it had.
 - pi prints the thinking level it ran with, and the trajectory records that. Claude Code and Codex print none, so the trajectory records the config's value, marked `reasoning_effort_source: "requested"` under the `dev.sift-eval` extension.
-- Codex prints no model name, so a Codex trajectory has the session id, steps and token counts but no model yet.
+- Codex prints no model name. When the config or `--model` names one, the Codex trajectory records that name, marked `name_source: "requested"`; otherwise it has no model. The real name is only in Codex's session file, and the bundled runner passes `--ephemeral` so that no session file is written: without the flag Codex also adds each trial to the user's own Codex memory.
 
 Those runner and sandbox snippets are standalone scripts you copy into a repo and edit. They are meant to be changed per project, so they are not imported from the package.
 
