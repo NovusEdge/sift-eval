@@ -29,14 +29,14 @@ describe("isSameView", () => {
   })
 
   it("sees a change of form, configs or range", () => {
-    const shown = viewOf({ form: "lines" }, top)
+    const shown = viewOf({ form: "trials" }, top)
     const changes: CardView[] = [
-      { form: "trials" },
+      { form: "tasks" },
       { configs: ["a"] },
       { range: "7d" },
     ]
     for (const change of changes) {
-      const current = viewOf({ form: "lines", ...change }, top)
+      const current = viewOf({ form: "trials", ...change }, top)
       expect(isSameView(shown, current)).toBe(false)
     }
   })

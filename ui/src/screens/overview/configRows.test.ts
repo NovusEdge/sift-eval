@@ -4,9 +4,7 @@ import { testTrial } from "@/lib/data/testTrial"
 
 import {
   type ConfigRow,
-  CUT_ROWS,
   rankConfigRows,
-  shownRows,
   type Sort,
   tasksByShare,
   troubles,
@@ -135,54 +133,6 @@ describe("rankConfigRows", () => {
 
     expect(names(rated)).toEqual(["graded"])
     expect(names(unrated)).toEqual(["broke", "never-ran"])
-  })
-})
-
-describe("shownRows", () => {
-  const ranked = (rated: number, unrated: number) => ({
-    rated: Array.from({ length: rated }, (_, i) => row(`r${i}`, { rate: 1 })),
-    unrated: Array.from({ length: unrated }, (_, i) => row(`u${i}`)),
-  })
-
-  it("shows everything and no control for 8 configs", () => {
-    const shown = shownRows(ranked(6, 2), CUT_ROWS)
-
-    expect([shown.rated.length, shown.unrated.length]).toEqual([6, 2])
-    expect([shown.allLabel, shown.unratedLabel]).toEqual([null, null])
-  })
-
-  it("cuts a longer table to its first 8 rows and counts the unrated", () => {
-    const rows = ranked(21, 3)
-    const shown = shownRows(rows, CUT_ROWS)
-
-    expect(shown.rated).toEqual(rows.rated.slice(0, 8))
-    expect(shown.unrated).toEqual([])
-    expect(shown.allLabel).toBe("Show all 24 configs")
-    expect(shown.unratedLabel).toBe("3 configs have no pass rate")
-  })
-
-  it("opens the rated and the unrated apart", () => {
-    const rows = ranked(21, 3)
-    const all = shownRows(rows, { isAll: true, showsUnrated: true })
-    const some = shownRows(rows, { isAll: false, showsUnrated: true })
-
-    expect([all.rated.length, all.unrated.length]).toEqual([21, 3])
-    expect(all.allLabel).toBe("Show the first 8")
-    expect([some.rated.length, some.unrated.length]).toEqual([8, 3])
-  })
-
-  it("folds nothing when no config has a pass rate", () => {
-    const shown = shownRows(ranked(0, 9), CUT_ROWS)
-
-    expect(shown.unrated).toHaveLength(9)
-    expect([shown.allLabel, shown.unratedLabel]).toEqual([null, null])
-  })
-
-  it("needs no show-all control when only unrated rows are folded away", () => {
-    const shown = shownRows(ranked(8, 1), CUT_ROWS)
-
-    expect(shown.allLabel).toBeNull()
-    expect(shown.unratedLabel).toBe("1 config has no pass rate")
   })
 })
 

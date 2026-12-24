@@ -60,15 +60,10 @@ export function TrialPanel({
   const panelRef = useRef<HTMLDivElement>(null)
   // Read on the first render, while the focus is still on what opened the panel.
   const [opener] = useState(() => document.activeElement as HTMLElement | null)
-  const [openerFinding] = useState(() => opener?.closest("[data-finding-id]"))
 
-  /** The mark of the trial shown last, in the finding the panel was opened from if any. */
   function whereFocusReturns() {
-    // A refetch can remove the finding while the panel is open.
-    if (openerFinding?.isConnected) {
-      return markOf(trialId, openerFinding) ?? opener
-    }
-    // A cell of the table, unless the screen under the panel has changed since.
+    // A finding's "Open N trials" or a cell of the table, unless a refetch or a change of
+    // screen under the panel has removed it since.
     if (opener && opener !== document.body && opener.isConnected) return opener
     return markOf(trialId)
   }

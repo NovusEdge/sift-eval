@@ -132,40 +132,6 @@ export function whyUnrated(
   return `${hasNeverRun ? "never ran" : "ran, not graded"}: ${reasons}`
 }
 
-/** A table of more configs than this opens cut to the best rows of its sort. */
-export const SHOWN_ROWS = 8
-
-/** What of a cut table has been opened. */
-export type OpenedRows = { isAll: boolean; showsUnrated: boolean }
-
-export const CUT_ROWS: OpenedRows = { isAll: false, showsUnrated: false }
-
-/** The rows of a ranked table that are drawn, and what its two controls read. */
-export function shownRows(
-  { rated, unrated }: { rated: ConfigRow[]; unrated: ConfigRow[] },
-  { isAll, showsUnrated }: OpenedRows
-) {
-  const total = rated.length + unrated.length
-  const isLong = total > SHOWN_ROWS
-  const withoutRate =
-    unrated.length === 1
-      ? "1 config has no pass rate"
-      : `${unrated.length} configs have no pass rate`
-  const allLabel = isAll
-    ? `Show the first ${SHOWN_ROWS}`
-    : `Show all ${total} configs`
-  // With nothing graded there is no ranking to keep short, and folding would empty the table.
-  const foldsUnrated = isLong && rated.length > 0
-  return {
-    rated: isLong && !isAll ? rated.slice(0, SHOWN_ROWS) : rated,
-    unrated: foldsUnrated && !showsUnrated ? [] : unrated,
-    /** Null when no rated row is cut off; the line for the unrated opens those. */
-    allLabel: rated.length > SHOWN_ROWS ? allLabel : null,
-    /** Null when the unrated rows are always drawn. */
-    unratedLabel: foldsUnrated && unrated.length > 0 ? withoutRate : null,
-  }
-}
-
 /**
  * The rows with a pass rate and the rows without one, each in the sort's order. They are
  * apart so that a config with nothing graded never ranks among the graded ones.

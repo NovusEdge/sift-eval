@@ -18,6 +18,15 @@ export type FilterName = (typeof FILTER_NAMES)[number]
  */
 export type Filters = Partial<Record<FilterName, string>>
 
+/**
+ * The `batch` of an address that asks Overview for every batch, where no `batch` at all means
+ * the newest one. No screen filters by it, so `readFilters` leaves it out.
+ */
+export const ALL_BATCHES = "all"
+
+export const asksForAllBatches = (search: string) =>
+  new URLSearchParams(search).get("batch") === ALL_BATCHES
+
 /** Passed as changes, this unsets every filter. */
 export const NO_FILTERS: Filters = Object.fromEntries(
   FILTER_NAMES.map((name) => [name, undefined])
@@ -28,7 +37,8 @@ export function readFilters(search: string): Filters {
   const filters: Filters = {}
   for (const name of FILTER_NAMES) {
     const value = params.get(name)
-    if (value) filters[name] = value
+    const isEveryBatch = name === "batch" && value === ALL_BATCHES
+    if (value && !isEveryBatch) filters[name] = value
   }
   return filters
 }
