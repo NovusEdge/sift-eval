@@ -270,6 +270,7 @@ class _SiftHTTPServer(ThreadingHTTPServer):
         served_paths: Sequence[Path],
         single_eval_dir: Path | None,
         grader: str | None,
+        allow_remote_writes: bool,
     ) -> None:
         self.served_paths = list(served_paths)
         # Set when the server was started on exactly one eval. Only then do the routes
@@ -280,6 +281,7 @@ class _SiftHTTPServer(ThreadingHTTPServer):
         self.grader = grader
         super().__init__(server_address, _SiftRequestHandler)
         self.bound_to_loopback = ipaddress.ip_address(self.server_address[0]).is_loopback
+        self.accepts_writes = self.bound_to_loopback or allow_remote_writes
 
 
 class _SiftRequestHandler(BaseHTTPRequestHandler):
@@ -359,6 +361,16 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             return True
         if not is_write:
             return False
+        # Off loopback the Host check above is not made, so a page that points its own
+        # domain at this address passes the Origin rule below. Nothing would stop its writes.
+        if not cast(_SiftHTTPServer, self.server).accepts_writes:
+            self._send_error_json(
+                403,
+                "Refused: this server is bound to a non-loopback address and accepts no "
+                "writes. Start it with --allow-remote-writes to accept them",
+                "remote_writes_off",
+            )
+            return True
         # A browser puts the sending page's origin on every POST, and only a page this
         # server (or a proxy in front of it) served has an origin equal to Host.
         origin = urllib.parse.urlsplit(self.headers.get("Origin", "")).netloc
@@ -719,12 +731,15 @@ def create_server(
     host: str = "127.0.0.1",
     port: int = 8765,
     grader: str | None = None,
+    allow_remote_writes: bool = False,
 ) -> ThreadingHTTPServer:
     """A server for the evals under `paths`: each an eval, or a folder whose children are evals.
 
     Started on exactly one eval, it also serves the built-in page and the routes without
     an eval name, and that eval must load. Otherwise it starts with whatever it finds,
     which may be nothing.
+
+    Bound to a non-loopback `host`, it refuses every write unless `allow_remote_writes`.
     """
     # A path given twice is one path, and so still counts as "started on one eval".
     served_paths = list(dict.fromkeys(Path(path).resolve() for path in paths))
@@ -735,7 +750,9 @@ def create_server(
     if len(served_paths) == 1 and (served_paths[0] / "eval.toml").is_file():
         single_eval_dir = served_paths[0]
         load_suite(single_eval_dir)
-    return _SiftHTTPServer((host, port), served_paths, single_eval_dir, grader)
+    return _SiftHTTPServer(
+        (host, port), served_paths, single_eval_dir, grader, allow_remote_writes
+    )
 
 
 def serve_paths(
@@ -744,11 +761,23 @@ def serve_paths(
     host: str = "127.0.0.1",
     port: int = 8765,
     grader: str | None = None,
+    allow_remote_writes: bool = False,
 ) -> int:
-    server = create_server(paths, host=host, port=port, grader=grader)
+    server = cast(
+        _SiftHTTPServer,
+        create_server(
+            paths, host=host, port=port, grader=grader, allow_remote_writes=allow_remote_writes
+        ),
+    )
     bound_host, bound_port = server.server_address[:2]
     print(f"sift serve listening on http://{bound_host}:{bound_port}/", flush=True)
-    if cast(_SiftHTTPServer, server).single_eval_dir is None:
+    if not server.accepts_writes:
+        print(
+            f"Bound to {bound_host}, not a loopback address: reviews cannot be saved. "
+            "Pass --allow-remote-writes to accept writes from anyone who can reach the port.",
+            flush=True,
+        )
+    if server.single_eval_dir is None:
         print(
             "Serving a folder of evals: they are listed at /api/evals. "
             "The built-in page needs one eval: sift serve <eval>",

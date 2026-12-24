@@ -31,13 +31,22 @@ from sift_eval.store import (
 
 
 @contextmanager
-def _running_server(*paths: Path, grader: str | None = None) -> Iterator[tuple[str, int]]:
-    server = create_server(paths, host="127.0.0.1", port=0, grader=grader)
-    host, port = server.server_address[:2]
+def _running_server(
+    *paths: Path,
+    grader: str | None = None,
+    host: str = "127.0.0.1",
+    allow_remote_writes: bool = False,
+) -> Iterator[tuple[str, int]]:
+    server = create_server(
+        paths, host=host, port=0, grader=grader, allow_remote_writes=allow_remote_writes
+    )
+    port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield str(host), int(port)
+        # A server bound to every address is still reached over loopback here: Windows
+        # refuses a connection to 0.0.0.0.
+        yield "127.0.0.1", int(port)
     finally:
         server.shutdown()
         thread.join(timeout=5)
@@ -890,6 +899,35 @@ def test_a_review_posted_by_another_site_is_not_saved(tmp_path: Path) -> None:
         )
         assert status == 200
         assert (saved_reviews / "mallory.json").is_file()
+
+
+def test_a_server_bound_beyond_loopback_saves_a_review_only_when_allowed(tmp_path: Path) -> None:
+    sdir = _make_suite(tmp_path)
+    suite = load_suite(sdir)
+    trial_id = "20261221T000002Z-bbb222"
+    annotate_path = f"/api/trial/t2/base/{trial_id}/annotate"
+    review = {"reviewer": "remote", "verdict": "pass", "notes": ""}
+    trial_dir = run_dir_for(suite.runs_dir, "demo_suite", "t2", "base", trial_id)
+    saved_review = trial_dir / "grades" / "_human" / "remote.json"
+
+    with _running_server(sdir, host="0.0.0.0") as addr:
+        status, _, raw = _request(addr, annotate_path, method="POST", body=review)
+        assert status == 403
+        assert json.loads(raw)["code"] == "remote_writes_off"
+        assert not saved_review.exists()
+        status, _, _ = _request(addr, "/api/trials")
+        assert status == 200
+
+    with _running_server(sdir, host="0.0.0.0", allow_remote_writes=True) as addr:
+        status, _, _ = _request(addr, annotate_path, method="POST", body=review)
+        assert status == 200
+        assert saved_review.is_file()
+        # The flag lifts only the bind rule: a write from another site's page is still refused.
+        status, _, raw = _request(
+            addr, annotate_path, method="POST", body=review, origin="http://evil.example"
+        )
+        assert status == 403
+        assert json.loads(raw)["code"] == "foreign_origin"
 
 
 def test_api_annotate_atomic_write_and_validation(tmp_path: Path) -> None:
