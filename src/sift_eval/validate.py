@@ -459,7 +459,8 @@ def _check_whole_eval(suite: SuiteSpec, eval_toml: Path, found: _Findings) -> No
     unsandboxed = sorted(cfg.name for cfg in suite.configs.values() if cfg.sandbox is None)
     if not hidden or not unsandboxed:
         return
-    if not any(check.type == "overlay_guard" for check in grader.checks):
+    overlays = [task.overlay for task in suite.tasks.values() if task.overlay is not None]
+    if not grader.guards_overlays(suite.root_dir, overlays):
         found.add(
             WARNING,
             grader.source_path or eval_toml,

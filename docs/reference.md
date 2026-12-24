@@ -10,6 +10,7 @@ my-eval/
   graders/      one .toml per grader
   decisions/    optional, see "Undecided behaviours" in cli.md
   runs/         written by sift run
+  ui.json       optional, written by sift's UI; commit it with the eval or ignore it
 ```
 
 A relative path is resolved from the file that names it. Names of evals, tasks, configs, graders and checks may hold letters, digits, `.`, `_` and `-`.
@@ -146,6 +147,7 @@ An outcome needs at least one check unless it is marked `unobserved`. `[outcomes
 | `exec` | `outcome` | `false` |
 | `trajectory` | `behavior` | `false` |
 | `overlay_guard` | `behavior` | `false` |
+| `eval_guard` | `behavior` | `false` |
 | `output` | `outcome` | `false` |
 | `decision_model` | `outcome` | `false` |
 

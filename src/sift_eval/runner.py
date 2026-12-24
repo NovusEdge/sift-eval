@@ -219,7 +219,10 @@ def _build_runner_env(
 
 
 def _unsandboxed_overlay_warning(
-    tasks: Sequence[TaskSpec], cfgs: Sequence[ConfigSpec], grader: GraderSpec | None = None
+    suite_root: Path,
+    tasks: Sequence[TaskSpec],
+    cfgs: Sequence[ConfigSpec],
+    grader: GraderSpec | None = None,
 ) -> str | None:
     """Hidden tests are kept out of the workspace in every case, and out of the agent's
     reach only in a sandbox: without one the agent runs as the person and can read the
@@ -232,7 +235,8 @@ def _unsandboxed_overlay_warning(
         f"hidden tests of {', '.join(with_overlay)} can be read by the agent: "
         f"{', '.join(unsandboxed)} has no sandbox, so the agent can open the overlay folder"
     )
-    if grader is not None and not any(check.type == "overlay_guard" for check in grader.checks):
+    overlays = [task.overlay for task in tasks if task.overlay is not None]
+    if grader is not None and not grader.guards_overlays(suite_root, overlays):
         warning += (
             f"; grader {grader.name} has no overlay_guard check, so a trial that opens it "
             "can still pass"
@@ -450,6 +454,7 @@ def _write_infra_error(start: _TrialStart, error: str) -> tuple[Path, RunRecord]
         sift_version=__version__,
         batch_id=start.batch.batch_id,
         experiment=start.batch.experiment,
+        suite_dir=str(start.suite.root_dir),
     )
     atomic_write_json(start.run_dir / "run.json", rec.to_dict())
     return start.run_dir, rec
@@ -660,6 +665,7 @@ def _finalize_trial(
         agent_env=agent_env,
         trace_written_by=trace_written_by,
         trace_from=trace_origin(trace_parser) if trace_written_by == "sift" else None,
+        suite_dir=str(suite.root_dir),
     )
     atomic_write_json(run_dir / "run.json", rec.to_dict())
     return run_dir, rec
@@ -1176,6 +1182,7 @@ def run_suite(
             sandbox=cfg.sandbox,
             passthrough_env=cfg.passthrough_env,
             config_env=cfg.env,
+            suite_dir=suite.root_dir,
         )
         return 1
 
@@ -1235,6 +1242,7 @@ def run_suite(
             warning
             for warning in [
                 _unsandboxed_overlay_warning(
+                    suite.root_dir,
                     selected_tasks,
                     selected_configs,
                     suite.graders.get(grade or suite.default_grader),
