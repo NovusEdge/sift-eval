@@ -134,6 +134,8 @@ def test_runner_timeout_keeps_diff(tmp_path: Path):
     rdir, rec = summary.runs[0]
     assert rec.status == "agent_error"
     assert rec.timed_out is True
+    # A later `sift grade` or report has only the saved record to go by.
+    assert json.loads((rdir / "run.json").read_text())["timed_out"] is True
     assert rec.workspace is not None
     assert "partial.txt" in rec.workspace["changed_files"]["added"]
     assert (rdir / "diff.patch").is_file()
