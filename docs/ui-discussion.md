@@ -252,7 +252,7 @@ Open: whether sift or the UI computes the spread. Sift reports the counts today 
 
 Content: one list merged across tasks, biggest first; a progress figure; trials with an incomplete record listed apart.
 
-Two clickable variants are in `ui/src/undecided.tsx`, switched at `http://localhost:5173/?variant=a` and `?variant=b`. A settles a line in place with two symbols (ignore, covered by a check), and by right-clicking the line. B only reads, and offers a copy button that puts a ready entry for the decisions file on the clipboard. Neither writes to disk yet.
+Two clickable variants were built for this discussion and have since been removed (the Undecided screen is not in the UI's first version). A settles a line in place with two symbols (ignore, covered by a check), and by right-clicking the line. B only reads, and offers a copy button that puts a ready entry for the decisions file on the clipboard. Neither writes to disk yet.
 
 Settled:
 
