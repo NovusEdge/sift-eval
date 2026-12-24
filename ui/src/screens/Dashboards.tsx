@@ -17,7 +17,7 @@ import { ChartBuilder } from "./dashboards/ChartBuilder"
 import { agentLabels } from "./dashboards/chartData"
 import type { DashboardData } from "./dashboards/ChartView"
 import { DashboardGrid, GAP, ROW_HEIGHT } from "./dashboards/DashboardGrid"
-import { DashboardSwitcher } from "./dashboards/DashboardSwitcher"
+import { DashboardsDialog } from "./dashboards/DashboardsDialog"
 import { tileTitle } from "./dashboards/DashboardTile"
 import {
   type Dashboard,
@@ -65,6 +65,7 @@ export function Dashboards() {
     [selected, covered]
   )
   const [notice, setNotice] = useState<Notice | null>(null)
+  const [isListOpen, setIsListOpen] = useState(false)
 
   /** Saves, and says what happened. `isUndoable` where the change loses something. */
   function change(next: SavedDashboards, text = "", isUndoable = false) {
@@ -78,10 +79,10 @@ export function Dashboards() {
     ),
   })
 
-  function addDashboard(choice: TemplateChoice) {
+  function addDashboard(choice: TemplateChoice, name: string) {
     const id = freshId("dashboard", dashboards)
     const context = { configs, count: dashboards.length }
-    const added = { id, ...fromTemplate(choice, context) }
+    const added = { id, ...fromTemplate(choice, context), name }
     change({ selectedId: id, dashboards: [...dashboards, added] })
   }
   function changeScope(next: Scope) {
@@ -89,10 +90,22 @@ export function Dashboards() {
       !next.match && next.leftOut.length === 0 && next.included.length === 0
     change(withSelected({ scope: isEveryConfig ? undefined : next }))
   }
-  function deleteDashboard() {
-    const others = dashboards.filter(({ id }) => id !== selectedId)
-    const next = { selectedId: others[0].id, dashboards: others }
-    change(next, `Deleted ${selected.name}`, true)
+  function renameDashboard(renamed: string, name: string) {
+    change({
+      selectedId,
+      dashboards: dashboards.map((dashboard) =>
+        dashboard.id === renamed ? { ...dashboard, name } : dashboard
+      ),
+    })
+  }
+  function deleteDashboard(deleted: string) {
+    const { name } = dashboards.find(({ id }) => id === deleted)!
+    const others = dashboards.filter(({ id }) => id !== deleted)
+    const next = {
+      selectedId: deleted === selectedId ? others[0].id : selectedId,
+      dashboards: others,
+    }
+    change(next, `Deleted ${name}`, true)
   }
 
   return (
@@ -108,12 +121,14 @@ export function Dashboards() {
         actions={
           summary.data &&
           evalTrials.data && (
-            <DashboardSwitcher
+            <DashboardsDialog
+              open={isListOpen}
+              onOpenChange={setIsListOpen}
               saved={saved}
               configs={configs}
               onSelect={(id) => change({ selectedId: id, dashboards })}
               onCreate={addDashboard}
-              onRename={(name) => change(withSelected({ name }))}
+              onRename={renameDashboard}
               onReset={() =>
                 change(
                   withSelected({ tiles: defaults, scopeTiles: undefined }),
@@ -162,6 +177,7 @@ export function Dashboards() {
       {/* Outside the frame, which draws no children when the filters match nothing. */}
       <NoticeBar
         notice={notice}
+        takesFocus={!isListOpen}
         onUndo={(undoTo) => change(undoTo, "Undone")}
         onDismiss={() => setNotice(null)}
       />
@@ -352,10 +368,13 @@ const NOT_SAVED =
  */
 function NoticeBar({
   notice,
+  takesFocus,
   onUndo,
   onDismiss,
 }: {
   notice: Notice | null
+  /** False while a dialog holds the focus. */
+  takesFocus: boolean
   onUndo: (undoTo: SavedDashboards) => void
   onDismiss: () => void
 }) {
@@ -386,7 +405,7 @@ function NoticeBar({
             variant="outline"
             size="sm"
             // The control that was used may be gone with what it removed.
-            autoFocus
+            autoFocus={takesFocus}
             onClick={() => {
               keepFocus()
               onUndo(undoTo)
