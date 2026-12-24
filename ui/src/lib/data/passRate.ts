@@ -74,7 +74,9 @@ export function suitePassRate(trials: readonly TrialListItem[]): number | null {
     const passed = repeats.filter((trial) => trial.verdict === "pass").length
     sumOfRates += passed / repeats.length
   }
-  return sumOfRates / byTask.size
+  // A sum of fractions: 1/5 and 2/5 average 0.30000000000000004 where 3/5 and 0 average 0.3.
+  // Rounded so that rates equal on paper tie when configs are ranked.
+  return Math.round((sumOfRates / byTask.size) * 1e9) / 1e9
 }
 
 /**
