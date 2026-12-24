@@ -713,9 +713,22 @@ def trial_grades_lock(run_dir: Path, *, wait: bool = True) -> Iterator[None]:
     The lock file is beside `grades`, not in it: a grading replaces that folder when a
     command changed it, and a second writer would then lock a new file.
     """
-    fd = _open_lock_file(run_dir / ".grades.lock")
+    lock_path = run_dir / ".grades.lock"
+    while True:
+        fd = _open_lock_file(lock_path)
+        try:
+            _lock_whole_file(fd, wait=wait)
+            # The file may have been set aside or deleted while this waited for it, and
+            # whoever opens the path now locks another one.
+            if os.path.samestat(os.fstat(fd), os.lstat(lock_path)):
+                break
+        except FileNotFoundError:
+            pass
+        except BaseException:
+            os.close(fd)
+            raise
+        os.close(fd)
     try:
-        _lock_whole_file(fd, wait=wait)
         yield
     finally:
         os.close(fd)
@@ -724,22 +737,27 @@ def trial_grades_lock(run_dir: Path, *, wait: bool = True) -> Iterator[None]:
 def _open_lock_file(path: Path) -> int:
     """A descriptor of the plain file at `path`, which is made when it is not there.
 
-    A check's command can leave anything under this name. A FIFO would hold `open` for
-    good, a link would make the file where it points, and a file without permissions
-    would fail every later grading. So whatever does not open as a plain file is removed.
+    A check's command can leave anything under this name: a FIFO held `open` for good,
+    a link made the file where it pointed, and a file without permissions failed every
+    later grading. What is not a plain file is set aside, not removed, since it can be
+    a folder that cannot be emptied. An error that says nothing about the file, such as
+    being out of descriptors, leaves it alone: a grading may hold its lock.
     """
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        pass
+    else:
+        if not stat.S_ISREG(mode):
+            set_aside(path)
+        elif stat.S_IMODE(mode) & 0o600 != 0o600:
+            os.chmod(path, stat.S_IMODE(mode) | 0o600)
     flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    for _attempt in range(2):
-        try:
-            fd = os.open(path, flags, 0o666)
-        except OSError:
-            remove_whatever_is_at(path)
-            continue
-        if stat.S_ISREG(os.fstat(fd).st_mode):
-            return fd
+    fd = os.open(path, flags, 0o666)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
-        remove_whatever_is_at(path)
-    raise OSError(f"{path} cannot be opened as a lock file")
+        raise OSError(f"{path} is not a plain file")
+    return fd
 
 
 def read_grade(run_dir: Path, grader_name: str) -> GradeRecord | None:

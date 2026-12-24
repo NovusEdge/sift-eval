@@ -1,6 +1,8 @@
 import json
+import os
 import stat
 import sys
+import threading
 import urllib.request
 from pathlib import Path
 
@@ -781,6 +783,17 @@ _STRICT_GRADER = GraderSpec(
             "(grades.parent / 'output.txt').write_text('done')\nos.chmod(grades.parent, 0o555)\n",
             id="makes the trial folder read-only",
         ),
+        pytest.param(
+            "record = grades.parent / 'stderr.txt'\n"
+            "(record / 'kept').mkdir(parents=True)\n"
+            "(record / 'kept' / 'file').write_text('')\n"
+            "os.chmod(record / 'kept', 0o555)\n",
+            id="makes a record file one that sift cannot put back",
+        ),
+        pytest.param(
+            "with open(grades / 'huge', 'wb') as huge:\n    huge.truncate(1 << 42)\n",
+            id="leaves a file too large to read",
+        ),
     ],
 )
 def test_a_check_command_cannot_plant_another_graders_grade_or_a_review(
@@ -888,6 +901,49 @@ def test_a_grade_is_not_written_through_a_link_in_place_of_its_staging_folder(tm
     assert read_human_annotations(rdir) == {"alice": review}
     assert not (rdir / "grades" / "default").is_symlink()
     assert read_grade(rdir, "default").verdict == "pass"
+
+
+def test_a_grading_keeps_what_a_checker_wrote_and_leaves_other_graders_artifacts_alone(
+    tmp_path: Path,
+):
+    rdir, run = _make_run(tmp_path)
+    task = TaskSpec(name="t1", prompt="p")
+    writes_a_report = _grader_whose_command_runs(
+        tmp_path,
+        "staging = pathlib.Path(os.environ['SIFT_GRADE_DIR'])\n"
+        "(staging / 'report.html').write_text('<p>ok</p>')\n"
+        "(staging / 'artifacts' / 'run1.log').write_text('first')\n"
+        "(staging / 'artifacts' / 'latest.log').symlink_to('run1.log')\n",
+    )
+    grade_run(rdir, run, task, writes_a_report)
+    other_grader = GraderSpec(name="other", checks=writes_a_report.checks)
+
+    grade, _ = grade_run(rdir, run, task, other_grader)
+
+    for grader_name in ("default", "other"):
+        graded = rdir / "grades" / grader_name
+        assert (graded / "report.html").read_text() == "<p>ok</p>"
+        assert (graded / "artifacts" / "latest.log").read_text() == "first"
+    # A link that is as it was before the check is no change of the check's command.
+    assert "trial_record_restored" not in grade.checks[0].details
+    assert not (rdir / "grades.found").exists()
+
+
+def test_a_fifo_left_as_the_lock_file_does_not_hold_the_next_grading(tmp_path: Path):
+    rdir, run = _make_run(tmp_path, output="done")
+    os.mkfifo(rdir / ".grades.lock")
+    grading = threading.Thread(
+        target=grade_run,
+        args=(rdir, run, TaskSpec(name="t1", prompt="p"), _STRICT_GRADER),
+        daemon=True,
+    )
+
+    grading.start()
+    grading.join(timeout=20)
+
+    # Opening a FIFO to write waits for a reader that never comes.
+    assert not grading.is_alive()
+    assert read_grade(rdir, "strict").verdict == "pass"
 
 
 def test_a_grading_holds_the_trials_lock_while_a_check_runs(tmp_path: Path):
