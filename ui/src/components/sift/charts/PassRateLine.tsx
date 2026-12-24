@@ -1,4 +1,5 @@
 import { line } from "d3-shape"
+import { TriangleAlert } from "lucide-react"
 import { type KeyboardEvent, useMemo, useRef, useState } from "react"
 
 import { Area, type DitherColor, Grid } from "@/components/dither-kit"
@@ -13,8 +14,10 @@ import { rgb } from "@/components/dither-kit/palette"
 import { XAxis } from "@/components/dither-kit/x-axis"
 import { YAxis } from "@/components/dither-kit/y-axis"
 import type { SeriesPoint } from "@/lib/data/series"
+import { isTooFewGraded } from "@/lib/data/trust"
 
 import { batchLabel, formatDay } from "../format"
+import { reasonText } from "../reasonText"
 import { type Measure, PASS_RATE } from "./measure"
 import {
   bridgeGaps,
@@ -34,7 +37,12 @@ export type ChartSeries = {
   isDotted?: boolean
 }
 
-export type ReferenceRate = { rate: number; label: string }
+export type ReferenceRate = {
+  rate: number
+  label: string
+  /** Puts the warning icon beside the label, which then has to say why. */
+  hasWarning?: boolean
+}
 
 type Row = Record<string, number | null>
 
@@ -102,7 +110,7 @@ export function PassRateLine({
     <div
       // An image hides what is in it, which is only dither-kit's own image, named "Chart".
       role={onPointClick ? "group" : "img"}
-      aria-label={name}
+      aria-label={reference ? `${name}. Dashed line: ${reference.label}` : name}
       // dither-kit's axis text is 10px, below the smallest size in the design.
       className="size-full min-h-0 [&_svg_text]:text-xs"
     >
@@ -263,8 +271,10 @@ function ReferenceRateLine({ rate }: { rate: number }) {
   )
 }
 
+const WARNING_SIZE = 12
+
 function ReferenceRateLabel({
-  reference: { rate, label },
+  reference: { rate, label, hasWarning },
   leadRate,
 }: {
   reference: ReferenceRate
@@ -273,18 +283,30 @@ function ReferenceRateLabel({
 }) {
   const { y, plot } = useChart()
   const isLeadAbove = leadRate !== undefined && leadRate >= rate
+  // Clear of the newest batch's points, which are on the right edge.
+  const right = plot.width - 12
+  const baseline = Math.round(y(rate)) + (isLeadAbove ? 17 : -9)
   return (
-    <text
-      // Clear of the newest batch's points, which are on the right edge.
-      x={plot.width - 12}
-      y={Math.round(y(rate)) + (isLeadAbove ? 17 : -9)}
-      textAnchor="end"
-      // The outline is wide enough to close the gaps between letters and words, which
-      // makes it a solid backing without measuring the text.
-      className="fill-text stroke-surface stroke-[10px] font-mono [paint-order:stroke] [stroke-linejoin:round]"
-    >
-      {label}
-    </text>
+    <>
+      <text
+        x={right}
+        y={baseline}
+        textAnchor="end"
+        // The outline is wide enough to close the gaps between letters and words, which
+        // makes it a solid backing without measuring the text.
+        className="fill-text stroke-surface stroke-[10px] font-mono [paint-order:stroke] [stroke-linejoin:round]"
+      >
+        {label}
+      </text>
+      {hasWarning && (
+        <TriangleAlert
+          x={right - label.length * LABEL_CHARACTER_WIDTH - WARNING_SIZE - 6}
+          y={baseline - WARNING_SIZE + 2}
+          size={WARNING_SIZE}
+          className="fill-surface text-undecided"
+        />
+      )}
+    </>
   )
 }
 
@@ -372,6 +394,10 @@ function CrosshairTooltip({
   const activeIndex = hoverIndex ?? focusedIndex
   if (activeIndex === null || !ready || !points[activeIndex]) return null
   const { startedAt, batchId, configs } = points[activeIndex]
+  const isWarned = (config: string) => {
+    const own = configs[config]
+    return own !== undefined && hasTooFewBehind(own.trials, measure)
+  }
 
   return (
     <Readout
@@ -388,7 +414,10 @@ function CrosshairTooltip({
         return (
           <div key={config} className="contents">
             <span style={{ color: rgb(seedOf(config).fill) }}>{config}</span>
-            <span className="text-right">
+            <span className="flex items-center justify-end gap-1.5">
+              {isWarned(config) && (
+                <TriangleAlert className="size-3 text-undecided" aria-hidden />
+              )}
               {own ? measure.format(own.rate) : "–"}
             </span>
             <span className="text-right text-muted">{own?.trials ?? 0}</span>
@@ -398,11 +427,28 @@ function CrosshairTooltip({
       <span className="col-span-3 text-xs text-muted">
         {measure.name} · trials
       </span>
+      {series.some(({ config }) => isWarned(config)) && (
+        <span className="col-span-3 mt-1 flex items-center gap-2 border-t border-line pt-2 text-xs">
+          <TriangleAlert className="size-3 text-undecided" aria-hidden />
+          too few graded trials to rely on
+        </span>
+      )}
     </Readout>
   )
 }
 
 CrosshairTooltip.chartLayer = "dom" as const
+
+/** Only a pass rate rests on graded trials; a cost over two trials is what they cost. */
+const hasTooFewBehind = (trials: number, measure: Measure) =>
+  measure.isShare === true && isTooFewGraded(trials)
+
+/** What the readout shows for one point, in words. */
+function describePoint({ rate, trials }: KnownPoint, measure: Measure): string {
+  const figures = `${measure.format(rate)} over ${trials} ${trials === 1 ? "trial" : "trials"}`
+  if (!hasTooFewBehind(trials, measure)) return figures
+  return `${figures}. Warning: ${trials} ${reasonText("few-trials")}`
+}
 
 const LARGEST_TARGET = 24
 
@@ -451,7 +497,8 @@ function PointButtons({
   // The lead's buttons come last, so they are on top where two points meet.
   const leadLast = series.toSorted(byLeadLast)
   return leadLast.flatMap(({ config }) =>
-    knownPoints(points, config).map(({ index, rate, trials }) => {
+    knownPoints(points, config).map((point) => {
+      const { index, rate } = point
       const position = { config, index }
       const key = keyOf(position)
       return (
@@ -463,7 +510,7 @@ function PointButtons({
           }}
           type="button"
           title="Open these trials"
-          aria-label={`Open the ${config} trials of ${labels[index]}: ${measure.format(rate)} over ${trials} trials`}
+          aria-label={`Open the ${config} trials of ${labels[index]}: ${describePoint(point, measure)}`}
           tabIndex={tabStop && keyOf(tabStop) === key ? 0 : -1}
           onClick={() => onPointClick(config, index)}
           onKeyDown={(event) => moveFocus(event, position)}

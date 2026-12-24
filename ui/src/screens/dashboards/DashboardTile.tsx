@@ -11,6 +11,7 @@ import { NothingToDraw } from "@/components/sift/NothingToDraw"
 import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Tile } from "@/components/sift/Tile"
 import { consistencyByConfig } from "@/lib/data/consistency"
+import { isGraded } from "@/lib/data/passRate"
 import { ConfigTile } from "@/screens/overview/ConfigTile"
 
 import { hasValues, measureSeries } from "./chartData"
@@ -271,6 +272,7 @@ function MeasureDialog({
       previousRate={
         measureId === "pass-rate" ? (lastBatch?.previousRate ?? null) : null
       }
+      previousTrials={lastBatch?.previous.trials.filter(isGraded).length}
     />
   )
 }

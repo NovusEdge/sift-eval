@@ -1,5 +1,6 @@
 import { type ComponentProps, useMemo } from "react"
 
+import { isTooFewGraded } from "@/lib/data/trust"
 import { navigate } from "@/lib/route"
 
 import { leadSeries } from "./charts/leadSeries"
@@ -12,6 +13,7 @@ import { LineChartDialog } from "./LineChartDialog"
  */
 export function BatchesDialog({
   previousRate,
+  previousTrials,
   points,
   series,
   ...props
@@ -24,18 +26,22 @@ export function BatchesDialog({
    * or the first config's when none has the accent.
    */
   previousRate: number | null
+  /** The graded trials behind `previousRate`, for the warning when they are too few. */
+  previousTrials?: number
 }) {
   const leadConfig = leadSeries(series)?.config
-  const reference = useMemo(
-    () =>
-      previousRate === null
-        ? undefined
-        : {
-            rate: previousRate,
-            label: `${leadConfig}, previous batch ${formatPercent(previousRate)}`,
-          },
-    [leadConfig, previousRate]
-  )
+  const reference = useMemo(() => {
+    if (previousRate === null) return undefined
+    const label = `${leadConfig}, previous batch ${formatPercent(previousRate)}`
+    if (previousTrials === undefined || !isTooFewGraded(previousTrials)) {
+      return { rate: previousRate, label }
+    }
+    return {
+      rate: previousRate,
+      label: `${label}, ${previousTrials} graded, too few to rely on`,
+      hasWarning: true,
+    }
+  }, [leadConfig, previousRate, previousTrials])
   return (
     <LineChartDialog
       {...props}
