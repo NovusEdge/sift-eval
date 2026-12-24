@@ -22,12 +22,9 @@ import { ChartDialog } from "./ChartDialog"
 import { CheckIcon } from "./CheckIcon"
 import { CheckBars } from "./charts/CheckBars"
 import { ConsistencyBars } from "./charts/ConsistencyBars"
-import { averageCostIn, type Measure } from "./charts/measure"
-import {
-  type ChartSeries,
-  PassRateLine,
-  type ReferenceRate,
-} from "./charts/PassRateLine"
+import { Lanes } from "./charts/Lanes"
+import { averageCostIn, type Measure, PASS_RATE } from "./charts/measure"
+import { type ChartSeries, PassRateLine } from "./charts/PassRateLine"
 import { type ScatterDot, ScatterDots } from "./charts/ScatterDots"
 import { itemsInRange, type TimeRangeId } from "./charts/timeRange"
 import { Cost } from "./Cost"
@@ -233,18 +230,24 @@ export function Gallery() {
         ))}
       </Section>
 
-      <Section title="PassRateLine and LineChartDialog">
+      <Section title="Lanes and LineChartDialog">
         <ExpandableChart title="Pass rate" points={fixturePoints} />
-        <ExpandableChart
-          title="Pass rate, long history"
-          points={longHistory}
-          reference={{ rate: 0.67, label: "careful, previous batch 67%" }}
-        />
+        <ExpandableChart title="Pass rate, long history" points={longHistory} />
         <ExpandableChart
           title="Average cost"
           points={costHistory}
           measure={averageCostIn(DOLLARS)}
         />
+      </Section>
+
+      <Section title="PassRateLine">
+        <Tile title="With the previous batch" className="h-80 w-[528px]">
+          <PassRateLine
+            points={longHistory}
+            series={SERIES}
+            reference={{ rate: 0.67, label: "careful, previous batch 67%" }}
+          />
+        </Tile>
       </Section>
 
       <Section title="ScatterDots, ConsistencyBars, CheckBars and ChartDialog">
@@ -360,7 +363,7 @@ function ConfigTile({ config }: { config: string }) {
     >
       <div className="flex flex-col gap-2">
         <div className="flex items-baseline gap-2.5">
-          <span className="text-[64px] leading-14 font-bold tracking-tighter">
+          <span className="text-[64px] leading-14 font-bold tracking-tight">
             {Math.round(range.rate * 100)}
           </span>
           <span className="text-2xl font-light text-muted">%</span>
@@ -386,17 +389,26 @@ function ConfigTile({ config }: { config: string }) {
 function ExpandableChart({
   title,
   points,
-  measure,
-  reference,
+  measure = PASS_RATE,
 }: {
   title: string
   points: SeriesPoint[]
   measure?: Measure
-  reference?: ReferenceRate
 }) {
   const tileRef = useRef<HTMLElement>(null)
   const [isOpen, setIsOpen] = useState(false)
   const [clicked, setClicked] = useState("no point clicked")
+  const lanes = (shown: SeriesPoint[], showsAll: boolean) => (
+    <Lanes
+      name={title}
+      points={shown}
+      series={SERIES}
+      measure={measure}
+      trials={trials}
+      summary={summary}
+      showsAll={showsAll}
+    />
+  )
   return (
     <Tile
       ref={tileRef}
@@ -405,7 +417,7 @@ function ExpandableChart({
       actions={<span className="text-xs text-muted">{clicked}</span>}
       className="h-80 w-[528px]"
     >
-      <PassRateLine points={points} series={SERIES} measure={measure} />
+      {lanes(points, false)}
       <EvalDataContext value={evalData}>
         <LineChartDialog
           open={isOpen}
@@ -416,7 +428,7 @@ function ExpandableChart({
           series={SERIES}
           trials={trials}
           measure={measure}
-          reference={reference}
+          lanes={(shown) => lanes(shown, true)}
           onPointClick={(config, index) =>
             setClicked(`${config}, ${points[index].batchId}`)
           }

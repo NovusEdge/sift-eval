@@ -1,6 +1,7 @@
-import { type RefObject, useMemo, useState } from "react"
+import { type ReactNode, type RefObject, useMemo, useState } from "react"
 
 import type { TrialListItem } from "@/lib/api"
+import type { SeriesPoint } from "@/lib/data/series"
 import { useIsHidden } from "@/lib/prune"
 
 import { trialsFromFirstPoint } from "./charts/timeRange"
@@ -8,24 +9,18 @@ import { trialsFromFirstPoint } from "./charts/timeRange"
 import { ChartDialog } from "./ChartDialog"
 import { FailureBars } from "./charts/FailureBars"
 import { PASS_RATE } from "./charts/measure"
-import { MOST_NAMED_LINES } from "./charts/PassRateLine"
 import { TrialStrips } from "./charts/TrialStrips"
 import { LineLegend } from "./LineLegend"
 import { NothingToDraw } from "./NothingToDraw"
 import { SeriesPicker } from "./SeriesPicker"
 import { SegmentedControl } from "./TimeRangeControl"
 import { type LineChartOptions, useLineChart } from "./useLineChart"
-import {
-  CHART_FORMS,
-  type ChartForm,
-  openingForm,
-  TRIALS_HINT,
-} from "./charts/chartForm"
+import { CHART_FORMS, type ChartForm, TRIALS_HINT } from "./charts/chartForm"
 
 /**
- * A line chart at full size. A pass rate can also be drawn as failure bars or trial strips.
- * The form, the range and the picked series are the dialog's own state, and start over each
- * time it opens, so that it opens on the series its tile names.
+ * A measure over batches at full size, as a lane for every series. A pass rate can also be
+ * drawn as failure bars or trial strips, of the picked series. The form, the range and the
+ * pick are the dialog's own state, and start over each time it opens.
  */
 export function LineChartDialog({
   open,
@@ -33,34 +28,28 @@ export function LineChartDialog({
   originRef,
   title,
   trials,
+  lanes,
   ...options
-}: Omit<LineChartOptions, "name"> & {
+}: Omit<LineChartOptions, "name" | "reference"> & {
   /** Those behind the points, for the pass rates in the choice of configs. */
   trials: TrialListItem[]
+  /** Draws the lanes over the points and trials of the chosen time range. */
+  lanes: (points: SeriesPoint[], trials: TrialListItem[]) => ReactNode
   open: boolean
   onOpenChange: (open: boolean) => void
   /** The tile it grows from and shrinks back to. */
   originRef: RefObject<Element | null>
   title: string
 }) {
-  const { range, selection, shownPoints, chart, reset } = useLineChart({
-    ...options,
-    name: title,
-  })
+  const { range, selection, shownPoints, reset } = useLineChart(options)
   const trialsInRange = useMemo(
     () => trialsFromFirstPoint(trials, range.value, shownPoints),
     [trials, range.value, shownPoints]
   )
 
   const hasForms = (options.measure ?? PASS_RATE).name === PASS_RATE.name
-  const defaultConfigs = options.series
-    .slice(0, MOST_NAMED_LINES)
-    .map(({ config }) => config)
-  // From every batch and the series a dialog opens with, so that a pick made later does not
-  // change the form under the reader.
-  const firstForm = (): ChartForm =>
-    hasForms ? openingForm(options.points, defaultConfigs) : "lines"
-  const [form, setForm] = useState(firstForm)
+  // The lanes are what the tile shows, so the dialog opens on them.
+  const [form, setForm] = useState<ChartForm>("lines")
   // With its button pruned, the form could not be left or recognised.
   const isFailuresHidden = useIsHidden("passrate.form.failures")
   const shownForm = isFailuresHidden && form === "failures" ? "trials" : form
@@ -71,7 +60,7 @@ export function LineChartDialog({
     setWasOpen(open)
     if (open) {
       reset()
-      setForm(firstForm())
+      setForm("lines")
     }
   }
 
@@ -95,27 +84,29 @@ export function LineChartDialog({
               onChange={setForm}
             />
           )}
-          <SeriesPicker
-            series={options.series}
-            {...selection}
-            trials={trialsInRange}
-          />
+          {/* The lanes are every series, so there is nothing to pick for them. */}
+          {shownForm !== "lines" && (
+            <SeriesPicker
+              series={options.series}
+              {...selection}
+              trials={trialsInRange}
+            />
+          )}
         </>
       }
       legend={
         <>
-          {/* A trial strip is named at the start of its row. */}
-          {shownForm !== "trials" && (
+          {/* A trial strip and a lane are named at the start of their rows. */}
+          {shownForm === "failures" && (
             <LineLegend series={selection.picked} limit={Infinity} />
           )}
           {shownForm === "trials" ? (
             <p className="font-mono text-xs text-muted">{TRIALS_HINT}</p>
           ) : (
+            shownForm === "failures" &&
             onPointClick && (
               <p className="ml-auto font-mono text-xs text-muted">
-                {shownForm === "lines"
-                  ? "click a point to open its trials"
-                  : "share not passed; click a bar or shape to open its trials"}
+                share not passed; click a bar or shape to open its trials
               </p>
             )
           )}
@@ -123,7 +114,7 @@ export function LineChartDialog({
       }
     >
       {shownForm === "lines" ? (
-        chart
+        lanes(shownPoints, trialsInRange)
       ) : hasNoPick ? (
         <NothingToDraw>No config picked</NothingToDraw>
       ) : shownForm === "failures" ? (

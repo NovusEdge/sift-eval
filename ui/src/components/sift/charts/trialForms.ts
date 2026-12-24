@@ -4,23 +4,6 @@ import { runOrder } from "@/lib/data/grid"
 import { isGraded, suitePassRate } from "@/lib/data/passRate"
 import type { SeriesPoint } from "@/lib/data/series"
 
-/** At or above this in every batch, lines lie on each other along the top of the chart. */
-const NEAR_FULL = 0.9
-
-/**
- * Whether the pass rate dialog opens on the trial strips in place of the lines: every one of
- * `configs` is near 100% in every batch it has a rate in.
- */
-export function opensOnTrials(
-  points: readonly SeriesPoint[],
-  configs: readonly string[]
-): boolean {
-  const rates = points.flatMap((point) =>
-    configs.flatMap((config) => point.configs[config]?.rate ?? [])
-  )
-  return rates.length > 0 && rates.every((rate) => rate >= NEAR_FULL)
-}
-
 export type BatchOutcome = {
   /** The share not passed, or null when no trial of the config in the batch was graded. */
   failed: number | null

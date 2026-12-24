@@ -10,10 +10,7 @@ import {
   type Measure,
   PASS_RATE,
 } from "@/components/sift/charts/measure"
-import {
-  type ChartSeries,
-  PassRateLine,
-} from "@/components/sift/charts/PassRateLine"
+import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import { radarChoice } from "@/components/sift/charts/radarData"
 import { RadarView } from "@/components/sift/charts/RadarView"
 import { ScatterDots } from "@/components/sift/charts/ScatterDots"
@@ -26,6 +23,7 @@ import type { Filters } from "@/lib/filters"
 import { navigate, trialPath } from "@/lib/route"
 import type { ConfigFigures } from "@/screens/overview/figures"
 
+import { ChartLanes } from "./ChartLanes"
 import {
   groupTrials,
   hasValues,
@@ -84,6 +82,7 @@ export function ChartView({
   data,
   isExpanded = false,
   rangeFilter = {},
+  onShowAll,
 }: {
   chart: ChartDefinition
   /** Those of `data` in the time range that is shown. */
@@ -92,6 +91,8 @@ export function ChartView({
   isExpanded?: boolean
   /** Added to a link to the trials, for a dialog's time range. */
   rangeFilter?: Filters
+  /** For a line chart, which shows only the lanes that fit. */
+  onShowAll?: () => void
 }) {
   const { type, measure: measureId, grouping, secondMeasure } = chart
   const { series, currency, agentNames, summary, threshold } = data
@@ -106,7 +107,9 @@ export function ChartView({
     if (!hasValues(points)) {
       return <NothingToDraw>{NO_VALUE[measureId]}</NothingToDraw>
     }
-    return <PassRateLine {...{ name, points, series, measure }} />
+    return (
+      <ChartLanes {...{ name, points, measure, trials, data, onShowAll }} />
+    )
   }
 
   const openTrial = ({ task, config_slug, trial_id }: TrialListItem) =>
