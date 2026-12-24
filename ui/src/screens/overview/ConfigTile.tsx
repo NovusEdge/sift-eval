@@ -57,11 +57,7 @@ export function ConfigTile({
         <div className="ml-auto min-w-0 self-end text-right font-mono text-xs text-muted">
           {errored > 0 && <p className="truncate">{gradingErrors(errored)}</p>}
           {ungraded > 0 && <p className="truncate">{withoutGrade(ungraded)}</p>}
-          {lastBatch && (
-            <p className="flex items-center justify-end">
-              <LastBatchLine lastBatch={lastBatch} />
-            </p>
-          )}
+          {lastBatch && <LastBatchLines lastBatch={lastBatch} />}
         </div>
       </div>
       <SplitBar
@@ -75,23 +71,26 @@ export function ConfigTile({
   )
 }
 
-function LastBatchLine({ lastBatch }: { lastBatch: LastBatch }) {
+/** Two lines, because one is wider than the room beside a three-digit figure. */
+function LastBatchLines({ lastBatch }: { lastBatch: LastBatch }) {
   const { rate, previousRate, batch, previous } = lastBatch
   const { rateWarning, changeWarning } = lastBatch
   return (
     <>
-      <span
-        title={`last graded batch: ${batchName(batch)}, against ${batchName(previous)}`}
-        // Too narrow a tile keeps the change and drops what it is a change of.
-        className="whitespace-nowrap @max-[260px]:hidden"
-      >
-        last batch {formatPercent(rate)}
-      </span>
-      {rateWarning && <TrustMark {...rateWarning} label="last batch" />}
-      <span className="ml-2 inline-flex items-center">
+      {/* Too narrow a tile keeps the change and drops what it is a change of. */}
+      <p className="flex items-center justify-end @max-[250px]:hidden">
+        <span
+          title={`last graded batch: ${batchName(batch)}, against ${batchName(previous)}`}
+          className="whitespace-nowrap"
+        >
+          last batch {formatPercent(rate)}
+        </span>
+        {rateWarning && <TrustMark {...rateWarning} label="last batch" />}
+      </p>
+      <p className="flex items-center justify-end">
         <ChangeArrow rate={rate} previousRate={previousRate} />
         {changeWarning && <TrustMark {...changeWarning} label="change" />}
-      </span>
+      </p>
     </>
   )
 }
