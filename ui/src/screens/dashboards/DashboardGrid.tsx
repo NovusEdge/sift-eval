@@ -56,7 +56,10 @@ export function DashboardGrid({
   onEdit: (tile: SavedTile) => void
   onRemove: (tile: SavedTile) => void
 }) {
-  const { width, containerRef, mounted } = useContainerWidth()
+  const { width, containerRef, mounted } = useContainerWidth({
+    // Otherwise the tiles start at a width of 1280px and slide into place.
+    measureBeforeMount: true,
+  })
   const layout = useMemo(
     () =>
       tiles.map(({ id, x, y, w, h, content }) => {
