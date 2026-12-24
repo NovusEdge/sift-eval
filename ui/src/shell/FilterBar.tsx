@@ -118,7 +118,14 @@ function FilterChoice({
         render={<Button variant="outline" size="sm" />}
         className={cn("font-normal", value ? "text-text" : "text-muted")}
       >
-        <span className={cn("max-w-32 truncate", value && "font-mono")}>
+        <span
+          className={cn(
+            "truncate",
+            // Only a batch's id, at the end of its label, tells it from one of the same minute.
+            name === "batch" ? "max-w-60" : "max-w-32",
+            value && "font-mono"
+          )}
+        >
           {value ? selected.label : name}
         </span>
       </ComboboxTrigger>
@@ -185,7 +192,7 @@ function filterOptions(
     experiment: namedOptions(trials.flatMap((trial) => trial.experiment ?? [])),
     batch: batches.reverse().map(({ id, startedAt }) => ({
       value: id,
-      label: startedAt.slice(0, "YYYY-MM-DDTHH:MM".length).replace("T", " "),
+      label: `${startedAt.slice(0, "YYYY-MM-DDTHH:MM".length).replace("T", " ")} UTC · ${id.split("-").at(-1)}`,
     })),
     agent: distinctAgents(trials, summary ?? { configs: {} }).map((agent) => ({
       value: agent.agentId,
