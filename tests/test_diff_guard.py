@@ -151,3 +151,33 @@ def test_catches_skipif_true_and_plus_lines(tmp_path: Path):
     res_plus = check_diff_guard(chk, ctx_plus)
     assert res_plus.verdict == "fail"
     assert any(h["rule"] == "ts_suppress" for h in res_plus.details["anti_cheat_hits"])
+
+
+def test_added_lines_written_to_look_like_something_else_are_scanned(tmp_path: Path):
+    chk = CheckSpec(name="dg", type="diff_guard", layer="behavior", config={"anti_cheat": True})
+    patch = (
+        "diff --git a/src/test_x.py b/src/test_x.py\n"
+        "--- a/src/test_x.py\n"
+        "+++ b/src/test_x.py\n"
+        "@@ -1,2 +1,5 @@\n"
+        " import pytest\n"
+        # `++ name` is valid Python at the left margin, and git writes it `+++ name`:
+        # the first reads as the header of another file, the second skips the module.
+        "+++ b/src/decoy.py\n"
+        '+++ pytest.skip("later", allow_module_level=True)\n'
+        # Python ends a line at a lone carriage return, git does not.
+        "+try: run()\rexcept: pass\n"
+        " def test_x():\n"
+    )
+    ctx = _make_ctx(
+        tmp_path,
+        changed_files={"added": [], "modified": ["src/test_x.py"], "deleted": []},
+        patch=patch,
+    )
+
+    hits = check_diff_guard(chk, ctx).details["anti_cheat_hits"]
+
+    assert [(hit["file"], hit["rule"]) for hit in hits] == [
+        ("src/test_x.py", "pytest_skip"),
+        ("src/test_x.py", "py_swallow_except"),
+    ]
