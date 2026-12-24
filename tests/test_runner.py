@@ -414,6 +414,44 @@ def test_a_check_that_opts_out_of_the_configs_sandbox_is_named_once(tmp_path: Pa
         assert json.loads(capsys.readouterr().out)["warnings"] == [warning]
 
 
+def test_hidden_tests_with_no_guard_in_the_grader_are_named_in_the_run_warning(tmp_path: Path):
+    suite = _make_suite(tmp_path, "print('done')")
+    (suite / "hidden").mkdir()
+    (suite / "hidden" / "test_x.py").write_text("def test_x():\n    assert True\n")
+    task = suite / "tasks" / "t1.toml"
+    task.write_text(task.read_text() + 'overlay = "../hidden"\n')
+
+    (warning,) = run_suite(suite, tasks=["t1"], n=1).warnings
+    assert "t1" in warning and "overlay_guard" in warning
+
+    grader = suite / "graders" / "default.toml"
+    grader.write_text(grader.read_text() + '[[checks]]\nname = "hidden"\ntype = "overlay_guard"\n')
+    (warning,) = run_suite(suite, tasks=["t1"], n=2).warnings
+    assert "t1" in warning and "overlay_guard" not in warning
+
+
+def test_workspaces_made_next_to_the_eval_are_warned_about(tmp_path: Path, monkeypatch):
+    suite = _make_suite(tmp_path / "project", "print('done')")
+    near = tmp_path / "project" / "tmp"
+    near.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(near))
+
+    summary = run_suite(suite, tasks=["t1"], n=1)
+
+    (warning,) = summary.warnings
+    assert str(near.resolve()) in warning and "TMPDIR" in warning
+    # run.json says where the agent worked, so a later check can place a relative path.
+    ((_, rec),) = summary.runs
+    assert Path(rec.workspace["path"]).parent == near.resolve()
+
+    # A folder that holds everything a person has says nothing about this eval.
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "project")
+    assert run_suite(suite, tasks=["t1"], n=2).warnings == []
+
+    monkeypatch.undo()
+    assert run_suite(suite, tasks=["t1"], n=3).warnings == []
+
+
 def test_a_trial_started_from_an_agent_session_does_not_get_that_sessions_variables(
     tmp_path: Path, monkeypatch
 ):
