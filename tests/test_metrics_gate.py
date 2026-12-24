@@ -171,6 +171,15 @@ def test_report_rates_cost_and_regression_gate(tmp_path: Path):
     silent = build_report(suite, "default", k=2)["configs"]["silent"]
     assert (silent["cpst_usd"], silent["cost_runs"]) == (None, {"reported": 0, "total": 1})
 
+    # A config whose earlier trials have no cost: the passes without one stay out of
+    # the division, or the figure is half of what a solved task cost.
+    for trial_id, cost in (("m1", None), ("m2", None), ("m3", 2.4), ("m4", 2.4)):
+        _seed_trial(
+            suite.runs_dir, "demo", "t1", "mixed", trial_id, status="ok", verdict="pass", cost=cost
+        )
+    mixed = build_report(suite, "default", k=2)["configs"]["mixed"]
+    assert math.isclose(mixed["cpst_usd"], 2.4)
+
 
 def test_report_gives_the_pass_rate_range_of_the_graded_verdict(tmp_path: Path):
     suite = _one_task_suite(tmp_path)

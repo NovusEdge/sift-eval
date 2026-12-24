@@ -47,6 +47,7 @@ _CONFIG_TYPES: dict[str, type] = {
     "ignore_globs": list,
     "inherit_env": bool,
     "env": dict,
+    "prices": dict,
 }
 _TASK_TYPES: dict[str, type] = {
     "name": str,
