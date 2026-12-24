@@ -15,6 +15,11 @@ describe("matchRoute", () => {
     expect(matchRoute("/failures/")).toEqual({ screen: "failures" })
   })
 
+  it("tells the two tabs of Eval apart", () => {
+    expect(matchRoute("/eval")).toEqual({ screen: "eval" })
+    expect(matchRoute("/eval/blind-spots")).toEqual({ screen: "blind-spots" })
+  })
+
   it("reads back a trial path whose names need escaping", () => {
     const path = trialPath("api/fix 100%", "default@gpt-5", "20261221-01")
     expect(matchRoute(path)).toEqual({
@@ -27,6 +32,7 @@ describe("matchRoute", () => {
 
   it.each([
     "/no-such-screen",
+    "/undecided",
     "/failures/trial/task/config",
     "/failures/trial/a/b/c/d",
     "/failures/trial/100%/b/c",

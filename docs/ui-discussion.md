@@ -257,6 +257,7 @@ Two clickable variants were built for this discussion and have since been remove
 Settled:
 
 - A is chosen: the UI saves decisions.
+- On 2026-12-24 the user chose to make the screen a tab of Eval named "Blind spots" (considered: Behaviours, Blind spots). A sidebar entry of its own was dropped because the list is about the eval's checks, which the Eval screen shows. A behaviour is "to decide" or "decided", and "undecided" stays the verdict word.
 - The screen helps the person decide, with an outcome split per line (how the trials showing the behaviour were graded), evidence on click (the commands run or lines changed), and a suggested check offered first in the menu. The person still accepts a suggestion by hand, since sift never decides a line by itself.
 - The check that covers a line is picked from a searchable popup (shadcn's combobox), because a plain menu becomes hard to read once an eval has many checks. The row keeps one quiet symbol; clicking it opens a popup with a search field above the list. A search box on every row was tried and rejected as too heavy. The right-click menu on a line offers Ignore, a "Covered by" submenu with the same search field above its list, and Undo once decided.
 - The action is labelled "Checked by", with the hint "a check in the eval already looks at this", because "covered by" was unclear. Every symbol's hover text says what it means, not only its name.

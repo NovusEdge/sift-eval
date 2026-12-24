@@ -1,7 +1,7 @@
 import { printable, type UndecidedLine } from "@/lib/data/undecided"
 import { cn } from "@/lib/utils"
 
-import { Warning } from "../failures/Warning"
+import { Warning } from "../../failures/Warning"
 import type { ReactNode } from "react"
 
 /** What no decision can cover: trials with an incomplete record, and what no record holds. */

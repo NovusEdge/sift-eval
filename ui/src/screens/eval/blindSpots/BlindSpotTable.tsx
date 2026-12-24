@@ -32,7 +32,7 @@ const COUNTED_APART = new Set([
   "ungraded",
 ])
 
-export function UndecidedTable({
+export function BlindSpotTable({
   lines,
   trialCount,
   decisions,

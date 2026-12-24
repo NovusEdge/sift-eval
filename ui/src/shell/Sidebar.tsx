@@ -2,7 +2,6 @@ import { type ReactNode, useState } from "react"
 import {
   Bot,
   ChartNoAxesColumn,
-  CircleQuestionMark,
   FlaskConical,
   Grid2x2X,
   LayoutDashboard,
@@ -32,7 +31,6 @@ const SCREENS: NavItem[] = [
   { path: "/", label: "Overview", icon: ChartNoAxesColumn },
   { path: "/failures", label: "Failures", icon: Grid2x2X },
   { path: "/eval", label: "Eval", icon: Workflow },
-  { path: "/undecided", label: "Undecided", icon: CircleQuestionMark },
   { path: "/agents", label: "Agents", icon: Bot },
   { path: "/experiments", label: "Experiments", icon: FlaskConical },
   { path: "/dashboards", label: "Dashboards", icon: LayoutDashboard },
@@ -158,8 +156,12 @@ function NavLink({
   className: string
 }) {
   const { screen } = useRoute()
-  // A trial opens over the Failures screen.
-  const openScreen = screen === "trial" ? "failures" : screen
+  // A trial opens over the Failures screen, and Blind spots is a tab of Eval.
+  const parents: Partial<Record<typeof screen, typeof screen>> = {
+    trial: "failures",
+    "blind-spots": "eval",
+  }
+  const openScreen = parents[screen] ?? screen
   const isCurrent = openScreen === matchRoute(path).screen
 
   return (

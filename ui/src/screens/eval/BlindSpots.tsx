@@ -6,11 +6,9 @@ import {
   type DecisionList,
   fetchDecisions,
   fetchDefinition,
-  fetchUndecided,
   type UndecidedFilters,
   type UndecidedReport,
 } from "@/lib/api"
-import { startTimeRange } from "@/lib/data/dateRange"
 import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
 import {
   decisionOnLine,
@@ -23,34 +21,29 @@ import {
   type UndecidedLine,
   undecidedLines,
 } from "@/lib/data/undecided"
-import { useFilters } from "@/lib/filters"
 import { combineAnswers, useApi } from "@/lib/useApi"
 import { useEvalData } from "@/shell/evalData"
-import { ScreenFrame } from "@/shell/ScreenFrame"
+import { ScreenBody } from "@/shell/ScreenFrame"
 
-import type { GraderCheck } from "./undecided/CheckOption"
-import { DecidedFold } from "./undecided/DecidedFold"
-import { Evidence } from "./undecided/Evidence"
-import type { FocusRequest } from "./undecided/focusRequest"
-import { IncompleteRecords } from "./undecided/IncompleteRecords"
-import { LineControls, UndoButton } from "./undecided/LineControls"
-import { LineMenu } from "./undecided/LineMenu"
-import { Progress } from "./undecided/Progress"
-import { UndecidedTable } from "./undecided/UndecidedTable"
+import { BlindSpotTable } from "./blindSpots/BlindSpotTable"
+import type { GraderCheck } from "./blindSpots/CheckOption"
+import { DecidedFold } from "./blindSpots/DecidedFold"
+import { Evidence } from "./blindSpots/Evidence"
+import type { FocusRequest } from "./blindSpots/focusRequest"
+import { IncompleteRecords } from "./blindSpots/IncompleteRecords"
+import { LineControls, UndoButton } from "./blindSpots/LineControls"
+import { LineMenu } from "./blindSpots/LineMenu"
+import { Progress } from "./blindSpots/Progress"
 import {
   type DecisionChoice,
   useDecisionActions,
-} from "./undecided/useDecisionActions"
+} from "./blindSpots/useDecisionActions"
+import type { useUndecidedReport } from "./blindSpots/useUndecidedReport"
 
-export function Undecided() {
-  const { filters } = useFilters()
-  const { from, to, ...namedFilters } = filters
-  const serverFilters = { ...namedFilters, ...startTimeRange(from, to) }
-  const undecided = useApi(
-    () => fetchUndecided(serverFilters),
-    [serverFilters],
-    { refetchOnFocus: true }
-  )
+export function BlindSpots({
+  report: undecided,
+  filters: serverFilters,
+}: ReturnType<typeof useUndecidedReport>) {
   const decisions = useApi(fetchDecisions, [], { refetchOnFocus: true })
   const filtersKey = JSON.stringify(serverFilters)
   const actions = useDecisionActions(undecided, decisions, filtersKey)
@@ -59,9 +52,8 @@ export function Undecided() {
   const { data, error, loading } = combineAnswers(undecided, decisions, trials)
 
   return (
-    <ScreenFrame
-      title="Undecided"
-      loading={loading && <UndecidedSkeleton />}
+    <ScreenBody
+      loading={loading && <BlindSpotsSkeleton />}
       error={error}
       data={data}
       empty={
@@ -76,7 +68,7 @@ export function Undecided() {
     >
       {data && (
         // The lines settled during this visit are forgotten when the filters change.
-        <UndecidedContent
+        <BlindSpotsContent
           key={filtersKey}
           report={data[0]}
           list={data[1]}
@@ -88,7 +80,7 @@ export function Undecided() {
           )}
         />
       )}
-    </ScreenFrame>
+    </ScreenBody>
   )
 }
 
@@ -115,7 +107,7 @@ function useGraderChecks(grader: string | undefined) {
   }
 }
 
-function UndecidedContent({
+function BlindSpotsContent({
   report,
   list,
   filters,
@@ -241,7 +233,7 @@ function UndecidedContent({
         focusRequest={requestFor("progress")}
       />
       {lines.length > 0 ? (
-        <UndecidedTable
+        <BlindSpotTable
           lines={lines}
           trialCount={trialCount}
           decisions={list.decisions}
@@ -304,7 +296,7 @@ function isFocusStillOn(behaviour: string): boolean {
   return row?.getAttribute("data-behaviour") === behaviour
 }
 
-function UndecidedSkeleton() {
+function BlindSpotsSkeleton() {
   return (
     <div className="flex flex-col gap-6">
       <Skeleton shape="block" height={48} />

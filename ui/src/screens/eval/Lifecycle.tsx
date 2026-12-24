@@ -13,12 +13,15 @@ export function Lifecycle({
   definition,
   summary,
   trials,
+  toDecide,
 }: {
   definition: EvalDefinition
   /** For the current filters. The canvas shows without it, and only the counts wait. */
   summary: ApiState<Summary>
   /** The trials the filters let through. */
   trials: ApiState<TrialListItem[]>
+  /** Behaviours without a decision under the filters, or null until known. */
+  toDecide: number | null
 }) {
   const { data: counts, error, loading } = summary
   const loadError = (!counts && error) || (!trials.data && trials.error)
@@ -96,6 +99,7 @@ export function Lifecycle({
           isLoadingTrials={trials.loading}
           isLoadingCounts={loading}
           hasCounts={counts?.grader === shownName}
+          toDecide={toDecide}
           onOpenTasks={openTasks}
         />
       </div>

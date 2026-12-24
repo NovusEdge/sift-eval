@@ -4,10 +4,10 @@ import { formatDay } from "@/components/sift/format"
 import type { CoveringDecision, ListedDecision, StaleDecision } from "@/lib/api"
 import { isUndoable, printable, type UndecidedLine } from "@/lib/data/undecided"
 
-import { Fold } from "../failures/Fold"
-import { Warning } from "../failures/Warning"
+import { Fold } from "../../failures/Fold"
+import { Warning } from "../../failures/Warning"
+import { GradedSplit } from "./BlindSpotTable"
 import type { FocusRequest } from "./focusRequest"
-import { GradedSplit } from "./UndecidedTable"
 
 /**
  * The decided lines that the list does not show as such, then the decisions that cover no

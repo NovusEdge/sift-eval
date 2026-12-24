@@ -1,6 +1,6 @@
 # sift UI: design spec
 
-The web UI for one sift eval. It reads the review server (`sift serve`) and writes one thing through it: the decisions made on the Undecided screen. `docs/ui-discussion.md` holds the history behind each decision; this file is what gets built.
+The web UI for one sift eval. It reads the review server (`sift serve`) and writes one thing through it: the decisions made on the Blind spots tab of Eval. `docs/ui-discussion.md` holds the history behind each decision; this file is what gets built.
 
 ## Scope
 
@@ -8,7 +8,7 @@ Version 1 covers the single eval that `sift serve` loads.
 
 | In | Out, and why |
 |---|---|
-| Overview, Failures, Trial panel, Eval, Undecided, Agents, Experiments, Settings, Dashboards | Evals home, first-run folder, cross-eval views: the server serves one suite and lists none |
+| Overview, Failures, Trial panel, Eval with Blind spots, Agents, Experiments, Settings, Dashboards | Evals home, first-run folder, cross-eval views: the server serves one suite and lists none |
 | Expanded chart dialog, trust marks, step strip | Running batches: sift writes no batch record at start |
 | Loading and empty state for every screen | Decisions by pattern or for single tasks: made in the hand-edited file |
 | | Search, sounds, light theme, step graph with subagents, saving human reviews |
@@ -46,11 +46,11 @@ Fixed in every preset: `--color-pass` `#3DDC84`, `--color-fail` `#FF5A4F`, `--co
 
 ## Words
 
-sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attempt at one task. A "batch" is one `sift run` call. A "config" is a named agent setup. A "behaviour" is a tool an agent called or a file it changed. A "decision" says that a check reads a behaviour or that the behaviour is ignored. A trial is undecided by its verdict, a behaviour by having no decision.
+sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attempt at one task. A "batch" is one `sift run` call. A "config" is a named agent setup. A "behaviour" is a tool an agent called or a file it changed. A "decision" says that a check reads a behaviour or that the behaviour is ignored. "Undecided" is a verdict, so it is said of trials only: a behaviour is "to decide" until it has a decision, and "decided" once it has one.
 
 ## Shell
 
-- A left sidebar, 232px expanded and 72px collapsed, with a control at the bottom that switches. Top: the sift logo (mark alone when collapsed). Then the eval's name, then Overview, Failures, Eval, Undecided, Agents, Experiments, Dashboards, with Settings above the collapse control.
+- A left sidebar, 232px expanded and 72px collapsed, with a control at the bottom that switches. Top: the sift logo (mark alone when collapsed). Then the eval's name, then Overview, Failures, Eval, Agents, Experiments, Dashboards, with Settings above the collapse control.
 - A filter bar in the header of every screen but Settings: experiment, batch, agent, config, task, dates. It has a row of its own under the screen's title, aligned with the content's left edge, and wraps on a narrow window. A screen's own controls sit at the right end of the title's row. It lives in the URL query, so a link carries it. The config filter means exactly one config: it is sent as `config_slug`, so `fast` does not include `fast@model`. A batch is listed by its start time (UTC) and short id.
 - Dates go to the server as `since` and `until` on the summary, the trial list and the undecided routes, so every figure follows the date filter.
 
@@ -89,15 +89,20 @@ A 560px panel over the Failures screen, with its own URL. In order:
 
 ### Eval
 
+Two tabs, each with its own address: Lifecycle at `/eval` and Blind spots at `/eval/blind-spots`. They are links under the filter bar, and both keep the title "Eval" and the sidebar's Eval entry. The Blind spots tab carries the number of behaviours to decide under the filters, in amber, when it is above zero and known.
+
+Lifecycle:
+
+- When there are behaviours to decide, a small amber pill under the agent's run ("14 behaviours no check reads"), joined to it by a dashed line, leads to Blind spots. It moves with the run stage and is not part of the saved arrangement.
 - A canvas of what a trial goes through, left to right: the tasks and configs, the agent's run, the default grader's checks in run order, and the verdict. It pans on a drag and zooms on a scroll. A stage moves on a drag; where the stages are put is kept in the browser per eval, and one button puts them back. The connections are the eval's and cannot be changed, but their lines follow the stages: a line joins the sides of two stages that face each other, and the lines from the required checks to the verdict share one run above every stage between them.
 - A check shows a symbol for its type, a mark if it is required, and how many trials it failed. A required check has a second, dashed line to the verdict, because its fail settles the verdict.
 - The run shows the trial count and the runs that ended in an agent or infra error. The verdict shows the graded trials by verdict, and the ungraded ones apart. Both follow the filters.
 - The task list is in a drawer that opens from the tasks stage or the header: name, tags, whether it has hidden tests; the prompt opens on a click.
 - Read only. The definition comes from `/api/evals/<name>/definition`, the counts from the summary and the trial list.
 
-### Undecided
+### Blind spots
 
-The behaviours of saved trials that no decision covers. A person settles each one: a check of the eval already looks at it, or it is ignored.
+A tab of Eval at `/eval/blind-spots`: the behaviours of saved trials that no decision covers. A person settles each one: a check of the eval already looks at it, or it is ignored.
 
 List:
 
@@ -108,7 +113,7 @@ List:
 
 Progress:
 
-- A large figure over the list: decided lines out of all lines, decided and undecided ("2 / 16 decided"), with a bar. A pattern counts by the lines it covers. A behaviour that is still undecided in any task counts as undecided. With no lines there is no figure.
+- A large figure over the list: decided lines out of all lines, decided and to decide ("2 / 16 decided"), with a bar. A pattern counts by the lines it covers. A behaviour that is still to decide in any task counts as to decide. With no lines there is no figure.
 - Under a filter the figure counts the lines of the filtered trials.
 - Beside it is the file the decisions are saved to, with the full path on hover.
 
@@ -219,7 +224,7 @@ A bare figure with the chosen symbol: the mean of `cost_usd` over trials that ha
 | Change against the previous batch, average cost, time series | Computed in the UI from `/api/trials` |
 | Check order, type and required mark; task prompt, tags, hidden tests | `/api/evals/<name>/definition` |
 | Date range | `since` and `until` on the summary and the trial list |
-| Undecided and decided behaviours with their verdicts, incomplete records | `/api/undecided/grades` with `decided=1`, filtered by `task`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
+| Behaviours to decide and decided, with their verdicts, and incomplete records | `/api/undecided/grades` with `decided=1`, filtered by `task`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
 | What a trial shows of a behaviour | `/api/undecided/evidence` |
 | Decisions from both files; saving and removing one | `/api/decisions`, `/api/decisions/remove` |
 
