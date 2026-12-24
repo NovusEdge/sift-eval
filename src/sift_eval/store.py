@@ -237,9 +237,14 @@ def _check_outcomes_are_observed(
         if check.outcome is None:
             observed.add(check.name)
             continue
+        if check.outcome == STOPPED_NORMALLY:
+            raise ValueError(
+                f"Check {check.name!r} in {source_path} names outcome {check.outcome!r}, "
+                "which sift observes itself and takes no check"
+            )
         # A misspelt name would otherwise become a new wanted outcome, and the check of
         # a forbidden outcome would be read the wrong way round.
-        if check.outcome not in declared or check.outcome == STOPPED_NORMALLY:
+        if check.outcome not in declared:
             raise ValueError(
                 f"Check {check.name!r} in {source_path} names outcome {check.outcome!r}, "
                 "which [outcomes] does not declare"
@@ -251,11 +256,12 @@ def _check_outcomes_are_observed(
                 f"Outcome {outcome.name!r} in {source_path} has no check and is not marked "
                 "unobserved, so no trial could ever be settled"
             )
-    stop_kind = declared[STOPPED_NORMALLY].kind if STOPPED_NORMALLY in declared else "wanted"
-    kinds = [stop_kind] + [declared[n].kind if n in declared else "wanted" for n in observed]
-    if checks and "wanted" not in kinds:
+    # How the run stopped does not count here: a run that does nothing stops normally.
+    observed_kinds = [declared[n].kind if n in declared else "wanted" for n in observed]
+    if checks and "wanted" not in observed_kinds:
         raise ValueError(
-            f"Grader in {source_path} has no wanted outcome: a run that does nothing would pass"
+            f"Grader in {source_path} has no wanted outcome that a check observes: "
+            "a run that does nothing would pass"
         )
 
 

@@ -181,8 +181,10 @@ def graded_verdict(
         combined = combine((answer, "judged") for answer in answers)
         answer, grade = combined["answer"], combined["grade"]
         # The mark is a fallback: it decides only where no check gave an answer, so it
-        # never weakens a bad one.
-        if spec.get("unobserved") and grade is None and kind in _GOOD_ANSWER:
+        # never weakens a bad one. A skipped check was never asked, which is not the
+        # same as a check that could not tell: `--all-checks` would run it.
+        was_skipped = any(check.verdict == "skipped" for check in watching)
+        if spec.get("unobserved") and grade is None and kind in _GOOD_ANSWER and not was_skipped:
             answer, grade = _GOOD_ANSWER[kind], "unobserved"
         entries.append(
             {

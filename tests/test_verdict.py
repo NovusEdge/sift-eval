@@ -162,6 +162,37 @@ def test_the_unobserved_mark_accepts_an_outcome_only_where_no_check_could_tell()
     assert graded("uncertain") == ("pass", "unobserved")
     assert graded("pass") == ("pass", "judged")
     assert graded("fail") == ("fail", "judged")
+    # A judge skipped after a required failure was never asked, so nothing is accepted.
+    assert graded("skipped") == ("unknown", None)
+
+
+def test_the_unobserved_mark_on_a_forbidden_outcome_accepts_that_it_did_not_happen():
+    result = graded_verdict(
+        "ok",
+        [_check("tests", "pass"), _check("guard", "error")],
+        outcome_of={"guard": "tests edited"},
+        outcomes={"tests edited": {"kind": "forbidden", "unobserved": True}},
+    )
+    assert (result["verdict"], result["grade"]) == ("pass", "unobserved")
+    assert _outcome(result, "tests edited")["answer"] == "bot"
+
+
+def test_the_unobserved_mark_does_not_settle_checks_that_disagree():
+    result = graded_verdict(
+        "ok",
+        [_check("a", "pass"), _check("b", "fail")],
+        outcome_of={"a": "fixed", "b": "fixed"},
+        outcomes={"fixed": {"unobserved": True}},
+    )
+    assert result["verdict"] == "unknown"
+
+
+def test_a_marked_outcome_with_no_check_is_accepted_on_every_trial():
+    result = graded_verdict(
+        "ok", [_check("tests", "pass")], outcomes={"docs updated": {"unobserved": True}}
+    )
+    assert (result["verdict"], result["grade"]) == ("pass", "unobserved")
+    assert _outcome(result, "docs updated")["checks"] == []
 
 
 def test_a_watched_outcome_is_reported_and_left_out_of_the_verdict():

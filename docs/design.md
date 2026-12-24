@@ -143,11 +143,11 @@ An outcome is `wanted` (the default), `forbidden`, or `watched`, which is report
 
 Several checks may observe one outcome. Their answers are combined by the rule of part 2: checks that could not tell are set aside, and the rest must agree. There is no majority vote, so two checks that disagree leave the outcome `unknown`, however many agree with each. While every answer is judged, a second check can therefore only confirm the first or unsettle it; it starts to decide once one of them can be checked.
 
-`unobserved = true` accepts an outcome without looking, at grade `unobserved`, on a trial where none of its checks could tell. Where a check answered, the mark does nothing, so it never turns a failure into a pass. A trial that passes only because of the mark has a graded verdict of `pass, unobserved`.
+`unobserved = true` accepts an outcome without looking, at grade `unobserved`, on a trial where none of its checks could tell. Where a check answered, the mark does nothing, so it never turns a failure into a pass. It also does nothing where a check was `skipped`: sift never asked that judge, and `--all-checks` would. A trial that passes only because of the mark has a graded verdict of `pass, unobserved`.
 
 `[outcomes.stopped_normally]` with `kind = "watched"` stops a timeout or a non-zero exit from failing the graded verdict by itself.
 
-Sift refuses a grader file whose outcomes cannot work: a check that names an outcome the file does not declare (a misspelt name would otherwise turn a forbidden outcome into a wanted one), an outcome with no check and no mark, a watched outcome marked unobserved, and a grader with no wanted outcome, which a run that does nothing would pass.
+Sift refuses a grader file whose outcomes cannot work: a check that names an outcome the file does not declare (a misspelt name would otherwise turn a forbidden outcome into a wanted one), an outcome with no check and no mark, a watched outcome marked unobserved, and a grader in which no check observes a wanted outcome. `stopped_normally` does not count for that: a run that does nothing stops normally and triggers no forbidden outcome, so it would pass.
 
 The old `verdict` knows nothing of outcomes. Every check still counts in it, a check of a watched outcome included.
 

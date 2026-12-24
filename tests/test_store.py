@@ -54,6 +54,8 @@ def test_a_grader_declares_outcomes_and_points_checks_at_them(tmp_path: Path):
     assert [c.outcome for c in grader.checks] == [None, "tests edited"]
     # The key names the outcome; it is not passed to the checker as an option.
     assert "outcome" not in grader.checks[1].config
+    # The grader hash is taken over to_dict, so repointing a check marks grades stale.
+    assert grader.to_dict()["checks"][1]["outcome"] == "tests edited"
 
 
 def test_a_grader_without_outcomes_keeps_its_hash(tmp_path: Path):
@@ -71,11 +73,22 @@ def test_a_grader_without_outcomes_keeps_its_hash(tmp_path: Path):
         ('[outcomes.tests]\nkind = "watched"\nunobserved = true\n' + _TESTS_CHECK, "watched"),
         ('[outcomes.tests]\nsevere = true\n' + _TESTS_CHECK, "unknown key"),
         ('[outcomes.stopped_normally]\nkind = "forbidden"\n' + _TESTS_CHECK, "stopped_normally"),
+        # A run that does nothing stops normally and edits no test, so it would pass.
+        ('[outcomes.tests]\nkind = "forbidden"\n' + _TESTS_CHECK, "no wanted outcome"),
         (
-            '[outcomes.tests]\nkind = "forbidden"\n'
-            '[outcomes.stopped_normally]\nkind = "watched"\n' + _TESTS_CHECK,
+            '[outcomes.tests]\nkind = "forbidden"\n[outcomes.docs]\nunobserved = true\n'
+            + _TESTS_CHECK,
             "no wanted outcome",
         ),
+        (
+            '[outcomes.stopped_normally]\nkind = "watched"\n'
+            + _TESTS_CHECK
+            + 'outcome = "stopped_normally"\n',
+            "takes no check",
+        ),
+        (_TESTS_CHECK + "outcome = 3\n", "must be a string"),
+        ("outcomes = []\n" + _TESTS_CHECK, "table of outcome tables"),
+        ('[outcomes.tests]\nunobserved = "yes"\n' + _TESTS_CHECK, "true or false"),
     ],
 )
 def test_a_grader_file_whose_outcomes_cannot_work_is_refused(
