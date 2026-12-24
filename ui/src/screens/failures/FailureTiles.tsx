@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 
 import { ChartDialog } from "@/components/sift/ChartDialog"
-import { BY_CHECK_NOTE, CheckBars } from "@/components/sift/charts/CheckBars"
+import { BY_CHECK_NOTE } from "@/components/sift/charts/CheckBars"
+import { CheckList } from "@/components/sift/charts/CheckList"
 import { ConsistencyBars } from "@/components/sift/charts/ConsistencyBars"
 import {
   itemsInRange,
@@ -10,7 +11,7 @@ import {
 } from "@/components/sift/charts/timeRange"
 import { Tile } from "@/components/sift/Tile"
 import type { Summary, TrialListItem } from "@/lib/api"
-import { checkCounts } from "@/lib/data/checkCounts"
+import { checkCounts, failedTrialCount } from "@/lib/data/checkCounts"
 import { consistencyByConfig, gradedTaskCount } from "@/lib/data/consistency"
 import { type Filters, useFilters } from "@/lib/filters"
 import { focusFilter } from "@/shell/filterControl"
@@ -22,15 +23,19 @@ export function ByCheckTile({ summary }: { summary: Summary }) {
   const checks = checkCounts(summary, filters)
   const bars =
     checks.length > 0 ? (
-      <CheckBars checks={checks} note={BY_CHECK_NOTE} />
+      <CheckList
+        checks={checks}
+        failedTrials={failedTrialCount(summary, filters)}
+        note={BY_CHECK_NOTE}
+      />
     ) : (
       <p className="text-muted">No check has a result.</p>
     )
 
   return (
     <Tile ref={tileRef} title="By check" onExpand={() => setIsOpen(true)}>
-      {/* Below the grid the tile is as high as its bars, and a cap would make them scroll. */}
-      <div className="flex h-full flex-col justify-center @max-[1080px]:*:max-h-none">
+      {/* Below the grid the tile is as high as its lines, and a cap would make them scroll. */}
+      <div className="h-full *:h-full *:justify-between @max-[1080px]:*:max-h-none">
         {bars}
       </div>
       {/* No time range: the counts come from the server's summary, so each range would need a

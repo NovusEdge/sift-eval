@@ -32,6 +32,7 @@ from sift_eval.store import (
 )
 from sift_eval.trajectory_file import TRAJECTORY_FILE, trajectory_available
 from sift_eval.undecided import DecisionsFileError, build_undecided, format_undecided_text
+from sift_eval.verdict import describe
 
 _EVAL_NAME_SLOT = "<eval-name>"
 _DEFAULT_EVAL_NAMES = {"coding-agent": "my-coding-eval", "python-agent": "my-agent-eval"}
@@ -48,10 +49,12 @@ _CODING_TEMPLATE: dict[str, str] = {
         'name = "example-task"\n'
         'prompt = """Fix the bug without modifying tests."""\n'
         '# workspace = "../fixtures/example-repo"\n'
-        "# Fails a trial that edits a test. Right for a bug fix, where the tests are the\n"
-        "# specification. For a task where the agent should add tests, remove this line and\n"
-        "# put the tests that decide the grade in an overlay folder: they are copied in\n"
-        "# after the agent has exited.\n"
+        "# Fails a trial that changes a file under tests/ (change the pattern to where the\n"
+        "# workspace keeps its tests). Right for a bug fix, where the tests are the\n"
+        "# specification. For a task where the agent should add tests, remove this line,\n"
+        "# put the tests that decide the grade in an overlay folder outside the workspace,\n"
+        "# and add a test_truth check to the grader to run them. They are copied in after\n"
+        "# the agent has exited.\n"
         'immutable_paths = ["tests/**"]\n'
         '# overlay = "../hidden/example-task"\n'
         'tags = ["regression"]\n'
@@ -160,10 +163,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
             on_progress=on_progress,
             experiment=args.experiment,
         )
+    # On stderr, as the docs promise for warnings, so --json stays one object on stdout.
+    for warning in summary.warnings:
+        print(f"Warning: {warning}", file=sys.stderr)
     if args.json:
         _print_json(
             {
                 "batch_id": summary.batch_id,
+                "warnings": summary.warnings,
                 "experiment": args.experiment,
                 "executed": summary.executed,
                 "ok": summary.ok,
@@ -420,6 +427,8 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     print(f"Status: {run.status} (exit={run.exit_code}, timed_out={run.timed_out}, duration={run.duration_ms}ms)")
     if run.error:
         print(f"Error: {run.error}")
+    for warning in run.warnings:
+        print(f"Warning: {escape_unprintable(warning)}")
     if run.usage:
         print(f"Usage: {json.dumps(run.usage, sort_keys=True)}")
     if run.workspace:
@@ -459,6 +468,8 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
             pretty.print_grade(console, gname, grade)
             continue
         print(f"\nGrade ({gname}): {grade.verdict} (hash={grade.grader_hash[:12]})")
+        if grade.graded_verdict is not None:
+            print(f"  Graded verdict: {describe(grade.graded_verdict)}")
         for chk in grade.checks:
             score_s = f" score={chk.score:.2f}" if chk.score is not None else ""
             uncounted = "" if chk.counted else " (not counted)"

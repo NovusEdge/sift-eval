@@ -1,6 +1,6 @@
 # Formalism: working notes
 
-December 2026. These notes split the eval model behind [north-star.md](north-star.md) into parts that can each be worked out on its own, in abstract terms, before anything is specified or built. Each part lists the objects it introduces and the answer agreed for it. Parts 1 to 7 were reviewed as a whole once and revised. Part 8 was added after that review, and parts 6 and 7 were then rewritten so that nobody labels single trials. The rewrite was reviewed once and revised. None of it is built. Part 9 lists what the model does not cover.
+December 2026. These notes split the eval model behind [north-star.md](north-star.md) into parts that can each be worked out on its own, in abstract terms, before anything is specified or built. Each part lists the objects it introduces and the answer agreed for it. Parts 1 to 7 were reviewed as a whole once and revised. Part 8 was added after that review, and parts 6 and 7 were then rewritten so that nobody labels single trials. The rewrite was reviewed once and revised. Of all this, sift computes only the verdict of parts 2 and 3 so far, beside the verdict it already had, with every check read as the one observer of a wanted outcome ([design.md](design.md)). Part 9 lists what the model does not cover.
 
 Parts 2, 3 and 7 are also written in Lean, with their claims proved, in [formal/](../formal/README.md).
 
@@ -206,7 +206,7 @@ Judged passes and fails may be wrong. Counting only checked verdicts gives a wid
 
 Both ranges cover undecided trials only. The error from estimating $P_A(\mathrm{Acc})$ with $n$ samples comes on top of it.
 
-**Where sift differs today.** A checker error makes the whole grade `error`, even when another check failed. The report shows one pass rate: `uncertain` trials count as not passing, which gives the lower end of the range, and `error` trials are left out of $n$. A run that timed out or exited with an error is always graded `fail`. Here it fails only if stopping normally is a wanted outcome, so that should be one by default.
+**Where sift differs today.** A checker error makes the whole grade `error`, even when another check failed. The report's pass rates count `uncertain` trials as not passing and leave `error` trials out of $n$. Beside them it shows the range above, computed from the graded verdict, in which every check is judged; the narrower range for checked verdicts is not shown. A run that timed out or exited with an error is always graded `fail`. Here it fails only if stopping normally is a wanted outcome, so that should be one by default.
 
 ## 4. Measuring: profiles and spread
 

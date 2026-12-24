@@ -160,8 +160,13 @@ def parse_agent_output(
     last_text = ""
     turn = 0
     total_cost: float | None = None
+    # in_tok is all input the model read, the part served from a cache included, for
+    # every program. Each reports that part differently, so each branch adds it up.
     in_tok = 0
     out_tok = 0
+    cache_read = 0
+    cache_write = 0
+    cache_reported = False
 
     if kind == "claude":
         for row in rows:
@@ -201,8 +206,15 @@ def parse_agent_output(
                     total_cost = cost_val
                 raw_u = row.get("usage")
                 u = raw_u if isinstance(raw_u, dict) else {}
-                in_tok += _as_int(u.get("input_tokens"))
+                # Claude Code's input_tokens leaves out what was read from or written to
+                # the cache, which is nearly all of a session's input.
+                read = _as_int(u.get("cache_read_input_tokens"))
+                written = _as_int(u.get("cache_creation_input_tokens"))
+                in_tok += _as_int(u.get("input_tokens")) + read + written
                 out_tok += _as_int(u.get("output_tokens"))
+                cache_read += read
+                cache_write += written
+                cache_reported = cache_reported or "cache_read_input_tokens" in u
 
     elif kind == "codex":
         for row in rows:
@@ -238,8 +250,12 @@ def parse_agent_output(
             elif rtype == "turn.completed":
                 raw_u = row.get("usage")
                 u = raw_u if isinstance(raw_u, dict) else {}
+                # Codex's input_tokens already holds the cached part.
                 in_tok += _as_int(u.get("input_tokens"))
                 out_tok += _as_int(u.get("output_tokens"))
+                cache_read += _as_int(u.get("cached_input_tokens"))
+                cache_write += _as_int(u.get("cache_write_input_tokens"))
+                cache_reported = cache_reported or "cached_input_tokens" in u
 
     elif kind == "pi":
         for row in rows:
@@ -271,8 +287,12 @@ def parse_agent_output(
                             )
                     raw_u = msg.get("usage")
                     u = raw_u if isinstance(raw_u, dict) else {}
-                    in_tok += _as_int(u.get("input", u.get("inputTokens", 0)))
+                    read, written = _as_int(u.get("cacheRead")), _as_int(u.get("cacheWrite"))
+                    in_tok += _as_int(u.get("input", u.get("inputTokens", 0))) + read + written
                     out_tok += _as_int(u.get("output", u.get("outputTokens", 0)))
+                    cache_read += read
+                    cache_write += written
+                    cache_reported = cache_reported or "cacheRead" in u
                     cost_obj = u.get("cost")
                     if isinstance(cost_obj, dict):
                         cost_val = _as_float(cost_obj.get("total"))
@@ -322,7 +342,13 @@ def parse_agent_output(
             elif rtype == "step_finish":
                 raw_tokens = part.get("tokens")
                 tokens = raw_tokens if isinstance(raw_tokens, dict) else {}
-                in_tok += _as_int(tokens.get("input"))
+                raw_cache = tokens.get("cache")
+                cache = raw_cache if isinstance(raw_cache, dict) else {}
+                read, written = _as_int(cache.get("read")), _as_int(cache.get("write"))
+                in_tok += _as_int(tokens.get("input")) + read + written
+                cache_read += read
+                cache_write += written
+                cache_reported = cache_reported or "read" in cache
                 # opencode reports reasoning tokens apart from output; they are billed as output.
                 out_tok += _as_int(tokens.get("output")) + _as_int(tokens.get("reasoning"))
                 cost_val = _as_float(part.get("cost"))
@@ -334,6 +360,11 @@ def parse_agent_output(
     usage: dict[str, Any] | None = None
     if in_tok or out_tok or total_cost is not None:
         usage = {"input_tokens": in_tok, "output_tokens": out_tok}
+        if cache_reported:
+            # Left out when the program printed no cache figures, which is not the same
+            # as having used no cache.
+            usage["cache_read_tokens"] = cache_read
+            usage["cache_write_tokens"] = cache_write
         if total_cost is not None:
             usage["cost_usd"] = round(total_cost, 10)
         rec.usage(input_tokens=in_tok, output_tokens=out_tok, cost_usd=total_cost)

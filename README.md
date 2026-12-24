@@ -34,13 +34,15 @@ $ sift run my-eval -n 3 -g
 executed=3 ok=3 agent_error=0 infra_error=0 graded=3
 $ sift report my-eval
 Suite: my-eval | Grader: default | k=1
+Note: 3 run(s) have no recorded steps (no trace.jsonl)
+Note: default reported a cost for 0 of 3 run(s), so its CPST is N/A
 
-Config   Suite Pass  Pooled  pass@1  pass^1  P/F/U/E  AgentErr  InfraErr  CPST  p50ms
--------  ----------  ------  ------  ------  -------  --------  --------  ----  -----
-default  100.0%      100.0%  100.0%  100.0%  3/0/0/0  0         0         N/A   2
+Config   Suite Pass  Pooled  Range   pass@1  pass^1  P/F/U/E  AgentErr  InfraErr  CPST  p50ms
+-------  ----------  ------  ------  ------  ------  -------  --------  --------  ----  -----
+default  100.0%      100.0%  100.0%  100.0%  100.0%  3/0/0/0  0         0         N/A   2
 ```
 
-`-n 3` runs three trials per task and `-g` grades each one as it finishes. `P/F/U/E` counts the trials graded pass, fail, uncertain and error.
+`-n 3` runs three trials per task and `-g` grades each one as it finishes. `P/F/U/E` counts the trials graded pass, fail, uncertain and error. `Range` is where the pass rate lies once the trials no check could settle are counted both ways; it is one figure when every trial is settled. The two notes come from the scaffold's runner, `echo`, which takes no steps and reports no cost.
 
 Now change what counts as correct. Add a check to `my-eval/graders/default.toml`:
 
@@ -89,7 +91,7 @@ runs/<suite>/<task>/<config>/<trial_id>/
   grades/_human/<reviewer>.json   a review saved from `sift serve`
 ```
 
-The agent works in a fresh copy of the task's starting repo, and sift deletes the copy after saving the diff. To grade, sift copies the starting repo again, confirms its hash, applies the diff and then adds the task's hidden tests. A regrade a month later sees the same files the first grade saw, and the agent never sees the hidden tests.
+The agent works in a fresh copy of the task's starting repo, and sift deletes the copy after saving the diff. To grade, sift copies the starting repo again, confirms its hash, applies the diff and then adds the task's hidden tests. A regrade a month later sees the same files the first grade saw. The hidden tests are never in the agent's workspace. They are out of its reach only when the config has a sandbox: without one the agent runs as you and can open the folder they are kept in, and `sift run` says so.
 
 ## Verdicts
 

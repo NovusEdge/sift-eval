@@ -43,7 +43,14 @@ export function ExperimentTable({ groups }: { groups: ExperimentGroup[] }) {
             >
               vs previous
             </TableHead>
-            <TableHead className={cn(HEAD, "w-2/5")}>outcomes</TableHead>
+            <TableHead className={cn(HEAD, "w-2/5")}>
+              {/* In the order and colours of a row's three bars. */}
+              <span className="text-pass">passed</span>
+              {" · "}
+              <span className="text-undecided">undecided</span>
+              {" · "}
+              <span className="text-fail">failed</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         {groups.map((group) => (

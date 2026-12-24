@@ -1,15 +1,18 @@
 import { ContextMenu } from "@base-ui/react/context-menu"
 import { GripVertical } from "lucide-react"
 import {
-  type ComponentProps,
   createContext,
   type ReactNode,
   type RefObject,
-  type SyntheticEvent,
   useContext,
   useState,
 } from "react"
 
+import {
+  isOwnEvent,
+  MenuItem,
+  MenuPopup,
+} from "@/components/sift/ContextMenuParts"
 import { SymbolButton } from "@/components/sift/SymbolButton"
 
 import type { Arrangement } from "./arrange"
@@ -57,7 +60,7 @@ export function TileMenu({
         <ContextMenu.Trigger
           className="h-full"
           onContextMenu={(event) => {
-            if (isForTile(event)) return
+            if (isOwnEvent(event)) return
             event.preventBaseUIHandler()
             // Base UI also cancels the browser's menu, from a listener on the document.
             event.stopPropagation()
@@ -65,35 +68,21 @@ export function TileMenu({
           onTouchStart={(event) => {
             // A long press where a drag starts would open the menu under the moving tile.
             const target = event.target as Element
-            if (isForTile(event) && !target.closest("header, [data-grip]"))
+            if (isOwnEvent(event) && !target.closest("header, [data-grip]"))
               return
             event.preventBaseUIHandler()
           }}
         >
           {children}
         </ContextMenu.Trigger>
-        <ContextMenu.Portal>
-          <ContextMenu.Positioner className="z-50">
-            <ContextMenu.Popup
-              aria-label={`${title} options`}
-              className="flex max-h-(--available-height) min-w-40 flex-col overflow-y-auto rounded-sm border border-line bg-raised p-1 text-sm text-text outline-none"
-            >
-              {onEdit && <Item onClick={onEdit}>Edit chart</Item>}
-              <ArrangeItems actionOf={actionOf} />
-              <Item onClick={onRemove}>Remove</Item>
-            </ContextMenu.Popup>
-          </ContextMenu.Positioner>
-        </ContextMenu.Portal>
+        <MenuPopup aria-label={`${title} options`}>
+          {onEdit && <MenuItem onClick={onEdit}>Edit chart</MenuItem>}
+          <ArrangeItems actionOf={actionOf} />
+          <MenuItem onClick={onRemove}>Remove</MenuItem>
+        </MenuPopup>
       </ContextMenu.Root>
     </MenuOpenContext>
   )
-}
-
-/**
- * False for a dialog of the tile: a portal, whose events still arrive through React's tree.
- */
-function isForTile(event: SyntheticEvent): boolean {
-  return event.currentTarget.contains(event.target as Element)
 }
 
 /** Dragged, it moves the tile; pressed without a drag, it opens the tile's menu. */
@@ -152,21 +141,14 @@ function ArrangeItems({ actionOf }: ArrangeActions) {
     const action = actionOf(step)
     return (
       // The menu stays open, since a tile usually goes more than one step.
-      <Item
+      <MenuItem
         key={step}
         closeOnClick={false}
         disabled={!action}
         onClick={() => action?.()}
       >
         {label}
-      </Item>
+      </MenuItem>
     )
   })
 }
-
-const Item = (props: ComponentProps<typeof ContextMenu.Item>) => (
-  <ContextMenu.Item
-    className="cursor-pointer rounded-sm px-3 py-1.5 outline-none data-highlighted:bg-line data-disabled:cursor-default data-disabled:text-muted"
-    {...props}
-  />
-)

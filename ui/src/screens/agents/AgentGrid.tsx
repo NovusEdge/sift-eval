@@ -1,5 +1,5 @@
 import { AgentAvatar } from "@/components/sift/AgentAvatar"
-import { ModelName } from "@/components/sift/ModelName"
+import { ModelName, ProgramName } from "@/components/sift/ModelName"
 import { Tile } from "@/components/sift/Tile"
 import { TrustMark } from "@/components/sift/TrustMark"
 import { Link } from "@/lib/route"
@@ -29,6 +29,7 @@ function Card({ row }: { row: AgentRow }) {
   return (
     <Tile
       title={agent.program ?? "not recorded"}
+      titleMark={agent.program && <ProgramName program={agent.program} />}
       isName
       actions={
         <span className="font-mono text-xs text-muted">{agent.version}</span>

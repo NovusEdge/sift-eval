@@ -10,7 +10,7 @@ import time
 import traceback
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -65,6 +65,8 @@ class RunSummary:
     graded: int
     runs: list[tuple[Path, RunRecord]]
     batch_id: str | None = None
+    # What the person should know about the whole call, as opposed to one trial.
+    warnings: list[str] = field(default_factory=list)
 
 
 # What `git rev-parse --local-env-vars` lists: the variables that tie git to one repository.
@@ -129,9 +131,44 @@ def _build_runner_env(
         env["SIFT_PASSTHROUGH_ENV"] = ",".join(forward_keys)
     else:
         env.pop("SIFT_PASSTHROUGH_ENV", None)
-    env["SIFT_TASK_JSON"] = json.dumps(task.to_dict(), sort_keys=True)
+    # Without the overlay's path: the runner starts the agent, and what is in its
+    # environment the agent can read. The folder holds the task's hidden tests.
+    env["SIFT_TASK_JSON"] = json.dumps({**task.to_dict(), "overlay": None}, sort_keys=True)
     env["SIFT_CONFIG_JSON"] = json.dumps(cfg.to_dict(), sort_keys=True)
     return env
+
+
+def _unsandboxed_overlay_warning(tasks: Sequence[TaskSpec], cfgs: Sequence[ConfigSpec]) -> str | None:
+    """Hidden tests are kept out of the workspace in every case, and out of the agent's
+    reach only in a sandbox: without one the agent runs as the person and can read the
+    overlay folder where it lies."""
+    with_overlay = sorted(task.name for task in tasks if task.overlay is not None)
+    unsandboxed = sorted(cfg.name for cfg in cfgs if cfg.sandbox is None)
+    if not with_overlay or not unsandboxed:
+        return None
+    return (
+        f"hidden tests of {', '.join(with_overlay)} can be read by the agent: "
+        f"{', '.join(unsandboxed)} has no sandbox, so the agent can open the overlay folder"
+    )
+
+
+def _overlay_named_warnings(task: TaskSpec, cfg: ConfigSpec, agent_output: str) -> list[str]:
+    """A trial whose agent printed the overlay folder's path, when it could have read it.
+
+    A hit says the agent knew where the hidden tests are. No hit says little: an agent
+    can list a folder without printing its full path.
+    """
+    if task.overlay is None or cfg.sandbox is not None:
+        return []
+    path = str(task.overlay)
+    # As it stands, as JSON writes it on Windows, and with the slashes some encoders escape.
+    spellings = {path, json.dumps(path)[1:-1], path.replace("/", "\\/")}
+    if not any(spelling in agent_output for spelling in spellings):
+        return []
+    return [
+        f"the agent's output names the overlay folder {path}, where the task's hidden "
+        "tests are, and the trial ran without a sandbox"
+    ]
 
 
 def _build_schedule(
@@ -477,7 +514,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             status = "agent_error"
             error = proc.stderr.strip()[:500] or f"runner exited with code {proc.exit_code}"
 
-        warnings: list[str] = []
+        warnings: list[str] = _overlay_named_warnings(task, cfg, proc.stdout)
         output_text = proc.stdout
         usage = _read_runner_json(run_dir / "usage.json", warnings)
         agent = _read_agent_json(run_dir, warnings)
@@ -816,4 +853,9 @@ def run_suite(
         graded=graded_count,
         runs=results,
         batch_id=batch.batch_id,
+        warnings=[
+            warning
+            for warning in [_unsandboxed_overlay_warning(selected_tasks, selected_configs)]
+            if warning
+        ],
     )

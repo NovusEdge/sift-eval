@@ -19,6 +19,16 @@ from sift_eval.store import (
 )
 
 
+def test_a_check_cannot_take_the_name_of_the_built_in_outcome(tmp_path: Path):
+    (tmp_path / "eval.toml").write_text('name = "s"\n')
+    (tmp_path / "graders").mkdir()
+    (tmp_path / "graders" / "default.toml").write_text(
+        '[[checks]]\nname = "stopped_normally"\ntype = "output"\ncontains = "x"\n'
+    )
+    with pytest.raises(ValueError, match="stopped_normally"):
+        load_suite(tmp_path)
+
+
 def _create_sample_suite(root: Path) -> Path:
     (root / "tasks").mkdir(parents=True)
     (root / "configs").mkdir()

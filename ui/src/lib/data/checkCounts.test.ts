@@ -1,9 +1,28 @@
 import { expect, it } from "vitest"
 
 import { fixtureSummary, fixtureTrials } from "../fixtures"
-import { checkCounts } from "./checkCounts"
+import { checkCounts, checkShare, failedTrialCount } from "./checkCounts"
 
 const summary = fixtureSummary()
+
+it("gives no share without failed trials, or for more trials than failed", () => {
+  expect(checkShare(1, 4)).toBe(0.25)
+  expect(checkShare(1, 0)).toBeNull()
+  expect(checkShare(3, 1)).toBeNull()
+})
+
+it("counts the failed trials of the chosen config and task", () => {
+  const filters = { config: "fast", task: "migrate-orm-models" }
+  expect(failedTrialCount(summary, filters)).toBe(
+    fixtureTrials({ ...filters, verdict: "fail" }).length
+  )
+  expect(failedTrialCount(summary, { config: "fast" })).toBe(
+    fixtureTrials({ config: "fast", verdict: "fail" }).length
+  )
+  expect(failedTrialCount(summary)).toBe(
+    fixtureTrials({ verdict: "fail" }).length
+  )
+})
 
 it("adds the configs up and puts the check with most failures first", () => {
   expect(checkCounts(summary)).toEqual([

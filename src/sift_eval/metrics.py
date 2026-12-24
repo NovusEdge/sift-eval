@@ -79,7 +79,10 @@ UNTRACKED = "untracked"
 
 
 def _new_check_tally() -> dict[str, int]:
-    return {"ran": 0, "fail": 0, "uncertain": 0, "error": 0}
+    # `fail` counts every trial the check failed. `failed_trials` counts those of them that
+    # were graded fail: a trial graded error can hold a failed check too, so only this one
+    # is a share of the failed trials.
+    return {"ran": 0, "fail": 0, "uncertain": 0, "error": 0, "failed_trials": 0}
 
 
 def current_grader_hash(
@@ -166,6 +169,7 @@ def build_report(
             "agent_error": 0,
             "infra_error": 0,
         }
+        graded_verdicts = {"pass": 0, "fail": 0, "unknown": 0}
         durations: list[int] = []
         costs: list[float] = []
         layer_checks: dict[str, dict[str, dict[str, int]]] = {}
@@ -263,6 +267,10 @@ def build_report(
                     }
                 )
 
+            graded = (grade.graded_verdict or {}).get("verdict")
+            if graded in graded_verdicts:
+                graded_verdicts[graded] += 1
+
             v = grade.verdict
             if v in counts:
                 counts[v] += 1
@@ -306,6 +314,8 @@ def build_report(
                     tally["ran"] += 1
                     if chk.verdict in ("fail", "uncertain", "error"):
                         tally[chk.verdict] += 1
+                    if chk.verdict == "fail" and grade.verdict == "fail":
+                        tally["failed_trials"] += 1
 
         task_metrics: dict[str, Any] = {}
         task_rates: list[float] = []
@@ -350,9 +360,13 @@ def build_report(
             "counts": counts,
             "suite_pass_rate": suite_pass_rate,
             "pooled_pass_rate": pooled_pass_rate,
+            "graded_verdicts": graded_verdicts,
+            "pass_range": _pass_range(graded_verdicts),
             f"pass@{k}": suite_pk,
             f"pass^{k}": suite_ppk,
             "cpst_usd": cpst,
+            # How many of the trials that ran had a cost to add up. Codex prints none.
+            "cost_runs": {"reported": len(costs), "total": len(durations)},
             "duration_p50_ms": _percentile(durations, 0.50),
             "duration_p95_ms": _percentile(durations, 0.95),
             "agents": agents,
@@ -388,18 +402,52 @@ def build_report(
     }
 
 
+def _pass_range(graded_verdicts: dict[str, int]) -> dict[str, float] | None:
+    """Where the share of acceptable trials lies, given the graded verdicts of a config.
+
+    A trial whose verdict is "unknown" may or may not be acceptable, so the share is at
+    least passes / n and at most (passes + unknown) / n. The bounds cover the undecided
+    trials only: the error from sampling n trials comes on top.
+    """
+    total = sum(graded_verdicts.values())
+    if total == 0:
+        return None
+    passes = graded_verdicts["pass"]
+    return {"low": passes / total, "high": (passes + graded_verdicts["unknown"]) / total}
+
+
 def _fmt_pct(val: float | None) -> str:
     return f"{val * 100:.1f}%" if val is not None else "N/A"
+
+
+def _fmt_range(pass_range: dict[str, float] | None) -> str:
+    if pass_range is None:
+        return "N/A"
+    low, high = _fmt_pct(pass_range["low"]), _fmt_pct(pass_range["high"])
+    return low if low == high else f"{low}-{high}"
 
 
 def _fmt_cost(val: float | None) -> str:
     return f"${val:.4f}" if val is not None else "N/A"
 
 
+# Characters that str.isprintable accepts and a terminal draws as nothing or as a blank:
+# the rest of Unicode's Default_Ignorable_Code_Point, and the blank braille pattern.
+_DRAWN_AS_NOTHING = frozenset(
+    [0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0]
+    + [*range(0x180B, 0x1810), *range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0)]
+)
+
+
 def escape_unprintable(text: str) -> str:
-    """Escape newlines, terminal control codes and bidi overrides, keeping readable non-ASCII."""
+    """Escape newlines, terminal control codes, bidi overrides and characters that are
+    drawn as nothing, keeping readable non-ASCII. Two different names then never print
+    alike because one holds a character that cannot be seen."""
     return "".join(
-        c if c.isprintable() and c not in '"\\' else json.dumps(c)[1:-1] for c in text
+        c
+        if c.isprintable() and c not in '"\\' and ord(c) not in _DRAWN_AS_NOTHING
+        else json.dumps(c)[1:-1]
+        for c in text
     )
 
 
@@ -482,6 +530,14 @@ def report_tables(
             f"Note: {total_user_settings} run(s) started the agent with the agent settings of "
             'the home folder it ran in (agent_settings = "isolated" in a config keeps them out)'
         )
+    for slug, c in report.get("configs", {}).items():
+        cost_runs = c.get("cost_runs", {"reported": 0, "total": 0})
+        if cost_runs["reported"] < cost_runs["total"]:
+            consequence = "CPST counts only those" if cost_runs["reported"] else "its CPST is N/A"
+            lines.append(
+                f"Note: {slug} reported a cost for {cost_runs['reported']} of "
+                f"{cost_runs['total']} run(s), so {consequence}"
+            )
     review_counts = report["human_review"]["counts"]
     if review_counts["reviewed"] > 0:
         summary = " | ".join(
@@ -497,6 +553,7 @@ def report_tables(
         "Config",
         "Suite Pass",
         "Pooled",
+        "Range",
         f"pass@{k}",
         f"pass^{k}",
         "P/F/U/E",
@@ -513,6 +570,7 @@ def report_tables(
                 slug,
                 _fmt_pct(c["suite_pass_rate"]),
                 _fmt_pct(c["pooled_pass_rate"]),
+                _fmt_range(c.get("pass_range")),
                 _fmt_pct(c[f"pass@{k}"]),
                 _fmt_pct(c[f"pass^{k}"]),
                 f"{ct['pass']}/{ct['fail']}/{ct['uncertain']}/{ct['error']}",

@@ -51,6 +51,16 @@ Between a renewal inside a trial and that trial's end, another trial or the pers
 
 At the time limit sift asks the runner to stop and the runner still removes its directory. A runner that has to be killed, and any runner stopped on Windows, leaves it behind in the temporary folder or in `~/.cache/sift`; for Codex that directory holds the copy of `auth.json`.
 
+### Token counts and cost
+
+`usage` in `run.json` holds what the agent program reported about the trial.
+
+- `input_tokens` is all input the model read, the part served from a cache included, and it means that for every program. Claude Code, pi and opencode print cached input apart from the rest, so sift adds it in; Codex already counts it in. A Claude Code session reads nearly all its input from the cache: for a one-line question it printed 6 input tokens beside 67,677 read from the cache and 20,377 written to it.
+- `cache_read_tokens` and `cache_write_tokens` are the cached part, present when the program printed cache figures. Input that was not read from a cache is `input_tokens` minus `cache_read_tokens`.
+- `cost_usd` is present when the program printed a cost. Codex prints none, so a Codex config has no cost per successful task. `sift report` says for how many trials a config reported a cost, and `cost_runs` in `--json` holds the two numbers.
+- A trial saved before sift added cached input has no `cache_read_tokens`, and its `input_tokens` is the program's own figure. For Claude Code, pi and opencode that figure leaves cached input out, so compare token counts only between trials that have the cache fields.
+- A runner that writes `usage.json` itself decides what the fields hold.
+
 ## A workspace is rebuilt from the baseline, never kept
 
 A task that declares `workspace` gets a fresh copy of the fixture (copy-on-write where the filesystem supports it), committed as a single-commit git repo. Sift records the baseline tree hash, lets the agent work, captures `diff.patch`, then deletes the copy.
@@ -59,7 +69,15 @@ When a check needs files on disk, sift rebuilds them: copy the fixture again, ch
 
 If the fixture has changed since the trial ran, the hashes differ and the check returns `error` with both hashes. Grading against a different starting state would give a confident answer about the wrong code.
 
-The `overlay` directory is how hidden tests work: its files enter the workspace only after the agent has exited, so the agent cannot read or edit them.
+The `overlay` directory is how hidden tests work: its files enter the workspace only after the agent has exited, so the agent cannot edit them and does not come across them.
+
+It can still go looking. Without a `sandbox` in the config the agent runs as the person who started sift and can read the overlay folder where it lies on disk. Sift does three things about that, none of which closes it:
+
+- `sift run` warns when a task with an overlay runs under a config with no sandbox.
+- The overlay's path is left out of `SIFT_TASK_JSON`, so sift does not tell the runner, or the agent it starts, where the folder is.
+- A trial whose agent printed the overlay's path anyway gets a warning in `run.json`, shown by `sift inspect`. No warning proves little: an agent can list a folder without ever printing its full path.
+
+Only a sandbox that does not mount the eval folder keeps the hidden tests unread.
 
 The `.git` in the workspace belongs to the agent for the length of the trial: it can commit, rewrite history or delete the folder. Sift does not read the diff from it. When the workspace is made, sift keeps its own copy of the one-commit repository in a second temporary folder, outside the workspace and so outside what a sandbox gives the agent, and after the agent exits it runs `git` on that copy with the workspace as the work tree. A setting, hook, index or ref the agent left in `.git` is therefore neither run nor believed, and each file is compared by its content. The cost is a second copy of the fixture's git objects for each trial.
 
@@ -110,6 +128,29 @@ The grade has four outcomes:
 | `error` | A checker crashed, timed out, could not parse its input or could not rebuild the workspace |
 
 `uncertain` keeps an unsure judge from being counted as a pass or a fail. Those trials go to the review queue in `sift serve`, and `sift gate` fails if there are more of them than `--allow-uncertain` permits (default 0). `error` is kept apart from `fail` so a broken grader is not reported as a bad agent.
+
+## A second verdict follows the formal model
+
+`grade.json` also holds `graded_verdict`, the verdict of parts 2 and 3 of [formalism.md](formalism.md). Reports, `sift gate` and `sift serve` still read `verdict`; `sift inspect` prints both.
+
+Each check is read as the one observer of a wanted outcome named after it, and how the run stopped is one more wanted outcome, `stopped_normally`, so no check may take that name. A check answers that its outcome holds (`pass`), does not hold (`fail`), or that it cannot tell (`uncertain`, `error`, `skipped`, or the `fail` that a check needing the workspace gets when the diff was truncated).
+
+`stopped_normally` holds for a run with status `ok`, and for an `agent_error` run that exited 0 without timing out: sift records `agent_error` there because it could not capture the diff. It does not hold for a timeout or a non-zero exit. A grade file written before the field existed holds only the status, so every `agent_error` in it counts as not having stopped normally. One answer that an outcome does not hold fails the trial, a pass needs every outcome to hold, and anything else is `unknown`.
+
+| Trial | `verdict` | `graded_verdict.verdict` |
+|---|---|---|
+| A checker errors and another check fails | `error` | `fail` |
+| A checker errors, or a judge is unsure, and nothing fails | `error` or `uncertain` | `unknown` |
+| The diff was truncated, a check needs the workspace, and nothing else fails | `fail` | `unknown` |
+| The agent timed out | `fail` | `fail` |
+
+A broken checker therefore cannot hide a failure that another check found, and a diff sift could not record in full is not held against the agent.
+
+The graded verdict has a grade, and every grade is `judged` for now. The grade `checked` is for an answer whose listed assumptions a program has tested, and no check lists assumptions yet. `conflict` and `disputed` are always false for the same reason: they need several observers of one outcome. The combine rule and the verdict are in `sift_eval/verdict.py`, tested against `formal/table.json`, which the Lean model in [formal/](../formal/README.md) prints for every input.
+
+A grade file written before the field existed gets it from its stored checks when it is read, so nothing needs a regrade. A grader with no checks has `graded_verdict: null`.
+
+`sift report` counts the graded verdicts of each config (`graded_verdicts` in `--json`) and prints a `Range` column from them (`pass_range`). A trial whose graded verdict is `unknown` may or may not be acceptable, so the pass rate is at least passes / n and at most (passes + unknown) / n, with n every graded trial that is not an infrastructure error. `Pooled` is a different figure: it leaves `error` trials out of n and counts `uncertain` ones as not passing. The range covers the unsettled trials only and says nothing about how far n trials can be from the agent's true rate.
 
 ## A timeout counts as a failure, a broken harness does not
 

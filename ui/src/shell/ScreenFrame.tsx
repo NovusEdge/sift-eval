@@ -19,17 +19,23 @@ export function ScreenFrame({
   title,
   showFilters = true,
   actions,
+  tabs,
+  documentTitle = title,
   ...states
 }: ScreenStates & {
   title: string
+  /** For the browser tab, where one screen has several addresses. */
+  documentTitle?: string
+  /** Links between those addresses, under the filters. */
+  tabs?: ReactNode
   /** Off where no filter could change what is shown. */
   showFilters?: boolean
-  /** The screen's own controls, at the right end of the header. */
+  /** The screen's own controls, at the right end of the title's row. */
   actions?: ReactNode
 }) {
   useEffect(() => {
-    document.title = `${title} · sift`
-  }, [title])
+    document.title = `${documentTitle} · sift`
+  }, [documentTitle])
 
   return (
     // Without `relative`, absolutely positioned content below the fold, such as sr-only text,
@@ -38,14 +44,13 @@ export function ScreenFrame({
       aria-label={title}
       className="relative flex h-svh flex-col overflow-y-auto px-10 pt-7 pb-10"
     >
-      {/* min-h-9 lets a flex item shrink below its content, so without shrink-0 a tall body
-          would cover a wrapped filter bar. */}
-      <header className="mb-6 flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-medium">{title}</h1>
-        <div className="flex flex-wrap items-center gap-4">
-          {showFilters && <FilterBar />}
-          {actions}
+      <header className="mb-6 flex flex-col gap-4">
+        <div className="flex min-h-9 flex-wrap items-center justify-between gap-4">
+          <h1 className="text-2xl font-medium">{title}</h1>
+          <div className="flex flex-wrap items-center gap-4">{actions}</div>
         </div>
+        {showFilters && <FilterBar />}
+        {tabs}
       </header>
       <ScreenBody {...states} />
     </section>
