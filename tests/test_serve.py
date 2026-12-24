@@ -602,6 +602,57 @@ def test_undecided_is_served_plain_and_with_the_verdicts_of_its_trials(tmp_path:
             assert (status, body["code"]) == (500, "decisions_invalid")
 
 
+def test_a_decision_is_saved_listed_and_removed_through_the_server(tmp_path: Path) -> None:
+    eval_dir = tmp_path / "orders"
+    _make_eval(eval_dir, "orders", [])
+    _seed_behaving_trial(
+        eval_dir, "a", calls=[("search", {}), ("delete", {})], files=["src/a.py", "src/b.py"]
+    )
+    (eval_dir / "decisions").mkdir()
+    (eval_dir / "decisions" / "default.toml").write_text(
+        '[[decisions]]\nbehaviour = "tool:search"\nignored = true\n', encoding="utf-8"
+    )
+    base = "/api/evals/orders"
+
+    def post(path: str, body: dict[str, Any]) -> tuple[int, Any]:
+        status, _, raw = _request(addr, f"{base}/{path}", method="POST", body=body)
+        return status, json.loads(raw)
+
+    def undecided() -> list[str]:
+        _, report = _get_json(addr, f"{base}/undecided")
+        return [row["behaviour"] for row in report["tasks"]["t1"]["undecided"]]
+
+    with _running_server(tmp_path) as addr:
+        # What a pattern would take off the list, before anything is saved.
+        pattern = {"behaviour": "file:src/**", "ignored": True, "match": "pattern"}
+        status, coverage = post("decisions/coverage", pattern)
+        assert status == 200
+        assert [row["behaviour"] for row in coverage["covered"]] == ["file:src/a.py", "file:src/b.py"]
+        assert len(undecided()) == 3
+
+        status, saved = post("decisions", {"behaviour": "tool:delete", "ignored": True})
+        assert status == 200
+        assert saved["match"] == "exact"
+        assert saved["decided_at"]
+        assert undecided() == ["file:src/a.py", "file:src/b.py"]
+
+        _, listing = _get_json(addr, f"{base}/decisions")
+        assert [(d["behaviour"], d["source"]) for d in listing["decisions"]] == [
+            ("tool:delete", "saved"),
+            ("tool:search", "file"),
+        ]
+
+        status, refused = post("decisions", {"behaviour": "tool:x", "check": "no_such_check"})
+        assert (status, refused["code"]) == (400, "invalid_request")
+
+        # A decision in the hand-edited file is not the server's to remove.
+        status, missing = post("decisions/remove", {"behaviour": "tool:search", "match": "pattern"})
+        assert (status, missing["code"]) == (404, "decision_not_found")
+        status, _ = post("decisions/remove", {"behaviour": "tool:delete"})
+        assert status == 200
+        assert "tool:delete" in undecided()
+
+
 def test_evidence_shows_what_the_newest_trials_did(tmp_path: Path) -> None:
     eval_dir = tmp_path / "orders"
     _make_eval(eval_dir, "orders", [])

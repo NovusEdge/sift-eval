@@ -579,7 +579,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument(
         "--allow-remote-writes",
         action="store_true",
-        help="With --host set to a non-loopback address, accept writes (saving a review). "
+        help="With --host set to a non-loopback address, accept writes (reviews and decisions). "
         "Without it such a server is read-only.",
     )
     p_srv.set_defaults(func=_cmd_serve)
