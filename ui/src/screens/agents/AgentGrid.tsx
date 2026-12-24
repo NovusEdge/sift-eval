@@ -40,7 +40,15 @@ function Card({ row }: { row: AgentRow }) {
         {...destination}
         aria-label={label}
         className="absolute inset-0 rounded-sm outline-none"
-      />
+      >
+        {/* The link takes the hover, and a title on the link itself would be read out as its
+            description, on top of the model in the card. */}
+        <span
+          aria-hidden
+          title={agent.model ?? undefined}
+          className="absolute inset-0"
+        />
+      </Link>
       <div className="mb-4 flex items-center gap-4 font-mono">
         <AgentAvatar agentId={agent.agentId} cell={5} />
         <div className="min-w-0">

@@ -117,6 +117,7 @@ export function DashboardGrid({
                 className="focus-within:z-10 hover:z-10 [&_header]:cursor-grab"
               >
                 <TileMenu
+                  title={tileTitle(content)}
                   onEdit={
                     content.kind === "chart" ? () => onEdit(tile) : undefined
                   }

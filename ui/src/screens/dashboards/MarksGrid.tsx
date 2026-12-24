@@ -1,6 +1,10 @@
 import { useMarkNavigation } from "@/components/sift/charts/useMarkNavigation"
 import { formatDay } from "@/components/sift/format"
-import { newestMarks, NotDrawnCount } from "@/components/sift/newestMarks"
+import {
+  MOST_MARKS,
+  newestMarks,
+  NotDrawnCount,
+} from "@/components/sift/newestMarks"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { TrialListItem, TrialVerdict } from "@/lib/api"
 import { type Currency, formatCost } from "@/lib/data/cost"
@@ -138,7 +142,8 @@ export function MarksGrid({
           ))}
         </ul>
         <span>
-          one mark per trial · {FIGURE_MEANING[measure]} · arrow keys move
+          one mark per trial, newest {MOST_MARKS} · {FIGURE_MEANING[measure]} ·
+          arrow keys move
         </span>
       </div>
     </div>

@@ -84,14 +84,6 @@ function AgentList({
   }, [trials.data, evalTrials, summary, task, config, regressionThreshold])
   const shown = rows.filter((row) => matchesQuery(row.agent, query))
 
-  const toolbar = (
-    <AgentsToolbar
-      query={query}
-      onQueryChange={setQuery}
-      view={view}
-      onViewChange={setView}
-    />
-  )
   const body = (
     <ScreenBody
       loading={trials.loading && SKELETON}
@@ -114,17 +106,25 @@ function AgentList({
   const content =
     shown.length > 0 ? body : <div className="flex flex-col py-10">{body}</div>
 
-  if (view === "grid") {
-    return (
-      <div className="flex flex-col gap-4">
-        {toolbar}
-        {content}
-      </div>
-    )
-  }
+  const isList = view === "list"
+
+  // One tree for both views: a toolbar that remounts loses the focus on its view switch.
   return (
-    <div className="rounded-sm border border-line bg-surface">
-      <div className="border-b border-line px-6 py-3">{toolbar}</div>
+    <div
+      className={
+        isList
+          ? "rounded-sm border border-line bg-surface"
+          : "flex flex-col gap-4"
+      }
+    >
+      <div className={isList ? "border-b border-line px-6 py-3" : undefined}>
+        <AgentsToolbar
+          query={query}
+          onQueryChange={setQuery}
+          view={view}
+          onViewChange={setView}
+        />
+      </div>
       {content}
     </div>
   )

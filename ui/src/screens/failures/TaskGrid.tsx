@@ -1,6 +1,10 @@
 import { type KeyboardEvent, useMemo, useState } from "react"
 
-import { newestMarks, NotDrawnCount } from "@/components/sift/newestMarks"
+import {
+  MOST_MARKS,
+  newestMarks,
+  NotDrawnCount,
+} from "@/components/sift/newestMarks"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { TrialListItem, TrialVerdict } from "@/lib/api"
 import { failuresGrid, type GridCell } from "@/lib/data/grid"
@@ -130,7 +134,10 @@ export function TaskGrid({ trials }: { trials: TrialListItem[] }) {
             </li>
           ))}
         </ul>
-        <span>one mark per trial · passed / trials · arrow keys move</span>
+        <span>
+          one mark per trial, newest {MOST_MARKS} · passed / trials · arrow keys
+          move
+        </span>
       </footer>
     </section>
   )
