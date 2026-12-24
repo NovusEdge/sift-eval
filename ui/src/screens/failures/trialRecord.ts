@@ -1,4 +1,4 @@
-import type { GradeVerdict, RunRecord, Summary, TrialDetail } from "@/lib/api"
+import type { GradeVerdict, RunRecord, TrialDetail } from "@/lib/api"
 
 export type VerdictReason = {
   verdict: GradeVerdict
@@ -103,12 +103,7 @@ export function recordWarnings(
   ]
 }
 
-/** Why a trial's grade may no longer hold. Only the summary says which grades are stale. */
-export function gradeWarnings(
-  trialId: string,
-  { stale_trials }: Pick<Summary, "stale_trials">
-): string[] {
-  return stale_trials.some(({ trial_id }) => trial_id === trialId)
-    ? ["the grader has changed since this trial was graded"]
-    : []
+/** Why a trial's grade may no longer hold. */
+export function gradeWarnings({ stale }: Pick<TrialDetail, "stale">): string[] {
+  return stale ? ["the grader has changed since this trial was graded"] : []
 }

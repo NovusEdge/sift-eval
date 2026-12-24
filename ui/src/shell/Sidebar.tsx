@@ -156,8 +156,12 @@ function NavLink({
   className: string
 }) {
   const { screen } = useRoute()
-  // A trial opens over the Failures screen.
-  const openScreen = screen === "trial" ? "failures" : screen
+  // A trial opens over the Failures screen, and Blind spots is a tab of Eval.
+  const parents: Partial<Record<typeof screen, typeof screen>> = {
+    trial: "failures",
+    "blind-spots": "eval",
+  }
+  const openScreen = parents[screen] ?? screen
   const isCurrent = openScreen === matchRoute(path).screen
 
   return (

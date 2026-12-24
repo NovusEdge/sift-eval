@@ -1,5 +1,12 @@
 name = "example-task"
 prompt = """Fix the bug without modifying tests."""
 # workspace = "../fixtures/example-repo"
+# Fails a trial that changes a file under tests/ (change the pattern to where the
+# workspace keeps its tests). Right for a bug fix, where the tests are the
+# specification. For a task where the agent should add tests, remove this line,
+# put the tests that decide the grade in an overlay folder outside the workspace,
+# and add a test_truth check to the grader to run them. They are copied in after
+# the agent has exited.
 immutable_paths = ["tests/**"]
+# overlay = "../hidden/example-task"
 tags = ["regression"]

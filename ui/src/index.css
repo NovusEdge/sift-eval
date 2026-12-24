@@ -65,10 +65,12 @@
   --sidebar-border: var(--color-line);
   --sidebar-ring: var(--color-accent);
 
-  /* The only Fabric Kit variables Skeleton and Moon read. Installing another
-     kit component writes the kit's whole theme back into this file. */
+  /* The only Fabric Kit variables Skeleton, Moon and Progress read. Installing
+     another kit component writes the kit's whole theme back into this file. */
   --fabric-raised: var(--color-line);
   --fabric-text: var(--color-text);
+  --fabric-text-dim: var(--color-muted);
+  --fabric-success: var(--color-pass);
   --fabric-danger: var(--color-fail);
   --fabric-shimmer: rgb(255 255 255 / 0.14);
   --fabric-roundness: 0.4;

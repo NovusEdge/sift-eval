@@ -8,7 +8,12 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     // `sift serve` compares Origin with Host; a plain string target would set changeOrigin.
-    proxy: { "/api": { target: "http://127.0.0.1:8765", changeOrigin: false } },
+    proxy: {
+      "/api": {
+        target: process.env.SIFT_URL || "http://127.0.0.1:8765",
+        changeOrigin: false,
+      },
+    },
   },
   resolve: {
     alias: {

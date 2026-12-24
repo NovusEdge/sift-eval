@@ -34,6 +34,7 @@ The toolchain is pinned in `lean-toolchain`. CI runs both commands when a file u
 | The order of observers does not matter | 2 | `combine_perm` |
 | A "cannot tell" answer changes nothing | 2, rule 1 | `combine_cons_unknown` |
 | The grade is the highest grade present; agreement never raises it | 2, rule 3 | `Present.combine_grade_mem`, `Present.combine_grade_max` |
+| Combining observers never gives grade unobserved | 2 | `Present.combine_grade_observed` |
 | The answer is the only answer at the highest grade | 2 | `Present.combine_answer_decided` |
 | Checked answers that disagree give `?` with a conflict flag | 2, rule 4 | `Present.combine_conflict`, `Present.combine_conflict_unknown` |
 | Disputed: a checked answer stands and a judge disagrees | 2, rule 2 | `Present.combine_disputed` |
@@ -60,11 +61,11 @@ The theorems depend on Lean's standard axioms only (`propext`, `Quot.sound`, `Cl
 
 | List | Rows | Function |
 |---|---|---|
-| `combine` | 64, one per set of (answer, grade) pairs the observers of an outcome can give | `Present.combine` |
+| `combine` | 16, one per set of (answer, grade) pairs the observers of an outcome can give | `Present.combine` |
 | `state` | 14, one per kind of outcome and combined answer | `state` |
 | `verdict` | 128, one per set of outcome states | `verdict` |
 
-`combine` and `verdict` read their input only through those sets (`present`, `verdict_congr`), so the rows cover every input.
+`combine` and `verdict` read their input only through those sets (`present`, `verdict_congr`), so the rows cover every input. The `verdict` rows with a bad answer at grade unobserved cannot arise from a spec (`OutcomeDecl.answer_unobserved`); they are kept so that the list covers the whole function.
 
 The table does not cover how a spec turns into those inputs: which observers count (the confirmed ones), the unobserved mark, and how the flags of several outcomes join. A Python test needs its own cases for those; `Sift/Examples.lean` has a few.
 
@@ -73,7 +74,7 @@ The table does not cover how a spec turns into those inputs: which observers cou
 Lean needed an answer in these places where the doc gave none or could be read two ways. The doc was edited on 2026-12-24 to say the same, except where a choice is marked "Lean only".
 
 1. **An outcome marked unobserved that also has observers.** The mark is a fallback (`OutcomeDecl.markApplies`): it gives the outcome its good answer at grade unobserved only on a record where no confirmed observer gave a decided answer. Where an observer answered, the mark does nothing (`OutcomeDecl.answer_of_decided`), so it never weakens a bad answer.
-2. **Observers graded unobserved (Lean only).** The doc's grade table allows the grade, and its only example is the mark. Here any observer may carry it.
+2. **Observers are checked or judged.** Grade unobserved comes from the mark alone (`ObserverGrade`, `Present.combine_grade_observed`). An observer whose answer does not depend on the record would be the mark again or an outcome that always fails.
 3. **Well-formed specs.** The doc required a wanted outcome and `ι ∩ F = ∅`, spoke of the observers of one outcome, and said "incomplete record" can never be in `Γ`, but no rule of part 7 tested any of it. `Spec.wellFormed`, the doc's new rule 6, does: a wanted outcome exists, outcome names and observer names are each unique, and `Γ` does not hold "incomplete record". The checker rejects a spec that fails it. Without unique names, two declarations of one outcome with opposite checked answers gave a checked fail with no conflict flag.
 4. **Rule 3's "gets another".** Read as: a run whose verdict was in its allowed set under `S` gets a verdict outside that set under `S'`. A change from `fail` to `?` for a no-op is allowed. The run and its allowed set are the ones `S` holds, so a change that relabels a run and breaks a check together is rejected.
 5. **Rule 4 and what a run may get.** A run tagged no-op must not have `pass` in its allowed set, and a known-good run may have only `pass`. The doc states both in part 6 and has no rule for them.
@@ -83,7 +84,7 @@ Lean needed an answer in these places where the doc gave none or could be read t
 9. **The grade of an undecided verdict.** `g_V` is defined for pass and fail only; here an undecided verdict has no grade.
 10. **No wanted or forbidden outcomes.** `verdict` gives a checked pass. Choice 3 keeps such a spec from being accepted.
 11. **Rule 1** (the checker computes every verdict itself) is true by construction: `Spec.grade` is the only way a verdict is computed, and no stored verdict is modelled.
-12. **Disputed follows the doc's equation.** It covers a single checked answer against a judged one. A checked or judged answer that outranks a disagreeing unobserved answer carries no mark. When checked answers conflict and a judge also answers, the result has the conflict flag and no disputed mark.
+12. **Disputed follows the doc's equation.** It covers a single checked answer against a judged one. When checked answers conflict and a judge also answers, the result has the conflict flag and no disputed mark.
 13. **The stop rule's limit (Lean only).** `θ` is a fraction with a positive denominator; a zero denominator never stops. A batch size of 0 is allowed, as in the doc.
 14. **Rules are tested on `S'` alone**, as the doc's `decide` says. A spec that breaks rule 2, 4, 5 or 6 rejects every change that does not repair it, so the first spec has to follow the rules already.
 

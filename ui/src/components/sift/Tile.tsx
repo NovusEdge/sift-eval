@@ -7,6 +7,7 @@ import { SymbolButton } from "./SymbolButton"
 
 export function Tile({
   title,
+  titleMark,
   isName = false,
   onExpand,
   actions,
@@ -15,6 +16,8 @@ export function Tile({
   children,
 }: {
   title: string
+  /** Drawn in place of the title's text. The title still names the tile on hover. */
+  titleMark?: ReactNode
   /** The title is a config's or a task's name, not a label. */
   isName?: boolean
   onExpand?: () => void
@@ -41,7 +44,7 @@ export function Tile({
             isName ? "font-mono text-base" : "text-muted"
           )}
         >
-          {title}
+          {titleMark ?? title}
         </h2>
         {actions}
         {onExpand && (

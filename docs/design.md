@@ -19,6 +19,10 @@ Steps come from the agent program's own output. `trace_parser` in a config names
 
 Both fields are `null` on runs saved before sift recorded them.
 
+An agent run is slow and costs money; a grader is a few checks and maybe one judge call. When the two are coupled, every edit to a check pays for the agent again. When they are separate, you can rewrite a rubric, add a hidden test or swap the judge model and run `sift grade --regrade` over trials you already paid for.
+
+The cost is that the trial directory must hold everything a grader could ever need. That is why sift records the diff against a verified baseline rather than keeping the workspace around.
+
 ### Token counts and cost
 
 `usage` in `run.json` holds what the agent program reported about the trial.
@@ -28,10 +32,6 @@ Both fields are `null` on runs saved before sift recorded them.
 - `cost_usd` is present when the program printed a cost. Codex prints none, so a Codex config has no cost per successful task. `sift report` says for how many trials a config reported a cost, and `cost_runs` in `--json` holds the two numbers.
 - A trial saved before sift added cached input has no `cache_read_tokens`, and its `input_tokens` is the program's own figure. For Claude Code, pi and opencode that figure leaves cached input out, so compare token counts only between trials that have the cache fields.
 - A runner that writes `usage.json` itself decides what the fields hold.
-
-An agent run is slow and costs money; a grader is a few checks and maybe one judge call. When the two are coupled, every edit to a check pays for the agent again. When they are separate, you can rewrite a rubric, add a hidden test or swap the judge model and run `sift grade --regrade` over trials you already paid for.
-
-The cost is that the trial directory must hold everything a grader could ever need. That is why sift records the diff against a verified baseline rather than keeping the workspace around.
 
 ## A workspace is rebuilt from the baseline, never kept
 

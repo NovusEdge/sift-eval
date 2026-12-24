@@ -1,7 +1,7 @@
 import { AgentAvatar } from "@/components/sift/AgentAvatar"
 import { ChangeArrow } from "@/components/sift/ChangeArrow"
 import { LinkRow } from "@/components/sift/LinkRow"
-import { ModelName } from "@/components/sift/ModelName"
+import { ModelName, ProgramName } from "@/components/sift/ModelName"
 import { PassRate } from "@/components/sift/PassRate"
 import { TrustMark } from "@/components/sift/TrustMark"
 import {
@@ -49,7 +49,6 @@ export function AgentTable({ rows }: { rows: AgentRow[] }) {
 
 function Row({ row }: { row: AgentRow }) {
   const { agent, gradedTrials, rateWarning, lastBatch } = row
-  const program = agent.program ?? "not recorded"
   const configs = agent.configs.join(", ")
   const { destination, label } = overviewLink(agent)
 
@@ -63,7 +62,11 @@ function Row({ row }: { row: AgentRow }) {
             aria-label={label}
             className="rounded-sm outline-ring focus-visible:outline-2 focus-visible:outline-offset-4"
           >
-            {program}{" "}
+            {agent.program ? (
+              <ProgramName program={agent.program} />
+            ) : (
+              "not recorded"
+            )}{" "}
             <span className="text-xs text-muted">{agent.version}</span>
           </Link>
         </span>

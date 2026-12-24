@@ -9,17 +9,38 @@ import { startTimeRange } from "@/lib/data/dateRange"
 import { useFilters } from "@/lib/filters"
 import { type ApiState, useApi } from "@/lib/useApi"
 import { useEvalData } from "@/shell/evalData"
-import { ScreenFrame } from "@/shell/ScreenFrame"
+import { ScreenBody, ScreenFrame } from "@/shell/ScreenFrame"
 
+import { BlindSpots } from "./eval/BlindSpots"
+import { useUndecidedReport } from "./eval/blindSpots/useUndecidedReport"
+import { type EvalView, EvalViews } from "./eval/EvalViews"
 import { Lifecycle } from "./eval/Lifecycle"
 import { useShownTrials } from "./failures/useShownTrials"
 
-export function Eval() {
-  const { summary } = useEvalData()
-  if (summary.data) return <NamedEval evalName={summary.data.suite} />
+export function Eval({ view }: { view: EvalView }) {
+  const undecided = useUndecidedReport()
   return (
     <ScreenFrame
       title="Eval"
+      documentTitle={view === "blind-spots" ? "Blind spots" : "Eval"}
+      tabs={<EvalViews view={view} toDecide={undecided.toDecide} />}
+    >
+      {view === "blind-spots" ? (
+        <BlindSpots {...undecided} />
+      ) : (
+        <LifecycleView toDecide={undecided.toDecide} />
+      )}
+    </ScreenFrame>
+  )
+}
+
+function LifecycleView({ toDecide }: { toDecide: number | null }) {
+  const { summary } = useEvalData()
+  if (summary.data) {
+    return <NamedEval evalName={summary.data.suite} toDecide={toDecide} />
+  }
+  return (
+    <ScreenBody
       loading={summary.loading && <EvalSkeleton />}
       error={summary.error}
       data={summary.data}
@@ -27,7 +48,13 @@ export function Eval() {
   )
 }
 
-function NamedEval({ evalName }: { evalName: string }) {
+function NamedEval({
+  evalName,
+  toDecide,
+}: {
+  evalName: string
+  toDecide: number | null
+}) {
   const definition = useApi(() => fetchDefinition(evalName), [evalName], {
     refetchOnFocus: true,
   })
@@ -41,8 +68,7 @@ function NamedEval({ evalName }: { evalName: string }) {
   const failedTrialsRefresh = definition.data && trials.data && trials.error
 
   return (
-    <ScreenFrame
-      title="Eval"
+    <ScreenBody
       loading={definition.loading && <EvalSkeleton />}
       error={definition.error ?? failedCountsRefresh ?? failedTrialsRefresh}
       data={definition.data}
@@ -52,9 +78,10 @@ function NamedEval({ evalName }: { evalName: string }) {
           definition={definition.data}
           summary={counts}
           trials={trials}
+          toDecide={toDecide}
         />
       )}
-    </ScreenFrame>
+    </ScreenBody>
   )
 }
 

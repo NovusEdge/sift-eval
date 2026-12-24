@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { fetchDefinition, fetchSummary, fetchTrial, fetchTrials } from "./api"
+import {
+  fetchDefinition,
+  fetchEvidence,
+  fetchSummary,
+  fetchTrial,
+  fetchTrials,
+  fetchUndecided,
+  saveDecision,
+} from "./api"
 
 function serverAnswers(response: Response) {
   const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(response)
@@ -61,6 +69,50 @@ describe("requests to the server", () => {
       new TypeError("Failed to fetch")
     )
     await expect(fetchSummary()).rejects.toThrow("sift serve <eval>")
+  })
+
+  it("posts a decision as JSON and keeps the code of a refusal", async () => {
+    const body = { error: "Refused", code: "remote_writes_off" }
+    const fetchMock = serverAnswers(Response.json(body, { status: 403 }))
+    const decision = { behaviour: "tool:Bash", check: "tests_pass" }
+
+    await expect(saveDecision(decision)).rejects.toMatchObject({
+      name: "ApiError",
+      code: "remote_writes_off",
+    })
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe("/api/decisions")
+    expect(init).toMatchObject({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    })
+    expect(JSON.parse(init?.body as string)).toEqual(decision)
+  })
+
+  it("keeps the trailing space of a behaviour's name", async () => {
+    const fetchMock = serverAnswers(Response.json({}))
+    await fetchEvidence("t", "file:src/b.py ", {})
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "/api/undecided/evidence?task=t&behaviour=file%3Asrc%2Fb.py+"
+    )
+  })
+
+  it("limits the undecided routes to a time range", async () => {
+    const fetchMock = serverAnswers(Response.json({}))
+    const range = {
+      since: "2026-12-10T00:00:00Z",
+      until: "2026-12-12T00:00:00Z",
+    }
+    await fetchUndecided(range)
+    fetchMock.mockResolvedValue(Response.json({}))
+    await fetchEvidence("t", "tool:Bash", range)
+
+    for (const [url] of fetchMock.mock.calls) {
+      const sent = new URL(url as string, "http://sift").searchParams
+      expect(sent.get("since")).toBe(range.since)
+      expect(sent.get("until")).toBe(range.until)
+    }
   })
 
   it("sends only the filters that are set, a config as an exact slug", async () => {
