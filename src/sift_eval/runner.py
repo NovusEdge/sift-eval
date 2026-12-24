@@ -131,6 +131,30 @@ def _is_kept_out_of_a_trial(name: str) -> bool:
     )
 
 
+# What the variables that Claude Code and Codex read start with. pi and opencode are not
+# covered: their names were not looked up.
+_AGENT_PROGRAM_ENV_PREFIXES = ("CLAUDE", "ANTHROPIC_", "CODEX_", "OPENAI_")
+
+
+def _agent_env_and_kept_out(
+    runner_env: dict[str, str], cfg: ConfigSpec, dropped_by_runner: Sequence[str]
+) -> tuple[list[str] | None, list[str]]:
+    """The names of the agent-program variables sift gave the runner and the runner did
+    not drop, and of all that was kept from the agent: by sift, and by a runner that
+    reported so in agent.json."""
+    kept_out = sorted({*dropped_by_runner, *_inherited_env_kept_out(cfg)})
+    if cfg.sandbox is not None:
+        # The wrapper decides what crosses into the sandbox: docker.py forwards SIFT_* and
+        # the passthrough names only, nix-develop.py everything. sift cannot tell which.
+        return None, kept_out
+    agent_env = sorted(
+        name
+        for name in runner_env
+        if name.startswith(_AGENT_PROGRAM_ENV_PREFIXES) and name not in dropped_by_runner
+    )
+    return agent_env, kept_out
+
+
 def _inherited_env_kept_out(cfg: ConfigSpec) -> list[str]:
     """The names, never the values, of what `sift run` had and the runner did not get."""
     if not cfg.inherit_env:
@@ -433,6 +457,7 @@ def _finalize_trial(
     warnings: list[str] | None = None,
     agent: dict[str, Any] | None = None,
     env_kept_out: list[str] | None = None,
+    agent_env: list[str] | None = None,
     trace_written_by: str | None = None,
 ) -> tuple[Path, RunRecord]:
     suite, task, cfg, run_dir = start.suite, start.task, start.cfg, start.run_dir
@@ -461,6 +486,7 @@ def _finalize_trial(
         batch_id=start.batch.batch_id,
         experiment=start.batch.experiment,
         env_kept_out=env_kept_out or [],
+        agent_env=agent_env,
         trace_written_by=trace_written_by,
     )
     atomic_write_json(run_dir / "run.json", rec.to_dict())
@@ -537,6 +563,12 @@ def _read_agent_json(run_dir: Path, warnings: list[str]) -> dict[str, Any] | Non
         return None
     # `loaded` comes only from what the program printed.
     agent.pop("loaded", None)
+    kept_out = agent.get("env_kept_out")
+    if kept_out is not None and not (
+        isinstance(kept_out, list) and all(isinstance(name, str) for name in kept_out)
+    ):
+        del agent["env_kept_out"]
+        warnings.append("agent.json: env_kept_out must be a list of names; left out")
     settings = agent.get("settings")
     if settings is not None and settings not in (USER_SETTINGS, ISOLATED_SETTINGS):
         del agent["settings"]
@@ -640,6 +672,9 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
         warnings.extend(_set_aside_found(run_dir, _FILES_ONLY_SIFT_WRITES))
         output_text = proc.stdout
         agent = _read_agent_json(run_dir, warnings)
+        # Saved once, as the trial's env_kept_out, with what sift kept out itself.
+        dropped_by_runner = (agent.pop("env_kept_out", None) or []) if agent else []
+        agent_env, env_kept_out = _agent_env_and_kept_out(env, cfg, dropped_by_runner)
         parser = resolve_parser(cfg.trace_parser, agent)
         if parser != "none" and not (agent or {}).get("model"):
             model_from_output = reported_model(parser, proc.stdout)
@@ -740,7 +775,8 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             ws_meta=ws_meta,
             warnings=warnings,
             agent=agent,
-            env_kept_out=_inherited_env_kept_out(cfg),
+            env_kept_out=env_kept_out,
+            agent_env=agent_env,
             trace_written_by=trace_written_by,
         )
     finally:

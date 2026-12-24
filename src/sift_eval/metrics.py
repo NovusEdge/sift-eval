@@ -183,6 +183,7 @@ def build_report(
         batches: dict[str, int] = {}
         experiments: dict[str, int] = {}
         agent_settings: dict[str, int] = {}
+        agent_env_sets: dict[tuple[str, ...], int] = {}
 
         for rdir, run, grade in entries:
             agent = agents.setdefault(
@@ -204,6 +205,10 @@ def build_report(
                 # Also a value of another type, which a hand-written run.json can hold.
                 settings_key = UNTRACKED
             agent_settings[settings_key] = agent_settings.get(settings_key, 0) + 1
+            # A trial sift could not start ran no agent, whatever its record lists.
+            if run.agent_env is not None and run.status != "infra_error":
+                names = tuple(run.agent_env)
+                agent_env_sets[names] = agent_env_sets.get(names, 0) + 1
             t_bucket = by_task_raw.setdefault(
                 run.task,
                 {"n": 0, "c": 0, "fail": 0, "uncertain": 0, "error": 0, "infra_error": 0},
@@ -378,6 +383,10 @@ def build_report(
             "batches": batches,
             "experiments": experiments,
             "agent_settings": agent_settings,
+            "agent_env": [
+                {"names": list(names), "trials": trials}
+                for names, trials in sorted(agent_env_sets.items())
+            ],
             "layers": {
                 layer: {
                     cname: (st["pass"] / st["total"]) if st["total"] else None
@@ -653,6 +662,17 @@ def report_tables(
         lines.append(
             f"Note: {total_user_settings} run(s) started the agent with the agent settings of "
             'the home folder it ran in (agent_settings = "isolated" in a config keeps them out)'
+        )
+    agent_env_sets = {
+        tuple(entry["names"])
+        for c in report.get("configs", {}).values()
+        for entry in c.get("agent_env", [])
+    }
+    if len(agent_env_sets) > 1:
+        lines.append(
+            f"Note: the trials ran with {len(agent_env_sets)} different sets of agent-program "
+            "variables (CLAUDE*, ANTHROPIC_*, CODEX_*, OPENAI_*), which can change how an "
+            "agent behaves; `sift inspect` lists a trial's and --json lists them per config"
         )
     for slug, c in report.get("configs", {}).items():
         cost_runs = c.get("cost_runs", {"reported": 0, "total": 0})

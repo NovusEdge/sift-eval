@@ -470,6 +470,9 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     if run.env_kept_out:
         kept_out = ", ".join(escape_unprintable(name) for name in run.env_kept_out)
         print(f"Kept out of the environment: {kept_out}")
+    if run.agent_env:
+        agent_env = ", ".join(escape_unprintable(name) for name in run.agent_env)
+        print(f"Agent-program variables it started with: {agent_env}")
     if run.trace_written_by == "runner":
         print("Trace: written by the runner, not by sift; the agent could have written it")
     if (trial_dir / TRAJECTORY_FILE).is_file():
