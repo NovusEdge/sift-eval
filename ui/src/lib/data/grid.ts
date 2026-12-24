@@ -40,7 +40,7 @@ function gridCell(config: string, trialsOfTask: TrialListItem[]): GridCell {
 }
 
 /** The id settles the order of repeats that started in the same second. */
-function runOrder(trial: TrialListItem): string {
+export function runOrder(trial: TrialListItem): string {
   return `${trial.started_at} ${trial.trial_id}`
 }
 

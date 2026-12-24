@@ -1,7 +1,7 @@
 import type { TrialListItem } from "@/lib/api"
 
-// Three lines of marks in the narrowest column of the Failures grid. A cell wraps its marks,
-// so 200 of them would make its row taller than the window.
+// A few lines of marks in a grid cell or a finding's strip. Both wrap their marks, so 200 of
+// them would make a row taller than the window.
 export const MOST_MARKS = 20
 
 /** The trials of a cell that get a mark, and the count of its older ones that do not. */

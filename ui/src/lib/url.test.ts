@@ -6,7 +6,7 @@ import {
   readFilters,
   writeFilters,
 } from "./filterQuery"
-import { buildUrl, matchRoute, trialPath } from "./route"
+import { buildUrl, findingIn, matchRoute, trialPath } from "./route"
 
 describe("matchRoute", () => {
   it("matches a screen with or without a trailing slash", () => {
@@ -76,5 +76,12 @@ describe("buildUrl", () => {
 
   it("carries the query along unchanged when no filter is named", () => {
     expect(buildUrl("/failures", search)).toBe(`/failures${search}`)
+  })
+
+  it("sets the finding when passed, and drops one that is not", () => {
+    const withFinding = buildUrl("/trial", search, undefined, "task:a")
+    expect(findingIn(withFinding.slice("/trial".length))).toBe("task:a")
+    const query = withFinding.slice("/trial".length)
+    expect(buildUrl("/failures", query)).toBe(`/failures${search}`)
   })
 })

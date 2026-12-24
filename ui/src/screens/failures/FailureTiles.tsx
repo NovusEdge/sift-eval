@@ -34,8 +34,8 @@ export function ByCheckTile({ summary }: { summary: Summary }) {
 
   return (
     <Tile ref={tileRef} title="By check" onExpand={() => setIsOpen(true)}>
-      {/* Below the grid the tile is as high as its lines, and a cap would make them scroll. */}
-      <div className="h-full *:h-full *:justify-between @max-[1080px]:*:max-h-none">
+      {/* The tile is as high as its lines, so a cap on the list would make them scroll. */}
+      <div className="h-full *:h-full *:max-h-none *:justify-between">
         {bars}
       </div>
       {/* No time range: the counts come from the server's summary, so each range would need a

@@ -11,6 +11,7 @@ import type { FocusRequest } from "./focusRequest"
 export function LineControls({
   name,
   isSettled,
+  isByPattern,
   checks,
   problem,
   disabled,
@@ -22,6 +23,8 @@ export function LineControls({
   /** The line's name as shown, already through `printable`. */
   name: string
   isSettled: boolean
+  /** The line is settled by a pattern, which its Undo removes whole. */
+  isByPattern: boolean
   checks: GraderCheck[] | null
   problem: string | null
   disabled: boolean
@@ -41,6 +44,7 @@ export function LineControls({
       <UndoButton
         ref={first}
         name={name}
+        isByPattern={isByPattern}
         disabled={disabled}
         onClick={onUndo}
       />
@@ -69,17 +73,25 @@ export function LineControls({
   )
 }
 
+export function undoLabel(isByPattern: boolean): string {
+  return isByPattern
+    ? "Undo: put every line this pattern covers back in the list"
+    : "Undo: put this back in the list"
+}
+
 export function UndoButton({
   name,
+  isByPattern,
   ...props
 }: {
   ref?: Ref<HTMLButtonElement>
   /** What is put back, as shown. */
   name: string
+  isByPattern: boolean
   disabled: boolean
   onClick: () => void
 }) {
-  const label = "Undo: put this back in the list"
+  const label = undoLabel(isByPattern)
   return (
     <SymbolButton label={label} aria-label={`${label} (${name})`} {...props}>
       <Undo2 />

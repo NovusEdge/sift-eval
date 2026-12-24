@@ -1,7 +1,6 @@
 /**
- * The grid's button for a trial, or null when the filters leave the trial out. Looked up in the
- * page because the panel, which gives focus back to it, is no relative of the grid. The grid
- * itself passes its own table as `root`.
+ * The button of a trial's mark inside `root`, or null when it has no mark there. Looked up in
+ * the page because the panel, which gives focus back to it, is no relative of the marks.
  */
 export function markOf(
   trialId: string,

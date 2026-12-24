@@ -452,8 +452,16 @@ export type DecisionList = {
   decisions: ListedDecision[]
 }
 
-export type NewDecision =
-  { behaviour: string; check: string } | { behaviour: string; ignored: true }
+export type NewDecision = {
+  behaviour: string
+  /** Left out for the one behaviour as written. */
+  match?: "pattern"
+} & ({ check: string } | { ignored: true })
+
+/** What a decision would take off the undecided list, a row for each task and behaviour. */
+export type DecisionCoverage = {
+  covered: { task: string; behaviour: string; trials: number }[]
+}
 
 export class ApiError extends Error {
   readonly status: number
@@ -556,7 +564,23 @@ export async function fetchDecisions(): Promise<DecisionList> {
   return requestJson<DecisionList>("/api/decisions")
 }
 
-/** Saves the decision for that one behaviour in every task, and returns it as saved. */
+/** Saves nothing. Counts every saved trial, whatever the screen's filters are. */
+export async function fetchDecisionCoverage(
+  pattern: string
+): Promise<DecisionCoverage> {
+  if (usesFixtures()) {
+    const { fixtureCoverage } = await import("./undecidedFixtures")
+    return fixtureCoverage(pattern)
+  }
+  // The server refuses a decision with neither a check nor `ignored`; either covers the same.
+  return postJson<DecisionCoverage>("/api/decisions/coverage", {
+    behaviour: pattern,
+    match: "pattern",
+    ignored: true,
+  })
+}
+
+/** Saves the decision for the behaviour or pattern in every task, and returns it as saved. */
 export async function saveDecision(decision: NewDecision): Promise<Decision> {
   if (usesFixtures()) {
     const { saveFixtureDecision } = await import("./undecidedFixtures")

@@ -34,6 +34,8 @@ export type CartesianChartProps<TData extends Row> = {
   config: ChartConfig
   children: ReactNode
   stackType?: StackType
+  /** Where the y axis ends, in place of the largest value. */
+  yMax?: number
   margins?: Partial<Margins>
   className?: string
   animate?: boolean
@@ -79,6 +81,7 @@ export function CartesianRoot<TData extends Row>({
   config,
   children,
   stackType = "default",
+  yMax,
   margins: marginsProp,
   className,
   animate = true,
@@ -105,6 +108,7 @@ export function CartesianRoot<TData extends Row>({
     data: data as Record<string, unknown>[],
     config,
     stackType,
+    yMax,
     dimensions: size,
     margins,
     animate,

@@ -106,11 +106,15 @@ export function GrowingDialog({
                 />
               }
             >
-              <header className="flex items-center gap-4">
+              {/* In a narrow window the controls take a line of their own, under the title
+                  and the close button. */}
+              <header className="flex flex-wrap items-center gap-4">
                 <Dialog.Title className="min-w-0 flex-1 truncate text-2xl font-medium tracking-tight">
                   {title}
                 </Dialog.Title>
-                {controls}
+                <div className="flex flex-wrap items-center gap-4 empty:hidden max-[52rem]:order-last max-[52rem]:w-full">
+                  {controls}
+                </div>
                 <Dialog.Close
                   render={<SymbolButton label="Close" children={<X />} />}
                 />

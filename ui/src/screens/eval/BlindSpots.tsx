@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
 import {
@@ -11,17 +11,20 @@ import {
 } from "@/lib/api"
 import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
 import {
-  decisionOnLine,
   decisionProgress,
+  decisionsByLine,
   decisionsCoveringNothing,
   isSamePlace,
   linesOnScreen,
   linesUnderDecided,
+  openTicks,
   printable,
   type UndecidedLine,
   undecidedLines,
+  withDecision,
 } from "@/lib/data/undecided"
 import { combineAnswers, useApi } from "@/lib/useApi"
+import { cn } from "@/lib/utils"
 import { useEvalData } from "@/shell/evalData"
 import { ScreenBody } from "@/shell/ScreenFrame"
 
@@ -33,7 +36,10 @@ import type { FocusRequest } from "./blindSpots/focusRequest"
 import { IncompleteRecords } from "./blindSpots/IncompleteRecords"
 import { LineControls, UndoButton } from "./blindSpots/LineControls"
 import { LineMenu } from "./blindSpots/LineMenu"
+import { PatternBox } from "./blindSpots/PatternBox"
 import { Progress } from "./blindSpots/Progress"
+import { SelectionBar } from "./blindSpots/SelectionBar"
+import { useCoverage } from "./blindSpots/useCoverage"
 import {
   type DecisionChoice,
   useDecisionActions,
@@ -50,6 +56,11 @@ export function BlindSpots({
   const { summary, trials } = useEvalData()
   const { checks, checksProblem } = useGraderChecks(decisions.data?.grader)
   const { data, error, loading } = combineAnswers(undecided, decisions, trials)
+  const list = useMemo(
+    () =>
+      decisions.data && actions.unlisted.reduce(withDecision, decisions.data),
+    [decisions.data, actions.unlisted]
+  )
 
   return (
     <ScreenBody
@@ -66,12 +77,12 @@ export function BlindSpots({
         )
       }
     >
-      {data && (
+      {data && list && (
         // The lines settled during this visit are forgotten when the filters change.
         <BlindSpotsContent
           key={filtersKey}
           report={data[0]}
-          list={data[1]}
+          list={list}
           filters={serverFilters}
           actions={actions}
           checks={checks}
@@ -127,7 +138,10 @@ function BlindSpotsContent({
   const [settledHere, setSettledHere] = useState<ReadonlyMap<string, number>>(
     new Map()
   )
-  /** `on` is a behaviour, which always has a prefix, or one of the two other places. */
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
+  /** The pattern box's text once typing paused. */
+  const [askedPattern, setAskedPattern] = useState("")
+  /** `on` is a behaviour, which always has a prefix, or the name of another place. */
   const [focusRequest, setFocusRequest] = useState<
     (FocusRequest & { on: string }) | null
   >(null)
@@ -137,14 +151,36 @@ function BlindSpotsContent({
     decided,
     incomplete,
     trialCount,
-  } = undecidedLines(report)
-  const lines = linesOnScreen(openLines, decided, settledHere)
+  } = useMemo(() => undecidedLines(report), [report])
+  const lines = useMemo(
+    () => linesOnScreen(openLines, decided, settledHere),
+    [openLines, decided, settledHere]
+  )
+  // Matching saved patterns against every line is too slow to repeat on each draw.
+  const onLine = useMemo(
+    () => decisionsByLine(lines, list.decisions),
+    [lines, list.decisions]
+  )
+
+  const stillTicked = openTicks(ticked, onLine)
+  if (stillTicked !== ticked) setTicked(stillTicked)
+  const tickedLines = lines.filter((line) => stillTicked.has(line.behaviour))
+  const isSelecting = tickedLines.length > 0
+
+  // Not asked while the box is hidden, or each save of a batch would ask again.
+  const coverage = useCoverage(isSelecting ? "" : askedPattern, list.decisions)
+  const coveredOpenLines = lines.filter(
+    (line) =>
+      coverage.covered?.behaviours.has(line.behaviour) &&
+      !onLine.get(line.behaviour)
+  )
+  const marked = new Set(
+    (isSelecting ? tickedLines : coveredOpenLines).map((line) => line.behaviour)
+  )
 
   const shownBehaviours = new Set(lines.map((line) => line.behaviour))
   // A line just settled is still open in the report, and its new decision covers nothing there.
-  const decisionsOnLines = new Set(
-    lines.map((line) => decisionOnLine(line, list.decisions))
-  )
+  const decisionsOnLines = new Set(onLine.values())
   const decidedRows = linesUnderDecided(openLines, lines, decided)
   const looseDecisions = decisionsCoveringNothing(
     list.decisions,
@@ -155,8 +191,10 @@ function BlindSpotsContent({
     !list.decisions.some(
       (each) => each.source === "saved" && isSamePlace(each, decision)
     )
+  // The pattern box shows its own failure.
   const failuresWithoutLine = [...actions.failures].filter(
-    ([behaviour]) => !shownBehaviours.has(behaviour)
+    ([behaviour]) =>
+      !shownBehaviours.has(behaviour) && behaviour !== askedPattern
   )
   const isWritingOff = actions.readOnlyMessage !== null
   const isDisabled = (behaviour: string) =>
@@ -165,20 +203,55 @@ function BlindSpotsContent({
   const toggle = (behaviour: string) =>
     setOpenBehaviour((open) => (open === behaviour ? null : behaviour))
 
-  function settle(line: UndecidedLine, choice: DecisionChoice) {
-    const { behaviour, trials } = line
-    setSettledHere((held) =>
-      held.has(behaviour) ? held : new Map(held).set(behaviour, trials)
-    )
-    void actions
-      .settle(behaviour, choice)
-      .then(() => requestFocus(behaviour, behaviour))
+  function tick(behaviours: string[], isTicked: boolean) {
+    setTicked((held) => {
+      const next = new Set(held)
+      for (const behaviour of behaviours) {
+        if (isTicked) next.add(behaviour)
+        else next.delete(behaviour)
+      }
+      return next
+    })
   }
 
-  function undo(decision: Decision, focusOn: string) {
+  /** Keeps lines in their place in the list once they are decided. */
+  function hold(settling: UndecidedLine[]) {
+    setSettledHere((held) => {
+      const next = new Map(held)
+      for (const { behaviour, trials } of settling) {
+        if (!next.has(behaviour)) next.set(behaviour, trials)
+      }
+      return next
+    })
+  }
+
+  function settle(line: UndecidedLine, choice: DecisionChoice) {
+    hold([line])
     void actions
-      .undo(decision)
-      .then(() => requestFocus(decision.behaviour, focusOn))
+      .settle(line.behaviour, choice)
+      .then(() => requestFocus(line.behaviour, line.behaviour))
+  }
+
+  /** A line that could not be saved stays open, and so keeps its tick. */
+  function settleTicked(choice: DecisionChoice) {
+    hold(tickedLines)
+    void actions
+      .settleEach(
+        tickedLines.map((line) => line.behaviour),
+        choice
+      )
+      .then(() => requestFocus("selection", "select-all"))
+  }
+
+  async function settlePattern(pattern: string, choice: DecisionChoice) {
+    hold(coveredOpenLines)
+    const isSaved = await actions.settle(pattern, choice, "pattern")
+    requestFocus("pattern", "pattern")
+    return isSaved
+  }
+
+  function undo(decision: Decision, actedOn: string, focusOn: string) {
+    void actions.undo(decision).then(() => requestFocus(actedOn, focusOn))
   }
 
   function requestFocus(actedOn: string, focusOn: string) {
@@ -187,24 +260,31 @@ function BlindSpotsContent({
 
   function undoUnderDecided(decision: Decision) {
     // With no rows left the section's header is disabled and cannot hold the focus.
-    const isLastRow = decidedRows.length + looseDecisions.length === 1
-    undo(decision, isLastRow ? "progress" : "decided")
+    const isAnotherRow = (each: Decision) => !isSamePlace(each, decision)
+    const isRowLeft =
+      decidedRows.some((line) => line.decisions.some(isAnotherRow)) ||
+      looseDecisions.some(isAnotherRow)
+    undo(decision, decision.behaviour, isRowLeft ? "decided" : "progress")
   }
 
   const requestFor = (place: string) =>
     focusRequest?.on === place ? focusRequest : null
 
   const lineActions = (line: UndecidedLine) => {
-    const decision = decisionOnLine(line, list.decisions)
+    const decision = onLine.get(line.behaviour) ?? null
     return {
       name: line.name,
       isSettled: decision !== null,
+      isByPattern: decision?.match === "pattern",
       checks,
       problem: checksProblem,
-      disabled: isDisabled(line.behaviour),
+      // A pattern's undo is under way for every line it covers.
+      disabled:
+        isDisabled(line.behaviour) ||
+        (decision !== null && actions.pending.has(decision.behaviour)),
       onIgnore: () => settle(line, { ignored: true }),
       onPick: (check: string) => settle(line, { check }),
-      onUndo: () => decision && undo(decision, line.behaviour),
+      onUndo: () => decision && undo(decision, line.behaviour, line.behaviour),
     }
   }
 
@@ -214,6 +294,10 @@ function BlindSpotsContent({
 
   return (
     <div className="flex shrink-0 flex-col gap-6">
+      {/* Always here, or the first count would not be announced. */}
+      <span aria-live="polite" className="sr-only">
+        {isSelecting && `${tickedLines.length} selected`}
+      </span>
       {actions.readOnlyMessage && (
         <p role="alert" className="text-sm break-words">
           {printable(actions.readOnlyMessage)}
@@ -233,26 +317,68 @@ function BlindSpotsContent({
         focusRequest={requestFor("progress")}
       />
       {lines.length > 0 ? (
-        <BlindSpotTable
-          lines={lines}
-          trialCount={trialCount}
-          decisions={list.decisions}
-          openBehaviour={openBehaviour}
-          onToggle={toggle}
-          failures={actions.failures}
-          renderRow={(line, cells) => (
-            <LineMenu behaviour={line.behaviour} {...lineActions(line)}>
-              {cells}
-            </LineMenu>
-          )}
-          renderControls={(line) => (
-            <LineControls
-              {...lineActions(line)}
-              focusRequest={requestFor(line.behaviour)}
-            />
-          )}
-          renderEvidence={evidence}
-        />
+        <div className="flex flex-col gap-2">
+          {/* One cell holds both, so that the bar's coming and going moves nothing. */}
+          <div className="grid grid-cols-1">
+            <div className={cn("[grid-area:1/1]", isSelecting && "invisible")}>
+              <PatternBox
+                asked={askedPattern}
+                onAsk={setAskedPattern}
+                coverage={coverage}
+                checks={checks}
+                problem={checksProblem}
+                disabled={isWritingOff || actions.pending.has(askedPattern)}
+                failures={actions.failures}
+                focusRequest={requestFor("pattern")}
+                onSettle={settlePattern}
+              />
+            </div>
+            {isSelecting && (
+              <div className="self-start [grid-area:1/1]">
+                <SelectionBar
+                  count={tickedLines.length}
+                  checks={checks}
+                  problem={checksProblem}
+                  disabled={tickedLines.some((line) =>
+                    isDisabled(line.behaviour)
+                  )}
+                  onSettle={settleTicked}
+                  onClear={() => {
+                    setTicked(new Set())
+                    requestFocus("selection", "select-all")
+                  }}
+                />
+              </div>
+            )}
+          </div>
+          <BlindSpotTable
+            ticked={ticked}
+            onTick={tick}
+            isTickingOff={isDisabled}
+            marked={marked}
+            markNote={isSelecting ? null : "covered by the pattern"}
+            onNothingToTick={() => requestFocus("selection", "progress")}
+            selectAllFocus={requestFor("select-all")}
+            lines={lines}
+            trialCount={trialCount}
+            onLine={onLine}
+            openBehaviour={openBehaviour}
+            onToggle={toggle}
+            failures={actions.failures}
+            renderRow={(line, cells) => (
+              <LineMenu behaviour={line.behaviour} {...lineActions(line)}>
+                {cells}
+              </LineMenu>
+            )}
+            renderControls={(line) => (
+              <LineControls
+                {...lineActions(line)}
+                focusRequest={requestFor(line.behaviour)}
+              />
+            )}
+            renderEvidence={evidence}
+          />
+        </div>
       ) : (
         <p className="py-10 text-center text-muted">Nothing left to decide.</p>
       )}
@@ -274,6 +400,7 @@ function BlindSpotsContent({
         renderUndo={(decision) => (
           <UndoButton
             name={printable(decision.behaviour)}
+            isByPattern={decision.match === "pattern"}
             disabled={isDisabled(decision.behaviour) || isUndone(decision)}
             onClick={() => undoUnderDecided(decision)}
           />
