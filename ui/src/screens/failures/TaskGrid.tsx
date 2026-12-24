@@ -17,12 +17,33 @@ const LEGEND: { verdict: TrialVerdict; label: string }[] = [
 ]
 const NO_VERDICT = { verdict: "ungraded", label: "no verdict" } as const
 
+// Three lines of marks in the narrowest column. A cell wraps its marks, so 200 of them
+// would make its row taller than the window.
+const MOST_MARKS = 20
+
+/** A cell with only the marks that are drawn, and the count of its older trials that are not. */
+type DrawnCell = GridCell & { notDrawn: number }
+
+const drawnCell = (cell: GridCell): DrawnCell => ({
+  ...cell,
+  trials: cell.trials.slice(-MOST_MARKS),
+  notDrawn: Math.max(0, cell.trials.length - MOST_MARKS),
+})
+
 /**
- * Tasks against configs, one mark for each trial. A mark opens its trial. The marks are one tab
- * stop: Tab enters at the last focused one, and the arrow keys, Home and End move between them.
+ * Tasks against configs, one mark for each trial, up to the newest 20 of a cell. A mark opens
+ * its trial. The marks are one tab stop: Tab enters at the last focused one, and the arrow
+ * keys, Home and End move between them.
  */
 export function TaskGrid({ trials }: { trials: TrialListItem[] }) {
-  const { configs, rows } = useMemo(() => failuresGrid(trials), [trials])
+  const { configs, rows } = useMemo(() => {
+    const grid = failuresGrid(trials)
+    const drawn = grid.rows.map((row) => ({
+      ...row,
+      cells: row.cells.map(drawnCell),
+    }))
+    return { configs: grid.configs, rows: drawn }
+  }, [trials])
   const route = useRoute()
   const openTrialId = route.screen === "trial" ? route.trialId : null
   const legend = trials.every(isGraded) ? LEGEND : [...LEGEND, NO_VERDICT]
@@ -146,18 +167,19 @@ function FailedCount({
 
 function Cell({
   task,
-  cell: { config, trials, passed },
+  cell: { config, trials, passed, notDrawn },
   openTrialId,
   tabStopId,
 }: {
   task: string
-  cell: GridCell
+  cell: DrawnCell
   openTrialId: string | null
   /** The one trial of the grid whose mark Tab reaches. */
   tabStopId: string
 }) {
   if (trials.length === 0) return null
   const isOpen = trials.some((trial) => trial.trial_id === openTrialId)
+  const total = notDrawn + trials.length
   return (
     <div
       className={cn(
@@ -165,6 +187,15 @@ function Cell({
         isOpen && "border-accent bg-raised"
       )}
     >
+      {notDrawn > 0 && (
+        <span
+          title={`${notDrawn} earlier trials have no mark. A batch or date filter shows them.`}
+          className="font-mono text-xs text-muted"
+        >
+          +{notDrawn}
+          <span className="sr-only"> earlier trials without a mark</span>
+        </span>
+      )}
       <ul className="flex min-w-28 flex-wrap gap-[5px]">
         {trials.map((trial, index) => (
           <li
@@ -174,7 +205,7 @@ function Cell({
           >
             <VerdictMark
               verdict={trial.verdict}
-              subject={`${task}, ${config}, repeat ${index + 1}`}
+              subject={`${task}, ${config}, repeat ${notDrawn + index + 1}`}
               tabIndex={trial.trial_id === tabStopId ? 0 : -1}
               onClick={() => navigate(trialPath(task, config, trial.trial_id))}
             />
@@ -182,10 +213,10 @@ function Cell({
         ))}
       </ul>
       <span
-        title={`${passed} of ${trials.length} passed`}
+        title={`${passed} of ${total} passed`}
         className="font-mono text-xs text-muted"
       >
-        {passed}/{trials.length}
+        {passed}/{total}
       </span>
     </div>
   )
