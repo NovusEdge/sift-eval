@@ -1,5 +1,9 @@
 import { ChangeArrow } from "@/components/sift/ChangeArrow"
-import { batchLabel, formatDay } from "@/components/sift/format"
+import {
+  batchLabel,
+  formatDayTime,
+  shortBatchId,
+} from "@/components/sift/format"
 import { LinkRow } from "@/components/sift/LinkRow"
 import { PassRate } from "@/components/sift/PassRate"
 import { SplitBar } from "@/components/sift/SplitBar"
@@ -27,18 +31,15 @@ export function ExperimentTable({ groups }: { groups: ExperimentGroup[] }) {
       <Table className="font-mono [&_td:first-child]:pl-6 [&_td:last-child]:pr-6 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead
-              className={HEAD}
-              title="When its first trial started, UTC"
-            >
-              when
+            <TableHead className={HEAD} title="When its first trial started">
+              when (UTC)
             </TableHead>
             <TableHead className={HEAD}>batch</TableHead>
             <TableHead className={cn(HEAD, "text-right")}>trials</TableHead>
             <TableHead className={cn(HEAD, "pl-8")}>pass rate</TableHead>
             <TableHead
               className={HEAD}
-              title="Against the previous batch of the same configs"
+              title="Against the previous graded batch of the same configs"
             >
               vs previous
             </TableHead>
@@ -105,27 +106,24 @@ function Row({ batch }: { batch: BatchRow }) {
     )
   }
 
-  const when = `${formatDay(batch.startedAt)} ${utcTime(batch.startedAt)}`
+  const when = formatDayTime(batch.startedAt, { hasZone: false })
   const destination = { to: "/failures", filters: { batch: batch.id } }
   return (
     <LinkRow {...destination} className="h-11">
       <TableCell>
         <Link
           {...destination}
-          aria-label={`${when}, ${batchLabel(batch.id)}: open in Failures`}
+          aria-label={`${when} UTC, ${batchLabel(batch.id)}: open in Failures`}
           className="rounded-sm outline-ring focus-visible:outline-2 focus-visible:outline-offset-4"
         >
           {when}
         </Link>
       </TableCell>
-      <TableCell title={batch.id}>{batch.id.split("-").at(-1)}</TableCell>
+      <TableCell title={batch.id}>{shortBatchId(batch.id)}</TableCell>
       <Figures batch={batch} />
     </LinkRow>
   )
 }
-
-/** sift records UTC times in ISO form, so the time of day is a slice of the text. */
-const utcTime = (isoTime: string) => isoTime.slice(11, 16)
 
 function Figures({ batch }: { batch: BatchRow }) {
   const { passRate, previousRate, passed, undecided, failed } = batch

@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { CheckIcon } from "@/components/sift/CheckIcon"
+import { gradingErrors } from "@/components/sift/format"
 import { SplitBar } from "@/components/sift/SplitBar"
 import { Tag } from "@/components/sift/Tag"
 import type { EvalDefinition, Summary } from "@/lib/api"
@@ -177,11 +178,7 @@ function Results({
             <CircleQuestionMark aria-hidden className="size-3 text-undecided" />
           </Count>
         )}
-        {errors > 0 && (
-          <span>
-            {errors} grading {errors === 1 ? "error" : "errors"}
-          </span>
-        )}
+        {errors > 0 && <span>{gradingErrors(errors)}</span>}
       </div>
     </>
   )

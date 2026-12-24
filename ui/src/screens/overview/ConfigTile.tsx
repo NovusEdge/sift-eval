@@ -5,6 +5,7 @@ import {
   formatDay,
   formatPercent,
   gradingErrors,
+  withoutGrade,
 } from "@/components/sift/format"
 import { SplitBar } from "@/components/sift/SplitBar"
 import { Tile } from "@/components/sift/Tile"
@@ -24,7 +25,7 @@ export function ConfigTile({
   className?: string
 }) {
   const { config, averageCostUsd, passRate, warning, lastBatch } = figures
-  const { passed, undecided, failed, errored } = figures
+  const { passed, undecided, failed, errored, ungraded } = figures
   const graded = passed + undecided + failed
   const meaning = passRate
     ? `pass rate over ${graded} graded ${graded === 1 ? "trial" : "trials"}`
@@ -52,12 +53,13 @@ export function ConfigTile({
             <TrustMark {...warning} label="pass rate" />
           </span>
         )}
-        {errored > 0 && (
+        {(errored > 0 || ungraded > 0) && (
           // At the top it can reach over the warning mark, which leaves too little room for
           // one line. Under 240px it would reach the figure's digits, so there it wraps.
-          <p className="ml-auto self-end text-right font-mono text-xs text-muted @min-[240px]:absolute @min-[240px]:top-0 @min-[240px]:right-0">
-            {gradingErrors(errored)}
-          </p>
+          <div className="ml-auto self-end text-right font-mono text-xs text-muted @min-[240px]:absolute @min-[240px]:top-0 @min-[240px]:right-0">
+            {errored > 0 && <p>{gradingErrors(errored)}</p>}
+            {ungraded > 0 && <p>{withoutGrade(ungraded)}</p>}
+          </div>
         )}
       </div>
       {/* The height stays without a last batch, so the bars of all tiles line up. */}

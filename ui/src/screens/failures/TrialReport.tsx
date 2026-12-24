@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 
-import { formatDayTime, shortBatchId } from "@/components/sift/format"
+import { formatDayTime } from "@/components/sift/format"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { RunRecord, TrialDetail } from "@/lib/api"
 import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
@@ -147,8 +147,6 @@ function Origin({ run }: { run: RunRecord }) {
     .filter(Boolean)
     .join(" ")
   const model = run.agent?.model || run.model
-  // Not `batchLabel`: its text starts with "batch", which the row's own label already says.
-  const batch = run.batch_id ? shortBatchId(run.batch_id) : UNTRACKED
   const batchStart = useBatchStart(run.batch_id)
   return (
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2">
@@ -158,7 +156,8 @@ function Origin({ run }: { run: RunRecord }) {
       {model && <Fact name="Model">{model}</Fact>}
       <Fact name="Experiment">{run.experiment ?? UNTRACKED}</Fact>
       <Fact name="Batch" detail={batchStart && formatDayTime(batchStart)}>
-        <span title={run.batch_id ?? undefined}>{batch}</span>
+        {/* In full, as `sift report --batch` takes it. */}
+        {run.batch_id ?? UNTRACKED}
       </Fact>
     </dl>
   )

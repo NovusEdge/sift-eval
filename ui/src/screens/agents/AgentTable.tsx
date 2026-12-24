@@ -30,7 +30,7 @@ export function AgentTable({ rows }: { rows: AgentRow[] }) {
             <TableHead className={HEAD}>pass rate</TableHead>
             <TableHead
               className={HEAD}
-              title="The agent's latest graded batch against its previous one"
+              title="The agent's latest graded batch against its previous graded one"
             >
               last batch
             </TableHead>
