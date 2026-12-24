@@ -11,6 +11,7 @@ from typing import Any
 from sift_eval import __version__, pretty
 from sift_eval.grader import grade_suite
 from sift_eval.metrics import (
+    COMPARE_MODES,
     UNTRACKED,
     build_report,
     escape_unprintable,
@@ -283,7 +284,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         else:
             _print_encodable(format_undecided_text(undecided))
         return 0
-    rep = _build_suite_report(args, _load_suite_arg(args), **filters)
+    rep = _build_suite_report(args, _load_suite_arg(args), compare=args.compare, **filters)
     if args.json:
         print(json.dumps(rep, indent=2, sort_keys=True))
         return 0
@@ -649,6 +650,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_rep.add_argument("--by-task", action="store_true")
     p_rep.add_argument("--k", type=int, default=1)
+    p_rep.add_argument(
+        "--compare",
+        choices=COMPARE_MODES,
+        default="per-task",
+        help="How to test whether two configs differ: a sign test over tasks (default), "
+        "Fisher's test over all trials, or not at all",
+    )
     rep_view = p_rep.add_mutually_exclusive_group()
     rep_view.add_argument("--uncertain", action="store_true")
     rep_view.add_argument(
