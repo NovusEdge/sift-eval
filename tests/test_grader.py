@@ -19,7 +19,7 @@ from sift_eval.models import (
     SuiteSpec,
     TaskSpec,
 )
-from sift_eval.store import atomic_write_json, read_grade, write_trace_jsonl
+from sift_eval.store import atomic_write_json, read_grade, read_trace_jsonl, write_trace_jsonl
 from sift_eval.workspace import capture_diff, provision_workspace
 
 
@@ -691,6 +691,52 @@ def test_a_trajectory_check_runs_through_the_registry(tmp_path: Path):
         ctx,
     )
     assert traj_res.verdict == "pass"
+
+
+def test_a_check_command_cannot_change_the_trace_a_later_check_reads(tmp_path: Path):
+    """A command check runs the agent's code with the trial folder in SIFT_RUN_DIR."""
+    empties_the_trace = tmp_path / "empties_the_trace.py"
+    empties_the_trace.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, pathlib\n"
+        "trial = pathlib.Path(os.environ['SIFT_RUN_DIR'])\n"
+        "(trial / 'trace.jsonl').write_text('')\n"
+        # A link in place of the file, to one the command can keep changing.
+        "(trial / 'output.txt').unlink()\n"
+        "(trial / 'output.txt').symlink_to(trial / 'trace.jsonl')\n"
+        "print(json.dumps({'verdict': 'pass', 'score': 1.0}))\n"
+    )
+    empties_the_trace.chmod(empties_the_trace.stat().st_mode | stat.S_IEXEC)
+    rdir, run = _make_run(tmp_path, output="done")
+    saved_trace = [{"type": "tool_call", "id": "1", "name": "delete_order", "args": {}, "turn": 1}]
+    write_trace_jsonl(rdir / "trace.jsonl", saved_trace)
+    grader = GraderSpec(
+        name="default",
+        checks=(
+            CheckSpec(
+                name="tests",
+                type="exec",
+                layer="outcome",
+                config={"cmd": str(empties_the_trace)},
+            ),
+            CheckSpec(
+                name="traj",
+                type="trajectory",
+                layer="behavior",
+                config={"forbidden_tools": ["delete_order"]},
+            ),
+        ),
+    )
+
+    grade, _ = grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader)
+
+    tests, traj = grade.checks
+    assert traj.verdict == "fail"
+    assert tests.details["trial_record_restored"] == ["output.txt", "trace.jsonl"]
+    # The folder holds what the trial saved, so a later regrade reads the same record.
+    assert read_trace_jsonl(rdir / "trace.jsonl") == saved_trace
+    assert not (rdir / "output.txt").is_symlink()
+    assert (rdir / "output.txt").read_text() == "done"
 
 
 def test_exec_respects_use_sandbox(tmp_path: Path):
