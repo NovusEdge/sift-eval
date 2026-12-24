@@ -108,7 +108,7 @@ passthrough_env = ["HOME", "ANTHROPIC_API_KEY"]
 SIFT_CLAUDE_ALLOWED_TOOLS = "Read,Edit,Bash"
 ```
 
-Each trial saves these values, except the values under `[env]`, of which it saves the names. A trial's agent id changes when any saved value does.
+Each trial saves these values, except the values under `[env]`, of which it saves the names. A trial's agent id changes when any saved value does, except the prices.
 
 ## Grader
 

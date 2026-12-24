@@ -143,7 +143,10 @@ def check_trajectory(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     )
     over_duration = "max_duration_ms" in cfg and ctx.run.duration_ms > int(cfg["max_duration_ms"])
     called_forbidden = any(str(tool) in called_set for tool in cfg.get("forbidden_tools", []))
-    record_shows_fail = called_forbidden or over_cost or over_duration
+    # A cost worked out from the config's prices can be too high as well as too low: a
+    # table without `cached_input` charges cached tokens at the full input price.
+    cost_is_a_floor = (ctx.run.usage or {}).get("cost_from") != "prices"
+    record_shows_fail = called_forbidden or (over_cost and cost_is_a_floor) or over_duration
     only_duration_rule = set(cfg) == {"max_duration_ms"}
     assumptions: list[dict[str, Any]] | None = (
         [] if record_shows_fail or (ok and only_duration_rule) else None

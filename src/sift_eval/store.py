@@ -283,18 +283,23 @@ def _load_prices(raw: Any, source_path: Path) -> dict[str, float]:
     if not isinstance(raw, dict):
         problem = "must be a table"
     elif unknown := sorted(set(raw) - set(PRICE_KEYS)):
-        problem = f"has no key {', '.join(unknown)}; its keys are {', '.join(PRICE_KEYS)}"
+        problem = f"has an unknown key {', '.join(unknown)}; its keys are {', '.join(PRICE_KEYS)}"
     elif missing := [key for key in ("input", "output") if key not in raw]:
         problem = f"needs {' and '.join(missing)}"
-    elif bad := sorted(
-        key
-        for key, price in raw.items()
-        if isinstance(price, bool) or not isinstance(price, int | float) or not 0 <= price < math.inf
-    ):
+    elif bad := sorted(key for key, price in raw.items() if not _is_a_price(price)):
         problem = f"needs a number of 0 or more for {', '.join(bad)}"
     if problem is not None:
         raise ValueError(f"prices in {source_path} {problem}")
     return {key: float(price) for key, price in raw.items()}
+
+
+def _is_a_price(value: Any) -> bool:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    try:
+        return 0 <= float(value) < math.inf
+    except OverflowError:  # an integer too large for a float
+        return False
 
 
 _OUTCOME_KINDS = ("wanted", "forbidden", "watched")
