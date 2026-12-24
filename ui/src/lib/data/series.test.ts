@@ -3,10 +3,12 @@ import { expect, it } from "vitest"
 import { passRateSeries } from "./series"
 import { testTrial } from "./testTrial"
 
-it("gives one point per batch, oldest first, with each config that has a rate", () => {
+it("gives one point per graded batch, oldest first, with each config that has a rate", () => {
   const early = { batch_id: "b1", started_at: "2026-12-01T00:00:00Z" }
   const late = { batch_id: "b2", started_at: "2026-12-02T00:00:00Z" }
+  const ungraded = { batch_id: "b3", started_at: "2026-12-03T00:00:00Z" }
   const series = passRateSeries([
+    testTrial({ ...ungraded, verdict: "error" }),
     testTrial({ ...late, verdict: "pass" }),
     testTrial({ ...late, config_slug: "fast", verdict: "error" }),
     testTrial({ ...early, verdict: "pass" }),

@@ -10,17 +10,26 @@ export type SeriesPoint = {
   configs: Record<string, { rate: number; trials: number }>
 }
 
-/** One point for each batch, oldest first. `trials` counts the graded ones behind the rate. */
+/** A batch no config has a value in would take a place on the axis with nothing drawn at it. */
+export const hasValue = ({ configs }: SeriesPoint) =>
+  Object.keys(configs).length > 0
+
+/**
+ * One point for each batch with a graded trial, oldest first. `trials` counts the graded
+ * ones behind the rate.
+ */
 export function passRateSeries(
   trials: readonly TrialListItem[]
 ): SeriesPoint[] {
-  return groupByBatch(trials).map((batch) => {
-    const configs: SeriesPoint["configs"] = {}
-    const graded = batch.trials.filter(isGraded)
-    for (const [config, own] of groupBy(graded, (t) => t.config_slug)) {
-      const rate = suitePassRate(own)
-      if (rate !== null) configs[config] = { rate, trials: own.length }
-    }
-    return { batchId: batch.id, startedAt: batch.startedAt, configs }
-  })
+  return groupByBatch(trials)
+    .map((batch) => {
+      const configs: SeriesPoint["configs"] = {}
+      const graded = batch.trials.filter(isGraded)
+      for (const [config, own] of groupBy(graded, (t) => t.config_slug)) {
+        const rate = suitePassRate(own)
+        if (rate !== null) configs[config] = { rate, trials: own.length }
+      }
+      return { batchId: batch.id, startedAt: batch.startedAt, configs }
+    })
+    .filter(hasValue)
 }

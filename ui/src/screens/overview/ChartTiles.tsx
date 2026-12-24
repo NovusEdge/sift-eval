@@ -47,7 +47,7 @@ export function PassRateTile({
     () => passRateSeries(trials.filter((trial) => trial.batch_id !== null)),
     [trials]
   )
-  const hasRates = points.some(({ configs }) => Object.keys(configs).length > 0)
+  const hasRates = points.length > 0
 
   return (
     <Tile

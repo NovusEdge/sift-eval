@@ -8,7 +8,7 @@ import { averageCost } from "@/lib/data/cost"
 import { failuresGrid, type GridRow } from "@/lib/data/grid"
 import { groupBy } from "@/lib/data/groupBy"
 import { isGraded, type ShakyTrials, suitePassRate } from "@/lib/data/passRate"
-import type { SeriesPoint } from "@/lib/data/series"
+import { hasValue, type SeriesPoint } from "@/lib/data/series"
 import { rateWarning } from "@/lib/data/trust"
 
 import type { MeasureId, TrialGrouping } from "./chartDefinition"
@@ -118,29 +118,32 @@ function countBehind(
 }
 
 /**
- * One point for each batch, oldest first, with each config's value of the measure under
- * `rate`. Untracked trials come from any number of runs, so they have no place in time.
+ * One point for each batch with a value, oldest first, with each config's value of the
+ * measure under `rate`. Untracked trials come from any number of runs, so they have no
+ * place in time.
  */
 export function measureSeries(
   trials: readonly TrialListItem[],
   measure: MeasureId
 ): SeriesPoint[] {
   const tracked = trials.filter((trial) => trial.batch_id !== null)
-  return groupByBatch(tracked).map((batch) => {
-    const configs: SeriesPoint["configs"] = {}
-    for (const [config, own] of groupBy(batch.trials, (t) => t.config_slug)) {
-      const value = measureValue(own, measure)
-      if (value !== null) {
-        configs[config] = { rate: value, trials: countBehind(own, measure) }
+  return groupByBatch(tracked)
+    .map((batch) => {
+      const configs: SeriesPoint["configs"] = {}
+      for (const [config, own] of groupBy(batch.trials, (t) => t.config_slug)) {
+        const value = measureValue(own, measure)
+        if (value !== null) {
+          configs[config] = { rate: value, trials: countBehind(own, measure) }
+        }
       }
-    }
-    return { batchId: batch.id, startedAt: batch.startedAt, configs }
-  })
+      return { batchId: batch.id, startedAt: batch.startedAt, configs }
+    })
+    .filter(hasValue)
 }
 
 /** Whether a line chart of these points has anything to draw. */
 export const hasValues = (points: readonly SeriesPoint[]) =>
-  points.some(({ configs }) => Object.keys(configs).length > 0)
+  points.some(hasValue)
 
 /** What a pass rate's warning depends on besides its trials. */
 export type TrustSettings = {

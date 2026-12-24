@@ -351,9 +351,12 @@ function Lines({
               strokeWidth={isLeadLine ? 2.5 : 1.5}
               strokeDasharray={isDotted ? "2 5" : undefined}
             />
-            {/* A single batch gives a path with no length, so it needs its dot. */}
-            {(hasDots || known.length === 1) &&
-              known.map(({ index, rate }) => (
+            {/*
+              Without dots a line still gets one at its newest batch: a config that was
+              not run in the later batches then reads as ended, not as cut off, and a
+              config with a single batch has no line to show at all.
+            */}
+            {(hasDots ? known : known.slice(-1)).map(({ index, rate }) => (
                 <circle
                   key={index}
                   cx={xCenter(index)}
