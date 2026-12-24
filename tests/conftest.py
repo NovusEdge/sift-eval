@@ -4,6 +4,13 @@ import os
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
+
+# On a pull request the generated tests draw the same input every run, so a red check
+# is caused by the change under test. Elsewhere they draw new input each run.
+settings.register_profile("ci", derandomize=True)
+if os.environ.get("CI"):
+    settings.load_profile("ci")
 
 # Names an agent program or a model provider reads. A test that passes only because
 # one of these is set on the author's machine fails in CI, and the other way round.

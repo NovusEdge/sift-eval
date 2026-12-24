@@ -73,6 +73,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - `sift serve` refuses requests another website's page could send. Bound to a loopback address, it answers only a request whose `Host` header is `localhost` or a loopback IP; before, a page on a domain pointed at `127.0.0.1` could read every saved prompt, diff and trace. Saving a review now needs an `Origin` header that matches `Host`; before, any open website could post a review. A script that posts reviews must add the header. See [Requests `sift serve` refuses](docs/cli.md#requests-sift-serve-refuses).
 
 ### Fixed
+- A line of Codex output whose `type` is a list or an object ended `sift run` with a `TypeError`. Found by generated input.
 - `sift compare --runs-dir` failed on every call.
 - `turn` in `trace.jsonl` counts model replies for every agent program. Claude Code counted each part of a reply as a turn, so a trial with 15 replies had 44 and `max_turns = 20` failed it, and two parallel calls passed `ordered_pairs` without `allow_same_turn`. Codex counted only messages, so `read` then `write` with no message between them failed `ordered_pairs`. `ordered_pairs` now reads the order of calls in the trace, and turn numbers only to tell whether two calls came in one reply. Trials saved earlier keep their old traces.
 - A Codex command or file change is one tool call. The `exec` call Codex prints around it was counted too, so 9 actions were 18 calls and failed `max_tool_calls = 10`.

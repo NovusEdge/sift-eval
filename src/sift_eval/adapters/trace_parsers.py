@@ -126,7 +126,8 @@ def _codex_wrappers_with_actions(rows: list[dict[str, Any]]) -> set[str]:
             continue
         if _is_codex_wrapper(item):
             open_id = str(item.get("id", "")) if row.get("type") == "item.started" else ""
-        elif open_id and item.get("type") in _CODEX_CALL_ITEMS:
+        # str(): a `type` that is a list or an object cannot be looked up in a set.
+        elif open_id and str(item.get("type", "")) in _CODEX_CALL_ITEMS:
             wrappers.add(open_id)
     return wrappers
 
