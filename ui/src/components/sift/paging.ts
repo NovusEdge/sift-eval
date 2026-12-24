@@ -1,6 +1,6 @@
 import { useState } from "react"
 
-import { textStore } from "@/lib/settings"
+import { announceStoredText, textStore, useStoredText } from "@/lib/settings"
 
 /** The rows of page `page`, counted from 1. A page past the end becomes the last one. */
 export function pageBounds(total: number, page: number, size: number) {
@@ -63,10 +63,8 @@ export function usePaged<Row>(
   resetKey = ""
 ) {
   const { sizes, initial, store } = TABLES[name]
-  const [size, setSize] = useState(() => {
-    const saved = Number(store.read())
-    return sizes.includes(saved) ? saved : initial
-  })
+  const saved = Number(useStoredText(store))
+  const size = sizes.includes(saved) ? saved : initial
   const [wanted, setWanted] = useState({ page: 1, resetKey })
   if (wanted.resetKey !== resetKey) setWanted({ page: 1, resetKey })
   const bounds = pageBounds(rows.length, wanted.page, size)
@@ -80,7 +78,7 @@ export function usePaged<Row>(
     goTo: (page: number) => setWanted({ page, resetKey }),
     resize(next: number) {
       store.write(String(next))
-      setSize(next)
+      announceStoredText()
       setWanted({ page: 1, resetKey })
     },
   }

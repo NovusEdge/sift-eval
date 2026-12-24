@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react"
+import type { ReactNode } from "react"
 import {
   Bot,
   ChartNoAxesColumn,
@@ -18,7 +18,12 @@ import { Moon } from "@/components/fabricui/moon"
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { usesFixtures } from "@/lib/api"
 import { Link, matchRoute, type ScreenPath, useRoute } from "@/lib/route"
-import { textStore, useSettings } from "@/lib/settings"
+import {
+  announceStoredText,
+  textStore,
+  useSettings,
+  useStoredText,
+} from "@/lib/settings"
 import { useIsAnyRequestLoading } from "@/lib/useApi"
 import { cn } from "@/lib/utils"
 
@@ -65,13 +70,11 @@ const ROW =
 const QUIET_ROW = "text-muted hover:text-text"
 
 export function Sidebar() {
-  const [isCollapsed, setIsCollapsed] = useState(
-    () => collapsedStore.read() === "true"
-  )
+  const isCollapsed = useStoredText(collapsedStore) === "true"
 
   function toggle() {
     collapsedStore.write(String(!isCollapsed))
-    setIsCollapsed(!isCollapsed)
+    announceStoredText()
   }
 
   const rowHeight = isCollapsed ? "h-10" : "h-9"

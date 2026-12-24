@@ -36,6 +36,7 @@ export function movedStagesStore(evalName: string) {
     textStore(`sift.eval.layout.${evalName}`, () => localStorage)
   stores.set(evalName, store)
   return {
+    text: store,
     read: () => parseMovedStages(store.read()),
     write: (moved: MovedStages) => store.write(JSON.stringify(moved)),
   }

@@ -43,6 +43,8 @@ const CARD_FORMS = {
   "pass-rate-cost": COST_FORMS,
 }
 
+export const CARD_IDS = Object.keys(CARD_FORMS) as CardId[]
+
 /** The storage can hold anything, so each field is taken only if it is usable. */
 function parseView(text: string | null, cardId: CardId): CardView {
   let saved: { form?: unknown; configs?: unknown; range?: unknown }

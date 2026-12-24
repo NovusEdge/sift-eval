@@ -5,6 +5,7 @@ import type { ThemeMode, ThemeName } from "@/components/theme-provider"
 import { Input } from "@/components/ui/input"
 import { formatCost } from "@/lib/data/cost"
 import { isThreshold, useSettings } from "@/lib/settings"
+import { useLocalOnlyReason } from "@/lib/settingsFile"
 import { cn } from "@/lib/utils"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
@@ -21,6 +22,7 @@ const MODES: { name: ThemeMode; label: string }[] = [
 export function Settings() {
   const { settings, isSaved, updateSettings } = useSettings()
   const { theme, mode, regressionThreshold, currency, showProvider } = settings
+  const localOnlyReason = useLocalOnlyReason()
 
   return (
     <ScreenFrame title="Settings" showFilters={false}>
@@ -121,7 +123,12 @@ export function Settings() {
           </Note>
         </SettingRow>
 
-        {/* Last, so that it does not move the field in use. */}
+        {/* Last, so that they do not move the field in use. */}
+        <Note>
+          {localOnlyReason === null
+            ? "sift saves these settings to a file."
+            : `These settings are kept in this browser only: ${localOnlyReason}.`}
+        </Note>
         {!isSaved && (
           <p role="alert" className="text-sm">
             Could not save: the browser refused. These settings will be lost on

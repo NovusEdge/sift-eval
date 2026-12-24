@@ -1,6 +1,4 @@
-import { useState } from "react"
-
-import { textStore } from "@/lib/settings"
+import { announceStoredText, textStore, useStoredText } from "@/lib/settings"
 
 export type AgentsView = "grid" | "list"
 
@@ -8,12 +6,10 @@ export type AgentsView = "grid" | "list"
 const store = textStore("sift.agents.view", () => localStorage)
 
 export function useAgentsView() {
-  const [view, setView] = useState<AgentsView>(() =>
-    store.read() === "grid" ? "grid" : "list"
-  )
+  const view: AgentsView = useStoredText(store) === "grid" ? "grid" : "list"
   function choose(next: AgentsView) {
     store.write(next)
-    setView(next)
+    announceStoredText()
   }
   return [view, choose] as const
 }

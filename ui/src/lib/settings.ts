@@ -40,9 +40,20 @@ export function isThreshold(points: unknown): points is number {
 function updateSettings(changes: Partial<Settings>) {
   const next = { ...parseSettings(store.read()), ...changes }
   store.write(JSON.stringify(withDefaults(next)))
-  // The browser sends this event to other tabs only.
-  window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }))
+  announceStoredText()
 }
+
+/** The browser sends this event to other tabs only, and this one has to redraw too. */
+export function announceStoredText() {
+  window.dispatchEvent(new StorageEvent("storage"))
+}
+
+export function useStoredText(store: { read: () => string | null }) {
+  return useSyncExternalStore(subscribe, store.read)
+}
+
+/** Told of each text a `textStore` writes. `settingsFile.ts` saves it to the file from here. */
+export const writeListeners = new Set<(key: string, text: string) => void>()
 
 const store = textStore(STORAGE_KEY, () => localStorage)
 
@@ -72,6 +83,7 @@ export function textStore(
       } catch {
         refused = text
       }
+      writeListeners.forEach((listener) => listener(key, text))
     },
     /** False after a refused write, until a later one is stored. */
     isStored: () => refused === null,

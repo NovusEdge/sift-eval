@@ -44,6 +44,7 @@ import {
 } from "@/components/sift/ToolRail"
 import type { TaskDefinition, TrialListItem } from "@/lib/api"
 import { Link } from "@/lib/route"
+import { useStoredText } from "@/lib/settings"
 
 import { CheckCard, Results } from "./CheckCard"
 import {
@@ -148,7 +149,14 @@ export function LifecycleCanvas({
   onOpenTasks: () => void
 }) {
   const store = movedStagesStore(evalName)
+  const savedText = useStoredText(store.text)
   const [moved, setMoved] = useState(store.read)
+  const [shownText, setShownText] = useState(savedText)
+  // The settings file can bring other places while the canvas is open.
+  if (savedText !== shownText) {
+    setShownText(savedText)
+    setMoved(store.read())
+  }
   const [measured, setMeasured] = useState<Record<string, Node["measured"]>>({})
   const hasMoved = Object.keys(moved).length > 0
   const [isFull, setIsFull] = useState(false)
