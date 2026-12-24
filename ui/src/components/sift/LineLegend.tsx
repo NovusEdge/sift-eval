@@ -1,9 +1,16 @@
 import { rgb, usePalette } from "@/components/dither-kit/palette"
 import { cn } from "@/lib/utils"
 
-import type { ChartSeries } from "./charts/PassRateLine"
+import {
+  type ChartSeries,
+  leadFirst,
+  MOST_NAMED_LINES,
+} from "./charts/PassRateLine"
 
-/** Names the lines of a tile's chart. In a dialog `SeriesKey` also hides and shows them. */
+/**
+ * Names the lines of a tile's chart: the ones the chart draws in colour, and a count of the
+ * rest. In a dialog `SeriesKey` names every line and also hides and shows them.
+ */
 export function LineLegend({
   series,
   className,
@@ -12,6 +19,9 @@ export function LineLegend({
   className?: string
 }) {
   const palette = usePalette()
+  const inOrder = leadFirst(series)
+  const named = inOrder.slice(0, MOST_NAMED_LINES)
+  const unnamed = inOrder.slice(MOST_NAMED_LINES)
   return (
     <ul
       className={cn(
@@ -19,7 +29,7 @@ export function LineLegend({
         className
       )}
     >
-      {series.map(({ config, color, isDotted }) => (
+      {named.map(({ config, color, isDotted }) => (
         <li
           key={config}
           className={cn(
@@ -34,6 +44,11 @@ export function LineLegend({
           {config}
         </li>
       ))}
+      {unnamed.length > 0 && (
+        <li title={unnamed.map(({ config }) => config).join(", ")}>
+          + {unnamed.length} more
+        </li>
+      )}
     </ul>
   )
 }

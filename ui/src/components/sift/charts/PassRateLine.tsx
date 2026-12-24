@@ -50,6 +50,9 @@ type Row = Record<string, number | null>
 // space keeps it apart from every config slug.
 const AXIS_REACH_KEY = "axis reach"
 
+/** How far past the lead's first and last batch its fill fades out, in percent of the plot. */
+const EDGE_FADE = 10
+
 /** Geist Mono at the axis' 12px. */
 const LABEL_CHARACTER_WIDTH = 7.2
 
@@ -57,6 +60,16 @@ const isLead = ({ color }: { color: DitherColor }) => color === "accent"
 
 const byLeadLast = (a: ChartSeries, b: ChartSeries) =>
   Number(isLead(a)) - Number(isLead(b))
+
+/**
+ * A tile's header has room for about this many names beside its title, and more lines in
+ * four colours cannot be told apart. A tile draws the rest faint, and its legend counts them.
+ */
+export const MOST_NAMED_LINES = 4
+
+/** The order a tile names and colours lines in: the lead, then the rest as given. */
+export const leadFirst = (series: ChartSeries[]) =>
+  series.toSorted((a, b) => byLeadLast(b, a))
 
 /**
  * Pass rate for each batch, one line per config. Expects points oldest first. With another
@@ -94,6 +107,12 @@ export function PassRateLine({
   }, [series])
   const leadLast = series.toSorted(byLeadLast)
   const lead = series.find(isLead)
+  // Without axes this is a tile, whose legend names only the first few lines.
+  const faint = hasAxes
+    ? []
+    : leadFirst(series)
+        .slice(MOST_NAMED_LINES)
+        .map(({ config }) => config)
   const labels = startLabels(points)
   const labelWidth =
     Math.max(0, ...labels.map(({ length }) => length)) * LABEL_CHARACTER_WIDTH
@@ -139,6 +158,7 @@ export function PassRateLine({
         <Lines
           points={points}
           series={leadLast}
+          faint={faint}
           hasDots={hasAxes}
           focusedIndex={focusedIndex}
         />
@@ -186,8 +206,8 @@ function toRows(
 
 /**
  * dither-kit's canvas, limited to the lead series. The canvas paints every series it is
- * given and reads a missing value as zero, so the others are drawn as SVG lines and the
- * fill is cut where the lead has no batch yet or none any more.
+ * given and reads a missing value as zero, so the others are drawn as SVG lines, and the
+ * fill is kept to the batches the lead has a rate in.
  */
 function LeadFill() {
   const chart = useChart()
@@ -201,16 +221,21 @@ function LeadFill() {
   )
   const isKnown = data.map((row) => leadKeys.some((key) => row[key] !== null))
   const lastIndex = Math.max(data.length - 1, 1)
-  const cutLeft = (isKnown.indexOf(true) / lastIndex) * 100
-  const cutRight = (1 - isKnown.lastIndexOf(true) / lastIndex) * 100
+  const from = (isKnown.indexOf(true) / lastIndex) * 100
+  const to = (isKnown.lastIndexOf(true) / lastIndex) * 100
 
   if (leadKeys.length === 0) return null
+  // Two fades, both needed. Downwards: dither-kit fills solid at the floor, and the fade
+  // keeps the grid and the lines below the lead readable. Sideways: past the lead's first
+  // and last batch the fill dissolves, where a straight cut left a block.
+  const mask = [
+    "linear-gradient(to bottom, black, transparent)",
+    `linear-gradient(to right, transparent ${from - EDGE_FADE}%, black ${from}%, black ${to}%, transparent ${to + EDGE_FADE}%)`,
+  ].join(", ")
   return (
     <div
-      // dither-kit fills solid at the floor; the mask fades it out there instead, so the
-      // grid and the lines below the lead stay readable.
-      className="contents [&>canvas]:mask-b-from-0% [&>canvas]:[clip-path:var(--fill-clip)]"
-      style={{ "--fill-clip": `inset(0 ${cutRight}% 0 ${cutLeft}%)` } as object}
+      className="contents [&>canvas]:[mask-composite:intersect] [&>canvas]:[mask-image:var(--fill-mask)]"
+      style={{ "--fill-mask": mask } as object}
     >
       <ChartContext
         // Without a hover index the canvas leaves the crosshair to <Lines>.
@@ -313,11 +338,14 @@ function ReferenceRateLabel({
 function Lines({
   points,
   series,
+  faint,
   hasDots,
   focusedIndex,
 }: {
   points: SeriesPoint[]
   series: ChartSeries[]
+  /** The configs whose lines are context only: grey, thin and without an end dot. */
+  faint: string[]
   hasDots: boolean
   focusedIndex: number | null
 }) {
@@ -341,9 +369,20 @@ function Lines({
       {series.map((entry) => {
         const { config, isDotted } = entry
         const known = knownPoints(points, config)
-        const color = rgb(seedOf(config).fill)
         const isLeadLine = isLead(entry)
         const active = known.find(({ index }) => index === activeIndex)
+        if (faint.includes(config)) {
+          // A faint config with one batch has no line, and a lone grey dot says nothing.
+          return (
+            <path
+              key={config}
+              d={pathOf(known) ?? undefined}
+              strokeWidth={1}
+              className="stroke-muted/50"
+            />
+          )
+        }
+        const color = rgb(seedOf(config).fill)
         return (
           <g key={config} stroke={color}>
             <path

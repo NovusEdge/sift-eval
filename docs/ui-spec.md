@@ -71,7 +71,7 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 
 A tile grid.
 
-- Pass rate over time, one line per config, the lead config in the accent with a dithered fill.
+- Pass rate over time, one line per config, the lead config in the accent with a dithered fill. The fill covers the batches the lead has a rate in and dissolves past its first and last one. In the tile the lead and three more configs are drawn in colour and named in the legend; any others are faint grey lines, counted in the legend ("+ 11 more"), because more lines in four colours cannot be told apart. The expanded chart names and colours every line.
 - One tile per config: name, average cost of one trial, pass rate as the large figure, outcome split. The split names each of its bars at the left, because three unnamed bars did not say what they stood for; hovering a bar gives its count out of the split's trials ("9 / 40 failed"). The large figure covers every trial the filters select. Two small lines beside it give the last batch's own rate and its change against the previous batch ("last batch 69% ▲ 19"), so the arrow never reads as the large figure's change.
 - The lead config is the one with the highest pass rate among configs with at least 3 graded trials. It is chosen from all of the eval's trials, not the filtered ones, so a config keeps its colour when a filter changes.
 - The previous batch is the last earlier batch that has a graded trial of the config. It is looked up under the task filter only, so a filter on batch or dates cannot remove the batch a change compares with. The Agents screen also stays within one agent: an agent's change compares it with its own earlier batch.
@@ -89,7 +89,7 @@ A tile grid.
   The dialog is as high as its content, up to 88% of the window, and its body scrolls past that. A config tile on a dashboard opens the same dialog from its expand button.
 - A trial whose grading errored is in no pass rate. A config tile says how many there are ("5 grading errors") in muted text, and the Failures by-check bars say the same per check.
 - Consistency: per config, two bars out of the config's tasks: a thick one for the tasks passing every repeat and a thin one for those passing only sometimes. The tile gives the two counts and the task count ("5 + 3 of 8") with a legend below.
-- The expanded Consistency chart has no sentence and no legend. Each bar carries its count and name just past its fill ("5 every repeat", "3 only sometimes"). A scale of tasks from 0 to the largest task count runs above the rows, all bars are drawn against it, and a row's track ends at that config's own task count. Under each row the tasks are named in three groups: every repeat, only sometimes, never pass. A group longer than five shows four names and "+N more", with the full list on hover, and a button opens all of the row's names.
+- The expanded Consistency chart has no sentence and no legend. Each bar carries its count and name just past its fill ("5 every repeat", "3 only sometimes"). A scale of tasks from 0 to the largest task count runs above the rows, all bars are drawn against it, and a row's track ends at that config's own task count. Under each row a closed control gives the count the bars do not draw ("2 never pass") and opens the row's task names in three groups: every repeat, only sometimes, never pass. The names are closed at first because with a dozen configs they were a wall of text.
 
 ### Failures
 
