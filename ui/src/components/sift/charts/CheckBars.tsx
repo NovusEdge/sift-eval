@@ -9,6 +9,9 @@ export type CheckCount = { name: string } & Pick<
   /** Trials the check could not grade: written beside the bar and not part of it. */
   Partial<Pick<CheckTally, "error">>
 
+/** The `note` for bars by check, whose counts can add up to more than the failed trials. */
+export const BY_CHECK_NOTE = "a trial counts under each check it failed"
+
 /**
  * One bar for each check, in the order given. Plain HTML, because dither-kit draws
  * vertical bars only.

@@ -5,6 +5,7 @@ import { useChartDimensions } from "@/components/dither-kit/use-chart-dimensions
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import { Readout } from "@/components/sift/charts/Readout"
 import { formatDay } from "@/components/sift/format"
+import { VERDICT_LABEL } from "@/components/sift/VerdictMark"
 import type { TrialListItem } from "@/lib/api"
 import { type Currency, formatCost } from "@/lib/data/cost"
 
@@ -141,17 +142,9 @@ export function TrialStrip({
   )
 }
 
-const VERDICT_TEXT: Record<TrialListItem["verdict"], string> = {
-  pass: "passed",
-  fail: "failed",
-  uncertain: "undecided",
-  error: "grading error",
-  ungraded: "not graded",
-}
-
 const trialDetails = (trial: CostedTrial, cost: (usd: number) => string) => [
   cost(trial.cost_usd),
-  VERDICT_TEXT[trial.verdict],
+  VERDICT_LABEL[trial.verdict],
   `${trial.task} with ${trial.config_slug}`,
   formatDay(trial.started_at),
 ]

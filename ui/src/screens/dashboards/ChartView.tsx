@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 
-import { CheckBars } from "@/components/sift/charts/CheckBars"
+import { BY_CHECK_NOTE, CheckBars } from "@/components/sift/charts/CheckBars"
 import {
   averageCostIn,
   type Measure,
@@ -253,10 +253,7 @@ function CheckChart({
   if (measureId === "failures") {
     return (
       <Centred>
-        <CheckBars
-          checks={checks}
-          note="a trial can count under more than one check"
-        />
+        <CheckBars checks={checks} note={BY_CHECK_NOTE} />
       </Centred>
     )
   }

@@ -1,7 +1,7 @@
 import type { TrialVerdict } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
-const VERDICT_LABEL: Record<TrialVerdict, string> = {
+export const VERDICT_LABEL: Record<TrialVerdict, string> = {
   pass: "passed",
   fail: "failed",
   uncertain: "undecided",
