@@ -1,9 +1,5 @@
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import type { ScatterDot } from "@/components/sift/charts/ScatterDots"
-import {
-  rangeStartTime,
-  type TimeRangeId,
-} from "@/components/sift/charts/timeRange"
 import type { TrialListItem } from "@/lib/api"
 import {
   type Batch,
@@ -209,19 +205,4 @@ export function costDots(
       },
     ]
   })
-}
-
-/**
- * The `from` filter that stands for a dialog's time range over these trials, or undefined at
- * "all". A `from` already set stays when it is the later one, since the trials start there.
- */
-export function rangeStartDay(
-  trials: readonly TrialListItem[],
-  rangeId: TimeRangeId,
-  from: string | undefined
-): string | undefined {
-  const start = rangeStartTime(trials, rangeId, (trial) => trial.started_at)
-  if (start === null) return undefined
-  const startDay = new Date(start).toISOString().slice(0, "YYYY-MM-DD".length)
-  return from && from > startDay ? from : startDay
 }

@@ -1,25 +1,16 @@
 import { Maximize2 } from "lucide-react"
 import { type ReactNode, useMemo, useRef, useState } from "react"
 
-import { rgb, usePalette } from "@/components/dither-kit/palette"
-import { ChartDialog } from "@/components/sift/ChartDialog"
+import { BatchesDialog } from "@/components/sift/BatchesDialog"
 import { ConsistencyBars } from "@/components/sift/charts/ConsistencyBars"
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
-import {
-  itemsInRange,
-  type TimeRangeId,
-} from "@/components/sift/charts/timeRange"
-import { formatPercent } from "@/components/sift/format"
-import { LineChartDialog } from "@/components/sift/LineChartDialog"
+import { ExpandingTile } from "@/components/sift/ExpandingTile"
+import { LineLegend } from "@/components/sift/LineLegend"
+import { NothingToDraw } from "@/components/sift/NothingToDraw"
 import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Tile } from "@/components/sift/Tile"
-import type { TrialListItem } from "@/lib/api"
 import { consistencyByConfig } from "@/lib/data/consistency"
-import type { Filters } from "@/lib/filters"
-import { navigate } from "@/lib/route"
-import { cn } from "@/lib/utils"
 import { ConfigTile } from "@/screens/overview/ConfigTile"
-import { rangeStartDay } from "@/screens/overview/figures"
 
 import { measureSeries } from "./chartData"
 import {
@@ -27,12 +18,7 @@ import {
   chartTitle,
   type MeasureId,
 } from "./chartDefinition"
-import {
-  ChartView,
-  type DashboardData,
-  measureIn,
-  NothingToDraw,
-} from "./ChartView"
+import { ChartView, type DashboardData, measureIn } from "./ChartView"
 import type { TileContent } from "./savedDashboards"
 
 type TileProps = {
@@ -69,10 +55,11 @@ function ChartTile({
   return (
     <ExpandingTile
       title={chartTitle(chart)}
-      data={data}
-      menu={menu}
+      trials={data.trials}
+      actions={menu}
       // The counts by check have no dates.
       hasRange={chart.grouping !== "check"}
+      className="h-full"
       chartOf={(trials, view) => (
         <ChartView {...{ chart, trials, data }} {...view} />
       )}
@@ -108,9 +95,9 @@ function ConsistencyTile({ data, menu }: TileProps) {
   return (
     <ExpandingTile
       title="Consistency"
-      data={data}
-      menu={menu}
-      hasRange
+      trials={data.trials}
+      actions={menu}
+      className="h-full"
       chartOf={(trials) => (
         <ConsistencyChart trials={trials} series={data.series} />
       )}
@@ -149,50 +136,6 @@ function NoConfigTrials({
   )
 }
 
-/** The tile shows every trial, its dialog those in the chosen time range. */
-function ExpandingTile({
-  title,
-  data: { trials, filters },
-  menu,
-  hasRange,
-  chartOf,
-}: TileProps & {
-  title: string
-  hasRange: boolean
-  chartOf: (
-    trials: TrialListItem[],
-    view: { isExpanded: boolean; rangeFilter: Filters }
-  ) => ReactNode
-}) {
-  const tileRef = useRef<HTMLElement>(null)
-  const [isOpen, setIsOpen] = useState(false)
-  const [rangeId, setRangeId] = useState<TimeRangeId>("all")
-  const from = rangeStartDay(trials, rangeId, filters.from)
-  return (
-    <Tile
-      ref={tileRef}
-      title={title}
-      actions={menu}
-      onExpand={() => setIsOpen(true)}
-      className="h-full"
-    >
-      {chartOf(trials, { isExpanded: false, rangeFilter: {} })}
-      <ChartDialog
-        open={isOpen}
-        onOpenChange={setIsOpen}
-        originRef={tileRef}
-        title={title}
-        range={hasRange ? { value: rangeId, onChange: setRangeId } : undefined}
-      >
-        {chartOf(
-          itemsInRange(trials, rangeId, (trial) => trial.started_at),
-          { isExpanded: true, rangeFilter: from ? { from } : {} }
-        )}
-      </ChartDialog>
-    </Tile>
-  )
-}
-
 function LineTile({
   chart,
   data,
@@ -207,9 +150,10 @@ function LineTile({
       title={title}
       actions={
         <>
-          <div className="hidden max-w-3/5 @md:block">
-            <LineLegend series={data.series} />
-          </div>
+          <LineLegend
+            series={data.series}
+            className="hidden max-w-3/5 justify-end @md:flex"
+          />
           {menu}
         </>
       }
@@ -218,14 +162,12 @@ function LineTile({
     >
       <div className="flex h-full flex-col gap-3">
         {/* In the header of a narrow tile the legend would leave no room for the title. */}
-        <div className="@md:hidden">
-          <LineLegend series={data.series} />
-        </div>
+        <LineLegend series={data.series} className="@md:hidden" />
         <div className="min-h-0 flex-1">
           <ChartView chart={chart} trials={data.trials} data={data} />
         </div>
       </div>
-      <BatchesDialog
+      <MeasureDialog
         {...{ title, data, tileRef, isOpen, setIsOpen }}
         measureId={chart.measure}
         series={data.series}
@@ -272,7 +214,7 @@ function ConfigFiguresTile({
           <Maximize2 />
         </SymbolButton>
       </div>
-      <BatchesDialog
+      <MeasureDialog
         {...{ data, tileRef, isOpen, setIsOpen, series }}
         title={`Pass rate of ${config}`}
         measureId="pass-rate"
@@ -281,7 +223,8 @@ function ConfigFiguresTile({
   )
 }
 
-function BatchesDialog({
+/** Any measure over batches at full size. */
+function MeasureDialog({
   title,
   data: { trials, figures, currency },
   series,
@@ -303,20 +246,10 @@ function BatchesDialog({
     [trials, measureId]
   )
   const lead = leadOf(series) ?? series.at(0)
-  const previousRate = figures.find(({ config }) => config === lead?.config)
-    ?.lastBatch?.previousRate
-  const reference = useMemo(
-    () =>
-      measureId !== "pass-rate" || !lead || previousRate === undefined
-        ? undefined
-        : {
-            rate: previousRate,
-            label: `${lead.config}, previous batch ${formatPercent(previousRate)}`,
-          },
-    [measureId, lead, previousRate]
-  )
+  const { lastBatch } =
+    figures.find(({ config }) => config === lead?.config) ?? {}
   return (
-    <LineChartDialog
+    <BatchesDialog
       open={isOpen}
       onOpenChange={setIsOpen}
       originRef={tileRef}
@@ -324,11 +257,8 @@ function BatchesDialog({
       points={points}
       series={series}
       measure={measureIn(measureId, currency)}
-      reference={reference}
-      onPointClick={(config, index) =>
-        navigate("/failures", {
-          filters: { config, batch: points[index].batchId },
-        })
+      previousRate={
+        measureId === "pass-rate" ? (lastBatch?.previousRate ?? null) : null
       }
     />
   )
@@ -336,20 +266,3 @@ function BatchesDialog({
 
 const leadOf = (series: ChartSeries[]) =>
   series.find(({ color }) => color === "accent")
-
-function LineLegend({ series }: { series: ChartSeries[] }) {
-  const palette = usePalette()
-  return (
-    <ul className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-xs text-muted @md:justify-end">
-      {series.map(({ config, color, isDotted }) => (
-        <li key={config} className="flex items-center gap-1.5">
-          <span
-            className={cn("w-3 border-t-2", isDotted && "border-dotted")}
-            style={{ borderColor: rgb(palette[color].fill) }}
-          />
-          {config}
-        </li>
-      ))}
-    </ul>
-  )
-}

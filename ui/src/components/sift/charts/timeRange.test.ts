@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 
-import { itemsInRange, rangeStartTime } from "./timeRange"
+import { testTrial } from "@/lib/data/testTrial"
+
+import { itemsInRange, rangeStartDay, rangeStartTime } from "./timeRange"
 
 describe("itemsInRange", () => {
   // Newest first, as the server lists trials.
@@ -41,5 +43,21 @@ describe("rangeStartTime", () => {
 
   it("has no start when there is nothing to count back from", () => {
     expect(rangeStartTime([], "7d", (start: string) => start)).toBeNull()
+  })
+})
+
+describe("rangeStartDay", () => {
+  const trials = ["2026-12-01T08:00:00Z", "2026-12-21T10:40:00Z"].map(
+    (started_at) => testTrial({ started_at })
+  )
+
+  it("counts back from the newest trial", () => {
+    expect(rangeStartDay(trials, "7d", undefined)).toBe("2026-12-14")
+    expect(rangeStartDay(trials, "all", "2026-12-01")).toBeUndefined()
+  })
+
+  it("does not reach behind a from date that is already set", () => {
+    expect(rangeStartDay(trials, "7d", "2026-12-18")).toBe("2026-12-18")
+    expect(rangeStartDay(trials, "7d", "2026-12-02")).toBe("2026-12-14")
   })
 })

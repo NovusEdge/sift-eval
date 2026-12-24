@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button"
 import { fetchSummary, fetchTrials, type TrialListItem } from "@/lib/api"
 import { startTimeRange } from "@/lib/data/dateRange"
 import { useFilters } from "@/lib/filters"
-import { useSettings } from "@/lib/settings"
 import { combineAnswers, useApi } from "@/lib/useApi"
 import { useEvalData } from "@/shell/evalData"
 import { ScreenFrame } from "@/shell/ScreenFrame"
@@ -29,7 +28,7 @@ import {
   type TileContent,
   useDashboards,
 } from "./dashboards/savedDashboards"
-import { figuresByConfig, seriesStyles } from "./overview/figures"
+import { useConfigFigures } from "./overview/useConfigFigures"
 
 export function Dashboards() {
   const { summary, trials: evalTrials } = useEvalData()
@@ -243,21 +242,7 @@ function useDashboardData([
   filteredSummary,
 ]: Answers): DashboardData {
   const { filters } = useFilters()
-  const { currency, regressionThreshold } = useSettings().settings
-  const threshold = regressionThreshold / 100
-  const { task } = filters
-
-  const figures = useMemo(() => {
-    // The previous batch has to follow the task filter to be comparable.
-    const baseline = task
-      ? evalTrials.filter((trial) => trial.task === task)
-      : evalTrials
-    return figuresByConfig(trials, baseline, summary, threshold)
-  }, [trials, evalTrials, summary, task, threshold])
-  const series = useMemo(
-    () => seriesStyles(evalTrials, new Set(configsOf(trials))),
-    [trials, evalTrials]
-  )
+  const configFigures = useConfigFigures({ summary, evalTrials, trials })
   const agentNames = useMemo(
     () => agentLabels(evalTrials, summary),
     [evalTrials, summary]
@@ -269,11 +254,8 @@ function useDashboardData([
     filteredSummary,
     filters,
     configs,
-    series,
-    figures,
     agentNames,
-    currency,
-    threshold,
+    ...configFigures,
   }
 }
 

@@ -1,10 +1,7 @@
-import { useMemo } from "react"
-
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { fetchTrials, type Summary, type TrialListItem } from "@/lib/api"
 import { startTimeRange } from "@/lib/data/dateRange"
 import { useFilters } from "@/lib/filters"
-import { useSettings } from "@/lib/settings"
 import { combineAnswers, useApi } from "@/lib/useApi"
 import { cn } from "@/lib/utils"
 import { useEvalData } from "@/shell/evalData"
@@ -12,7 +9,7 @@ import { ScreenFrame } from "@/shell/ScreenFrame"
 
 import { ConsistencyTile, CostTile, PassRateTile } from "./overview/ChartTiles"
 import { ConfigTile } from "./overview/ConfigTile"
-import { figuresByConfig, seriesStyles } from "./overview/figures"
+import { useConfigFigures } from "./overview/useConfigFigures"
 
 const LINE_AREA = "col-span-4 col-start-1 row-span-3 row-start-1"
 const CONFIG_AREA = "col-span-2"
@@ -66,7 +63,6 @@ export function Overview() {
           summary={data[0]}
           evalTrials={data[1]}
           trials={data[2]}
-          task={filters.task}
         />
       )}
     </ScreenFrame>
@@ -77,30 +73,17 @@ function OverviewTiles({
   summary,
   evalTrials,
   trials,
-  task,
 }: {
   summary: Summary
   /** Every trial of the eval, whatever the filters. */
   evalTrials: TrialListItem[]
   trials: TrialListItem[]
-  /** The task filter, which a previous batch has to follow to be comparable. */
-  task: string | undefined
 }) {
-  const { currency, regressionThreshold } = useSettings().settings
-  const threshold = regressionThreshold / 100
-
-  const figures = useMemo(() => {
-    const baseline = task
-      ? evalTrials.filter((trial) => trial.task === task)
-      : evalTrials
-    return figuresByConfig(trials, baseline, summary, threshold)
-  }, [trials, evalTrials, summary, task, threshold])
-
-  const series = useMemo(() => {
-    const shownConfigs = new Set(trials.map((trial) => trial.config_slug))
-    return seriesStyles(evalTrials, shownConfigs)
-  }, [trials, evalTrials])
-
+  const { figures, series, threshold, currency } = useConfigFigures({
+    summary,
+    evalTrials,
+    trials,
+  })
   const lead = series.find(({ color }) => color === "accent")
   const leadFigures = figures.find(({ config }) => config === lead?.config)
   const layout = gridLayout(figures.length)

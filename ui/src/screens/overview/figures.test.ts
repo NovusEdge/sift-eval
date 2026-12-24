@@ -3,12 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { TrialListItem, TrialVerdict } from "../../lib/api"
 import { testTrial } from "../../lib/data/testTrial"
 import { fixtureSummary, fixtureTrials } from "../../lib/fixtures"
-import {
-  costDots,
-  figuresByConfig,
-  rangeStartDay,
-  seriesStyles,
-} from "./figures"
+import { costDots, figuresByConfig, seriesStyles } from "./figures"
 
 const THRESHOLD = 0.05
 const NOTHING_SHAKY = { stale_trials: [], uncertain_trials: [] }
@@ -228,21 +223,5 @@ describe("costDots", () => {
     expect(warned(0.05)).toEqual(["few", "undecided"])
     // One undecided trial out of four moves the rate by 25 points.
     expect(warned(0.3)).toEqual(["few"])
-  })
-})
-
-describe("rangeStartDay", () => {
-  const trials = ["2026-12-01T08:00:00Z", "2026-12-21T10:40:00Z"].map(
-    (started_at) => testTrial({ started_at })
-  )
-
-  it("counts back from the newest trial", () => {
-    expect(rangeStartDay(trials, "7d", undefined)).toBe("2026-12-14")
-    expect(rangeStartDay(trials, "all", "2026-12-01")).toBeUndefined()
-  })
-
-  it("does not reach behind a from date that is already set", () => {
-    expect(rangeStartDay(trials, "7d", "2026-12-18")).toBe("2026-12-18")
-    expect(rangeStartDay(trials, "7d", "2026-12-02")).toBe("2026-12-14")
   })
 })

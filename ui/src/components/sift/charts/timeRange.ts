@@ -1,3 +1,5 @@
+import type { TrialListItem } from "@/lib/api"
+
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /** What a chart dialog's time range offers. Null days means no limit. */
@@ -29,6 +31,21 @@ export function rangeStartTime<T>(
     -Infinity
   )
   return (Math.floor(newest / DAY_MS) - days) * DAY_MS
+}
+
+/**
+ * The `from` filter that stands for a dialog's time range over these trials, or undefined at
+ * "all". A `from` already set stays when it is the later one, since the trials start there.
+ */
+export function rangeStartDay(
+  trials: readonly TrialListItem[],
+  rangeId: TimeRangeId,
+  from: string | undefined
+): string | undefined {
+  const start = rangeStartTime(trials, rangeId, (trial) => trial.started_at)
+  if (start === null) return undefined
+  const startDay = new Date(start).toISOString().slice(0, "YYYY-MM-DD".length)
+  return from && from > startDay ? from : startDay
 }
 
 /** The items that start at `rangeStartTime` or later, in the order given. */

@@ -11,6 +11,7 @@ import {
   PassRateLine,
 } from "@/components/sift/charts/PassRateLine"
 import { ScatterDots } from "@/components/sift/charts/ScatterDots"
+import { NothingToDraw } from "@/components/sift/NothingToDraw"
 import type { Summary, TrialListItem } from "@/lib/api"
 import { UNTRACKED } from "@/lib/data/batches"
 import { checkCounts } from "@/lib/data/checkCounts"
@@ -278,11 +279,3 @@ function CheckChart({
 const Centred = ({ children }: { children: ReactNode }) => (
   <div className="flex h-full min-h-0 flex-col justify-center">{children}</div>
 )
-
-export function NothingToDraw({ children }: { children: ReactNode }) {
-  return (
-    <p className="flex h-full items-center justify-center text-center text-muted">
-      {children}
-    </p>
-  )
-}
