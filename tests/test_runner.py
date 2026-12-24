@@ -463,6 +463,55 @@ def test_a_trial_started_from_an_agent_session_does_not_get_that_sessions_variab
     assert "CLAUDE_CODE_TASK_LIST_ID" not in rec.env_kept_out
 
 
+def test_agent_env_is_recorded_only_where_sift_knows_what_the_agent_got(
+    tmp_path: Path, monkeypatch, capsys
+):
+    for name in [n for n in os.environ if n.startswith(("CLAUDE", "ANTHROPIC_", "CODEX_", "OPENAI_"))]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1")
+    code = (
+        "import json, os, pathlib\n"
+        "if os.environ.get('CODEX_HOME'):\n"
+        "    raise SystemExit(75)\n"
+        # A runner that dropped nothing may say so with null.
+        "pathlib.Path(os.environ['SIFT_RUN_DIR'], 'agent.json').write_text(\n"
+        "    json.dumps({'program': 'x', 'env_kept_out': None}))\n"
+        "print('done')\n"
+    )
+    suite = _make_suite(tmp_path, code)
+    config_file = suite / "configs" / "default.toml"
+    config_file.write_text('name = "default"\nrunner = "../run.py"\ninherit_env = true\n')
+
+    (_, rec), = run_suite(suite, tasks=["t1"], n=1).runs
+    assert rec.status == "ok"
+    assert rec.agent_env == ["CLAUDE_CODE_ENABLE_TODO_TOOLS"]
+
+    # A trial sift could not start ran no agent, so its variables are no second set.
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    (_, not_started), = run_suite(suite, tasks=["t2"], n=1).runs
+    assert not_started.status == "infra_error"
+    monkeypatch.delenv("CODEX_HOME")
+    capsys.readouterr()
+    main(["report", str(suite), "--json"])
+    assert json.loads(capsys.readouterr().out)["configs"]["default"]["agent_env"] == [
+        {"names": ["CLAUDE_CODE_ENABLE_TODO_TOOLS"], "trials": 1}
+    ]
+
+    # A sandbox wrapper decides what crosses into it: Docker's forwards no such variable.
+    wrapper = suite / "sandbox.py"
+    wrapper.write_text(
+        f"#!{sys.executable}\n"
+        "import subprocess, sys\n"
+        "raise SystemExit(subprocess.call(sys.argv[sys.argv.index('--') + 1:]))\n"
+    )
+    wrapper.chmod(wrapper.stat().st_mode | stat.S_IEXEC)
+    config_file.write_text(config_file.read_text() + 'sandbox = "../sandbox.py"\n')
+    # The trial that did not start does not count toward n.
+    (_, in_a_sandbox), = run_suite(suite, tasks=["t2"], n=1).runs
+    assert in_a_sandbox.status == "ok"
+    assert in_a_sandbox.agent_env is None
+
+
 def test_a_trial_leaves_nothing_in_the_temp_folder(tmp_path: Path, monkeypatch):
     temp_folder = tmp_path / "temp"
     temp_folder.mkdir()

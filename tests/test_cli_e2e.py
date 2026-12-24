@@ -288,13 +288,15 @@ def test_isolated_agent_settings_reach_claude_code_and_the_record(tmp_path: Path
     odd_runner.write_text(
         "import json, os, pathlib\n"
         "pathlib.Path(os.environ['SIFT_RUN_DIR'], 'agent.json').write_text(json.dumps(\n"
-        "    {'program': 'x', 'settings': ['isolated'], 'loaded': 'yes'}))\n"
+        "    {'program': 'x', 'settings': ['isolated'], 'loaded': 'yes',\n"
+        "     'env_kept_out': {'CLAUDE_X': 1}}))\n"
     )
     (suite_dir / "configs" / "odd.toml").write_text(
         f'name = "odd"\nrunner = "{sys.executable} {odd_runner}"\n'
     )
     odd = run("odd")
     assert odd["agent"] == {"program": "x"}
+    assert "CLAUDE_X" not in odd["env_kept_out"]
     assert main(["report", str(suite_dir), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["configs"]["odd"]["agent_settings"] == {"untracked": 1}
     (odd_dir,) = (suite_dir / "runs").rglob(odd["trial_id"])
@@ -303,6 +305,76 @@ def test_isolated_agent_settings_reach_claude_code_and_the_record(tmp_path: Path
     (suite_dir / "configs" / "typo.toml").write_text('name = "typo"\nagent_settings = "isolate"\n')
     with pytest.raises(ValueError, match="agent_settings"):
         load_suite(suite_dir)
+
+
+def test_an_isolated_claude_trial_starts_without_the_callers_claude_settings(
+    tmp_path: Path, monkeypatch, capsys
+):
+    """A session's settings file can set variables for its commands. In the shell that
+    starts `sift run` they look like the person's own, and they change how the agent
+    of a trial behaves."""
+    seen = tmp_path / "seen.txt"
+    _fake_agent_program(
+        tmp_path / "bin",
+        "claude",
+        f"env | cut -d= -f1 | grep '^CLAUDE' | sort | tr '\\n' ' ' >> {str(seen)!r}\n"
+        f"echo >> {str(seen)!r}",
+    )
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    # The runner looks for a saved login in the home folder before it starts the agent.
+    (tmp_path / "home" / ".claude").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    agent_program_prefixes = ("CLAUDE", "ANTHROPIC_", "CODEX_", "OPENAI_")
+    for name in [name for name in os.environ if name.startswith(agent_program_prefixes)]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1")
+    monkeypatch.setenv("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "50")
+    # Chooses the provider, so the agent could not reach its model without it.
+    monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", "1")
+
+    suite_dir = tmp_path / "evals"
+    assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
+    runner = f"{sys.executable} {REPO_ROOT / 'snippets' / 'runners' / 'run-claude.py'}"
+    for name, extra in (("mine", ""), ("isolated", 'agent_settings = "isolated"\n')):
+        (suite_dir / "configs" / f"{name}.toml").write_text(
+            f'name = "{name}"\nrunner = "{runner}"\ntimeout_secs = 60\n{extra}'
+            # What the config asks for itself is the eval's setting, not the caller's.
+            'passthrough_env = ["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"]\n'
+        )
+
+    def run(config: str) -> dict:
+        saved_before = set((suite_dir / "runs").rglob("run.json"))
+        assert main(["run", str(suite_dir), "-c", config]) == 0
+        capsys.readouterr()
+        (new_trial,) = set((suite_dir / "runs").rglob("run.json")) - saved_before
+        return json.loads(new_trial.read_text())
+
+    from_the_caller = [
+        "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS",
+        "CLAUDE_CODE_USE_BEDROCK",
+    ]
+    mine = run("mine")
+    assert seen.read_text().split() == from_the_caller
+    assert mine["agent_env"] == from_the_caller
+
+    isolated = run("isolated")
+    assert seen.read_text().splitlines()[-1].split() == [
+        "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CONFIG_DIR",
+    ]
+    assert isolated["env_kept_out"] == ["CLAUDE_CODE_ENABLE_TODO_TOOLS"]
+    assert isolated["agent_env"] == ["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "CLAUDE_CODE_USE_BEDROCK"]
+
+    # The report says that the trials did not all run with the same variables.
+    assert main(["report", str(suite_dir), "--json"]) == 0
+    configs = json.loads(capsys.readouterr().out)["configs"]
+    assert configs["mine"]["agent_env"] == [{"names": from_the_caller, "trials": 1}]
+    assert main(["report", str(suite_dir)]) == 0
+    assert "2 different sets of agent-program variables" in capsys.readouterr().out
+    assert main(["inspect", str(next((suite_dir / "runs").rglob("run.json")).parent)]) == 0
+    assert "CLAUDE_CODE_USE_BEDROCK" in capsys.readouterr().out
 
 
 def test_isolated_codex_runs_on_a_copy_of_the_login_and_keeps_a_renewal(tmp_path: Path):
