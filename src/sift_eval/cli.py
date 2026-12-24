@@ -446,6 +446,8 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     if run.env_kept_out:
         kept_out = ", ".join(escape_unprintable(name) for name in run.env_kept_out)
         print(f"Kept out of the environment: {kept_out}")
+    if run.trace_written_by == "runner":
+        print("Trace: written by the runner, not by sift; the agent could have written it")
     if (trial_dir / TRAJECTORY_FILE).is_file():
         session = run.agent or {}
         parts = [f"session={session['session_id']}"] if session.get("session_id") else []

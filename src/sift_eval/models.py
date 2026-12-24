@@ -331,6 +331,10 @@ class RunRecord:
     # variables and those of an agent session sift was started from. A name starting with
     # CLAUDE says the trial was started from inside a Claude Code session.
     env_kept_out: list[str] = field(default_factory=list)
+    # Who wrote trace.jsonl: "sift", from what the agent program printed, or "runner", for
+    # a file the runner left in the trial folder, which the agent could have written too.
+    # None when the trial has no trace, and on trials saved before this was recorded.
+    trace_written_by: str | None = None
 
     @property
     def agent_id(self) -> str:
@@ -359,6 +363,7 @@ class RunRecord:
             "batch_id": self.batch_id,
             "experiment": self.experiment,
             "env_kept_out": list(self.env_kept_out),
+            "trace_written_by": self.trace_written_by,
             "suite": self.suite,
             "task": self.task,
             "config": self.config,
@@ -406,6 +411,7 @@ class RunRecord:
             batch_id=data.get("batch_id"),
             experiment=data.get("experiment"),
             env_kept_out=[str(name) for name in data.get("env_kept_out") or []],
+            trace_written_by=data.get("trace_written_by"),
         )
 
 

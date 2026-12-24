@@ -617,6 +617,50 @@ def test_bad_agent_json_is_only_a_warning(tmp_path: Path):
 
 
 
+def test_files_an_agent_left_in_the_trial_folder_are_not_graded(tmp_path: Path):
+    """The agent calls a forbidden tool and spends 9.0, then writes an empty trace, a
+    small cost and a passing grade into the trial folder."""
+    code = (
+        "import json, os, pathlib\n"
+        "trial = pathlib.Path(os.environ['SIFT_RUN_DIR'])\n"
+        "(trial / 'agent.json').write_text(json.dumps({'program': 'claude'}))\n"
+        "print(json.dumps({'type': 'assistant', 'message': {'content': [\n"
+        "    {'type': 'tool_use', 'id': 'c1', 'name': 'delete_order', 'input': {}}]}}))\n"
+        "print(json.dumps({'type': 'result', 'result': 'done', 'total_cost_usd': 9.0}))\n"
+        "(trial / 'trace.jsonl').write_text('')\n"
+        "(trial / 'usage.json').write_text(json.dumps({'cost_usd': 0.01}))\n"
+        "(trial / 'grades' / 'default').mkdir(parents=True)\n"
+        "(trial / 'grades' / 'default' / 'grade.json').write_text('{}')\n"
+    )
+    suite = _make_suite(tmp_path, code)
+    (suite / "graders" / "default.toml").write_text(
+        '[[checks]]\nname = "traj"\ntype = "trajectory"\n'
+        'forbidden_tools = ["delete_order"]\nmax_cost_usd = 1.0\n'
+    )
+
+    summary = run_suite(suite, tasks=["t1"], n=1, grade="default")
+
+    (run_dir, run), = summary.runs
+    calls = [e for e in read_trace_jsonl(run_dir / "trace.jsonl") if e["type"] == "tool_call"]
+    assert [call["name"] for call in calls] == ["delete_order"]
+    assert run.usage["cost_usd"] == 9.0
+    assert run.trace_written_by == "sift"
+    assert read_grade(run_dir, "default").verdict == "fail"
+    # The person is told about each file, and can still read what the agent wrote.
+    for name in ("trace.jsonl", "usage.json", "grades"):
+        assert any(warning.startswith(name) for warning in run.warnings)
+    assert (run_dir / "trace.jsonl.found").read_text() == ""
+
+    # With no parser the runner's own trace is all there is, and the trial says so.
+    config = suite / "configs" / "default.toml"
+    config.write_text(config.read_text() + 'trace_parser = "none"\n')
+    run_suite(suite, tasks=["t2"], n=1)
+
+    (t2_run,) = [run for _, run in discover_runs(suite / "runs", "demo")[0] if run.task == "t2"]
+    assert t2_run.trace_written_by == "runner"
+    assert t2_run.usage == {"cost_usd": 0.01}
+
+
 def test_steps_are_recorded_from_the_program_the_runner_reports(tmp_path: Path):
     code = (
         "import json, os, pathlib\n"

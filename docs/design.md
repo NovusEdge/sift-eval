@@ -6,7 +6,11 @@ Each section below is a choice sift has already shipped, the reason for it, and 
 
 `sift run` launches the agent once and writes the trial to disk: `run.json`, `output.txt`, `diff.patch` and, when steps were recorded, `trace.jsonl`. `sift grade` reads those files and never starts the agent.
 
-Steps come from the agent program's own output. `trace_parser` in a config names the parser (`claude`, `codex`, `pi` or `opencode`) and defaults to `auto`, which uses the `program` the runner reports in `agent.json` when that is one of these. The bundled runners report it, so their trials have steps without any setting. `trace_parser = "none"` turns parsing off, and a runner can write `trace.jsonl` itself. When sift parses the output, `output.txt` holds the agent's final message and `stdout.txt` holds everything the program printed, so a later parser can read the trial again. When the runner wrote `trace.jsonl` or parsing is off, `output.txt` holds everything the runner printed. A trial with no `trace.jsonl` says so in `sift inspect`, and `sift report` counts such trials. An empty `trace.jsonl` means steps were recorded and the agent made no tool call. A Python target always gets the file, so one that never calls `ctx.trace` looks the same as an agent that used no tools.
+Steps come from the agent program's own output. `trace_parser` in a config names the parser (`claude`, `codex`, `pi` or `opencode`) and defaults to `auto`, which uses the `program` the runner reports in `agent.json` when that is one of these. The bundled runners report it, so their trials have steps without any setting. `trace_parser = "none"` turns parsing off, and only then can a runner write `trace.jsonl` and `usage.json` itself. When sift parses the output, `output.txt` holds the agent's final message and `stdout.txt` holds everything the program printed, so a later parser can read the trial again. With parsing off, `output.txt` holds everything the runner printed.
+
+The trial folder is in reach of the agent, so sift grades from what it wrote there itself. With a parser, a `trace.jsonl` or `usage.json` found in the folder is not used: sift writes both from what the program printed, which reaches it through a pipe, and keeps the found file as `trace.jsonl.found` with a warning on the trial. A `grades` folder, a `stdout.txt` or a `stderr.txt` found there is set aside the same way under any setting. `trace_written_by` in `run.json` is `sift` for a parsed trace and `runner` for one the runner left with parsing off, which the agent could have written too. The bundled runners start the agent without `SIFT_RUN_DIR`, so it is not told where the folder is. A check that runs a command (`exec`, `command`, `test_truth`, `ael`) runs the agent's code with that variable set; after each such check sift puts back any of `run.json`, `output.txt`, `diff.patch`, `trace.jsonl`, `stdout.txt` and `stderr.txt` that changed, and the check's notes say so.
+
+`trace_parser = "auto"` reads the program from `agent.json`, which lies in the same folder. A config that names its parser does not depend on that file. A trial with no `trace.jsonl` says so in `sift inspect`, and `sift report` counts such trials. An empty `trace.jsonl` means steps were recorded and the agent made no tool call. A Python target always gets the file, so one that never calls `ctx.trace` looks the same as an agent that used no tools.
 
 `run.json` also says what produced the trial, so later analysis can leave out trials from an older agent or model:
 
@@ -68,7 +72,7 @@ At the time limit sift asks the runner to stop and the runner still removes its 
 - `cache_read_tokens` and `cache_write_tokens` are the cached part, present when the program printed cache figures. Input that was not read from a cache is `input_tokens` minus `cache_read_tokens`.
 - `cost_usd` is present when the program printed a cost. Codex prints none, so a Codex config has no cost per successful task. `sift report` says for how many trials a config reported a cost, and `cost_runs` in `--json` holds the two numbers.
 - A trial saved before sift added cached input has no `cache_read_tokens`, and its `input_tokens` is the program's own figure. For Claude Code, pi and opencode that figure leaves cached input out, so compare token counts only between trials that have the cache fields.
-- A runner that writes `usage.json` itself decides what the fields hold.
+- With `trace_parser = "none"`, a runner that writes `usage.json` itself decides what the fields hold. With a parser the file is not read.
 
 ## A workspace is rebuilt from the baseline, never kept
 
@@ -241,7 +245,7 @@ What a checked answer takes on trust:
 - That a duration reflects the agent. For a Python target under heavy load it includes time spent waiting for a free thread.
 - That `run.json` and `grade.json` were not edited by hand.
 - For `stopped_normally`, that the runner's exit code reflects the agent: a runner that exits 0 after its agent gave up reads as stopped normally.
-- That the agent did not write the trace or the usage file itself, which a run without a sandbox allows. An agent that does so can remove a checked fail and get a judged pass. It cannot get a checked pass, since the only one comes from the duration sift measures.
+- With `trace_parser = "none"`, that the agent did not write the trace or the usage file itself, which a run without a sandbox allows; `trace_written_by` is `runner` on such a trial. An agent that does so can remove a checked fail and get a judged pass. It cannot get a checked pass, since the only one comes from the duration sift measures. With a parser sift writes both files from the program's output, and what is taken on trust is that output: an agent without a sandbox can still reach the folder afterwards, or the processes that write it.
 
 In practice a passing trial is graded `judged`, because at least one of its checks is. What the checked grade adds today is on the other side: it marks the fails that the record itself shows.
 

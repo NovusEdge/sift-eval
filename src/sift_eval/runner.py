@@ -5,6 +5,7 @@ import inspect
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import time
 import traceback
@@ -431,6 +432,7 @@ def _finalize_trial(
     warnings: list[str] | None = None,
     agent: dict[str, Any] | None = None,
     env_kept_out: list[str] | None = None,
+    trace_written_by: str | None = None,
 ) -> tuple[Path, RunRecord]:
     suite, task, cfg, run_dir = start.suite, start.task, start.cfg, start.run_dir
     rec = RunRecord(
@@ -458,9 +460,36 @@ def _finalize_trial(
         batch_id=start.batch.batch_id,
         experiment=start.batch.experiment,
         env_kept_out=env_kept_out or [],
+        trace_written_by=trace_written_by,
     )
     atomic_write_json(run_dir / "run.json", rec.to_dict())
     return run_dir, rec
+
+
+def _set_aside_found(run_dir: Path, names: Sequence[str]) -> list[str]:
+    """Move files sift is about to write, or would later read as its own, out of the way.
+
+    The trial folder is in reach of the agent, so a file found there may be the agent's:
+    an empty trace.jsonl hid a forbidden tool call from the trajectory check, and a
+    grade.json with the right hash would be read as a grade sift made. Each one is kept
+    beside the record as NAME.found, for whoever looks into the trial.
+    """
+    warnings: list[str] = []
+    for name in names:
+        found = run_dir / name
+        if not (found.is_symlink() or found.exists()):
+            continue
+        kept_as = run_dir / f"{name}.found"
+        if kept_as.is_dir() and not kept_as.is_symlink():
+            shutil.rmtree(kept_as)
+        else:
+            kept_as.unlink(missing_ok=True)
+        found.rename(kept_as)
+        warnings.append(
+            f"{name} was in the trial folder and sift did not write it; "
+            f"not used, kept as {kept_as.name}"
+        )
+    return warnings
 
 
 def _shows_no_model_call(parser: str, trace_file: Path, usage: dict[str, Any] | None) -> bool:
@@ -596,7 +625,6 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
 
         warnings: list[str] = _overlay_named_warnings(task, cfg, proc.stdout)
         output_text = proc.stdout
-        usage = _read_runner_json(run_dir / "usage.json", warnings)
         agent = _read_agent_json(run_dir, warnings)
         parser = resolve_parser(cfg.trace_parser, agent)
         if parser != "none" and not (agent or {}).get("model"):
@@ -608,19 +636,31 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             agent = {**(agent or {}), "loaded": loaded}
         warnings.extend(_isolation_warnings(cfg, agent))
 
+        # Nothing in the folder is a grade yet, whatever the parser.
+        warnings.extend(_set_aside_found(run_dir, ["grades"]))
         trace_file = run_dir / "trace.jsonl"
-        if parser != "none" and not trace_file.is_file() and output_text:
-            parsed_out, events, parsed_usage, parse_warnings = parse_agent_output(
-                parser, output_text
-            )
-            warnings.extend(parse_warnings)
-            output_text = parsed_out
-            # A parser warns only when it could not read the output. Otherwise the file is
-            # written even with no event, so "made no tool call" differs from "not recorded".
-            if events or not parse_warnings:
-                write_trace_jsonl(trace_file, events)
-            if usage is None and parsed_usage is not None:
-                usage = parsed_usage
+        usage: dict[str, Any] | None = None
+        trace_written_by: str | None = None
+        if parser == "none":
+            # With no parser the runner's own files are the only record there is.
+            usage = _read_runner_json(run_dir / "usage.json", warnings)
+            if trace_file.is_file():
+                trace_written_by = "runner"
+        else:
+            # What the program printed reaches sift through a pipe. A file in the folder
+            # could be the agent's, so it never stands in for the parsed output.
+            warnings.extend(_set_aside_found(run_dir, ["trace.jsonl", "usage.json"]))
+            if output_text:
+                output_text, events, usage, parse_warnings = parse_agent_output(
+                    parser, output_text
+                )
+                warnings.extend(parse_warnings)
+                # A parser warns only when it could not read the output. Otherwise the
+                # file is written even with no event, so "made no tool call" differs
+                # from "not recorded".
+                if events or not parse_warnings:
+                    write_trace_jsonl(trace_file, events)
+                    trace_written_by = "sift"
 
         # In a sandbox the trace holds the sandbox's own paths, which say nothing here.
         if ws is not None and cfg.sandbox is None and trace_file.is_file():
@@ -654,6 +694,9 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             # What the runner reported in agent.json wins over what the trajectory says.
             agent = {**summary, **(agent or {})}
 
+        # sift writes these two only when there is something to keep, so one that is
+        # there already is not sift's.
+        warnings.extend(_set_aside_found(run_dir, ["stdout.txt", "stderr.txt"]))
         (run_dir / "output.txt").write_text(output_text, encoding="utf-8")
         if output_text != proc.stdout:
             # The trace keeps only what the parser understood. With what the program
@@ -675,6 +718,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             warnings=warnings,
             agent=agent,
             env_kept_out=_inherited_env_kept_out(cfg),
+            trace_written_by=trace_written_by,
         )
     finally:
         if ws is not None:
@@ -798,6 +842,7 @@ async def _run_python_trial(
             ws_meta=ws_meta,
             # A Python target is started by the caller's own code, which sift cannot isolate.
             warnings=_isolation_warnings(cfg, None),
+            trace_written_by="sift",
         )
     finally:
         if ws is not None:

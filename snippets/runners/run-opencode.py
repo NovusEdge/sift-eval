@@ -105,6 +105,10 @@ def _run_passing_output_on(
     """
     # The prompt goes on stdin: on Windows the CLI is an npm .cmd shim, and cmd.exe
     # re-parses argv, so quotes, % or & in a prompt would be mangled or executed.
+    # The agent is not told where the trial's record is kept. A file it wrote there was
+    # once graded as the trial's trace.
+    runner_env = os.environ if env is None else env
+    agent_env = {name: value for name, value in runner_env.items() if name != "SIFT_RUN_DIR"}
     proc = subprocess.Popen(
         args,
         stdin=subprocess.PIPE,
@@ -113,7 +117,7 @@ def _run_passing_output_on(
         text=True,
         encoding="utf-8",
         errors="replace",
-        env=env,
+        env=agent_env,
     )
     printed: dict[str, list[str]] = {"stdout": [], "stderr": []}
 

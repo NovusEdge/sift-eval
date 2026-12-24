@@ -167,6 +167,32 @@ def test_a_runner_passes_on_what_the_agent_prints_while_it_still_runs(tmp_path: 
             runner.wait()
 
 
+def test_a_runner_does_not_tell_the_agent_where_the_trial_folder_is(tmp_path: Path):
+    fake_bin = tmp_path / "bin"
+    trial_dir = tmp_path / "trial"
+    trial_dir.mkdir()
+    env = dict(
+        os.environ,
+        PATH=f"{fake_bin}:{os.environ.get('PATH', '')}",
+        ANTHROPIC_API_KEY="dummy",
+        OPENAI_API_KEY="dummy",
+        SIFT_PROMPT="fix it",
+        SIFT_RUN_DIR=str(trial_dir),
+    )
+    for name in ("claude", "codex", "pi", "opencode"):
+        _fake_agent_program(fake_bin, name, 'echo "trial folder: [${SIFT_RUN_DIR}]"')
+        runner = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "snippets" / "runners" / f"run-{name}.py")],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert "trial folder: []" in runner.stdout, name
+        # The runner itself still knows the folder: it reports the agent program there.
+        assert json.loads((trial_dir / "agent.json").read_text())["program"] == name
+
+
 def test_isolated_agent_settings_reach_claude_code_and_the_record(tmp_path: Path, monkeypatch, capsys):
     home = tmp_path / "home"
     (home / ".claude").mkdir(parents=True)
