@@ -314,6 +314,10 @@ class RunRecord:
     # Both are None on runs saved before sift recorded them; experiment is optional after.
     batch_id: str | None = None
     experiment: str | None = None
+    # Names of the variables `sift run` had and the runner did not get: git's repository
+    # variables and those of an agent session sift was started from. A name starting with
+    # CLAUDE says the trial was started from inside a Claude Code session.
+    env_kept_out: list[str] = field(default_factory=list)
 
     @property
     def agent_id(self) -> str:
@@ -341,6 +345,7 @@ class RunRecord:
             "agent": self.agent,
             "batch_id": self.batch_id,
             "experiment": self.experiment,
+            "env_kept_out": list(self.env_kept_out),
             "suite": self.suite,
             "task": self.task,
             "config": self.config,
@@ -387,6 +392,7 @@ class RunRecord:
             agent=data.get("agent"),
             batch_id=data.get("batch_id"),
             experiment=data.get("experiment"),
+            env_kept_out=[str(name) for name in data.get("env_kept_out") or []],
         )
 
 
