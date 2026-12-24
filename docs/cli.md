@@ -143,7 +143,7 @@ An entry's `error` names a problem with that eval, and the other entries are lis
 | `GET /api/evals/<name>/definition` | What the eval's files define: its tasks with `prompt`, `tags` and `has_hidden_tests`, its config names, and each grader's checks in the order they run, with `type`, `layer` and `required` |
 | `GET /api/evals/<name>/summary` | The report for the eval, as `sift report --json` plus `suite`, `grader` and `tasks`. Filters: `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
 | `GET /api/evals/<name>/trials` | `{"trials": [...]}`, newest first. Filters: `task`, `config`, `config_slug`, `verdict`, `status`, `batch`, `experiment`, `agent`, `since`, `until` |
-| `GET /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>` | One trial with its diff, output, trace, grade and reviews |
+| `GET /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>` | One trial with its diff, output, trace, grade and reviews, and `stale`: true when the grader or the task's hidden tests changed after the grade was made |
 | `POST /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>/annotate` | Saves a review |
 | `GET /api/evals/<name>/undecided` | The undecided list, as `sift report --undecided --json`. Filters: `task`, `config`, `config_slug`, `batch`, `experiment`, `agent` |
 | `GET /api/evals/<name>/undecided/grades` | The same list with `verdicts` on each task and each line. Same filters |

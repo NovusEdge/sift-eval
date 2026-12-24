@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
 
-from sift_eval.metrics import build_report
+from sift_eval.metrics import build_report, current_grader_hash
 from sift_eval.models import VALID_HUMAN_VERDICTS, RunRecord, SuiteSpec
 from sift_eval.patch import read_patch
 from sift_eval.store import (
@@ -655,11 +655,19 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
 
         run = RunRecord.from_dict(json.loads(run_json.read_text(encoding="utf-8")))
         grade = read_grade(trial_dir, grader_name) if run.status != "infra_error" else None
+        grader_spec = suite.graders.get(grader_name)
+        is_stale = (
+            grade is not None
+            and grader_spec is not None
+            and grade.grader_hash
+            != current_grader_hash(suite, grader_spec, run.task, run.task_snapshot)
+        )
 
         patch_path = trial_dir / "diff.patch"
         payload = {
             "run": {**run.to_dict(), "agent_id": run.agent_id},
             "grade": grade.to_dict() if grade is not None else None,
+            "stale": is_stale,
             # read_patch keeps a carriage return inside a line from becoming a line break,
             # which a diff viewer would show as lines the agent never changed.
             "diff": read_patch(patch_path) if patch_path.is_file() else "",
