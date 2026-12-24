@@ -96,24 +96,27 @@ export function CostTile({
   const costMeasure = averageCostIn(currency)
   const dotsOf = (shown: TrialListItem[]) =>
     costDots(shown, series, summary, threshold)
+  const noDots = "No graded trials with a recorded cost"
   return (
     <ExpandingTile
       title="Pass rate against cost"
       trials={trials}
-      nothingToDraw={
-        dotsOf(trials).length === 0 && "No graded trials with a recorded cost"
-      }
+      nothingToDraw={dotsOf(trials).length === 0 && noDots}
       className={className}
-      chartOf={(shown, { isExpanded, rangeFilter }) => (
-        <ScatterDots
-          dots={dotsOf(shown)}
-          xMeasure={costMeasure}
-          hasAxes={isExpanded}
-          onDotClick={(config) =>
-            navigate("/failures", { filters: { config, ...rangeFilter } })
-          }
-        />
-      )}
+      chartOf={(shown, { isExpanded, rangeFilter }) => {
+        const dots = dotsOf(shown)
+        if (dots.length === 0) return <NothingToDraw>{noDots}</NothingToDraw>
+        return (
+          <ScatterDots
+            dots={dots}
+            xMeasure={costMeasure}
+            hasAxes={isExpanded}
+            onDotClick={(config) =>
+              navigate("/failures", { filters: { config, ...rangeFilter } })
+            }
+          />
+        )
+      }}
     />
   )
 }
@@ -127,13 +130,19 @@ export function ConsistencyTile({ trials, series, className }: ChartTileProps) {
         consistencyByConfig(trials).length === 0 && "No graded trials"
       }
       className={className}
-      chartOf={(shown) => (
-        <ConsistencyBars
-          rows={consistencyByConfig(shown)}
-          show="passes"
-          leadConfig={leadOf(series)}
-        />
-      )}
+      chartOf={(shown) => {
+        const rows = consistencyByConfig(shown)
+        if (rows.length === 0) {
+          return <NothingToDraw>No trial has a verdict.</NothingToDraw>
+        }
+        return (
+          <ConsistencyBars
+            rows={rows}
+            show="passes"
+            leadConfig={leadOf(series)}
+          />
+        )
+      }}
     />
   )
 }

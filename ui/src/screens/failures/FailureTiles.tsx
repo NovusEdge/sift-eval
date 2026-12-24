@@ -1,17 +1,18 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 
 import { ChartDialog } from "@/components/sift/ChartDialog"
-import { CheckBars } from "@/components/sift/charts/CheckBars"
+import { BY_CHECK_NOTE, CheckBars } from "@/components/sift/charts/CheckBars"
 import { ConsistencyBars } from "@/components/sift/charts/ConsistencyBars"
 import {
   itemsInRange,
+  rangeStartDay,
   type TimeRangeId,
 } from "@/components/sift/charts/timeRange"
 import { Tile } from "@/components/sift/Tile"
 import type { Summary, TrialListItem } from "@/lib/api"
 import { checkCounts } from "@/lib/data/checkCounts"
 import { consistencyByConfig, gradedTaskCount } from "@/lib/data/consistency"
-import { useFilters } from "@/lib/filters"
+import { type Filters, useFilters } from "@/lib/filters"
 import { focusFilter } from "@/shell/filterControl"
 
 export function ByCheckTile({ summary }: { summary: Summary }) {
@@ -21,10 +22,7 @@ export function ByCheckTile({ summary }: { summary: Summary }) {
   const checks = checkCounts(summary, filters)
   const bars =
     checks.length > 0 ? (
-      <CheckBars
-        checks={checks}
-        note="a trial counts under each check it failed"
-      />
+      <CheckBars checks={checks} note={BY_CHECK_NOTE} />
     ) : (
       <p className="text-muted">No check has a result.</p>
     )
@@ -35,6 +33,8 @@ export function ByCheckTile({ summary }: { summary: Summary }) {
       <div className="flex h-full flex-col justify-center @max-[1080px]:*:max-h-none">
         {bars}
       </div>
+      {/* No time range: the counts come from the server's summary, so each range would need a
+          request of its own. The screen's date filter does change them. */}
       <ChartDialog
         open={isOpen}
         onOpenChange={setIsOpen}
@@ -48,28 +48,30 @@ export function ByCheckTile({ summary }: { summary: Summary }) {
 }
 
 export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
-  const { setFilters } = useFilters()
+  const { filters, setFilters } = useFilters()
   const tileRef = useRef<HTMLElement>(null)
   const [isOpen, setIsOpen] = useState(false)
   const [rangeId, setRangeId] = useState<TimeRangeId>("all")
   const taskCount = useMemo(() => gradedTaskCount(trials), [trials])
 
-  function filterByConfig(config: string) {
-    setFilters({ config })
+  function filterByConfig(changes: Filters) {
+    setFilters(changes)
     // The screen loads again, which removes the segment that had the focus.
     focusFilter("config")
   }
 
   // Set while the dialog closes: filtering at once would remove it in the middle of its motion.
-  const pickedConfig = useRef<string>(null)
+  const pickedFilters = useRef<Filters>(null)
   function closeThenFilter(config: string) {
-    pickedConfig.current = config
+    const from = rangeStartDay(trials, rangeId, filters.from)
+    // An undefined `from` would unset the filter.
+    pickedFilters.current = from ? { config, from } : { config }
     setIsOpen(false)
   }
-  function applyPickedConfig() {
-    if (pickedConfig.current === null) return
-    filterByConfig(pickedConfig.current)
-    pickedConfig.current = null
+  function applyPickedFilters() {
+    if (pickedFilters.current === null) return
+    filterByConfig(pickedFilters.current)
+    pickedFilters.current = null
   }
 
   return (
@@ -83,7 +85,10 @@ export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
         </span>
       }
     >
-      <FailureConsistency trials={trials} onConfigPick={filterByConfig} />
+      <FailureConsistency
+        trials={trials}
+        onConfigPick={(config) => filterByConfig({ config })}
+      />
       <ChartDialog
         open={isOpen}
         onOpenChange={setIsOpen}
@@ -95,7 +100,7 @@ export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
           trials={itemsInRange(trials, rangeId, (trial) => trial.started_at)}
           onConfigPick={closeThenFilter}
         />
-        <OnUnmount run={applyPickedConfig} />
+        <OnUnmount run={applyPickedFilters} />
       </ChartDialog>
     </Tile>
   )
