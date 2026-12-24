@@ -1,4 +1,3 @@
-import shutil
 from pathlib import Path
 
 from sift_eval.patch import patch_files, read_patch
@@ -29,9 +28,9 @@ def test_every_changed_file_is_found_in_the_patch_git_writes(tmp_path: Path):
         (ws.path / "blob.bin").write_bytes(bytes(range(256)))
         (ws.path / "was_a_file.py").unlink()
         (ws.path / "was_a_file.py").symlink_to("/etc/passwd")
-        captured = capture_diff(ws.path, max_diff_bytes=1 << 20)
+        captured = capture_diff(ws, max_diff_bytes=1 << 20)
     finally:
-        shutil.rmtree(ws.path, ignore_errors=True)
+        ws.remove()
     saved_patch = tmp_path / "diff.patch"
     saved_patch.write_bytes(captured.patch_bytes)
 

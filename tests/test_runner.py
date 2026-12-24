@@ -2,7 +2,9 @@ import asyncio
 import json
 import os
 import stat
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -134,6 +136,8 @@ def test_runner_timeout_keeps_diff(tmp_path: Path):
     rdir, rec = summary.runs[0]
     assert rec.status == "agent_error"
     assert rec.timed_out is True
+    # A later `sift grade` or report has only the saved record to go by.
+    assert json.loads((rdir / "run.json").read_text())["timed_out"] is True
     assert rec.workspace is not None
     assert "partial.txt" in rec.workspace["changed_files"]["added"]
     assert (rdir / "diff.patch").is_file()
@@ -225,10 +229,57 @@ def test_runner_malformed_command_is_infra_error(tmp_path: Path):
     assert rec.error
 
 
-def test_deleting_git_is_agent_error(tmp_path: Path):
+def test_an_agent_given_the_users_environment_commits_to_its_workspace(
+    tmp_path: Path, monkeypatch
+):
+    """git sets GIT_DIR for a hook, so a sift started from one has it in its environment."""
+    users_repository = tmp_path / "users"
+    users_repository.mkdir()
+    identity = ["-c", "user.name=user", "-c", "user.email=user@example.invalid"]
+    commit = ["commit", "-q", "--no-gpg-sign", "--allow-empty", "-m"]
+    subprocess.run(["git", "init", "-q"], cwd=users_repository, check=True)
+    subprocess.run(["git", *identity, *commit, "mine"], cwd=users_repository, check=True)
+    users_git = ["git", "--git-dir", str(users_repository / ".git")]
+    commits_before = subprocess.check_output([*users_git, "rev-list", "--all"])
+    monkeypatch.setenv("GIT_DIR", str(users_repository / ".git"))
     code = (
-        "import shutil\n"
-        "shutil.rmtree('.git')\n"
+        "import pathlib, subprocess\n"
+        "pathlib.Path('made.txt').write_text('made\\n')\n"
+        "subprocess.run(['git', 'add', '-A'], check=True)\n"
+        f"subprocess.run(['git', *{identity!r}, *{commit!r}, 'agent'], check=True)\n"
+        "print('done')\n"
+    )
+    suite = _make_suite(tmp_path, code)
+    (suite / "configs" / "default.toml").write_text(
+        'name = "default"\nrunner = "../run.py"\ntimeout_secs = 10.0\ninherit_env = true\n'
+    )
+
+    summary = run_suite(suite, tasks=["t1"], n=1)
+
+    assert subprocess.check_output([*users_git, "rev-list", "--all"]) == commits_before
+    _, rec = summary.runs[0]
+    assert rec.status == "ok"
+    assert rec.workspace["changed_files"]["added"] == ["made.txt"]
+
+
+def test_a_trial_leaves_nothing_in_the_temp_folder(tmp_path: Path, monkeypatch):
+    temp_folder = tmp_path / "temp"
+    temp_folder.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temp_folder))
+    suite = _make_suite(tmp_path, "print('done')\n")
+
+    summary = run_suite(suite, tasks=["t1"], n=1, grade="default")
+
+    assert summary.ok == 1
+    assert list(temp_folder.iterdir()) == []
+
+
+def test_a_diff_that_cannot_be_read_is_an_agent_error(tmp_path: Path, monkeypatch):
+    # git waits for a writer on a FIFO it takes for a file, so the capture runs out of time.
+    monkeypatch.setattr("sift_eval.workspace._CAPTURE_TIMEOUT_SECS", 1.0)
+    code = (
+        "import os\n"
+        "os.mkfifo('.gitignore')\n"
         "print('done')\n"
     )
     suite = _make_suite(tmp_path, code)
@@ -242,7 +293,7 @@ def test_deleting_git_is_agent_error(tmp_path: Path):
     rdir, rec = summary.runs[0]
     assert (rdir / "run.json").is_file()
     assert rec.status == "agent_error"
-    assert rec.error and ".git" in rec.error
+    assert rec.error
     assert rec.workspace is not None
     assert rec.workspace["changed_files"] == {"added": [], "modified": [], "deleted": []}
     assert rec.workspace["has_diff"] is False

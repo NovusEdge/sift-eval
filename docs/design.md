@@ -33,6 +33,18 @@ If the fixture has changed since the trial ran, the hashes differ and the check 
 
 The `overlay` directory is how hidden tests work: its files enter the workspace only after the agent has exited, so the agent cannot read or edit them.
 
+The `.git` in the workspace belongs to the agent for the length of the trial: it can commit, rewrite history or delete the folder. Sift does not read the diff from it. When the workspace is made, sift keeps its own copy of the one-commit repository in a second temporary folder, outside the workspace and so outside what a sandbox gives the agent, and after the agent exits it runs `git` on that copy with the workspace as the work tree. A setting, hook, index or ref the agent left in `.git` is therefore neither run nor believed, and each file is compared by its content. The cost is a second copy of the fixture's git objects for each trial.
+
+These limits remain:
+
+- An agent can keep a change out of the diff. A file matched by a `.gitignore` it wrote, and the files of a repository it made in a subfolder, are not in `diff.patch`. They are also absent when a grader rebuilds the workspace, so they cannot make a test pass.
+- The same holds for a file the fixture's own `.gitignore` matches, even when the agent ran `git add -f` on it and committed it: sift does not read the agent's index, so nothing says the file was meant. A task whose answer is an ignored file needs that pattern taken out of the fixture's `.gitignore`.
+- For a repository inside the workspace, the patch records the commit it is at. An agent can link that repository's `.git` to one outside the workspace and so get the outside repository's commit id into `diff.patch`. Nothing else of it is read.
+- A file git takes for binary, which one NUL byte or a `-diff` line in `.gitattributes` is enough for, is in the patch and in the rebuilt workspace, but `diff_guard` cannot scan its lines.
+- A process the agent left running can change files while the diff is read. A sandbox has to end the agent's processes before it returns.
+
+Each `git` call after the agent has 10 minutes, so a FIFO left where git reads a file fails the capture and does not hold the run open.
+
 ## A grade knows when it is out of date
 
 Every `grade.json` stores a `grader_hash`: a SHA-256 over the resolved grader spec, the sift version, the contents of every `exec` checker script it calls, and a manifest of the task's overlay files. If any of those change, the stored grade no longer matches and `sift grade` reports it as stale instead of reusing it. `sift gate` counts stale grades against `--allow-stale` (default 0) and fails when there are more.

@@ -5,7 +5,6 @@ import inspect
 import json
 import os
 import shlex
-import shutil
 import subprocess
 import time
 import traceback
@@ -61,6 +60,30 @@ class RunSummary:
     batch_id: str | None = None
 
 
+# What `git rev-parse --local-env-vars` lists: the variables that tie git to one repository.
+# git sets some for a hook and for `rebase --exec`; passed on to an agent, they would turn
+# its git commands from the workspace to the repository sift was started in.
+_GIT_REPOSITORY_ENV = frozenset(
+    {
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_CONFIG",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_DIR",
+        "GIT_GRAFT_FILE",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_PREFIX",
+        "GIT_REPLACE_REF_BASE",
+        "GIT_SHALLOW_FILE",
+        "GIT_WORK_TREE",
+    }
+)
+
+
 def _build_runner_env(
     suite: SuiteSpec,
     task: TaskSpec,
@@ -72,7 +95,7 @@ def _build_runner_env(
     workspace: Path | None,
 ) -> dict[str, str]:
     if cfg.inherit_env:
-        env = dict(os.environ)
+        env = {key: value for key, value in os.environ.items() if key not in _GIT_REPOSITORY_ENV}
     else:
         env = {}
         if "PATH" in os.environ:
@@ -159,12 +182,8 @@ def _finalize_workspace_diff(
     if status == "infra_error":
         return empty_meta, None
     try:
-        captured = capture_diff(
-            ws.path,
-            max_diff_bytes=max_diff_bytes,
-            baseline_ref=ws.baseline_commit_sha,
-        )
-    except (subprocess.CalledProcessError, OSError) as exc:
+        captured = capture_diff(ws, max_diff_bytes=max_diff_bytes)
+    except (subprocess.SubprocessError, OSError) as exc:
         if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
             stderr_text = (
                 exc.stderr.decode("utf-8", "replace").strip()
@@ -174,9 +193,10 @@ def _finalize_workspace_diff(
             detail = f": {stderr_text}" if stderr_text else ""
         else:
             detail = f": {exc}"
-        # Without the flag a trial whose .git was deleted reads as one that changed no file.
+        # Without the flag a trial whose diff could not be read looks like one that changed
+        # no file.
         failed_meta = {**empty_meta, "diff_capture_failed": True}
-        return failed_meta, f"Workspace diff capture failed (corrupted or deleted .git){detail}"
+        return failed_meta, f"Workspace diff capture failed{detail}"
     if captured.patch_bytes:
         (run_dir / "diff.patch").write_bytes(captured.patch_bytes)
     return (
@@ -470,7 +490,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
         )
     finally:
         if ws is not None:
-            shutil.rmtree(ws.path, ignore_errors=True)
+            ws.remove()
 
 
 async def _execute_python_trial(
@@ -591,7 +611,7 @@ async def _run_python_trial(
         )
     finally:
         if ws is not None:
-            shutil.rmtree(ws.path, ignore_errors=True)
+            ws.remove()
 
 
 def run_suite(

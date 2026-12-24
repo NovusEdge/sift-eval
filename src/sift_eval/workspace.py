@@ -28,6 +28,14 @@ class ProvisionedWorkspace:
     baseline_tree_sha: str
     baseline_commit_sha: str
     source: str
+    # sift's own copy of the repository, outside the workspace and so outside what a sandbox
+    # gives the agent. The `.git` in the workspace is the agent's to use and to break: the
+    # diff is read with this one, so nothing the agent leaves there is obeyed or believed.
+    baseline_git_dir: Path
+
+    def remove(self) -> None:
+        shutil.rmtree(self.path, ignore_errors=True)
+        shutil.rmtree(self.baseline_git_dir, ignore_errors=True)
 
 
 @dataclass(frozen=True)
@@ -38,11 +46,25 @@ class CapturedDiff:
     truncated: bool
 
 
-def _git(args: Sequence[str], cwd: Path, *, check: bool = True, input_bytes: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
-    env = dict(os.environ)
+def _git(
+    args: Sequence[str],
+    cwd: Path,
+    *,
+    check: bool = True,
+    input_bytes: bytes | None = None,
+    git_dir: Path | None = None,
+    timeout_secs: float | None = None,
+) -> subprocess.CompletedProcess[bytes]:
+    """Run git in `cwd`, on the repository there or, with `git_dir`, on that one."""
+    # git sets GIT_DIR and GIT_INDEX_FILE for a hook and for `rebase --exec`. Inherited by
+    # a sift started from one, they point every call here at the user's own repository.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env["GIT_CONFIG_GLOBAL"] = "/dev/null"
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     env["GIT_TERMINAL_PROMPT"] = "0"
+    if git_dir is not None:
+        env["GIT_DIR"] = str(git_dir)
+        env["GIT_WORK_TREE"] = str(cwd)
     return subprocess.run(
         ["git", *args],
         cwd=str(cwd),
@@ -51,6 +73,7 @@ def _git(args: Sequence[str], cwd: Path, *, check: bool = True, input_bytes: byt
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         check=check,
+        timeout=timeout_secs,
     )
 
 
@@ -115,6 +138,8 @@ def _init_clean_baseline(ws_dir: Path, ignore_globs: Sequence[str]) -> tuple[str
         _git(["config", "user.email", "sift@local"], cwd=ws_dir)
         _git(["config", "core.autocrlf", "false"], cwd=ws_dir)
         _git(["config", "core.excludesFile", os.devnull], cwd=ws_dir)
+        # Not covered by GIT_CONFIG_GLOBAL: git reads ~/.config/git/attributes regardless.
+        _git(["config", "core.attributesFile", os.devnull], cwd=ws_dir)
 
         exclude_file = ws_dir / ".git" / "info" / "exclude"
         exclude_file.parent.mkdir(parents=True, exist_ok=True)
@@ -136,39 +161,88 @@ def _init_clean_baseline(ws_dir: Path, ignore_globs: Sequence[str]) -> tuple[str
         raise WorkspaceError(f"Failed initializing baseline git repo: {exc}") from exc
 
 
-def provision_workspace(
-    source: str,
-    ignore_globs: Sequence[str] = DEFAULT_IGNORE_GLOBS,
-) -> ProvisionedWorkspace:
+def _copy_and_commit(source: str, ignore_globs: Sequence[str]) -> tuple[Path, str, str]:
+    """A fresh copy of the source as a one-commit repository: its folder, tree id, commit id."""
     ws_dir = Path(tempfile.mkdtemp(prefix="sift-ws-")).resolve()
     try:
         _populate_from_source(source, ws_dir)
         tree_sha, commit_sha = _init_clean_baseline(ws_dir, ignore_globs)
-        return ProvisionedWorkspace(
-            path=ws_dir,
-            baseline_tree_sha=tree_sha,
-            baseline_commit_sha=commit_sha,
-            source=source,
-        )
     except Exception:
         shutil.rmtree(ws_dir, ignore_errors=True)
         raise
+    return ws_dir, tree_sha, commit_sha
 
 
-def capture_diff(
-    workspace_dir: Path,
-    *,
-    max_diff_bytes: int,
-    baseline_ref: str | None = None,
-) -> CapturedDiff:
-    if baseline_ref is not None:
-        ref = baseline_ref
-    else:
-        chk = _git(["rev-parse", "--verify", "-q", "refs/sift/baseline"], cwd=workspace_dir, check=False)
-        ref = "refs/sift/baseline" if chk.returncode == 0 else "HEAD"
+def provision_workspace(
+    source: str,
+    ignore_globs: Sequence[str] = DEFAULT_IGNORE_GLOBS,
+) -> ProvisionedWorkspace:
+    ws_dir, tree_sha, commit_sha = _copy_and_commit(source, ignore_globs)
+    git_dir: Path | None = None
+    try:
+        git_dir = Path(tempfile.mkdtemp(prefix="sift-git-")).resolve()
+        _copy_dir_cow(ws_dir / ".git", git_dir)
+    except BaseException as exc:
+        shutil.rmtree(ws_dir, ignore_errors=True)
+        if git_dir is not None:
+            shutil.rmtree(git_dir, ignore_errors=True)
+        if isinstance(exc, (OSError, shutil.Error)):
+            raise WorkspaceError(f"Failed copying the baseline repository: {exc}") from exc
+        raise
+    return ProvisionedWorkspace(
+        path=ws_dir,
+        baseline_tree_sha=tree_sha,
+        baseline_commit_sha=commit_sha,
+        source=source,
+        baseline_git_dir=git_dir,
+    )
 
-    _git(["add", "-N", "."], cwd=workspace_dir)
-    status_res = _git(["diff", "--name-status", "-z", ref], cwd=workspace_dir)
+
+# A FIFO the agent leaves where git reads a file (`.gitignore` is enough) would otherwise
+# hold the whole `sift run` open for good.
+_CAPTURE_TIMEOUT_SECS = 600.0
+
+
+def _nested_repositories_in(tree_listing: bytes) -> list[str]:
+    """Paths of the repositories inside a tree, from `git ls-tree -r -z`."""
+    paths = []
+    for entry in tree_listing.split(b"\x00"):
+        details, _, path = entry.partition(b"\t")
+        if details.startswith(b"160000 "):
+            paths.append(path.decode("utf-8", "surrogateescape"))
+    return paths
+
+
+def capture_diff(ws: ProvisionedWorkspace, *, max_diff_bytes: int) -> CapturedDiff:
+    """What the workspace holds that its baseline commit does not.
+
+    Raises OSError or subprocess.SubprocessError when git fails or runs out of time.
+    """
+
+    def git(*args: str) -> subprocess.CompletedProcess[bytes]:
+        return _git(
+            args, cwd=ws.path, git_dir=ws.baseline_git_dir, timeout_secs=_CAPTURE_TIMEOUT_SECS
+        )
+
+    ref = ws.baseline_commit_sha
+    # An index with no file sizes or times in it, so that every file is read: none is taken
+    # as unchanged because its size and times are what they were.
+    git("read-tree", ref)
+    # For a repository that sits inside the workspace, git asks that repository's own git
+    # for its status, under the config in its `.git`, which is the agent's to write. `git
+    # add` does so for each one already in the index, hence the excludes; `git diff` does so
+    # unless told to compare commits only.
+    nested = _nested_repositories_in(git("ls-tree", "-r", "-z", ref).stdout)
+    excludes = [
+        f":(exclude,top,literal){path}"
+        for path in nested
+        # git refuses a pathspec that reaches through a symlink, and has nothing to ask
+        # of a repository it cannot reach.
+        if not any((ws.path / parent).is_symlink() for parent in Path(path).parents)
+    ]
+    git("add", "-N", "--", ".", *excludes)
+    diff = ("diff", "--ignore-submodules=dirty")
+    status_res = git(*diff, "--name-status", "-z", ref)
 
     added: list[str] = []
     modified: list[str] = []
@@ -203,7 +277,7 @@ def capture_diff(
         else:
             modified.append(path_str)
 
-    diff_res = _git(["diff", ref, "--binary"], cwd=workspace_dir)
+    diff_res = git(*diff, "--binary", ref)
     raw_patch = diff_res.stdout
     truncated = len(raw_patch) > max_diff_bytes
     patch_bytes = raw_patch[:max_diff_bytes] if truncated else raw_patch
@@ -229,21 +303,21 @@ def materialize_for_grading(
     overlay_dir: Path | None = None,
 ) -> Path:
     try:
-        ws = provision_workspace(source, ignore_globs=ignore_globs)
+        ws_path, rebuilt_tree_sha, _ = _copy_and_commit(source, ignore_globs)
     except WorkspaceError as exc:
         raise MaterializeError(str(exc)) from exc
 
     try:
-        if ws.baseline_tree_sha != baseline_tree_sha:
+        if rebuilt_tree_sha != baseline_tree_sha:
             raise MaterializeError(
-                f"baseline tree mismatch: expected {baseline_tree_sha}, got {ws.baseline_tree_sha}"
+                f"baseline tree mismatch: expected {baseline_tree_sha}, got {rebuilt_tree_sha}"
             )
         if diff_patch_path is not None and diff_patch_path.is_file():
             patch_bytes = diff_patch_path.read_bytes()
             if patch_bytes.strip():
                 res = _git(
                     ["apply", "--allow-empty", "--whitespace=nowarn", "-"],
-                    cwd=ws.path,
+                    cwd=ws_path,
                     check=False,
                     input_bytes=patch_bytes,
                 )
@@ -251,25 +325,25 @@ def materialize_for_grading(
                     err = res.stderr.decode("utf-8", "replace").strip()
                     raise MaterializeError(f"git apply failed: {err}")
         if overlay_dir is not None and overlay_dir.is_dir():
-            ws_root = ws.path.resolve()
+            ws_root = ws_path.resolve()
             for src_file in overlay_dir.rglob("*"):
                 if src_file.is_file():
                     rel = src_file.relative_to(overlay_dir)
-                    cur = ws.path
+                    cur = ws_path
                     for part in rel.parts:
                         cur = cur / part
                         if cur.is_symlink():
                             raise MaterializeError(
                                 f"overlay target traverses symlink: {rel.as_posix()}"
                             )
-                    dst_file = ws.path / rel
+                    dst_file = ws_path / rel
                     dst_file.parent.mkdir(parents=True, exist_ok=True)
                     if not dst_file.parent.resolve().is_relative_to(ws_root):
                         raise MaterializeError(
                             f"overlay target escapes workspace: {rel.as_posix()}"
                         )
                     shutil.copy2(src_file, dst_file)
-        return ws.path
+        return ws_path
     except Exception:
-        shutil.rmtree(ws.path, ignore_errors=True)
+        shutil.rmtree(ws_path, ignore_errors=True)
         raise
