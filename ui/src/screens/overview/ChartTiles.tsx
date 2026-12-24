@@ -1,4 +1,3 @@
-import { Maximize2 } from "lucide-react"
 import { type RefObject, useMemo, useRef, useState } from "react"
 
 import { COST_FORMS, type CostForm } from "@/components/sift/charts/costForms"
@@ -25,7 +24,6 @@ import {
 import { describeView, shownView, viewOf } from "@/components/sift/keptView"
 import { NothingToDraw } from "@/components/sift/NothingToDraw"
 import { SeriesPicker } from "@/components/sift/SeriesPicker"
-import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Tile } from "@/components/sift/Tile"
 import { SegmentedControl } from "@/components/sift/TimeRangeControl"
 import type { Summary, TrialListItem } from "@/lib/api"
@@ -39,7 +37,7 @@ import { useEvalData } from "@/shell/evalData"
 import { useOverviewBatch } from "@/shell/useOverviewBatch"
 
 import { CostForms } from "./CostForms"
-import { type ConfigFigures, costDots, type LastBatch } from "./figures"
+import { type ConfigFigures, costDots } from "./figures"
 
 type ChartTileProps = {
   trials: TrialListItem[]
@@ -273,41 +271,6 @@ function PassRateDialog({
   )
 }
 
-/**
- * The way into the pass rate dialog while the tile it opens from is pruned: a button that
- * the table puts in its pass rate header.
- */
-export function PassRateExpand({
-  trials,
-  series,
-}: ChartTileProps & { leadLastBatch: LastBatch | null }) {
-  const buttonRef = useRef<HTMLButtonElement>(null)
-  const [isOpen, setIsOpen] = useState(false)
-  const { everyBatch, kept } = usePassRate(series)
-  return (
-    <>
-      <SymbolButton
-        ref={buttonRef}
-        size="small"
-        label="Expand Pass rate"
-        className="ml-1 align-middle"
-        onClick={() => setIsOpen(true)}
-      >
-        <Maximize2 />
-      </SymbolButton>
-      <PassRateDialog
-        open={isOpen}
-        onOpenChange={setIsOpen}
-        originRef={buttonRef}
-        trials={trials}
-        everyBatch={everyBatch}
-        series={series}
-        kept={kept}
-      />
-    </>
-  )
-}
-
 export function PassRateTile({ trials, series, className }: ChartTileProps) {
   const tileRef = useRef<HTMLElement>(null)
   const [isOpen, setIsOpen] = useState(false)
@@ -315,7 +278,6 @@ export function PassRateTile({ trials, series, className }: ChartTileProps) {
 
   return (
     <Tile
-      data-block="overview.trend"
       ref={tileRef}
       title="Pass rate"
       onExpand={() => setIsOpen(true)}
@@ -389,7 +351,6 @@ export function CostTile({
   const sources = { figures, trials, summary, series, currency }
   return (
     <ExpandingTile
-      data-block="overview.cost-scatter"
       title="Pass rate against cost"
       trials={trials}
       nothingToDraw={!trials.some(isGraded) && "No graded trials"}

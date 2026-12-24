@@ -51,9 +51,7 @@ function Card({ row }: { row: AgentRow }) {
         />
       </Link>
       <div className="mb-4 flex items-center gap-4 font-mono">
-        <span data-block="agents.avatar" className="contents">
-          <AgentAvatar agentId={agent.agentId} size={48} />
-        </span>
+        <AgentAvatar agentId={agent.agentId} size={48} />
         <div className="min-w-0">
           <p>{agent.model ? <ModelName model={agent.model} /> : "–"}</p>
           <p className="text-xs text-muted">{agent.configs.join(", ")}</p>
@@ -85,7 +83,7 @@ function Card({ row }: { row: AgentRow }) {
         )}
       </div>
       <div className="flex items-center justify-between gap-4 font-mono text-xs text-muted">
-        <span data-block="agents.id" className="flex items-center gap-2">
+        <span className="flex items-center gap-2">
           {agent.agentId}
           <CopyIdButton id={agent.agentId} />
         </span>

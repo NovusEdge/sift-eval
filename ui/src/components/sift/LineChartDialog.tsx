@@ -1,8 +1,6 @@
 import { type RefObject, useMemo, useState } from "react"
 
 import type { TrialListItem } from "@/lib/api"
-import { useIsHidden } from "@/lib/prune"
-
 import { trialsFromFirstPoint } from "./charts/timeRange"
 
 import { ChartDialog } from "./ChartDialog"
@@ -61,9 +59,6 @@ export function LineChartDialog({
   const firstForm = (): ChartForm =>
     hasForms ? openingForm(options.points, defaultConfigs) : "lines"
   const [form, setForm] = useState(firstForm)
-  // With its button pruned, the form could not be left or recognised.
-  const isFailuresHidden = useIsHidden("passrate.form.failures")
-  const shownForm = isFailuresHidden && form === "failures" ? "trials" : form
 
   // On opening, since on closing the chart would change while the dialog shrinks away.
   const [wasOpen, setWasOpen] = useState(open)
@@ -91,7 +86,7 @@ export function LineChartDialog({
             <SegmentedControl
               name="Chart form"
               items={CHART_FORMS}
-              value={shownForm}
+              value={form}
               onChange={setForm}
             />
           )}
@@ -105,15 +100,15 @@ export function LineChartDialog({
       legend={
         <>
           {/* A trial strip is named at the start of its row. */}
-          {shownForm !== "trials" && (
+          {form !== "trials" && (
             <LineLegend series={selection.picked} limit={Infinity} />
           )}
-          {shownForm === "trials" ? (
+          {form === "trials" ? (
             <p className="font-mono text-xs text-muted">{TRIALS_HINT}</p>
           ) : (
             onPointClick && (
               <p className="ml-auto font-mono text-xs text-muted">
-                {shownForm === "lines"
+                {form === "lines"
                   ? "click a point to open its trials"
                   : "share not passed; click a bar or shape to open its trials"}
               </p>
@@ -122,11 +117,11 @@ export function LineChartDialog({
         </>
       }
     >
-      {shownForm === "lines" ? (
+      {form === "lines" ? (
         chart
       ) : hasNoPick ? (
         <NothingToDraw>No config picked</NothingToDraw>
-      ) : shownForm === "failures" ? (
+      ) : form === "failures" ? (
         <FailureBars
           points={shownPoints}
           series={selection.picked}
