@@ -81,6 +81,17 @@ tasks = ["example-task"]   # optional; without it the entry applies to every tas
 - The file is separate from the grader, so editing it never makes a grade stale. The list reads no grades, and `sift gate` does not use it.
 - The output ends with the entries that match no trial, and with any `ignore_globs` a config added, because files under those are never recorded. With `-t` or `-c` the unused entries are left out, since other trials may use them.
 
+`sift serve` saves decisions too, in a second file, `<suite>/decisions/<grader>.json`. sift never writes the TOML file, and both are read together. The JSON file has one decision on each line, sorted, so a commit shows one line per decision:
+
+```json
+{"version": 1, "decisions": [
+{"behaviour": "file:notes.md", "decided_at": "2026-12-24T10:15:00Z", "ignored": true, "match": "exact"},
+{"behaviour": "tool:delete_order", "check": "no_delete", "decided_at": "2026-12-24T10:16:30Z", "match": "exact"}
+]}
+```
+
+`match` is `exact` or `pattern`. An `exact` entry covers the one behaviour it names, wildcard characters included; a `pattern` entry is read as an entry of the TOML file is. Commit the file with the eval: git is the record of a decision that was later removed. A saved entry whose tasks have all been renamed or deleted is skipped with the same warning as one whose check is gone, and can still be removed. Run one `sift serve` on an eval at a time: two that save at the same moment can each drop the other's decision. The routes are listed under [Serving several evals](#serving-several-evals).
+
 The list shows only what the record holds:
 
 - A Python target always gets a `trace.jsonl`, so one that never calls `ctx.trace` reads as an agent that used no tools.
@@ -137,6 +148,12 @@ An entry's `error` names a problem with that eval, and the other entries are lis
 | `GET /api/evals/<name>/undecided` | The undecided list, as `sift report --undecided --json`. Filters: `task`, `config`, `config_slug`, `batch`, `experiment`, `agent` |
 | `GET /api/evals/<name>/undecided/grades` | The same list with `verdicts` on each task and each line. Same filters |
 | `GET /api/evals/<name>/undecided/evidence?task=<task>&behaviour=<behaviour>` | The newest trials of the task that show the behaviour, with what each shows of it. `limit` sets how many, 5 by default and at most 50. Filters: `config`, `config_slug`, `batch`, `experiment`, `agent` |
+| `GET /api/evals/<name>/decisions` | Every decision of the grader, from both files. Each has `source` (`file` for the hand-edited TOML, `saved` for the JSON file) and `stale`, true when its check is no longer in the grader |
+| `POST /api/evals/<name>/decisions` | Saves a decision and returns it as saved |
+| `POST /api/evals/<name>/decisions/coverage` | For the decision in the body, the undecided lines it would cover: `{"covered": [{"task", "behaviour", "trials"}]}`. Saves nothing |
+| `POST /api/evals/<name>/decisions/remove` | Removes a saved decision |
+
+A decision is posted as `{"behaviour": "tool:delete_order", "check": "no_delete"}` or `{"behaviour": "file:notes.md", "ignored": true}`, with `tasks` (a list of task names) to limit it. It covers that one behaviour unless the body has `"match": "pattern"`. The server refuses, with 400, what the TOML file would refuse, and also: a check the grader does not have, a grader the eval does not define, a behaviour over 4,096 characters, an exact behaviour that starts with neither `tool:` nor `file:`, and a pattern with more than eight `*` characters, which is slow to match. Saving a decision for a behaviour, match and tasks that already have one replaces it. `decisions/remove` takes `behaviour`, and `match` and `tasks` when the decision has them; it answers 404 `decision_not_found` for a decision that is only in the TOML file, which is removed by hand. All three POST routes are writes, so the [rules for writes](#requests-sift-serve-refuses) apply.
 
 `config` takes a config's name and keeps its `name@model` variants too, as `--config` does on the command line: `config=base` keeps the trials of `base` and of `base@gpt-4o`. `config_slug` takes one slug, as trials carry it in `config_slug`, and keeps only that one: `config_slug=base` leaves `base@gpt-4o` out.
 
@@ -185,9 +202,10 @@ An error from a `GET` or `POST` is a JSON body with a message and a `code` that 
 | `eval_invalid` | 500 | The eval's tasks, configs or graders do not load |
 | `decisions_invalid` | 500 | The grader's decisions file cannot be used as written; the message names the file and the entry |
 | `trial_not_found` | 404 | No saved trial at that task, config and id |
+| `decision_not_found` | 404 | `decisions/remove` names a decision the JSON file does not hold |
 | `unknown_grader` | 400 | `?grader=` names a grader the eval does not define |
 | `invalid_request` | 400 | A malformed name, body or field |
-| `body_too_large` | 413 | A review over 64 KB |
+| `body_too_large` | 413 | A request body over 64 KB |
 | `foreign_host`, `foreign_origin`, `remote_writes_off` | 403 | See the next section |
 | `not_found` | 404 | No such route |
 | `internal_error` | 500 | Anything else |
@@ -197,7 +215,7 @@ An error from a `GET` or `POST` is a JSON body with a message and a `code` that 
 `sift serve` has no login, so it checks two request headers to keep other websites open in the same browser away from the saved trials.
 
 - **Host.** Bound to a loopback address (the default, `127.0.0.1`), the server answers a request only when its `Host` header is `localhost` or a loopback IP. A page on a domain that its owner points at `127.0.0.1` is refused with 403, where it could otherwise read every prompt, diff and trace.
-- **Origin.** A write (saving a review) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header itself:
+- **Origin.** A write (saving a review, or saving or removing a decision) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header itself:
 
 ```sh
 curl -X POST http://127.0.0.1:8765/api/trial/<task>/<config>/<trial-id>/annotate \
