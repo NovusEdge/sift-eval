@@ -1,0 +1,73 @@
+"""Does a run that changes nothing fail every task?"""
+
+from __future__ import annotations
+
+import tempfile
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from sift_eval.grader import grade_suite
+from sift_eval.runner import run_suite
+from sift_eval.store import load_suite
+
+
+def grade_unchanged_runs(
+    suite_dir: Path | str,
+    *,
+    config: str | None = None,
+    grader: str | None = None,
+    tasks: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Grade, for each task, one trial in which the agent did nothing.
+
+    A task that passes such a trial measures nothing: its checks hold before any work is
+    done. The trials are kept in a temporary folder, so they reach no report. They are
+    saved under ``config``'s name, which makes the checks run in that config's sandbox,
+    as they do for a real trial. The config's runner is not started.
+    """
+    suite = load_suite(Path(suite_dir))
+    config = config or suite.default_config
+    grader = grader or suite.default_grader
+    # run_suite takes an unknown config name when it is given a target.
+    if config not in suite.configs:
+        raise KeyError(f"Unknown config {config!r} in suite {suite.name!r}")
+    for task in tasks or ():
+        if task not in suite.tasks:
+            raise KeyError(f"Unknown task {task!r} in suite {suite.name!r}")
+    if grader not in suite.graders:
+        raise KeyError(f"Unknown grader {grader!r} in suite {suite.name!r}")
+
+    with tempfile.TemporaryDirectory(prefix="sift-selfcheck-") as runs_dir:
+        summary = run_suite(
+            suite_dir,
+            config=config,
+            tasks=tasks,
+            n=1,
+            runs_dir=runs_dir,
+            target=lambda _task, _ctx: "",
+        )
+        graded = grade_suite(
+            load_suite(Path(suite_dir), runs_dir_override=Path(runs_dir)), grader_name=grader
+        )
+        grade_of_trial = {trial_dir.name: grade for trial_dir, grade in graded.results}
+
+    rows = []
+    for trial_dir, run in sorted(summary.runs, key=lambda item: item[1].task):
+        grade = grade_of_trial.get(trial_dir.name)
+        row: dict[str, Any] = {
+            "task": run.task,
+            "verdict": grade.verdict if grade is not None else None,
+            "checks": (
+                {check.name: check.verdict for check in grade.checks} if grade is not None else {}
+            ),
+        }
+        if grade is None:
+            row["error"] = run.error or f"the trial ended as {run.status}"
+        rows.append(row)
+    return {
+        "config": config,
+        "grader": grader,
+        "tasks": rows,
+        "ok": all(row["verdict"] == "fail" for row in rows),
+    }

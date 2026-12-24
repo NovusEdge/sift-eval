@@ -22,6 +22,8 @@ sift gate my-eval --min-pass-rate 0.80 --min-trials 3
 sift inspect my-eval/runs/<suite>/<task>/<config>/<trial_id>
 ```
 
+Before you spend trials on tasks of your own, run `sift selfcheck my-eval`. It grades a trial in which the agent did nothing and names every task that passes it: such a task's checks hold before any work is done. The scaffold's example task is one, since its only check is `diff_guard`.
+
 Point a config at one of the bundled cross-OS Python runners (`snippets/runners/run-{pi,claude,codex,opencode}.py`) and an optional sandbox wrapper (`snippets/sandboxes/{docker,incus,daytona,nix-develop}.py`):
 
 ```toml
