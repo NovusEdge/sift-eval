@@ -15,13 +15,14 @@ import {
 import { Moon } from "@/components/fabricui/moon"
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { Link, matchRoute, type ScreenPath, useRoute } from "@/lib/route"
+import { textStore } from "@/lib/settings"
 import { useIsAnyRequestLoading } from "@/lib/useApi"
 import { cn } from "@/lib/utils"
 
 import { useEvalData } from "./evalData"
 import { Logo } from "./Logo"
 
-const COLLAPSED_KEY = "sift.sidebarCollapsed"
+const collapsedStore = textStore("sift.sidebarCollapsed", () => localStorage)
 
 type NavItem = { path: ScreenPath; label: string; icon: LucideIcon }
 
@@ -45,11 +46,11 @@ const QUIET_ROW = "text-muted hover:text-text"
 
 export function Sidebar() {
   const [isCollapsed, setIsCollapsed] = useState(
-    () => localStorage.getItem(COLLAPSED_KEY) === "true"
+    () => collapsedStore.read() === "true"
   )
 
   function toggle() {
-    localStorage.setItem(COLLAPSED_KEY, String(!isCollapsed))
+    collapsedStore.write(String(!isCollapsed))
     setIsCollapsed(!isCollapsed)
   }
 
