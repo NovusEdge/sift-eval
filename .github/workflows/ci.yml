@@ -30,20 +30,27 @@ jobs:
             sift guide
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    # Windows has never run the suite. Its job reports and does not block until the
+    # failures it shows are fixed; then this line goes.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        include:
+          - os: macos-latest
+            python-version: "3.13"
+          - os: windows-latest
+            python-version: "3.13"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Configure git identity for workspace tests
-        run: |
-          git config --global user.name "CI"
-          git config --global user.email "ci@example.com"
+      # No git identity is set here: tests/conftest.py gives each test its own home
+      # folder with one, so a test that needs the machine's settings fails here too.
       - name: Run pytest
         run: uv run --group dev pytest -v
 

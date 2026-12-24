@@ -62,5 +62,6 @@ testpaths = ["tests"]
 line-length = 99
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "N", "BLE"]
-ignore = ["E501"]
+select = ["E", "F", "W", "I", "N", "BLE", "B", "PLE", "RUF"]
+# B905: every zip() here pairs lists whose lengths were checked or do not need to match.
+ignore = ["E501", "B905"]

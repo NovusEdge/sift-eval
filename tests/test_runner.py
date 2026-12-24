@@ -97,7 +97,7 @@ def test_a_task_file_that_does_not_parse_is_named(tmp_path: Path):
     broken = suite / "tasks" / "t2.toml"
     broken.write_text("this is = = not toml\n")
 
-    with pytest.raises(ValueError, match="t2.toml"):
+    with pytest.raises(ValueError, match=r"t2\.toml"):
         run_suite(suite, n=1)
 
 

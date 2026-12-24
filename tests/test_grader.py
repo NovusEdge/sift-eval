@@ -1050,7 +1050,7 @@ def test_a_long_check_name_and_a_linked_trial_folder_keep_their_logs(tmp_path: P
     (tmp_path / "trial1").symlink_to(moved)
     long_name = "t" * 240
 
-    rdir, grade = _grade_with_a_command_that_first_runs(
+    _, grade = _grade_with_a_command_that_first_runs(
         tmp_path, "", check_name=long_name, trial_folder=tmp_path / "trial1"
     )
 

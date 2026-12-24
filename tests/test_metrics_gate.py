@@ -721,7 +721,7 @@ def test_a_malformed_decision_is_refused_and_not_widened(tmp_path: Path, entry: 
     (suite.root_dir / "decisions").mkdir()
     (suite.root_dir / "decisions" / "default.toml").write_text(f"[[decisions]]\n{entry}\n")
 
-    with pytest.raises(ValueError, match="default.toml: decision 1"):
+    with pytest.raises(ValueError, match=r"default\.toml: decision 1"):
         build_undecided(suite, "default")
 
 
