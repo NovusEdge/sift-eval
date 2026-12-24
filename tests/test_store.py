@@ -6,6 +6,7 @@ import pytest
 
 from sift_eval.models import SCHEMA_VERSION, CheckResult, GradeRecord, RunRecord
 from sift_eval.store import (
+    _parse_task,
     _validate_name,
     atomic_write_json,
     compute_grader_hash,
@@ -227,6 +228,13 @@ def test_discover_runs_skips_incomplete_dirs(tmp_path: Path):
     loaded = read_grade(rdir, "default")
     assert loaded == grade
     assert (rdir / "grades" / "default" / "grader.json").exists()
+
+
+def test_a_task_refuses_immutable_paths_given_as_a_string(tmp_path: Path):
+    # Read one character at a time, its "*" would protect every path.
+    raw = {"name": "t", "prompt": "p", "immutable_paths": "tests/**"}
+    with pytest.raises(ValueError, match="immutable_paths"):
+        _parse_task(raw, tmp_path / "t.toml")
 
 
 @pytest.mark.parametrize("bad_name", ["", ".", "..", "foo\n", "a/b", "bad name"])

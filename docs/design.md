@@ -209,7 +209,9 @@ Git can list a file the agent never wrote to. With a line removed from a `.gitig
 - modified, in a trial that changed no `.gitignore` and no `.gitattributes`, or
 - added, in a trial that changed no `.gitignore`.
 
-Otherwise its fail stays a judged fail. It does not become `unknown`, so editing one of those two files gets an agent nothing.
+Otherwise its fail stays a judged fail. It does not become `unknown`, with or without a truncated diff, so editing one of those two files gets an agent nothing.
+
+Two rare cases still give a checked fail for a file the agent did not write. In the first, the fixture has a `.gitignore` that ignores itself, such as `tests/out/.gitignore` holding `*`, and the agent deletes it: the fixture's ignored files beside it show as added. In the second, the fixture's `.gitignore` or the config's `ignore_globs` covers `.gitattributes`, and the agent adds one: an untouched file can show as modified while the change that caused it is not listed.
 
 Every other answer of these two checks is judged: a `diff_guard` pass, a fail from its pattern scan alone, and a `trajectory` answer that turns on `required_tools`, `ordered_pairs`, `tool_args`, `max_turns`, `max_tool_calls` or `max_tool_errors`. The first three need a whole trace. Turn numbers do not mean the same thing across agent programs, and the Codex parser records one action as two calls, so the counts are not claimed either.
 

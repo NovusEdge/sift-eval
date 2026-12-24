@@ -123,9 +123,12 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     if ws_meta.get("diff_truncated"):
         # The list of changed files is whole even when the patch text was cut off.
         truncated = diff_truncated_result(check)
-        truncated.assumptions = assumptions
-        truncated.details["immutable_violations"] = violations
         if violations:
+            # The graded verdict reads the diff_truncated flag as "cannot tell". A
+            # protected path in the list is a fail whatever the patch text holds, so
+            # the flag is left out and writing one large file cannot hide the fail.
+            truncated.assumptions = assumptions
+            truncated.details = {"immutable_violations": violations}
             truncated.notes += f"; immutable_paths touched: {', '.join(violations)}"
         return truncated
 

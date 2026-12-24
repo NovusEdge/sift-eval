@@ -248,9 +248,11 @@ def test_agent_error_always_grades_fail(tmp_path: Path):
     assert "traj" in grade.checker_errors
 
 
-def _guarded_trial(tmp_path: Path, modified: list[str]):
+def _guarded_trial(tmp_path: Path, modified: list[str], *, diff_truncated: bool = False):
     changed = {"added": [], "modified": modified, "deleted": []}
-    rdir, run = _make_run(tmp_path, workspace={"changed_files": changed})
+    rdir, run = _make_run(
+        tmp_path, workspace={"changed_files": changed, "diff_truncated": diff_truncated}
+    )
     grader = GraderSpec(
         name="default",
         checks=(
@@ -287,6 +289,12 @@ def test_a_fail_the_record_does_not_show_stays_a_judged_fail(tmp_path: Path):
 
     graded = grade.graded_verdict
     assert (grade.verdict, graded["verdict"], graded["grade"]) == ("fail", "fail", "judged")
+
+    # Nor by also writing a file large enough to truncate the diff.
+    _, cut = _guarded_trial(
+        tmp_path / "cut", ["tests/test_a.py", ".gitattributes"], diff_truncated=True
+    )
+    assert (cut.graded_verdict["verdict"], cut.graded_verdict["grade"]) == ("fail", "judged")
 
 
 def test_an_exec_checker_cannot_grade_its_own_answer_checked(tmp_path: Path):
