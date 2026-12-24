@@ -72,8 +72,23 @@ def test_command_checker_exit_and_stdout(tmp_path: Path):
     )
     assert check_command(chk_fail, ctx).verdict == "fail"
 
+    script = "import sys; print('AEL OK'); print('Traceback', file=sys.stderr)"
+    for option in (
+        {"stdout_contains": "all green"},
+        {"stdout_regex": r"^\d+ passed"},
+        {"stderr_not_contains": "Traceback"},
+    ):
+        chk_text = CheckSpec(
+            name="lint_text",
+            type="command",
+            layer="outcome",
+            needs_workspace=True,
+            config={"cmd": f'{sys.executable} -c "{script}"', **option},
+        )
+        assert check_command(chk_text, ctx).verdict == "fail", option
 
-def test_output_checker_contains_regex_and_json_subset(tmp_path: Path):
+
+def test_output_checker_not_contains_regex_and_json_subset(tmp_path: Path):
     ctx = _ctx(tmp_path, '{"action": "refunded", "meta": {"id": 7, "ok": true}}')
     chk = CheckSpec(
         name="out",
@@ -83,6 +98,7 @@ def test_output_checker_contains_regex_and_json_subset(tmp_path: Path):
             "json_valid": True,
             "json_subset": {"action": "refunded", "meta": {"ok": True}},
             "not_contains": "ERROR",
+            "regex": r'"id": \d+',
         },
     )
     assert check_output(chk, ctx).verdict == "pass"
@@ -94,6 +110,14 @@ def test_output_checker_contains_regex_and_json_subset(tmp_path: Path):
         config={"json_subset": {"action": "denied"}},
     )
     assert check_output(chk_bad, ctx).verdict == "fail"
+
+    chk_no_match = CheckSpec(
+        name="out_no_match",
+        type="output",
+        layer="outcome",
+        config={"regex": r'"id": "[a-z]+"'},
+    )
+    assert check_output(chk_no_match, ctx).verdict == "fail"
 
 
 def test_an_unknown_checker_type_is_an_error(tmp_path: Path):

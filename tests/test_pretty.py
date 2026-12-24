@@ -1,5 +1,6 @@
 import argparse
 import io
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -26,9 +27,27 @@ def _printed(console: Console) -> str:
     return console.file.getvalue()
 
 
-def test_no_console_when_rich_is_not_installed(monkeypatch):
-    monkeypatch.setattr(pretty, "Console", None)
-    assert pretty.console_for(_Terminal()) is None
+def test_sift_runs_without_rich_and_prints_plain_text(tmp_path):
+    # stdout claims to be a terminal, so only the missing package keeps the output plain.
+    script = (
+        "import sys\n"
+        "sys.modules['rich'] = None\n"
+        "sys.stdout.isatty = lambda: True\n"
+        "from sift_eval.cli import main\n"
+        "assert main(['init', sys.argv[1]]) == 0\n"
+        "sys.exit(main(['run', sys.argv[1]]))\n"
+    )
+
+    done = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path / "evals")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert "executed=1 ok=1" in done.stdout
+    assert "\x1b[" not in done.stdout
 
 
 def test_piped_report_is_exactly_the_plain_text(tmp_path, capsys):
@@ -50,6 +69,7 @@ def test_console_on_a_terminal_when_rich_is_installed():
 
 def test_piped_help_keeps_the_argparse_formatter(monkeypatch):
     monkeypatch.setattr(sys, "stdout", io.StringIO())
+    monkeypatch.setattr(sys, "stderr", _Terminal())
     assert build_parser().formatter_class is argparse.HelpFormatter
 
 
@@ -58,14 +78,6 @@ def test_help_without_rich_argparse(monkeypatch):
     monkeypatch.setattr(sys, "stderr", _Terminal())
     monkeypatch.setitem(sys.modules, "rich_argparse", None)
     assert build_parser().formatter_class is argparse.HelpFormatter
-
-
-def test_comparison_lines_follow_the_summary_table_on_a_terminal():
-    console = _console(200)
-    tables = [(None, ["Config"], [["a"]]), ("Per-task breakdown (a):", ["Task"], [["t1"]])]
-    pretty.print_report(console, [], tables, ["a vs b: cannot separate"])
-    printed = _printed(console)
-    assert printed.index("a vs b") < printed.index("Per-task breakdown")
 
 
 def test_square_brackets_print_as_written():

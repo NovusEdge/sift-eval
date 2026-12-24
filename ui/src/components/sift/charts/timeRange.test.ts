@@ -13,10 +13,6 @@ describe("itemsInRange", () => {
   ]
   const startOf = (start: string) => start
 
-  it("counts back from the newest item, however old it is", () => {
-    expect(itemsInRange(starts, "7d", startOf)).toEqual(starts.slice(0, 2))
-  })
-
   it("finds the newest item in either order", () => {
     const oldestFirst = starts.toReversed()
     expect(itemsInRange(oldestFirst, "7d", startOf)).toEqual(

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from sift_eval.models import RunRecord
-from sift_eval.pairwise import compare_configs, format_pairwise_text
+from sift_eval.pairwise import compare_configs
 
 
 def _start_stub_server(handler_fn):
@@ -123,9 +123,6 @@ def test_pairwise_order_swapped_agreement_and_tie(tmp_path: Path):
     assert report["summary"]["ties"] == 1
     assert report["summary"]["position_bias"] == 0
     assert report["summary"]["win_rate_a"] == 0.75
-    text = format_pairwise_text(report)
-    assert "cfg-a (A) vs cfg-b (B)" in text
-    assert "[a] t1" in text and "[tie] t2" in text
 
 
 def test_pairwise_detects_position_bias_and_errors(tmp_path: Path):

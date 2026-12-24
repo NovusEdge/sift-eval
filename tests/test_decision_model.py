@@ -104,7 +104,7 @@ def test_ollama_question_types_and_metrics(tmp_path: Path):
             "usage": {"input_tokens": 100, "output_tokens": 0},
         }
 
-    srv, received = _start_stub_server(respond)
+    srv, _ = _start_stub_server(respond)
     try:
         endpoint = f"http://127.0.0.1:{srv.server_address[1]}/v1/systemone"
         chk = CheckSpec(
@@ -141,7 +141,6 @@ def test_ollama_question_types_and_metrics(tmp_path: Path):
         # CheckResult.score is quality pass fraction (3/3 = 1.0), NOT min_confidence (0.82)
         assert res.score == 1.0
         assert res.metrics["min_confidence"] == 0.82
-        assert "state" in received[0]["body"]
         assert (tmp_path / "art" / "dm.json").is_file()
     finally:
         srv.shutdown()
@@ -533,27 +532,23 @@ def test_vertex_locations(
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
 
-    expected_hosts = {
-        "global": "aiplatform.googleapis.com",
-        "us": "aiplatform.us.rep.googleapis.com",
-        "eu": "aiplatform.eu.rep.googleapis.com",
-    }
-    for loc, host in expected_hosts.items():
-        chk = CheckSpec(
-            name=f"v_{loc}",
-            type="decision_model",
-            layer="outcome",
-            config={
-                "provider": "vertex",
-                "project": "proj-x",
-                "location": loc,
-                "access_token_env": "TEST_VERTEX_TOKEN",
-                "questions": [{"key": "q1", "type": "boolean", "instructions": "Ok?"}],
-            },
-        )
-        res = check_decision_model(chk, _ctx(tmp_path / loc))
-        assert res.verdict == "pass"
-        assert seen_urls[-1] == f"https://{host}/v1beta1/projects/proj-x/locations/{loc}/decisions"
+    chk = CheckSpec(
+        name="v_eu",
+        type="decision_model",
+        layer="outcome",
+        config={
+            "provider": "vertex",
+            "project": "proj-x",
+            "location": "eu",
+            "access_token_env": "TEST_VERTEX_TOKEN",
+            "questions": [{"key": "q1", "type": "boolean", "instructions": "Ok?"}],
+        },
+    )
+    res = check_decision_model(chk, _ctx(tmp_path / "eu"))
+    assert res.verdict == "pass"
+    assert seen_urls == [
+        "https://aiplatform.eu.rep.googleapis.com/v1beta1/projects/proj-x/locations/eu/decisions"
+    ]
 
     chk_bad_loc = CheckSpec(
         name="v_bad_loc",

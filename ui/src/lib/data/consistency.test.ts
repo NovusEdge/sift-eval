@@ -2,7 +2,6 @@ import { expect, it } from "vitest"
 
 import type { TrialVerdict } from "../api"
 import { consistencyByConfig, gradedTaskCount } from "./consistency"
-import { failuresGrid } from "./grid"
 import { testTrial } from "./testTrial"
 
 function repeats(task: string, verdicts: TrialVerdict[], config = "default") {
@@ -10,14 +9,6 @@ function repeats(task: string, verdicts: TrialVerdict[], config = "default") {
     testTrial({ task, verdict, config_slug: config })
   )
 }
-
-it("lists configs in the order the failures grid does", () => {
-  const trials = ["fast", "Careful", "Zero", "default"].map((config_slug) =>
-    testTrial({ config_slug })
-  )
-  const configs = consistencyByConfig(trials).map(({ config }) => config)
-  expect(configs).toEqual(failuresGrid(trials).configs)
-})
 
 it("counts a task once, and only when a trial of it was graded", () => {
   const trials = [

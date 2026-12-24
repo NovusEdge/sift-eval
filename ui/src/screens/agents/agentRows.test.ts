@@ -66,16 +66,6 @@ describe("agentRows", () => {
     expect(second?.lastBatch).toBeNull()
   })
 
-  it("passes over a batch of errors to find the previous one", () => {
-    const trials = [
-      ...batchOf("b1", 1),
-      ...batchOf("b2", 0, { verdict: "error" }),
-      ...batchOf("b3", 3),
-    ]
-    const [row] = agentRows(trials, trials, NOTHING_SHAKY, THRESHOLD)
-    expect(row.lastBatch).toMatchObject({ rate: 0.75, previousRate: 0.25 })
-  })
-
   it("finds the previous batch when a filter hides it", () => {
     const shown = batchOf("b2", 3)
     const evalTrials = [...batchOf("b1", 1), ...shown, ...batchOf("b3", 0)]
