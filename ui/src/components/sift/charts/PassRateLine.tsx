@@ -66,9 +66,8 @@ const ACTIVE_POINT_SIZE = { lead: 150, other: 120 }
 const isLead = ({ color }: { color: DitherColor }) => color === "accent"
 
 /**
- * A tile's header has room for about this many names beside its title, and more lines
- * cannot be told apart. A tile draws the rest faint, and its legend counts them. Only this
- * many get a fill, in a tile and in a dialog.
+ * More lines than this cannot be told apart, so only this many are picked to start with and
+ * only this many get a fill.
  */
 export const MOST_NAMED_LINES = 5
 
@@ -76,7 +75,7 @@ export const MOST_NAMED_LINES = 5
  * Pass rate for each batch, one line per config. Expects points oldest first. With another
  * `measure`, each point's `rate` holds that measure's value. The y axis of a share runs from
  * 0 to 100%, any other from zero to a round number above the largest value. `series` is in
- * rank order: a tile names the first few, and they get the fills.
+ * rank order, and the first few get the fills.
  */
 export function PassRateLine({
   points,
@@ -84,7 +83,6 @@ export function PassRateLine({
   configCount = series.length,
   measure = PASS_RATE,
   name = `${measure.name} by batch`,
-  hasAxes = false,
   reference,
   onPointClick,
 }: {
@@ -95,7 +93,6 @@ export function PassRateLine({
   measure?: Measure
   /** What the chart is called where it has a title, for screen readers. */
   name?: string
-  hasAxes?: boolean
   reference?: ReferenceRate
   /** `index` is the point's position in `points`. */
   onPointClick?: (config: string, index: number) => void
@@ -114,10 +111,6 @@ export function PassRateLine({
   // A config on its own that does not lead has a bare line.
   const filled =
     configCount > 1 ? series.slice(0, MOST_NAMED_LINES) : lead ? [lead] : []
-  // Without axes this is a tile, whose legend names only the first few lines.
-  const faint = hasAxes
-    ? []
-    : series.slice(MOST_NAMED_LINES).map(({ config }) => config)
   const labels = startLabels(points)
   const labelWidth =
     Math.max(0, ...labels.map(({ length }) => length)) * LABEL_CHARACTER_WIDTH
@@ -144,29 +137,24 @@ export function PassRateLine({
         data={rows}
         config={chartConfig}
         animate={false}
-        margins={
-          hasAxes
-            ? {
-                top: 8,
-                right: Math.max(24, labelOverhang),
-                bottom: 28,
-                left: Math.max(56, labelOverhang),
-              }
-            : { top: 8, right: 4, bottom: 4, left: 4 }
-        }
+        margins={{
+          top: 8,
+          right: Math.max(24, labelOverhang),
+          bottom: 28,
+          left: Math.max(56, labelOverhang),
+        }}
       >
         <Grid strokeDasharray="none" />
         {filled.map(({ config }) => (
           <Area key={config} dataKey={config} variant="dotted" />
         ))}
-        {hasAxes && <YAxis tickFormatter={measure.format} />}
-        {hasAxes && <BatchAxis labels={labels} labelWidth={labelWidth} />}
+        <YAxis tickFormatter={measure.format} />
+        <BatchAxis labels={labels} labelWidth={labelWidth} />
         {reference && <ReferenceRateLine rate={reference.rate} />}
         <Lines
           points={points}
           // The first in rank is drawn last, on top.
           series={series.toReversed()}
-          faint={faint}
           focusedIndex={focusedIndex}
         />
         {/* After the lines, so that none runs through its text. */}
@@ -180,7 +168,6 @@ export function PassRateLine({
           points={points}
           series={series}
           measure={measure}
-          isTile={!hasAxes}
           focusedIndex={focusedIndex}
         />
         {onPointClick && (
@@ -366,13 +353,10 @@ function ReferenceRateLabel({
 function Lines({
   points,
   series,
-  faint,
   focusedIndex,
 }: {
   points: SeriesPoint[]
   series: ChartSeries[]
-  /** The configs whose lines are context only: grey, thin and without points. */
-  faint: string[]
   focusedIndex: number | null
 }) {
   const { xCenter, y, plot, hoverIndex, seedOf } = useChart()
@@ -397,17 +381,6 @@ function Lines({
         const known = knownPoints(points, config)
         const isLeadLine = isLead(entry)
         const active = known.find(({ index }) => index === activeIndex)
-        if (faint.includes(config)) {
-          // A faint config with one batch has no line, and a lone grey dot says nothing.
-          return (
-            <path
-              key={config}
-              d={pathOf(known) ?? undefined}
-              strokeWidth={1}
-              className="stroke-muted/50"
-            />
-          )
-        }
         const color = rgb(seedOf(config).fill)
         const role = isLeadLine ? "lead" : "other"
         return (
@@ -447,14 +420,11 @@ function CrosshairTooltip({
   points,
   series,
   measure,
-  isTile,
   focusedIndex,
 }: {
   points: SeriesPoint[]
   series: ChartSeries[]
   measure: Measure
-  /** A tile lists only the series it names. */
-  isTile: boolean
   focusedIndex: number | null
 }) {
   const { hoverIndex, xCenter, plot, margins, seedOf, ready } = useChart()
@@ -465,7 +435,6 @@ function CrosshairTooltip({
     const own = configs[config]
     return own !== undefined && hasTooFewBehind(own.trials, measure)
   }
-  const listed = isTile ? series.slice(0, MOST_NAMED_LINES) : series
 
   return (
     <Readout
@@ -477,7 +446,7 @@ function CrosshairTooltip({
       <span className="col-span-3 text-xs text-muted">
         {formatDay(startedAt)} · {batchLabel(batchId)}
       </span>
-      {listed.map(({ config, shape, isDotted }) => {
+      {series.map(({ config, shape, isDotted }) => {
         const own = configs[config]
         const color = rgb(seedOf(config).fill)
         return (
@@ -490,21 +459,16 @@ function CrosshairTooltip({
               {isWarned(config) && (
                 <TriangleAlert className="size-3 text-undecided" aria-hidden />
               )}
-              {own ? measure.format(own.rate) : "–"}
+              {own ? measure.format(own.rate) : "?"}
             </span>
             <span className="text-right text-muted">{own?.trials ?? 0}</span>
           </div>
         )
       })}
-      {listed.length < series.length && (
-        <span className="col-span-3 text-xs text-muted">
-          + {series.length - listed.length} more, expand for all
-        </span>
-      )}
       <span className="col-span-3 text-xs text-muted">
         {measure.name} · trials
       </span>
-      {listed.some(({ config }) => isWarned(config)) && (
+      {series.some(({ config }) => isWarned(config)) && (
         <span className="col-span-3 mt-1 flex items-center gap-2 border-t border-line pt-2 text-xs">
           <TriangleAlert className="size-3 text-undecided" aria-hidden />
           too few graded trials to rely on

@@ -127,7 +127,7 @@ export function TasksCard({
             </li>
           )}
           {shown.map(({ config, passRate }) => {
-            const rate = passRate ? formatPercent(passRate.rate) : "–"
+            const rate = passRate ? formatPercent(passRate.rate) : "?"
             const shares = byConfig.get(config)
             const isLead = series.some(
               (entry) => entry.config === config && entry.color === "accent"

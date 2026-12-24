@@ -1,10 +1,11 @@
 import { ContextMenu } from "@base-ui/react/context-menu"
 import { Menu } from "@base-ui/react/menu"
-import { ChevronRight } from "lucide-react"
+import { ChevronRight, EyeOff, ListChecks, Undo2 } from "lucide-react"
 import { type ReactNode, useRef } from "react"
 
 import {
   isOwnEvent,
+  MENU_ROW,
   MenuItem,
   MenuPopup,
 } from "@/components/sift/ContextMenuParts"
@@ -73,6 +74,7 @@ export function LineMenu({
       <MenuPopup aria-label={`${name} options`}>
         {isSettled ? (
           <MenuItem
+            icon={Undo2}
             title={undoLabel(isByPattern)}
             disabled={choice.disabled}
             onClick={onUndo}
@@ -82,6 +84,7 @@ export function LineMenu({
         ) : (
           <>
             <MenuItem
+              icon={EyeOff}
               title="Ignore: this does not matter for the eval"
               disabled={choice.disabled}
               onClick={onIgnore}
@@ -119,10 +122,11 @@ function CheckedBySubmenu({ checks, problem, disabled, onPick }: CheckChoice) {
               event.preventBaseUIHandler()
             }
           }}
-          className="flex cursor-pointer items-center justify-between gap-3 rounded-sm px-3 py-1.5 outline-none data-highlighted:bg-line data-popup-open:bg-line data-disabled:cursor-default data-disabled:text-muted"
+          className={cn(MENU_ROW, "data-popup-open:bg-line")}
         >
+          <ListChecks aria-hidden className="size-4 shrink-0 text-muted" />
           Checked by
-          <ChevronRight aria-hidden className="size-4" />
+          <ChevronRight aria-hidden className="ml-auto size-4" />
         </ContextMenu.SubmenuTrigger>
         <MenuPopup aria-label="Checked by">
           {problem ? (

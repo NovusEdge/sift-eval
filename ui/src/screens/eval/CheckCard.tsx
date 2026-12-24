@@ -78,7 +78,7 @@ export function Results({
         />
         <span
           title={`${failed} failed`}
-          className="text-[64px] leading-14 font-bold tracking-tighter"
+          className="text-[64px] leading-14 font-bold tracking-tight"
         >
           {failed}
         </span>

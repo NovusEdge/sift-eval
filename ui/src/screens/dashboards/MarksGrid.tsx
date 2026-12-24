@@ -170,7 +170,7 @@ function cellFigure(
     return `${passed}/${trials.length}`
   }
   const value = measureValue(trials, measure)
-  if (value === null) return "–"
+  if (value === null) return "?"
   return measure === "average-cost"
     ? formatCost(value, currency)
     : String(value)

@@ -80,7 +80,7 @@ export function ValueBars({
       name={name}
       onOpen={onOpen}
       rows={bars.map(({ key, label, color, value, details }) => {
-        const figure = value === null ? "–" : measure.format(value)
+        const figure = value === null ? "?" : measure.format(value)
         const others = details.filter(([detail]) => detail !== measure.name)
         return {
           key,
@@ -166,7 +166,7 @@ function passRateRows(
   const shakyIds = shakyTrialIds(summary)
   return groups.map((group) => {
     const range = passRateRange(group.trials, shakyIds)
-    const rate = range ? formatPercent(range.rate) : "–"
+    const rate = range ? formatPercent(range.rate) : "?"
     const details: [string, string][] = [["pass rate", rate]]
     if (range && range.low !== range.high) {
       const [low, high] = [range.low, range.high].map(formatPercent)

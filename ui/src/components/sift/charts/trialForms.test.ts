@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
 
 import type { TrialListItem, TrialVerdict } from "@/lib/api"
-import { passRateSeries, type SeriesPoint } from "@/lib/data/series"
+import { passRateSeries } from "@/lib/data/series"
 
-import { failureBatches, opensOnTrials, trialStrip } from "./trialForms"
+import { failureBatches, trialStrip } from "./trialForms"
 
 let nextId = 0
 const trial = (
@@ -20,37 +20,6 @@ const trial = (
     verdict,
     started_at: `2026-12-24T10:${String(minute).padStart(2, "0")}:00Z`,
   }) as TrialListItem
-
-const point = (rates: Record<string, number>): SeriesPoint => ({
-  batchId: "b",
-  startedAt: "2026-12-24T10:00:00Z",
-  configs: Object.fromEntries(
-    Object.entries(rates).map(([config, rate]) => [
-      config,
-      { rate, trials: 10 },
-    ])
-  ),
-})
-
-describe("opensOnTrials", () => {
-  it("opens on trials when every shown config is at 90% or more", () => {
-    const points = [point({ a: 1 }), point({ a: 0.9, b: 1 })]
-    expect(opensOnTrials(points, ["a", "b"])).toBe(true)
-  })
-
-  it("opens on lines when one batch of a shown config is below", () => {
-    const points = [point({ a: 1 }), point({ a: 0.89 })]
-    expect(opensOnTrials(points, ["a"])).toBe(false)
-  })
-
-  it("ignores configs that are not shown", () => {
-    expect(opensOnTrials([point({ a: 1, low: 0.2 })], ["a"])).toBe(true)
-  })
-
-  it("opens on lines when no shown config has a rate", () => {
-    expect(opensOnTrials([point({ a: 1 })], ["b"])).toBe(false)
-  })
-})
 
 describe("failureBatches", () => {
   const trials = [

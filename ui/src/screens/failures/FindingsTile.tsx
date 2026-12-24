@@ -61,7 +61,7 @@ export function FindingsTile({
         )}
         {allPassed ? (
           <p className="mt-4 flex items-baseline gap-3">
-            <span className="text-4xl font-bold tracking-tighter text-pass">
+            <span className="text-4xl font-bold tracking-tight text-pass">
               100%
             </span>
             <span className="text-muted">

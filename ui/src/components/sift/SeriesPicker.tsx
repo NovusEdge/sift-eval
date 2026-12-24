@@ -47,7 +47,7 @@ export function SeriesPicker({
     const rate = suitePassRate(
       trials.filter((trial) => trial.config_slug === config)
     )
-    return rate === null ? "–" : formatPercent(rate)
+    return rate === null ? "?" : formatPercent(rate)
   }
 
   return (
