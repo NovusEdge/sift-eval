@@ -37,27 +37,15 @@ type NavItem = {
   path: ScreenPath
   label: string
   icon: LucideIcon
-  /** The name the prune panel hides it by. */
-  block?: string
 }
 
 const SCREENS: NavItem[] = [
   { path: "/", label: "Overview", icon: ChartNoAxesColumn },
   { path: "/failures", label: "Failures", icon: Grid2x2X },
   { path: "/eval", label: "Eval", icon: Workflow },
-  { path: "/agents", label: "Agents", icon: Bot, block: "nav.agents" },
-  {
-    path: "/experiments",
-    label: "Experiments",
-    icon: FlaskConical,
-    block: "nav.experiments",
-  },
-  {
-    path: "/dashboards",
-    label: "Dashboards",
-    icon: LayoutDashboard,
-    block: "nav.dashboards",
-  },
+  { path: "/agents", label: "Agents", icon: Bot },
+  { path: "/experiments", label: "Experiments", icon: FlaskConical },
+  { path: "/dashboards", label: "Dashboards", icon: LayoutDashboard },
 ]
 const SETTINGS: NavItem = {
   path: "/settings",
@@ -115,11 +103,9 @@ export function Sidebar() {
         </nav>
       </div>
       <div className={listGap}>
-        <div data-block="shell.star">
-          <StarLink className={cn(ROW, QUIET_ROW, rowHeight)}>
-            <FadingText isHidden={isCollapsed}>Star on GitHub</FadingText>
-          </StarLink>
-        </div>
+        <StarLink className={cn(ROW, QUIET_ROW, rowHeight)}>
+          <FadingText isHidden={isCollapsed}>Star on GitHub</FadingText>
+        </StarLink>
         <ModeSwitch isCollapsed={isCollapsed} className={rowHeight} />
         <NavLink
           item={SETTINGS}
@@ -155,7 +141,6 @@ function ModeSwitch({
 
   return (
     <button
-      data-block="shell.mode-switch"
       type="button"
       onClick={() => updateSettings({ mode: next })}
       title={label}
@@ -185,7 +170,7 @@ function EvalName({ isHidden }: { isHidden: boolean }) {
     // Padding and gap put the 28px moon on the centre line of the rows' 20px icons, and
     // the name where their labels start.
     <div className="flex min-h-7 items-center gap-2 overflow-hidden px-1.5">
-      <span data-block="shell.moon" className="flex shrink-0">
+      <span className="flex shrink-0">
         <Moon
           // It caches its colours by the name of the preset, which a change of mode keeps.
           key={settings.mode}
@@ -214,7 +199,7 @@ function EvalName({ isHidden }: { isHidden: boolean }) {
 }
 
 function NavLink({
-  item: { path, label, icon: Icon, block },
+  item: { path, label, icon: Icon },
   isCollapsed,
   className,
 }: {
@@ -233,7 +218,6 @@ function NavLink({
 
   return (
     <Link
-      data-block={block}
       to={path}
       title={label}
       aria-current={isCurrent ? "page" : undefined}
