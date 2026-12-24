@@ -1,0 +1,10 @@
+/* Layered so Tailwind utilities passed in className win over these rules. */
+@layer components {
+  .moon:where(.fui-moon, .fui-moon *) {
+    display: inline-block;
+    flex: none;
+    vertical-align: middle;
+    color: var(--fabric-text);
+  }
+  .moon > canvas:where(.fui-moon, .fui-moon *) { display: block; }
+}

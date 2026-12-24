@@ -110,6 +110,7 @@ function startCartesianLoop({
   let intensity = 0
   let needsFill = true
   let lastPaintSig = ""
+  let lastSeedOf = state.current.seedOf
   let lastSelected: string | null | undefined = Symbol() as never
 
   const draw = (now: number) => {
@@ -194,9 +195,10 @@ function startCartesianLoop({
     const paintSig = `${s.stackType}|${s.configKeys
       .map((k) => s.seriesSpecs[k]?.variant ?? "")
       .join(",")}`
-    const sigChanged = paintSig !== lastPaintSig
+    const sigChanged = paintSig !== lastPaintSig || s.seedOf !== lastSeedOf
     if (sigChanged) {
       lastPaintSig = paintSig
+      lastSeedOf = s.seedOf
       needsFill = true
     }
     if (

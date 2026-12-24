@@ -1,6 +1,6 @@
 import type { ChartConfig } from "./chart-context"
 import { cn } from "./lib"
-import { rgb, seedOfColor } from "./palette"
+import { rgb, usePalette } from "./palette"
 
 /**
  * An in-flow legend rendered as a sibling of the chart rather than an overlay.
@@ -28,6 +28,7 @@ export function BlockLegend({
   align?: "start" | "center" | "end"
   className?: string
 }) {
+  const palette = usePalette()
   return (
     <ul
       className={cn(
@@ -38,7 +39,7 @@ export function BlockLegend({
       )}
     >
       {Object.entries(config).map(([name, entry]) => {
-        const seed = seedOfColor(entry.color)
+        const seed = palette[entry.color]
         const value = values?.[name]
         return (
           <li

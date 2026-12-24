@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react"
 import { cn } from "./lib"
-import { rgb } from "./palette"
+import { type Rgb, rgb, usePalette } from "./palette"
 import {
   BAYER4,
   fillOf,
@@ -33,8 +33,8 @@ export type DitherGradientProps = {
 }
 
 type PaintSpec = {
-  from: PixelColor
-  to: PixelColor | "transparent"
+  fromFill: Rgb
+  toFill: Rgb | null // null dissolves to transparent
   direction: GradientDirection
   cell: number
   opacity: number
@@ -59,9 +59,7 @@ function paintGradient(
   canvas.width = cols
   canvas.height = rows
 
-  const fromFill = fillOf(spec.from)
-  const toFill = spec.to === "transparent" ? null : fillOf(spec.to)
-  const o = spec.opacity
+  const { fromFill, toFill, opacity: o } = spec
 
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
@@ -114,6 +112,7 @@ export function DitherGradient({
   bloom = "off",
   className,
 }: DitherGradientProps) {
+  const palette = usePalette()
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const bloomRef = useRef<HTMLCanvasElement>(null)
@@ -125,8 +124,8 @@ export function DitherGradient({
     const paint = () => {
       const box = wrap.getBoundingClientRect()
       paintGradient(canvas, bloomRef.current, box.width, box.height, {
-        from,
-        to,
+        fromFill: fillOf(from, palette),
+        toFill: to === "transparent" ? null : fillOf(to, palette),
         direction,
         cell,
         opacity,
@@ -137,7 +136,7 @@ export function DitherGradient({
     const ro = new ResizeObserver(paint)
     ro.observe(wrap)
     return () => ro.disconnect()
-  }, [from, to, direction, cell, opacity, bloom])
+  }, [from, to, direction, cell, opacity, bloom, palette])
 
   const bloomStyle = pixelBloomStyle(bloom)
 

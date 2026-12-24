@@ -65,6 +65,7 @@ export function PieCanvas() {
     let popEase = 0 // eases the hovered slice's outward bulge
     let needsFill = true
     let lastPaintSig = ""
+    let lastSeedOf = state.current.seedOf
     let lastSelected: string | null | undefined = Symbol() as never
     let lastHover: number | null | undefined = Symbol() as never
 
@@ -177,8 +178,9 @@ export function PieCanvas() {
       const paintSig = `${s.innerRadius}|${s.pie
         .map((sl) => s.variantOf(sl.name))
         .join(",")}`
-      if (paintSig !== lastPaintSig) {
+      if (paintSig !== lastPaintSig || s.seedOf !== lastSeedOf) {
         lastPaintSig = paintSig
+        lastSeedOf = s.seedOf
         needsFill = true
       }
 

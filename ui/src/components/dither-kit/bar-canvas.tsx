@@ -132,6 +132,7 @@ export function BarCanvas() {
     let intensity = 0
     let needsFill = true
     let lastPaintSig = ""
+    let lastSeedOf = state.current.seedOf
     let lastSelected: string | null | undefined = Symbol() as never
     let lastHover: number | null | undefined = Symbol() as never
 
@@ -179,8 +180,9 @@ export function BarCanvas() {
       const paintSig = `${s.stackType}|${s.configKeys
         .map((k) => s.seriesSpecs[k]?.variant ?? "")
         .join(",")}`
-      if (paintSig !== lastPaintSig) {
+      if (paintSig !== lastPaintSig || s.seedOf !== lastSeedOf) {
         lastPaintSig = paintSig
+        lastSeedOf = s.seedOf
         needsFill = true
       }
 

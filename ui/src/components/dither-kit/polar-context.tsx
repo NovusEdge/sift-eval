@@ -11,7 +11,7 @@ import {
 import type { CommonChart } from "./common-context"
 import type { BloomInput } from "./dither-paint"
 import type { Seed } from "./palette"
-import { seedOfColor } from "./palette"
+import { usePalette } from "./palette"
 import { type PieSlice, pieSlices, type RadarAxis, radarAxes } from "./polar"
 import type { Dimensions } from "./use-chart-dimensions"
 
@@ -190,10 +190,12 @@ export function usePolarController({
   const centerX = plotWidth / 2
   const centerY = plotHeight / 2
 
-  // Stable so `common` and the value stay stable; re-created only on config.
+  // Stable so `common` and the value stay stable; re-created only on config or
+  // theme. The canvases repaint when its identity changes.
+  const palette = usePalette()
   const seedOf = useCallback(
-    (key: string) => seedOfColor(config[key]?.color ?? "grey"),
-    [config]
+    (key: string) => palette[config[key]?.color ?? "grey"],
+    [config, palette]
   )
   // "*" is the pie-wide variant set by <Pie>; radar registers per series key.
   const variantOf = useCallback(

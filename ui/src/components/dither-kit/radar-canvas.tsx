@@ -58,6 +58,7 @@ export function RadarCanvas() {
     let intensity = 0
     let needsFill = true
     let lastPaintSig = ""
+    let lastSeedOf = state.current.seedOf
     let lastSelected: string | null | undefined = Symbol() as never
     let lastHover: number | null | undefined = Symbol() as never
 
@@ -191,8 +192,9 @@ export function RadarCanvas() {
 
       // Live tweak repaint (variant) without replaying the scale-in.
       const paintSig = s.configKeys.map((k) => s.variantOf(k)).join(",")
-      if (paintSig !== lastPaintSig) {
+      if (paintSig !== lastPaintSig || s.seedOf !== lastSeedOf) {
         lastPaintSig = paintSig
+        lastSeedOf = s.seedOf
         needsFill = true
       }
 

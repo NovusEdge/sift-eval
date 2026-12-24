@@ -2,7 +2,7 @@
 
 import { type ComponentProps, useEffect, useRef } from "react"
 import { cn } from "./lib"
-import { rgb } from "./palette"
+import { rgb, usePalette } from "./palette"
 import {
   BAYER4,
   clamp01,
@@ -84,13 +84,14 @@ function paintButton(
  * primitives and palette with the rest of the kit.
  */
 export function DitherButton({
-  color = "blue",
+  color = "accent",
   variant = "gradient",
   bloom = "off",
   className,
   children,
   ...props
 }: DitherButtonProps) {
+  const palette = usePalette()
   const buttonRef = useRef<HTMLButtonElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const bloomRef = useRef<HTMLCanvasElement>(null)
@@ -102,7 +103,7 @@ export function DitherButton({
     if (!button || !canvas || !ctx) return
     const bloomCanvas = bloomRef.current
     const bloomCtx = bloomCanvas?.getContext("2d") ?? null
-    const state: PaintState = { fill: fillOf(color), variant }
+    const state: PaintState = { fill: fillOf(color, palette), variant }
     const reduce = pixelPrefersReducedMotion()
 
     let cols = 0
@@ -182,7 +183,7 @@ export function DitherButton({
       button.removeEventListener("pointercancel", up)
       ro?.disconnect()
     }
-  }, [color, variant, bloom])
+  }, [color, variant, bloom, palette])
 
   const bloomStyle = pixelBloomStyle(bloom)
 

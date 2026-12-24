@@ -6,7 +6,8 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  // Fabric Kit's generated engines and typings do not pass these rules.
+  globalIgnores(['dist', 'src/components/fabricui', 'src/lib/fabricui']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

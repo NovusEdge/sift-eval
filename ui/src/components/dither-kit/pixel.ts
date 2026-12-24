@@ -1,4 +1,4 @@
-import { type DitherColor, PALETTE, type Rgb } from "./palette"
+import type { DitherColor, Palette, Rgb } from "./palette"
 
 // 4×4 ordered (Bayer) matrix, normalized to 0–1 thresholds — the same matrix
 // the charts dither with.
@@ -65,8 +65,8 @@ export function hueFill(hue: number): Rgb {
 }
 
 /** Resolve a {@link PixelColor} to its rgb fill. */
-export function fillOf(color: PixelColor): Rgb {
-  return typeof color === "number" ? hueFill(color) : PALETTE[color].fill
+export function fillOf(color: PixelColor, palette: Palette): Rgb {
+  return typeof color === "number" ? hueFill(color) : palette[color].fill
 }
 
 // Bloom — same recipe as the charts: a blurred copy of the crisp canvas,
