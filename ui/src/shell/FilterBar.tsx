@@ -20,7 +20,6 @@ import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
 import { shownBatch } from "@/lib/data/shownBatch"
 import { ALL_BATCHES, asksForAllBatches } from "@/lib/filterQuery"
 import { type FilterName, type Filters, useFilters } from "@/lib/filters"
-import type { BlockName } from "@/lib/prune"
 import { useRoute, useSearch } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
@@ -29,15 +28,6 @@ import { filterControlId } from "./filterControl"
 
 type Option = { value: string; label: string }
 type ChoiceName = Exclude<FilterName, "from" | "to">
-
-/** The names the prune panel hides the choices by. */
-const BLOCKS: Record<ChoiceName, BlockName> = {
-  experiment: "filters.experiment",
-  batch: "filters.batch",
-  agent: "filters.agent",
-  config: "filters.config",
-  task: "filters.task",
-}
 
 export function FilterBar() {
   const { summary, trials } = useEvalData()
@@ -206,8 +196,6 @@ function FilterChoice({
       autoHighlight
     >
       <ComboboxTrigger
-        // A filter in use cannot be hidden, or it could not be seen or cleared.
-        data-block={value ? undefined : BLOCKS[name]}
         id={filterControlId(name)}
         title={description}
         aria-label={description}
@@ -255,10 +243,7 @@ function DateRange({
   onChange: (change: Filters) => void
 }) {
   return (
-    <div
-      data-block={from || to ? undefined : "filters.dates"}
-      className="contents"
-    >
+    <>
       <DateInput
         name="from"
         label="From date (UTC)"
@@ -276,7 +261,7 @@ function DateRange({
         min={from}
         onChange={(day) => onChange({ to: day })}
       />
-    </div>
+    </>
   )
 }
 

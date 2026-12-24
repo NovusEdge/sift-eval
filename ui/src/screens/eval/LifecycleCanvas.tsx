@@ -636,11 +636,7 @@ function RunStage({ data: { trials, isLoading } }: NodeProps<RunNode>) {
 function BlindSpotsPill({ data: { toDecide } }: NodeProps<BlindSpotsNode>) {
   return (
     <>
-      <div
-        data-block="eval.lifecycle.pill"
-        style={{ width: STAGE_WIDTH }}
-        className="flex justify-center"
-      >
+      <div style={{ width: STAGE_WIDTH }} className="flex justify-center">
         <Link
           to="/eval/blind-spots"
           // Without `nopan` a press on the link starts to pan the canvas.

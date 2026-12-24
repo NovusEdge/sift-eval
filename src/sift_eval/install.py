@@ -206,8 +206,9 @@ def with_packages(others: list) -> list[str]:
         is_plain = isinstance(requirement, dict) and set(requirement) <= {"name", "specifier"}
         if not is_plain:
             raise InstallError(
-                f"this install also holds {requirement}, which sift cannot pass on to uv. "
-                f"Install by hand, adding it with --with: {manual_install_command()}"
+                f"this install also holds {requirement}, which sift update cannot carry "
+                f"over. Reinstalling drops it, so add it again afterwards as you first did: "
+                f"{manual_install_command()}"
             )
         packages.append(requirement["name"] + requirement.get("specifier", ""))
     return packages
