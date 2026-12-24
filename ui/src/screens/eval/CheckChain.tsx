@@ -43,6 +43,10 @@ export function CheckChain({
           </p>
         )}
       </header>
+      {/* Always there: a status added together with its text may not be announced. */}
+      <p role="status" className="sr-only">
+        {loading && "Loading counts"}
+      </p>
       {error && !counts && (
         <p role="alert" className="text-sm">
           Could not load the counts:{" "}
