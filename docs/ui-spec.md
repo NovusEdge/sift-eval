@@ -50,7 +50,7 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 ## Shell
 
 - A left sidebar, 232px expanded and 72px collapsed, with a control at the bottom that switches. Top: the sift logo (mark alone when collapsed). Then the eval's name, then Overview, Failures, Eval, Agents, Experiments, Dashboards, with Settings above the collapse control.
-- A filter bar in each screen's header: experiment, batch, agent, config, task, dates. It lives in the URL query, so a link carries it.
+- A filter bar in each screen's header: experiment, batch, agent, config, task, dates. It lives in the URL query, so a link carries it. The config filter means exactly one config: it is sent as `config_slug`, so `fast` does not include `fast@model`. A batch is listed by its start time (UTC) and short id.
 - Dates go to the server as `since` and `until` on the summary and the trial list, so every figure follows the date filter.
 
 ## Screens
@@ -63,6 +63,7 @@ A tile grid.
 - One tile per config: name, average cost of one trial, pass rate as the large figure, outcome split bar. The large figure covers every trial the filters select. A small line under it gives the last batch's own rate and its change against the previous batch ("last batch 69% ▲ 19"), so the arrow never reads as the large figure's change.
 - The lead config is the one with the highest pass rate among configs with at least 3 graded trials.
 - Pass rate against cost: one dot per config.
+- A trial whose grading errored is in no pass rate. A config tile says how many there are ("5 could not be graded") in muted text, and the Failures by-check bars say the same per check.
 - Consistency: per config, the share of tasks passing every repeat and at least once.
 
 ### Failures
@@ -78,9 +79,10 @@ A 560px panel over the Failures screen, with its own URL. In order:
 - Task, config, which repeat, previous and next.
 - Verdict, duration, cost.
 - The check that decided the verdict, with its note.
-- A warning when the record is incomplete: no steps, diff not captured, timed out.
-- Agent, experiment, batch.
-- Folds: Checks (uncounted ones dimmed), Diff, Steps, Prompt.
+- When the agent itself failed (crashed, timed out, diff not captured), that is the reason shown, with the run's error and exit code, and any failed check named after it.
+- A warning when the record is incomplete (no steps, diff not captured, timed out) or the grade is stale (the grader changed since).
+- Agent, model, experiment, batch.
+- Folds: Checks (uncounted ones dimmed), Diff, Steps, Output (the agent's output and stderr), Prompt.
 - The Steps fold shows a strip without being opened: one bar per tool call, by kind (read, edit, command, failed command). Codex traces hold commands only.
 
 ### Eval
@@ -128,7 +130,7 @@ A number gets a warning mark only when shaky trials could change the conclusion.
 
 ## Cost
 
-A bare figure with the chosen symbol: the mean of `cost_usd` over trials that have one, times the rate. Hover text names it as the average cost of one trial.
+A bare figure with the chosen symbol: the mean of `cost_usd` over trials that have one, times the rate. Under one unit of currency it keeps two significant digits (`$0.013`); from one unit up, two decimals. Hover text names it as the average cost of one trial.
 
 ## Motion and states
 
