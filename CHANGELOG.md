@@ -5,6 +5,8 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ## [Unreleased]
 
 ### Added
+- [docs/reference.md](docs/reference.md) lists every key of `eval.toml`, a task, a config and a grader, with its type, default and an example file. `overlay`, `inherit_env`, `[env]`, `needs_workspace` and `use_sandbox` were in no doc or only mentioned in passing.
+- The task that `sift init` writes says when to keep `immutable_paths = ["tests/**"]` and shows a commented `overlay` line. The line fails an agent that adds tests for a feature, which 7 of 12 trials of a first real eval did.
 - A trial whose output sift parsed keeps everything the agent program printed in `stdout.txt`, beside `output.txt` with the final message. The trace holds only what the parser understood, so a trial could not be read again after a parser fix.
 - `sift --version` prints the installed version, and the commit when it was installed from git.
 - `sift serve`: `undecided` and `undecided/grades` take `decided=1` and then list, per task, the behaviours a decision covers, with their trial counts and the decisions that cover each. A decided behaviour used to be absent from every answer, so nothing showed how many trials it appeared in or how many lines one pattern covered. See [Serving several evals](docs/cli.md#serving-several-evals).

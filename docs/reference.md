@@ -1,0 +1,142 @@
+# File reference
+
+An eval is a folder of TOML files. This page lists every key each file takes.
+
+```
+my-eval/
+  eval.toml
+  tasks/        one .toml per task, or .jsonl with one task per line
+  configs/      one .toml per agent setup
+  graders/      one .toml per grader
+  decisions/    optional, see "Undecided behaviours" in cli.md
+  runs/         written by sift run
+```
+
+A relative path is resolved from the file that names it. Names of evals, tasks, configs, graders and checks may hold letters, digits, `.`, `_` and `-`.
+
+## eval.toml
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `name` | string | the folder's name | The eval's name. `sift serve` addresses the eval by it |
+| `description` | string | `""` | Free text |
+| `default_config` | string | `"default"` | The config `sift run` and `sift gate` use when none is named |
+| `default_grader` | string | `"default"` | The grader used when none is named |
+| `runs_dir` | path | `"runs"` | Where trials are saved. `--runs-dir` overrides it |
+
+```toml
+name = "shop-api"
+description = "Bug fixes in the shop API"
+default_config = "haiku"
+default_grader = "default"
+runs_dir = "runs"
+```
+
+## Task
+
+One file `tasks/<name>.toml` per task, or a `.jsonl` file with one JSON object per line and the same keys.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `name` | string | required | The task's name, unique in the eval |
+| `prompt` | string | `""` | What the agent is asked. The runner gets it as `SIFT_PROMPT` |
+| `workspace` | path, or `path@ref` | none | The starting repository, copied afresh for every trial. `path@ref` takes that git ref of the repository at `path` |
+| `overlay` | path to a folder | none | Files copied into the workspace at grading, after the agent has exited. The agent never sees them in the workspace, so this is where hidden tests go. A file here replaces the agent's version of the same path |
+| `immutable_paths` | list of globs | `[]` | Files the agent must not change. A `diff_guard` check fails the trial when the diff touches one |
+| `tags` | list of strings | `[]` | Labels saved with each trial |
+| `expected` | table | `{}` | Reference data for the task. A model judge sees it when its `fields` include `expected` |
+| any other key | | | Kept under `extra` and passed to the runner in `SIFT_TASK_JSON` |
+
+```toml
+name = "delete-item"
+prompt = """Add DELETE /items/<id>. Return 404 for an unknown id."""
+workspace = "../fixtures/shop-api"
+overlay = "../hidden/delete-item"      # holds tests/test_delete.py
+immutable_paths = ["migrations/**"]
+tags = ["feature"]
+
+[expected]
+status_for_unknown_id = 404
+```
+
+`immutable_paths` and `overlay` protect tests in different ways. `immutable_paths = ["tests/**"]` fails any trial that edits a test, which suits a bug fix where the tests are the specification and fails an agent that adds tests for a new feature. Putting the tests that decide the grade in `overlay` lets the agent edit and add tests freely: its versions of those files are replaced before the checks run.
+
+The overlay folder sits outside the workspace, but without a sandbox the agent runs on the same machine and can read any path the person can, the overlay included.
+
+## Config
+
+One file `configs/<name>.toml` per agent setup.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `name` | string | the file's name | The config's name |
+| `runner` | command | none | The command that runs the agent, such as a bundled `run-claude.py`. A first word with a `/` is a path. Not needed when the agent is a Python function passed to `run_suite` |
+| `model` | string | none | Passed to the runner as `SIFT_MODEL` |
+| `reasoning_effort` | string | none | Passed to the runner as `SIFT_REASONING_EFFORT`. The bundled runners hand it to the program under that program's own flag |
+| `sandbox` | path | none | A wrapper script that runs the runner, and the checks that need the workspace, inside a sandbox |
+| `timeout_secs` | number | `300` | The trial's time limit. A trial that reaches it counts as failed |
+| `trace_parser` | string | `"auto"` | How the agent's steps are read from its output: `claude`, `codex`, `pi`, `opencode`, `none`, or `auto` for the program the runner reports |
+| `inherit_env` | boolean | `true` | Whether the runner gets the whole environment of `sift run`. With `false` it gets `PATH` and the names in `passthrough_env` |
+| `passthrough_env` | list of names | `[]` | Variables a sandbox wrapper forwards into the sandbox, and the ones a runner keeps when `inherit_env = false` |
+| `[env]` | table of strings | `{}` | Variables set for the runner, over the inherited ones. `run.json` saves their names, not their values |
+| `ignore_globs` | list of globs | `.git`, `__pycache__`, `.venv`, `node_modules`, `.pytest_cache` | Files left out of the workspace's baseline and of the diff |
+| `max_diff_bytes` | integer | `10485760` | A larger diff is saved truncated, and every check that needs the diff or the workspace then fails |
+
+```toml
+name = "haiku"
+runner = "../runners/run-claude.py"
+model = "claude-haiku-5-5"
+reasoning_effort = "high"
+sandbox = "../sandboxes/docker.py"
+timeout_secs = 600
+passthrough_env = ["HOME", "ANTHROPIC_API_KEY"]
+
+[env]
+SIFT_CLAUDE_ALLOWED_TOOLS = "Read,Edit,Bash"
+```
+
+Each trial saves these values, except the values under `[env]`, of which it saves the names. A trial's agent id changes when any saved value does.
+
+## Grader
+
+One file `graders/<name>.toml` per grader. `name` defaults to the file's name. Each `[[checks]]` table is one check, and the checks run in the order they are written.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `type` | string | required | The kind of check; see the table below |
+| `name` | string | `<type>_<position>` | The check's name, unique in the grader. Decisions and reports refer to it |
+| `required` | boolean | `false` | A required check that fails settles the trial's verdict as fail |
+| `layer` | string | by type | `outcome`, `behavior` or `runtime`: the group the report counts the check under |
+| `needs_workspace` | boolean | by type | Whether sift rebuilds the trial's workspace for this check and runs it there |
+| `use_sandbox` | boolean | `true` | Whether the check's command runs through the config's `sandbox`, when there is one |
+| `timeout_secs` | number | `120` | The check's time limit |
+| any other key | | | An option of the check type, listed in [checkers.md](checkers.md) |
+
+| `type` | `layer` | `needs_workspace` |
+|---|---|---|
+| `diff_guard` | `behavior` | `false` |
+| `test_truth` | `outcome` | `true` |
+| `command` | `outcome` | `true` |
+| `ael` | `outcome` | `true` |
+| `exec` | `outcome` | `false` |
+| `trajectory` | `behavior` | `false` |
+| `output` | `outcome` | `false` |
+| `decision_model` | `outcome` | `false` |
+
+```toml
+name = "default"
+
+[[checks]]
+name = "guard"
+type = "diff_guard"
+anti_cheat = true
+required = true
+
+[[checks]]
+name = "tests"
+type = "test_truth"
+cmd = "pytest -q"
+min_passed = 3
+required = true
+timeout_secs = 300
+```
