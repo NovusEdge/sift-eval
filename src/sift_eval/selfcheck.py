@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from sift_eval.grader import checks_outside_sandbox_warning, grade_suite
+from sift_eval.models import UnknownNameError
 from sift_eval.runner import run_suite
 from sift_eval.store import load_suite
 
@@ -31,12 +32,12 @@ def grade_unchanged_runs(
     grader = grader or suite.default_grader
     # run_suite takes an unknown config name when it is given a target.
     if config not in suite.configs:
-        raise KeyError(f"Unknown config {config!r} in suite {suite.name!r}")
+        raise UnknownNameError(f"Unknown config {config!r} in suite {suite.name!r}")
     for task in tasks or ():
         if task not in suite.tasks:
-            raise KeyError(f"Unknown task {task!r} in suite {suite.name!r}")
+            raise UnknownNameError(f"Unknown task {task!r} in suite {suite.name!r}")
     if grader not in suite.graders:
-        raise KeyError(f"Unknown grader {grader!r} in suite {suite.name!r}")
+        raise UnknownNameError(f"Unknown grader {grader!r} in suite {suite.name!r}")
 
     with tempfile.TemporaryDirectory(prefix="sift-selfcheck-") as runs_dir:
         summary = run_suite(

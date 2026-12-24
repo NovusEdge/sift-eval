@@ -35,6 +35,7 @@ from sift_eval.models import (
     TaskSpec,
     TraceRecorder,
     TrialContext,
+    UnknownNameError,
 )
 from sift_eval.outside_workspace import WARNING_PREFIX as OUTSIDE_WORKSPACE_WARNING
 from sift_eval.outside_workspace import outside_workspace
@@ -902,6 +903,9 @@ def run_suite(
         Path(suite_dir),
         runs_dir_override=Path(runs_dir) if runs_dir is not None else None,
     )
+    for name in tasks or ():
+        if name not in suite.tasks:
+            raise UnknownNameError(f"Unknown task {name!r} in suite {suite.name!r}")
     selected_tasks = (
         [suite.tasks[t] for t in tasks] if tasks else list(suite.tasks.values())
     )
@@ -917,7 +921,7 @@ def run_suite(
         elif target is not None:
             selected_configs.append(ConfigSpec(name=cname))
         else:
-            raise KeyError(f"Unknown config {cname!r} in suite {suite.name!r}")
+            raise UnknownNameError(f"Unknown config {cname!r} in suite {suite.name!r}")
 
     pairs: list[tuple[ConfigSpec, str | None, str]] = []
     for cfg in selected_configs:
@@ -931,7 +935,7 @@ def run_suite(
     if grade is not None:
         gname = suite.default_grader if grade == "" else grade
         if gname not in suite.graders:
-            raise KeyError(f"Unknown grader {gname!r} in suite {suite.name!r}")
+            raise UnknownNameError(f"Unknown grader {gname!r} in suite {suite.name!r}")
         grader = suite.graders[gname]
     # Without --grade the trials are most likely graded by the eval's default grader later.
     grader_to_warn_about = grader or suite.graders.get(suite.default_grader)
