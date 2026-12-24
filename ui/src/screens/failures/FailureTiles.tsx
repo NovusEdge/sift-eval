@@ -78,7 +78,10 @@ export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
     <Tile
       ref={tileRef}
       title="Consistency"
-      onExpand={() => setIsOpen(true)}
+      onExpand={() => {
+        setRangeId("all")
+        setIsOpen(true)
+      }}
       actions={
         <span className="font-mono text-xs text-muted">
           {taskCount} {taskCount === 1 ? "task" : "tasks"}
