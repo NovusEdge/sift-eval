@@ -129,6 +129,25 @@ const taskDots: ScatterDot[] = (
 }))
 
 /** Every shared unit on one page, from the fixtures. Open it at /gallery.html. */
+/** Consistency bars at 0, 1 and all tasks, and rows that ran different numbers of them. */
+const edgeConsistency = consistencyByConfig(
+  [
+    { config_slug: "all-of-60", tasks: 60, verdicts: ["pass", "pass"] },
+    { config_slug: "none-of-60", tasks: 60, verdicts: ["fail", "fail"] },
+    { config_slug: "sometimes-60", tasks: 60, verdicts: ["pass", "fail"] },
+    { config_slug: "one-task", tasks: 1, verdicts: ["pass", "pass"] },
+  ].flatMap(({ config_slug, tasks, verdicts }) =>
+    Array.from({ length: tasks }, (_, task) =>
+      verdicts.map((verdict) => ({
+        ...trials[0],
+        config_slug,
+        task: `task-with-a-longer-name-${task + 1}`,
+        verdict: verdict as TrialListItem["verdict"],
+      }))
+    ).flat()
+  )
+)
+
 export function Gallery() {
   return (
     <main className="mx-auto flex max-w-[1160px] flex-col gap-10 p-10 text-sm">
@@ -253,9 +272,10 @@ export function Gallery() {
         />
         <ExpandableTrialsChart
           title="Consistency"
-          chartOf={(shown, _, onOpen) => (
+          chartOf={(shown, isExpanded, onOpen) => (
             <ConsistencyBars
               rows={consistencyByConfig(shown)}
+              isExpanded={isExpanded}
               show="passes"
               leadConfig="careful"
               onSegmentClick={(...clicked) => onOpen(clicked.join(", "))}
@@ -264,13 +284,25 @@ export function Gallery() {
         />
         <ExpandableTrialsChart
           title="Failures, not clickable"
-          chartOf={(shown) => (
+          chartOf={(shown, isExpanded) => (
             <ConsistencyBars
               rows={consistencyByConfig(shown)}
+              isExpanded={isExpanded}
               show="failures"
             />
           )}
         />
+        {[false, true].map((isExpanded) => (
+          <div key={String(isExpanded)} className="w-[640px]">
+            <ConsistencyBars
+              rows={edgeConsistency}
+              isExpanded={isExpanded}
+              show="passes"
+              leadConfig="all-of-60"
+              onSegmentClick={() => {}}
+            />
+          </div>
+        ))}
         <ExpandableCheckBars />
       </Section>
     </main>
