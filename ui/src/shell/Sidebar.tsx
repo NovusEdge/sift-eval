@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react"
 import {
   Bot,
   ChartNoAxesColumn,
+  CircleQuestionMark,
   FlaskConical,
   Grid2x2X,
   LayoutDashboard,
@@ -31,6 +32,7 @@ const SCREENS: NavItem[] = [
   { path: "/", label: "Overview", icon: ChartNoAxesColumn },
   { path: "/failures", label: "Failures", icon: Grid2x2X },
   { path: "/eval", label: "Eval", icon: Workflow },
+  { path: "/undecided", label: "Undecided", icon: CircleQuestionMark },
   { path: "/agents", label: "Agents", icon: Bot },
   { path: "/experiments", label: "Experiments", icon: FlaskConical },
   { path: "/dashboards", label: "Dashboards", icon: LayoutDashboard },

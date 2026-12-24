@@ -14,6 +14,7 @@ import { Failures } from "@/screens/Failures"
 import { Overview } from "@/screens/Overview"
 import { Settings } from "@/screens/Settings"
 import { TrialPanel } from "@/screens/TrialPanel"
+import { Undecided } from "@/screens/Undecided"
 import { EvalDataContext } from "@/shell/evalData"
 import { ScreenErrorBoundary } from "@/shell/ScreenErrorBoundary"
 import { ScreenFrame } from "@/shell/ScreenFrame"
@@ -68,6 +69,8 @@ function Screen({ route }: { route: Route }) {
       )
     case "eval":
       return <Eval />
+    case "undecided":
+      return <Undecided />
     case "agents":
       return <Agents />
     case "experiments":

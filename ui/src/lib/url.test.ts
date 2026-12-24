@@ -26,7 +26,7 @@ describe("matchRoute", () => {
   })
 
   it.each([
-    "/undecided",
+    "/no-such-screen",
     "/failures/trial/task/config",
     "/failures/trial/a/b/c/d",
     "/failures/trial/100%/b/c",
