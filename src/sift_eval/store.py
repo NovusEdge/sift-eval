@@ -53,6 +53,13 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def parse_time(text: str) -> datetime:
+    """A timestamp as a time with an offset. Accepts the form sift writes (`...Z`) and other
+    ISO 8601 forms, with or without fractions of a second; without an offset it is UTC."""
+    parsed = datetime.fromisoformat(text)
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+
+
 def make_trial_id() -> str:
     ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     return f"{ts}-{secrets.token_hex(3)}"
@@ -370,6 +377,17 @@ def run_dir_for(
     return runs_dir / suite / task / config_slug / trial_id
 
 
+def _started_within(run: RunRecord, since: datetime | None, until: datetime | None) -> bool:
+    if since is None and until is None:
+        return True
+    try:
+        started = parse_time(run.started_at)
+    except ValueError:
+        # A start time that cannot be read is in no time range.
+        return False
+    return (since is None or started >= since) and (until is None or started < until)
+
+
 def discover_runs(
     runs_dir: Path,
     suite: str,
@@ -379,7 +397,13 @@ def discover_runs(
     batch: str | None = None,
     experiment: str | None = None,
     agent: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
 ) -> tuple[list[tuple[Path, RunRecord]], int]:
+    """The saved trials of a suite, and the number of trial folders without a `run.json`.
+
+    `since` and `until` keep the trials started at or after `since` and before `until`.
+    """
     suite_root = runs_dir / suite
     if not suite_root.is_dir():
         return [], 0
@@ -414,6 +438,8 @@ def discover_runs(
                 if experiment is not None and run.experiment != experiment:
                     continue
                 if agent is not None and run.agent_id != agent:
+                    continue
+                if not _started_within(run, since, until):
                     continue
                 found.append((trial_dir, run))
     return found, incomplete

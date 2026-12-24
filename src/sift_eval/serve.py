@@ -6,6 +6,7 @@ import json
 import urllib.parse
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
@@ -17,6 +18,7 @@ from sift_eval.store import (
     atomic_write_json,
     discover_runs,
     load_suite,
+    parse_time,
     read_grade,
     read_human_annotations,
     read_suite_name,
@@ -24,6 +26,7 @@ from sift_eval.store import (
     run_dir_for,
     utc_now_iso,
 )
+from sift_eval.undecided import record_gaps
 
 _MAX_ANNOTATE_BODY_BYTES = 64 * 1024
 
@@ -170,6 +173,43 @@ def _eval_list_entry(folder: _EvalFolder) -> dict[str, Any]:
     return entry
 
 
+def _eval_definition(suite: SuiteSpec) -> dict[str, Any]:
+    """What the eval's files define, as opposed to what its saved trials show."""
+    return {
+        "name": suite.name,
+        "description": suite.description,
+        "default_config": suite.default_config,
+        "default_grader": suite.default_grader,
+        "configs": sorted(suite.configs),
+        "tasks": [
+            {
+                "name": task.name,
+                "prompt": task.prompt,
+                "tags": list(task.tags),
+                # An overlay's files enter the workspace only after the agent has exited.
+                "has_hidden_tests": task.overlay is not None,
+            }
+            for task in suite.tasks.values()
+        ],
+        "graders": [
+            {
+                "name": grader.name,
+                # In the order the grader runs them.
+                "checks": [
+                    {
+                        "name": check.name,
+                        "type": check.type,
+                        "layer": check.layer,
+                        "required": check.required,
+                    }
+                    for check in grader.checks
+                ],
+            }
+            for grader in suite.graders.values()
+        ],
+    }
+
+
 class _ApiError(Exception):
     """A request the server answers with an error body instead of a result."""
 
@@ -177,6 +217,18 @@ class _ApiError(Exception):
         super().__init__(message)
         self.status = status
         self.code = code
+
+
+def _query_time(query: dict[str, list[str]], name: str) -> datetime | None:
+    raw = _query_value(query, name)
+    if raw is None:
+        return None
+    try:
+        return parse_time(raw)
+    except ValueError:
+        raise _ApiError(
+            400, "invalid_request", f"{name!r} is not an ISO 8601 time: {raw!r}"
+        ) from None
 
 
 # The `code` in an error body when the handler names none. A client branches on the
@@ -347,6 +399,8 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         # Each branch loads the eval itself, so an unknown route is a 404 whatever state
         # the eval is in, and only the routes that read grades look at `?grader=`.
         match (method, route):
+            case ("GET", ["definition"]):
+                self._send_json(200, _eval_definition(self._load_eval(eval_name)))
             case ("GET", ["summary"]):
                 suite = self._load_eval(eval_name)
                 self._handle_summary(suite, self._grader_name(suite, query), query)
@@ -376,6 +430,8 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             batch=_query_value(query, "batch"),
             experiment=_query_value(query, "experiment"),
             agent=_query_value(query, "agent"),
+            since=_query_time(query, "since"),
+            until=_query_time(query, "until"),
         )
         task_names = set(suite.tasks.keys())
         for cfg_report in report["configs"].values():
@@ -405,6 +461,8 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             batch=_query_value(query, "batch"),
             experiment=_query_value(query, "experiment"),
             agent=_query_value(query, "agent"),
+            since=_query_time(query, "since"),
+            until=_query_time(query, "until"),
         )
 
         items: list[dict[str, Any]] = []
@@ -436,6 +494,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
                     "cost_usd": cost_usd,
                     "started_at": run.started_at,
                     "human_annotations_count": len(read_human_annotations(trial_dir)),
+                    "record_gaps": record_gaps(trial_dir, run),
                 }
             )
 

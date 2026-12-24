@@ -415,6 +415,81 @@ def test_a_request_can_pick_a_grader_the_eval_defines(tmp_path: Path) -> None:
         assert "pass" in verdicts(addr, "?grader=default")
 
 
+def test_definition_lists_tasks_and_each_graders_checks_in_run_order(tmp_path: Path) -> None:
+    sdir = _make_suite(tmp_path)
+    (sdir / "hidden").mkdir()
+    (sdir / "tasks" / "t2.toml").write_text(
+        'name = "t2"\nprompt = "p2"\ntags = ["slow"]\noverlay = "../hidden"\n', encoding="utf-8"
+    )
+    (sdir / "graders" / "default.toml").write_text(
+        'name = "default"\n'
+        '[[checks]]\nname = "zz_first"\ntype = "diff_guard"\nrequired = true\n'
+        '[[checks]]\nname = "aa_second"\ntype = "output"\ncontains = ["ok"]\n',
+        encoding="utf-8",
+    )
+
+    with _running_server(sdir) as addr:
+        _, definition = _get_json(addr, "/api/evals/demo_suite/definition")
+
+    tasks = {task["name"]: task for task in definition["tasks"]}
+    assert (tasks["t2"]["prompt"], tasks["t2"]["tags"]) == ("p2", ["slow"])
+    assert (tasks["t1"]["has_hidden_tests"], tasks["t2"]["has_hidden_tests"]) == (False, True)
+    (grader,) = definition["graders"]
+    assert [(c["name"], c["type"], c["required"]) for c in grader["checks"]] == [
+        ("zz_first", "diff_guard", True),
+        ("aa_second", "output", False),
+    ]
+
+
+def test_trials_and_summary_filter_by_start_time(tmp_path: Path) -> None:
+    sdir = _make_suite(tmp_path)
+    # The seeded trials started at 00:00:01, :02 and :03 on 2026-12-21.
+
+    with _running_server(sdir) as addr:
+
+        def started(query: str) -> list[str]:
+            _, body = _get_json(addr, f"/api/evals/demo_suite/trials?{query}")
+            return sorted(t["started_at"][-3:-1] for t in body["trials"])
+
+        # since includes its own second, until leaves its own out.
+        assert started("since=2026-12-21T00:00:02Z") == ["02", "03"]
+        assert started("until=2026-12-21T00:00:02Z") == ["01"]
+        assert started("since=2026-12-21T00:00:02Z&until=2026-12-21T00:00:03Z") == ["02"]
+        # Milliseconds and another offset name the same moments.
+        assert started("since=2026-12-21T00:00:02.500Z") == ["03"]
+        assert started("since=2026-12-21T01:00:03%2B01:00") == ["03"]
+
+        _, summary = _get_json(addr, "/api/evals/demo_suite/summary?since=2026-12-21T00:00:02Z")
+        assert summary["configs"]["base"]["counts"]["pass"] == 0
+        assert summary["configs"]["base"]["counts"]["uncertain"] == 1
+
+        status, body = _get_json(addr, "/api/evals/demo_suite/trials?since=yesterday")
+        assert (status, body["code"]) == (400, "invalid_request")
+
+
+def test_trials_name_the_gaps_in_each_record(tmp_path: Path) -> None:
+    sdir = _make_suite(tmp_path)
+    suite = load_suite(sdir)
+    cut_off = _seed_trial(
+        suite.runs_dir, "demo_suite", "t1", "base", "base", "20261222T000001Z-ddd444",
+        trace_events=[],
+    )
+    run_json = cut_off / "run.json"
+    run = json.loads(run_json.read_text(encoding="utf-8"))
+    run["timed_out"] = True
+    run["workspace"] = {"diff_truncated": True}
+    atomic_write_json(run_json, run)
+
+    with _running_server(sdir) as addr:
+        _, body = _get_json(addr, "/api/evals/demo_suite/trials")
+
+    gaps = {t["trial_id"]: t["record_gaps"] for t in body["trials"]}
+    assert gaps["20261222T000001Z-ddd444"] == ["run stopped at its timeout", "diff truncated"]
+    # Seeded with a trace, and with none.
+    assert gaps["20261221T000002Z-bbb222"] == []
+    assert gaps["20261221T000001Z-aaa111"] == ["no steps recorded"]
+
+
 def test_index_returns_dashboard_html(tmp_path: Path) -> None:
     sdir = _make_suite(tmp_path)
     with _running_server(sdir) as base_url:
