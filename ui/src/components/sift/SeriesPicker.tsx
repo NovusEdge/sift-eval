@@ -1,3 +1,6 @@
+import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox"
+import type { ReactNode } from "react"
+
 import { Button } from "@/components/ui/button"
 import {
   Combobox,
@@ -52,6 +55,8 @@ export function SeriesPicker({
       isItemEqualToValue={(item, current) => item.config === current.config}
       // So that Enter after typing ticks the first match.
       autoHighlight
+      // The arrow keys then move by row and column, which is how the configs are laid out.
+      grid
     >
       <ComboboxTrigger
         aria-label={`Configs shown: ${label}`}
@@ -60,7 +65,11 @@ export function SeriesPicker({
       >
         {label}
       </ComboboxTrigger>
-      <ComboboxContent align="end" className="w-80" aria-label="Configs shown">
+      <ComboboxContent
+        align="end"
+        className="w-[46rem]"
+        aria-label="Configs shown"
+      >
         <ComboboxInput
           showTrigger={false}
           placeholder="Find config"
@@ -77,27 +86,55 @@ export function SeriesPicker({
           >
             All
           </Button>
-          <span className="mr-7 ml-auto text-muted">pass rate</span>
         </div>
         <ComboboxEmpty>No match</ComboboxEmpty>
         <ComboboxList>
-          {({ config, color, shape, isDotted }: ChartSeries) => (
-            <ComboboxItem
-              key={config}
-              value={series.find((entry) => entry.config === config)}
-              className="font-mono"
-            >
-              <SeriesSwatch
-                shape={shape}
-                isDotted={isDotted}
-                color={rgb(palette[color].fill)}
-              />
-              <span className="min-w-0 flex-1 break-words">{config}</span>
-              <span className="text-muted">{rateOf(config)}</span>
-            </ComboboxItem>
-          )}
+          <ConfigRows
+            renderCell={({ config, color, shape, isDotted }, index) => (
+              <ComboboxItem
+                key={config}
+                index={index}
+                value={series.find((entry) => entry.config === config)}
+                className="min-w-0 border border-line font-mono data-selected:border-muted data-selected:bg-raised"
+              >
+                <SeriesSwatch
+                  shape={shape}
+                  isDotted={isDotted}
+                  color={rgb(palette[color].fill)}
+                />
+                <span title={config} className="min-w-0 flex-1 truncate">
+                  {config}
+                </span>
+                <span className="text-muted">{rateOf(config)}</span>
+              </ComboboxItem>
+            )}
+          />
         </ComboboxList>
       </ComboboxContent>
     </Combobox>
   )
+}
+
+const COLUMNS = 3
+
+/** The configs that match the search, three to a row. */
+function ConfigRows({
+  renderCell,
+}: {
+  renderCell: (entry: ChartSeries, index: number) => ReactNode
+}) {
+  const matching = ComboboxPrimitive.useFilteredItems<ChartSeries>()
+  const rowStarts = matching
+    .map((_entry, index) => index)
+    .filter((index) => index % COLUMNS === 0)
+  return rowStarts.map((start) => (
+    <ComboboxPrimitive.Row
+      key={matching[start].config}
+      className="grid grid-cols-3 gap-1 not-last:mb-1"
+    >
+      {matching
+        .slice(start, start + COLUMNS)
+        .map((entry, offset) => renderCell(entry, start + offset))}
+    </ComboboxPrimitive.Row>
+  ))
 }
