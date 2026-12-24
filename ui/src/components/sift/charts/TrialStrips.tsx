@@ -179,11 +179,11 @@ const StripRow = memo(function StripRow({
         </div>
       </div>
       <span className="text-right whitespace-nowrap">
-        {graded > 0 ? `${passed} of ${graded}` : "–"}
+        {graded > 0 ? `${passed} of ${graded}` : "?"}
         <span className="sr-only"> trials passed</span>
       </span>
       <span className="text-right text-muted" title={RATE_MEANING}>
-        {rate === null ? "–" : formatPercent(rate)}
+        {rate === null ? "?" : formatPercent(rate)}
       </span>
     </li>
   )

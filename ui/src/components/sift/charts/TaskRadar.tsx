@@ -309,7 +309,7 @@ function Spokes({
                   {config}
                 </span>
                 <span className="text-right">
-                  {graded > 0 ? formatPercent(passed / graded) : "–"}
+                  {graded > 0 ? formatPercent(passed / graded) : "?"}
                 </span>
                 <span className="text-right text-muted">
                   {graded > 0 ? detailOf({ passed, graded }) : "not run"}

@@ -1,5 +1,18 @@
 import { ContextMenu } from "@base-ui/react/context-menu"
-import { GripVertical } from "lucide-react"
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ChevronsDownUp,
+  ChevronsLeftRight,
+  ChevronsRightLeft,
+  ChevronsUpDown,
+  GripVertical,
+  type LucideIcon,
+  Pencil,
+  Trash2,
+} from "lucide-react"
 import {
   createContext,
   type ReactNode,
@@ -12,20 +25,27 @@ import {
   isOwnEvent,
   MenuItem,
   MenuPopup,
+  MenuSeparator,
+  MenuStep,
+  MenuSteps,
 } from "@/components/sift/ContextMenuParts"
 import { SymbolButton } from "@/components/sift/SymbolButton"
 
 import type { Arrangement } from "./arrange"
 
-const STEPS: { step: Arrangement; label: string }[] = [
-  { step: "left", label: "Move left" },
-  { step: "right", label: "Move right" },
-  { step: "up", label: "Move up" },
-  { step: "down", label: "Move down" },
-  { step: "wider", label: "Make wider" },
-  { step: "narrower", label: "Make narrower" },
-  { step: "taller", label: "Make taller" },
-  { step: "shorter", label: "Make shorter" },
+type Step = { step: Arrangement; label: string; icon: LucideIcon }
+
+const MOVES: Step[] = [
+  { step: "left", label: "Move left", icon: ArrowLeft },
+  { step: "right", label: "Move right", icon: ArrowRight },
+  { step: "up", label: "Move up", icon: ArrowUp },
+  { step: "down", label: "Move down", icon: ArrowDown },
+]
+const SIZES: Step[] = [
+  { step: "wider", label: "Make wider", icon: ChevronsLeftRight },
+  { step: "narrower", label: "Make narrower", icon: ChevronsRightLeft },
+  { step: "taller", label: "Make taller", icon: ChevronsUpDown },
+  { step: "shorter", label: "Make shorter", icon: ChevronsDownUp },
 ]
 
 type ArrangeActions = {
@@ -76,9 +96,17 @@ export function TileMenu({
           {children}
         </ContextMenu.Trigger>
         <MenuPopup aria-label={`${title} options`}>
-          {onEdit && <MenuItem onClick={onEdit}>Edit chart</MenuItem>}
-          <ArrangeItems actionOf={actionOf} />
-          <MenuItem onClick={onRemove}>Remove</MenuItem>
+          {onEdit && (
+            <MenuItem icon={Pencil} onClick={onEdit}>
+              Edit chart
+            </MenuItem>
+          )}
+          <ArrangeSteps label="Move" steps={MOVES} actionOf={actionOf} />
+          <ArrangeSteps label="Size" steps={SIZES} actionOf={actionOf} />
+          <MenuSeparator />
+          <MenuItem icon={Trash2} isDestructive onClick={onRemove}>
+            Remove
+          </MenuItem>
         </MenuPopup>
       </ContextMenu.Root>
     </MenuOpenContext>
@@ -142,19 +170,25 @@ export function TileGrip({
 }
 
 /** Apart from the menu, so that the steps are worked out only while it is open. */
-function ArrangeItems({ actionOf }: ArrangeActions) {
-  return STEPS.map(({ step, label }) => {
-    const action = actionOf(step)
-    return (
-      // The menu stays open, since a tile usually goes more than one step.
-      <MenuItem
-        key={step}
-        closeOnClick={false}
-        disabled={!action}
-        onClick={() => action?.()}
-      >
-        {label}
-      </MenuItem>
-    )
-  })
+function ArrangeSteps({
+  label,
+  steps,
+  actionOf,
+}: ArrangeActions & { label: string; steps: Step[] }) {
+  return (
+    <MenuSteps label={label}>
+      {steps.map(({ step, label, icon }) => {
+        const action = actionOf(step)
+        return (
+          <MenuStep
+            key={step}
+            icon={icon}
+            label={label}
+            disabled={!action}
+            onClick={() => action?.()}
+          />
+        )
+      })}
+    </MenuSteps>
+  )
 }

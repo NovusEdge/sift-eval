@@ -298,7 +298,7 @@ function PassRateFigure({ figures }: { figures: ConfigFigures }) {
   const high = formatPercent(passRate.high)
   return (
     <>
-      <p className="text-4xl font-bold tracking-tighter">
+      <p className="text-4xl font-bold tracking-tight">
         {formatPercent(passRate.rate)}
       </p>
       {warning && (

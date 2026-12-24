@@ -1,12 +1,8 @@
 import { ChartColumn, ChartLine, Rows3 } from "lucide-react"
 
-import type { SeriesPoint } from "@/lib/data/series"
-
-import { opensOnTrials } from "./trialForms"
-
 /** The ways to draw a pass rate. */
 export const CHART_FORMS = [
-  { id: "lines", label: "Lines: pass rate by batch", icon: ChartLine },
+  { id: "lines", label: "Lanes: pass rate by batch", icon: ChartLine },
   {
     id: "failures",
     label: "Failures: share not passed by batch",
@@ -18,11 +14,3 @@ export type ChartForm = (typeof CHART_FORMS)[number]["id"]
 
 export const TRIALS_HINT =
   "one mark per trial, oldest first; a wider space starts a new batch"
-
-/** The form to draw where nobody has chosen one. `configs` are those the chart names. */
-export function openingForm(
-  points: readonly SeriesPoint[],
-  configs: readonly string[]
-): ChartForm {
-  return opensOnTrials(points, configs) ? "trials" : "lines"
-}

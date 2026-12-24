@@ -9,7 +9,7 @@ export function PassRate({
   rate: number | null
   gradedTrials: number
 }) {
-  if (rate === null) return <span title="no graded trials">–</span>
+  if (rate === null) return <span title="no graded trials">?</span>
   const trials = gradedTrials === 1 ? "trial" : "trials"
   return (
     <span title={`over ${gradedTrials} graded ${trials}`}>
