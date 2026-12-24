@@ -17,8 +17,8 @@ export type ChainCheck = GraderDefinition["checks"][number] & {
 }
 
 /**
- * The grader's checks in run order with their results. `config` and `task` are applied here
- * because the summary endpoint has no such filters.
+ * The grader's checks in run order with their results. `summary` holds every config and
+ * task, and `config` and `task` pick from it here.
  */
 export function checkChain(
   grader: GraderDefinition,

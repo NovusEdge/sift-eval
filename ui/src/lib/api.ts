@@ -23,7 +23,7 @@ export type SummaryFilters = {
 
 export type TrialFilters = SummaryFilters & {
   task?: string
-  /** A config slug, or a bare config name to match all of its `name@model` slugs. */
+  /** Exactly one config slug: `fast` leaves out `fast@model`. */
   config?: string
   verdict?: TrialVerdict
   status?: RunStatus
@@ -409,7 +409,8 @@ function usesFixtures(): boolean {
 function queryString(filters: TrialFilters): string {
   const params = new URLSearchParams()
   for (const [name, value] of Object.entries(filters)) {
-    if (value) params.set(name, value)
+    // The server's own `config` would add the config's `name@model` slugs.
+    if (value) params.set(name === "config" ? "config_slug" : name, value)
   }
   const query = params.toString()
   return query && `?${query}`

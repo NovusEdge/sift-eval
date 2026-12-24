@@ -6,8 +6,8 @@ type FailureCount = CheckCount & Pick<CheckTally, "error">
 
 /**
  * How many trials each check failed, left undecided or could not grade, the most failures
- * first. A trial counts under every counted check that failed it. `config` and `task` are
- * applied here because the summary endpoint has no such filters.
+ * first. A trial counts under every counted check that failed it. `summary` holds
+ * every config and task, and `config` and `task` pick from it here.
  */
 export function checkCounts(
   summary: Pick<Summary, "configs">,

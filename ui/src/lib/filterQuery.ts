@@ -11,9 +11,10 @@ const FILTER_NAMES = [
 export type FilterName = (typeof FILTER_NAMES)[number]
 
 /**
- * A filter that is not set is absent. `agent` is the 12-character id, `config` a slug, and
- * `from` and `to` are UTC days as `YYYY-MM-DD`. The server takes times, as `since` and
- * `until`; `startTimeRange` turns the two days into them.
+ * A filter that is not set is absent. `agent` is the 12-character id, `config` one exact slug,
+ * which the API client sends as `config_slug`, and `from` and `to` are UTC days as
+ * `YYYY-MM-DD`. The server takes times, as `since` and `until`; `startTimeRange` turns the two
+ * days into them.
  */
 export type Filters = Partial<Record<FilterName, string>>
 

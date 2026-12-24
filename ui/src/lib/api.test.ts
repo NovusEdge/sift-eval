@@ -63,14 +63,12 @@ describe("requests to the server", () => {
     await expect(fetchSummary()).rejects.toThrow("sift serve <eval>")
   })
 
-  it("sends only the filters that are set", async () => {
+  it("sends only the filters that are set, a config as an exact slug", async () => {
     const fetchMock = serverAnswers(Response.json([]))
     await fetchTrials({ config: "default@gpt x", task: "", verdict: "fail" })
-    const url = new URL(String(fetchMock.mock.calls[0][0]), "http://host")
-    expect(Object.fromEntries(url.searchParams)).toEqual({
-      config: "default@gpt x",
-      verdict: "fail",
-    })
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "/api/trials?config_slug=default%40gpt+x&verdict=fail"
+    )
   })
 })
 
