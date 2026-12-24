@@ -53,10 +53,15 @@ def decisions_path(suite: SuiteSpec, grader_name: str) -> Path:
     return suite.root_dir / "decisions" / f"{grader_name}.toml"
 
 
-def load_decisions(suite: SuiteSpec, grader_name: str) -> list[Decision]:
+def load_decisions(suite: SuiteSpec, grader_name: str) -> tuple[list[Decision], list[Decision]]:
+    """The file's decisions, and apart from them the ones whose check the grader lacks.
+
+    A behaviour was decided as read by its check, so without the check that entry decides
+    nothing. It is set aside, not refused: another entry may still cover the behaviour.
+    """
     path = decisions_path(suite, grader_name)
     if not path.is_file():
-        return []
+        return [], []
     grader = suite.graders.get(grader_name)
     check_names = {check.name for check in grader.checks} if grader else set()
     try:
@@ -67,6 +72,7 @@ def load_decisions(suite: SuiteSpec, grader_name: str) -> list[Decision]:
         raise ValueError(f"{path}: 'decisions' must be a list of tables")
 
     decisions: list[Decision] = []
+    stale: list[Decision] = []
     for number, entry in enumerate(entries, 1):
         where = f"{path}: decision {number}"
         behaviour = entry.get("behaviour") if isinstance(entry, dict) else None
@@ -83,9 +89,6 @@ def load_decisions(suite: SuiteSpec, grader_name: str) -> list[Decision]:
             raise ValueError(f"{where} needs 'ignored' as true or false and 'check' as a name")
         if (check is None) == (not ignored):
             raise ValueError(f"{where} needs either check = \"<name>\" or ignored = true")
-        if check is not None and check not in check_names:
-            # The behaviour was decided as read by this check, so without the check it is undecided.
-            raise ValueError(f"{where} names check {check!r}, not in grader {grader_name!r}")
         tasks = entry.get("tasks")
         if tasks is not None:
             is_name_list = isinstance(tasks, list) and all(isinstance(t, str) for t in tasks)
@@ -94,8 +97,10 @@ def load_decisions(suite: SuiteSpec, grader_name: str) -> list[Decision]:
             unknown_tasks = sorted(set(tasks) - set(suite.tasks))
             if unknown_tasks:
                 raise ValueError(f"{where} names unknown task(s): {', '.join(unknown_tasks)}")
-        decisions.append(Decision(behaviour=behaviour, check=check, tasks=tuple(tasks or ())))
-    return decisions
+        decision = Decision(behaviour=behaviour, check=check, tasks=tuple(tasks or ()))
+        is_stale = check is not None and check not in check_names
+        (stale if is_stale else decisions).append(decision)
+    return decisions, stale
 
 
 def trial_behaviours(trial_dir: Path, run: RunRecord) -> set[str]:
@@ -139,7 +144,7 @@ def build_undecided(
     experiment: str | None = None,
     agent: str | None = None,
 ) -> dict[str, Any]:
-    decisions = load_decisions(suite, grader_name)
+    decisions, stale_decisions = load_decisions(suite, grader_name)
     runs, incomplete_dirs = discover_runs(
         suite.runs_dir,
         suite.name,
@@ -195,6 +200,9 @@ def build_undecided(
             if tasks or configs or batch or experiment or agent
             else [d.behaviour for d in decisions if d not in used_decisions]
         ),
+        "stale_decisions": [
+            {"behaviour": d.behaviour, "check": d.check} for d in stale_decisions
+        ],
         # Files under a config's own ignore_globs never reach the record, so they cannot be listed.
         "custom_ignore_globs": sorted(custom_ignore_globs),
     }
@@ -222,6 +230,15 @@ def format_undecided_text(report: dict[str, Any]) -> str:
     if report["unused_decisions"]:
         lines.append("")
         lines.append("Decisions that match no trial: " + ", ".join(report["unused_decisions"]))
+    if report["stale_decisions"]:
+        lines.append("")
+        lines.append(
+            f"Warning: decisions skipped, their check is not in grader {report['grader']!r}: "
+            + ", ".join(
+                f"{escape_unprintable(d['behaviour'])} ({escape_unprintable(d['check'])})"
+                for d in report["stale_decisions"]
+            )
+        )
     if report["custom_ignore_globs"]:
         lines.append("")
         lines.append(

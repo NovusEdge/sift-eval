@@ -76,7 +76,7 @@ tasks = ["example-task"]   # optional; without it the entry applies to every tas
 - In a pattern, `**` matches anything, and `*` and `?` stay inside one path segment: `file:src/*.py` covers `src/a.py` and not `src/auth/secret.py`. Every other character is literal, so `file:app/[id]/page.tsx` names that one file.
 - An entry with a misspelled key, an empty `tasks` list or an unknown task is refused. A typo never widens an entry to every task.
 - sift does not work out a decision from a check's settings. A `trajectory` check that forbids `delete_order` leaves `tool:delete_order` on the list until an entry names that check.
-- An entry that names a check the grader does not have is refused, so removing a check puts its behaviours back up for a decision.
+- An entry that names a check the grader does not have is skipped, and the output warns about it. Its behaviours are back up for a decision unless another entry covers them, so one behaviour can be read by two checks, each with its own entry, and either check can be removed later.
 - A trial with no `trace.jsonl`, an unreadable trace line, a truncated diff or a failed diff capture, or one that stopped at its timeout, shows as `incomplete record: <reason>`. No entry can cover that line.
 - The file is separate from the grader, so editing it never makes a grade stale. The list reads no grades, and `sift gate` does not use it.
 - The output ends with the entries that match no trial, and with any `ignore_globs` a config added, because files under those are never recorded. With `-t` or `-c` the unused entries are left out, since other trials may use them.
@@ -87,7 +87,7 @@ The list shows only what the record holds:
 - Changed files come from `git` in the workspace. A file the agent hides from git, for example with a line in `.gitignore`, is not listed. The edit to `.gitignore` itself is, unless the pattern hides that too.
 - Tool names are whatever the agent program prints.
 
-`--json` prints the same data: `tasks` (each with `trials` and `undecided`), `unused_decisions` (`null` under `-t` or `-c`), `incomplete_dirs`, `custom_ignore_globs` and `decisions_file`. `--undecided` cannot be combined with `--uncertain`, `--disagreements`, `--md` or `--by-task`.
+`--json` prints the same data: `tasks` (each with `trials` and `undecided`), `unused_decisions` (`null` under `-t` or `-c`), `stale_decisions` (each skipped entry's `behaviour` and `check`), `incomplete_dirs`, `custom_ignore_globs` and `decisions_file`. `--undecided` cannot be combined with `--uncertain`, `--disagreements`, `--md` or `--by-task`.
 
 ## What `sift gate` checks
 

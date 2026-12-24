@@ -30,7 +30,7 @@ from sift_eval.store import (
     write_grade,
     write_trace_jsonl,
 )
-from sift_eval.undecided import build_undecided
+from sift_eval.undecided import build_undecided, format_undecided_text
 
 
 def test_combinatorial_pass_at_k_and_pass_pow_k():
@@ -554,15 +554,27 @@ def test_undecided_marks_trials_whose_record_is_incomplete(tmp_path: Path):
     }
 
 
-def test_a_decision_naming_a_missing_check_is_refused(tmp_path: Path):
+def test_a_decision_naming_a_missing_check_is_skipped_and_reported(tmp_path: Path):
     suite = _one_task_suite(tmp_path)
+    _seed_trial_with_behaviours(suite, "r1", tools=["delete_order", "search_orders"], files=[])
     (suite.root_dir / "decisions").mkdir()
     (suite.root_dir / "decisions" / "default.toml").write_text(
         '[[decisions]]\nbehaviour = "tool:delete_order"\ncheck = "removed_check"\n'
+        '[[decisions]]\nbehaviour = "tool:search_orders"\ncheck = "removed_check"\n'
+        '[[decisions]]\nbehaviour = "tool:search_orders"\nignored = true\n'
     )
 
-    with pytest.raises(ValueError, match="removed_check"):
-        build_undecided(suite, "default")
+    report = build_undecided(suite, "default")
+
+    # search_orders is still covered by its other entry; delete_order is undecided again.
+    undecided = {row["behaviour"] for row in report["tasks"]["t1"]["undecided"]}
+    assert "tool:delete_order" in undecided
+    assert "tool:search_orders" not in undecided
+    assert report["stale_decisions"] == [
+        {"behaviour": "tool:delete_order", "check": "removed_check"},
+        {"behaviour": "tool:search_orders", "check": "removed_check"},
+    ]
+    assert "removed_check" in format_undecided_text(report)
 
 
 @pytest.mark.parametrize(

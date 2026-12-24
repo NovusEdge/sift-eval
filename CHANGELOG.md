@@ -16,6 +16,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - A config key `reasoning_effort`. The bundled runners pass it to Claude Code (`--effort`), Codex (`-c model_reasoning_effort=`) and pi (`--thinking`), and a custom runner reads it from `SIFT_REASONING_EFFORT`. It changes the agent id; configs without the key keep theirs. The trajectory file records it.
 
 ### Changed
+- An entry in a decisions file that names a check the grader no longer has is skipped with a warning, and listed under `stale_decisions` in `sift report --undecided --json`. It used to stop the whole file from loading.
 - `rich` and `rich-argparse` are installed by default, so the styled terminal output needs no extra. For an install with no dependencies, use `uv pip install --no-deps` (or `pip install --no-deps`); sift then prints plain text. The `pretty` extra is now empty and still resolves.
 - A trial whose steps were recorded has a `trace.jsonl` even when it holds no event, so a run that made no tool call differs from one that was not recorded. A Python target always gets the file. With a trace parser the file is written whenever the parser could read the agent's output.
 - `run.json` sets `workspace.diff_capture_failed` when the diff could not be captured, for example after the agent deleted `.git`. Such a trial used to look like one that changed no file.
