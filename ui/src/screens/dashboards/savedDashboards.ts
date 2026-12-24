@@ -15,7 +15,7 @@ const VERSION = 1
 // Moving a tile tries one row after another, so an absurd row in the saved text would hang it.
 const MAX_ROW = 1000
 
-/** A chart from the builder, or one of the two Overview tiles the builder cannot make. */
+/** A chart, or one of the two Overview tiles that no measure and grouping give. */
 export type TileContent =
   | { kind: "chart"; chart: ChartDefinition }
   | { kind: "config"; config: string }
@@ -30,6 +30,9 @@ export type Dashboards = { selectedId: string; dashboards: Dashboard[] }
 
 export const minTileSize = ({ kind }: TileContent) =>
   kind === "config" ? { w: 3, h: 2 } : { w: 3, h: 3 }
+
+export const newTileSize = ({ kind }: TileContent) =>
+  kind === "config" ? { w: 4, h: 2 } : { w: 6, h: 4 }
 
 /** Overview's tiles: up to three configs beside the line, and any more below the charts. */
 export function defaultTiles(configs: readonly string[]): DashboardTile[] {
@@ -88,16 +91,49 @@ export function useDashboards(defaults: DashboardTile[]) {
   return { saved, save }
 }
 
-function save(dashboards: Dashboards) {
-  localStorage.setItem(
-    STORAGE_KEY,
+/** False when the browser refused; the change then lasts until the page is reloaded. */
+function save(dashboards: Dashboards): boolean {
+  const isStored = store.write(
     JSON.stringify({ version: VERSION, ...dashboards })
   )
   // The browser sends this event to other tabs only.
   window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }))
+  return isStored
 }
 
-const readStored = () => localStorage.getItem(STORAGE_KEY)
+const store = textStore(() => localStorage)
+const readStored = () => store.read()
+
+/**
+ * The saved text. One that the browser refuses to store is kept here instead, and read until
+ * a later one is stored. `getStorage` can throw too: `localStorage` does where it is blocked.
+ */
+export function textStore(
+  getStorage: () => Pick<Storage, "getItem" | "setItem">
+) {
+  let refused: string | null = null
+  return {
+    read(): string | null {
+      if (refused !== null) return refused
+      try {
+        return getStorage().getItem(STORAGE_KEY)
+      } catch {
+        return null
+      }
+    },
+    /** Whether the text was stored. */
+    write(text: string): boolean {
+      try {
+        getStorage().setItem(STORAGE_KEY, text)
+        refused = null
+        return true
+      } catch {
+        refused = text
+        return false
+      }
+    },
+  }
+}
 
 function subscribe(onChange: () => void) {
   window.addEventListener("storage", onChange)

@@ -15,7 +15,6 @@ import { ScreenFrame } from "@/shell/ScreenFrame"
 import { freePlace } from "./dashboards/arrange"
 import { ChartBuilder } from "./dashboards/ChartBuilder"
 import { agentLabels } from "./dashboards/chartData"
-import type { ChartDefinition } from "./dashboards/chartDefinition"
 import type { DashboardData } from "./dashboards/ChartView"
 import { DashboardGrid, GAP, ROW_HEIGHT } from "./dashboards/DashboardGrid"
 import { DashboardSwitcher } from "./dashboards/DashboardSwitcher"
@@ -26,11 +25,11 @@ import {
   type DashboardTile,
   defaultTiles,
   freshId,
+  newTileSize,
+  type TileContent,
   useDashboards,
 } from "./dashboards/savedDashboards"
 import { figuresByConfig, seriesStyles } from "./overview/figures"
-
-const NEW_TILE_SIZE = { w: 6, h: 4 }
 
 export function Dashboards() {
   const { summary, trials: evalTrials } = useEvalData()
@@ -51,8 +50,8 @@ export function Dashboards() {
 
   /** Saves, and says what happened. `isUndoable` where the change loses something. */
   function change(next: SavedDashboards, text = "", isUndoable = false) {
-    save(next)
-    setNotice(text ? { text, undoTo: isUndoable ? saved : null } : null)
+    const isSaved = save(next)
+    setNotice({ text, isSaved, undoTo: isUndoable ? saved : null })
   }
   const withSelected = (changes: Partial<Dashboard>): SavedDashboards => ({
     selectedId,
@@ -146,7 +145,7 @@ type Answers = readonly [
   DashboardData["filteredSummary"],
 ]
 
-/** The builder's state: closed, adding a chart, or editing the tile with this id. */
+/** What the builder opens for: a new tile, or the chart of the tile with this id. */
 type Building = { tileId: string | null; origin: Element | null }
 
 function DashboardBoard({
@@ -171,8 +170,7 @@ function DashboardBoard({
     setEditedId(tileId)
     setIsBuilding(true)
   }
-  function saveChart(chart: ChartDefinition) {
-    const content = { kind: "chart", chart } as const
+  function saveTile(content: TileContent) {
     const title = tileTitle(content)
     if (edited) {
       const next = tiles.map((tile) =>
@@ -181,8 +179,9 @@ function DashboardBoard({
       onChange(next, `Saved ${title}`)
       return
     }
-    const place = { ...freePlace(tiles, NEW_TILE_SIZE.w), ...NEW_TILE_SIZE }
-    const added = { id: freshId("tile", tiles), ...place, content }
+    const size = newTileSize(content)
+    const place = freePlace(tiles, size.w)
+    const added = { id: freshId("tile", tiles), ...place, ...size, content }
     onChange([...tiles, added], `Added ${title}`)
   }
 
@@ -211,8 +210,8 @@ function DashboardBoard({
       <button
         ref={addRef}
         type="button"
-        title="Add a chart"
-        aria-label="Add a chart"
+        title="Add a tile"
+        aria-label="Add a tile"
         onClick={() => openBuilder({ tileId: null, origin: addRef.current })}
         className="flex h-16 shrink-0 cursor-pointer items-center justify-center rounded-sm border border-dashed border-line text-muted outline-ring hover:bg-raised hover:text-text focus-visible:outline-2"
       >
@@ -226,7 +225,7 @@ function DashboardBoard({
           edited?.content.kind === "chart" ? edited.content.chart : null
         }
         data={data}
-        onSave={saveChart}
+        onSave={saveTile}
       />
     </div>
   )
@@ -263,11 +262,13 @@ function useDashboardData([
     () => agentLabels(evalTrials, summary),
     [evalTrials, summary]
   )
+  const configs = useMemo(() => configsOf(evalTrials), [evalTrials])
   return {
     trials,
     summary,
     filteredSummary,
     filters,
+    configs,
     series,
     figures,
     agentNames,
@@ -277,12 +278,20 @@ function useDashboardData([
 }
 
 type Notice = {
+  /** Empty where the screen says enough. */
   text: string
+  isSaved: boolean
   /** What Undo goes back to, where the change lost something. */
   undoTo: SavedDashboards | null
 }
 
-/** Says what a change did. Only one that can be undone is shown; the rest are read out. */
+const NOT_SAVED =
+  "Could not save: the browser refused. This change will be lost on reload."
+
+/**
+ * Says what a change did. It is shown when the change can be undone or was not saved, and
+ * otherwise only read out.
+ */
 function NoticeBar({
   notice,
   onUndo,
@@ -293,6 +302,8 @@ function NoticeBar({
   onDismiss: () => void
 }) {
   const undoTo = notice?.undoTo
+  const isRefused = notice !== null && !notice.isSaved
+  const isShown = undoTo || isRefused
   const barRef = useRef<HTMLDivElement>(null)
   // Both buttons go away when used, and focus would fall back to the top of the page.
   const keepFocus = () => barRef.current?.focus({ preventScroll: true })
@@ -301,37 +312,40 @@ function NoticeBar({
       ref={barRef}
       tabIndex={-1}
       className={
-        undoTo
-          ? "fixed bottom-6 left-1/2 z-40 -translate-x-1/2 outline-none"
+        isShown
+          ? "fixed bottom-6 left-1/2 z-40 w-max max-w-[80vw] -translate-x-1/2 outline-none"
           : "sr-only"
       }
     >
       <div className="flex items-center gap-3 rounded-sm border border-line bg-raised py-2 pr-2 pl-4 text-sm">
-        <p role="status">{notice?.text}</p>
+        <div role="status">
+          {notice?.text && <p>{notice.text}</p>}
+          {isRefused && <p>{NOT_SAVED}</p>}
+        </div>
         {undoTo && (
-          <>
-            <Button
-              variant="outline"
-              size="sm"
-              // The control that was used may be gone with what it removed.
-              autoFocus
-              onClick={() => {
-                keepFocus()
-                onUndo(undoTo)
-              }}
-            >
-              Undo
-            </Button>
-            <SymbolButton
-              size="small"
-              label="Dismiss"
-              onClick={() => {
-                keepFocus()
-                onDismiss()
-              }}
-              children={<X />}
-            />
-          </>
+          <Button
+            variant="outline"
+            size="sm"
+            // The control that was used may be gone with what it removed.
+            autoFocus
+            onClick={() => {
+              keepFocus()
+              onUndo(undoTo)
+            }}
+          >
+            Undo
+          </Button>
+        )}
+        {isShown && (
+          <SymbolButton
+            size="small"
+            label="Dismiss"
+            onClick={() => {
+              keepFocus()
+              onDismiss()
+            }}
+            children={<X />}
+          />
         )}
       </div>
     </div>

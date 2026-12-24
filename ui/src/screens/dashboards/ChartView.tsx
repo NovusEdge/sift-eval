@@ -47,6 +47,8 @@ export type DashboardData = {
   /** Over the filters the summary endpoint has: all but config and task. */
   filteredSummary: Summary
   filters: Filters
+  /** Every config the eval has trials of, whatever the filters. */
+  configs: string[]
   /** The configs among the trials, with their styles. */
   series: ChartSeries[]
   figures: ConfigFigures[]

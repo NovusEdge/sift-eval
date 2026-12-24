@@ -48,15 +48,16 @@ export const CHART_TYPE_NAMES: Record<ChartType, string> = {
   grid: "grid",
 }
 
-/** Why the data cannot fill this chart, or null when it can. */
+const CHECK_MEASURES_ONLY =
+  "By check, only failures and the trials it ran on are offered"
+
+/** Why this chart is not offered, or null when it is. */
 export function unavailableReason(chart: ChartDefinition): string | null {
   const { type, measure, grouping, secondMeasure, secondGrouping } = chart
   if (grouping === "check") {
-    if (!isCountedByCheck(measure)) {
-      return "By check there are only counts: failures, and the trials it ran on"
-    }
+    if (!isCountedByCheck(measure)) return CHECK_MEASURES_ONLY
     if (type !== "bar" && type !== "scatter") {
-      return "By check there are only totals, which a bar or a scatter can show"
+      return "By check, only a bar or a scatter is offered"
     }
   }
   switch (type) {
@@ -81,14 +82,14 @@ export function unavailableReason(chart: ChartDefinition): string | null {
         return "A scatter needs two different measures"
       }
       return grouping === "check" && !isCountedByCheck(secondMeasure)
-        ? "By check there are only counts: failures, and the trials it ran on"
+        ? CHECK_MEASURES_ONLY
         : null
     case "grid":
       if (!secondGrouping || secondGrouping === grouping) {
         return "A grid needs two different groupings"
       }
       return secondGrouping === "check"
-        ? "By check there are only totals, and a grid has a mark for each trial"
+        ? "A grid by check is not offered"
         : null
     case "bar":
       return null

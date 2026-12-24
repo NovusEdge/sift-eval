@@ -30,7 +30,7 @@ export function TileMenu({
   actionOf,
 }: ArrangeActions & {
   title: string
-  /** Left out for a tile the chart builder cannot make. */
+  /** Left out for a tile with nothing to choose. */
   onEdit?: () => void
   onRemove: () => void
 }) {

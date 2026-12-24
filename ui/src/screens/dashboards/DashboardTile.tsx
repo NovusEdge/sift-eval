@@ -80,27 +80,72 @@ function ChartTile({
   )
 }
 
+/** What a tile shows, without its frame and controls. */
+export function TilePreview({
+  content,
+  data,
+}: {
+  content: TileContent
+  data: DashboardData
+}) {
+  const { trials, series, figures, currency } = data
+  if (content.kind === "chart") {
+    return <ChartView chart={content.chart} trials={trials} data={data} />
+  }
+  if (content.kind === "consistency") {
+    return <ConsistencyChart trials={trials} series={series} />
+  }
+  const own = figures.find(({ config }) => config === content.config)
+  if (!own) return <NoConfigTrials config={content.config} data={data} />
+  return (
+    <div className="flex h-full flex-col justify-center">
+      <ConfigTile figures={own} currency={currency} />
+    </div>
+  )
+}
+
 function ConsistencyTile({ data, menu }: TileProps) {
-  const lead = leadOf(data.series)
   return (
     <ExpandingTile
       title="Consistency"
       data={data}
       menu={menu}
       hasRange
-      chartOf={(trials) => {
-        const rows = consistencyByConfig(trials)
-        return rows.length > 0 ? (
-          <ConsistencyBars
-            rows={rows}
-            show="passes"
-            leadConfig={lead?.config}
-          />
-        ) : (
-          <NothingToDraw>No graded trials</NothingToDraw>
-        )
-      }}
+      chartOf={(trials) => (
+        <ConsistencyChart trials={trials} series={data.series} />
+      )}
     />
+  )
+}
+
+function ConsistencyChart({
+  trials,
+  series,
+}: Pick<DashboardData, "trials" | "series">) {
+  const rows = consistencyByConfig(trials)
+  if (rows.length === 0) return <NothingToDraw>No graded trials</NothingToDraw>
+  return (
+    <ConsistencyBars
+      rows={rows}
+      show="passes"
+      leadConfig={leadOf(series)?.config}
+    />
+  )
+}
+
+function NoConfigTrials({
+  config,
+  data,
+}: {
+  config: string
+  data: DashboardData
+}) {
+  return (
+    <NothingToDraw>
+      {data.configs.includes(config)
+        ? "No trials match these filters"
+        : "No trials of this config"}
+    </NothingToDraw>
   )
 }
 
@@ -162,14 +207,24 @@ function LineTile({
       title={title}
       actions={
         <>
-          <LineLegend series={data.series} />
+          <div className="hidden max-w-3/5 @md:block">
+            <LineLegend series={data.series} />
+          </div>
           {menu}
         </>
       }
       onExpand={() => setIsOpen(true)}
-      className="h-full"
+      className="@container h-full"
     >
-      <ChartView chart={chart} trials={data.trials} data={data} />
+      <div className="flex h-full flex-col gap-3">
+        {/* In the header of a narrow tile the legend would leave no room for the title. */}
+        <div className="@md:hidden">
+          <LineLegend series={data.series} />
+        </div>
+        <div className="min-h-0 flex-1">
+          <ChartView chart={chart} trials={data.trials} data={data} />
+        </div>
+      </div>
       <BatchesDialog
         {...{ title, data, tileRef, isOpen, setIsOpen }}
         measureId={chart.measure}
@@ -195,7 +250,7 @@ function ConfigFiguresTile({
   if (!own) {
     return (
       <Tile title={config} isName actions={menu} className="h-full">
-        <NothingToDraw>No trials match these filters</NothingToDraw>
+        <NoConfigTrials config={config} data={data} />
       </Tile>
     )
   }
@@ -285,8 +340,7 @@ const leadOf = (series: ChartSeries[]) =>
 function LineLegend({ series }: { series: ChartSeries[] }) {
   const palette = usePalette()
   return (
-    // The limit keeps a long legend from squeezing out the tile's title.
-    <ul className="flex max-w-3/5 flex-wrap justify-end gap-x-5 gap-y-1 font-mono text-xs text-muted">
+    <ul className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-xs text-muted @md:justify-end">
       {series.map(({ config, color, isDotted }) => (
         <li key={config} className="flex items-center gap-1.5">
           <span

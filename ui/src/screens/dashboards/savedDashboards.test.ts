@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { defaultTiles, parseDashboards } from "./savedDashboards"
+import { defaultTiles, parseDashboards, textStore } from "./savedDashboards"
 
 const TILES = defaultTiles(["careful", "default", "fast", "slow"])
 const SAVED = {
@@ -57,6 +57,37 @@ describe("parseDashboards", () => {
       config,
     ])
     expect(kept).toEqual([line, config])
+  })
+})
+
+describe("textStore", () => {
+  it("reads back a refused text until a later one is stored", () => {
+    let stored = "old"
+    let isFull = true
+    const store = textStore(() => ({
+      getItem: () => stored,
+      setItem: (_, text) => {
+        if (isFull) throw new DOMException("full", "QuotaExceededError")
+        stored = text
+      },
+    }))
+    expect(store.write("refused")).toBe(false)
+    expect(store.read()).toBe("refused")
+
+    isFull = false
+    expect(store.write("new")).toBe(true)
+    expect(stored).toBe("new")
+    stored = "from another tab"
+    expect(store.read()).toBe("from another tab")
+  })
+
+  it("works without any storage", () => {
+    const store = textStore(() => {
+      throw new DOMException("blocked", "SecurityError")
+    })
+    expect(store.read()).toBeNull()
+    expect(store.write("text")).toBe(false)
+    expect(store.read()).toBe("text")
   })
 })
 

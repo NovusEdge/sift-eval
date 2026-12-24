@@ -18,7 +18,6 @@ import {
   CHART_TYPE_NAMES,
   CHART_TYPES,
   type ChartDefinition,
-  chartTitle,
   type ChartType,
   GROUPINGS,
   MEASURE_NAMES,
@@ -27,7 +26,12 @@ import {
   withFittingType,
   withType,
 } from "./chartDefinition"
-import { ChartView, type DashboardData } from "./ChartView"
+import type { DashboardData } from "./ChartView"
+import { TilePreview, tileTitle } from "./DashboardTile"
+import type { TileContent } from "./savedDashboards"
+
+/** The choice of tile that has a measure, a grouping and a type to choose. */
+const CHART = "chart"
 
 const NEW_CHART: ChartDefinition = {
   type: "bar",
@@ -45,7 +49,7 @@ const TYPE_ICONS: Record<ChartType, LucideIcon> = {
   grid: Grid3x3,
 }
 
-/** The dialog that makes a chart, or changes one. */
+/** The dialog that makes a tile, or changes the chart of one. */
 export function ChartBuilder({
   open,
   onOpenChange,
@@ -58,24 +62,23 @@ export function ChartBuilder({
   onOpenChange: (open: boolean) => void
   /** What it grows from: the tile that is edited, or the control that adds one. */
   originRef: RefObject<Element | null>
-  /** Null for a new chart. */
+  /** Null for a new tile. */
   editedChart: ChartDefinition | null
   data: DashboardData
-  onSave: (chart: ChartDefinition) => void
+  onSave: (content: TileContent) => void
 }) {
   return (
     <GrowingDialog
       open={open}
       onOpenChange={onOpenChange}
       originRef={originRef}
-      title={editedChart ? "Edit chart" : "New chart"}
+      title={editedChart ? "Edit chart" : "New tile"}
     >
       <BuilderForm
-        initialChart={editedChart ?? NEW_CHART}
-        saveLabel={editedChart ? "Save chart" : "Add chart"}
+        editedChart={editedChart}
         data={data}
-        onSave={(chart) => {
-          onSave(chart)
+        onSave={(content) => {
+          onSave(content)
           onOpenChange(false)
         }}
       />
@@ -85,101 +88,131 @@ export function ChartBuilder({
 
 /** Its draft starts anew with each opening, because the dialog mounts it then. */
 function BuilderForm({
-  initialChart,
-  saveLabel,
+  editedChart,
   data,
   onSave,
 }: {
-  initialChart: ChartDefinition
-  saveLabel: string
+  editedChart: ChartDefinition | null
   data: DashboardData
-  onSave: (chart: ChartDefinition) => void
+  onSave: (content: TileContent) => void
 }) {
-  const [chart, setChart] = useState(initialChart)
-  const { type, measure, grouping, secondMeasure, secondGrouping } = chart
-  const title = chartTitle(chart)
+  const [chart, setChart] = useState(editedChart ?? NEW_CHART)
+  const [tileName, setTileName] = useState(CHART)
+  const fixedTiles = new Map<string, TileContent>([
+    ["consistency", { kind: "consistency" }],
+    ...data.configs.map((config): [string, TileContent] => [
+      `config ${config}`,
+      { kind: "config", config },
+    ]),
+  ])
+  const content = fixedTiles.get(tileName) ?? { kind: "chart", chart }
 
   return (
     <form
       className="grid min-h-0 flex-1 grid-cols-[320px_minmax(0,1fr)] gap-8"
       onSubmit={(event) => {
         event.preventDefault()
-        onSave(chart)
+        onSave(content)
       }}
     >
-      <div className="flex min-h-0 flex-col gap-1 overflow-y-auto p-1">
-        <Choice
-          label={type === "scatter" ? "Measure (up)" : "Measure"}
-          options={MEASURES}
-          nameOf={(id) => MEASURE_NAMES[id]}
-          value={measure}
-          onChange={(id) =>
-            setChart(withFittingType({ ...chart, measure: id }))
-          }
-          reasonAgainst={(id) =>
-            unavailableReason({ type: "bar", measure: id, grouping })
-          }
-        />
-        {type === "scatter" && (
-          <Choice
-            label="Measure (across)"
-            options={MEASURES}
-            nameOf={(id) => MEASURE_NAMES[id]}
-            value={secondMeasure}
-            onChange={(id) => setChart({ ...chart, secondMeasure: id })}
-            reasonAgainst={(id) =>
-              unavailableReason({ ...chart, secondMeasure: id })
-            }
-          />
-        )}
-        <Choice
-          label={type === "grid" ? "Group by (rows)" : "Group by"}
-          options={GROUPINGS}
-          value={grouping}
-          onChange={(id) =>
-            setChart(withFittingType({ ...chart, grouping: id }))
-          }
-          reasonAgainst={(id) =>
-            unavailableReason({ type: "bar", measure, grouping: id })
-          }
-        />
-        {type === "grid" && (
-          <Choice
-            label="Group by (columns)"
-            options={GROUPINGS}
-            value={secondGrouping}
-            onChange={(id) => setChart({ ...chart, secondGrouping: id })}
-            reasonAgainst={(id) =>
-              unavailableReason({ ...chart, secondGrouping: id })
-            }
-          />
-        )}
-        <Choice
-          label="Chart"
-          options={CHART_TYPES}
-          nameOf={(id) => CHART_TYPE_NAMES[id]}
-          iconOf={(id) => TYPE_ICONS[id]}
-          value={type}
-          onChange={(id) => setChart(withType(chart, id))}
-          reasonAgainst={(id) => unavailableReason(withType(chart, id))}
-        />
-        <Button type="submit" size="lg" className="mt-auto self-start px-4">
-          {saveLabel}
+      <div className="flex min-h-0 flex-col gap-4">
+        <div className="flex min-h-0 flex-1 [scrollbar-width:thin] flex-col gap-1 overflow-y-auto p-1">
+          {!editedChart && (
+            <div className="mb-4">
+              <Choice
+                label="Tile"
+                options={[CHART, ...fixedTiles.keys()]}
+                value={tileName}
+                onChange={setTileName}
+              />
+            </div>
+          )}
+          {content.kind === "chart" && (
+            <ChartChoices chart={chart} onChange={setChart} />
+          )}
+        </div>
+        <Button type="submit" size="lg" className="ml-1 self-start px-4">
+          {editedChart ? "Save chart" : "Add tile"}
         </Button>
       </div>
       <section
         aria-label="Preview"
         className="flex min-h-0 min-w-0 flex-col gap-4 rounded-sm border border-line p-6"
       >
-        <h3 role="status" className="text-muted">
-          {title}
-        </h3>
+        <div role="status">
+          <h3 className="text-muted">{tileTitle(content)}</h3>
+        </div>
         {/* Inert: a click on a mark would leave the screen and lose the draft. */}
         <div inert className="min-h-0 flex-1">
-          <ChartView chart={chart} trials={data.trials} data={data} />
+          <TilePreview content={content} data={data} />
         </div>
       </section>
     </form>
+  )
+}
+
+function ChartChoices({
+  chart,
+  onChange: setChart,
+}: {
+  chart: ChartDefinition
+  onChange: (chart: ChartDefinition) => void
+}) {
+  const { type, measure, grouping, secondMeasure, secondGrouping } = chart
+  return (
+    <>
+      <Choice
+        label={type === "scatter" ? "Measure (up)" : "Measure"}
+        options={MEASURES}
+        nameOf={(id) => MEASURE_NAMES[id]}
+        value={measure}
+        onChange={(id) => setChart(withFittingType({ ...chart, measure: id }))}
+        reasonAgainst={(id) =>
+          unavailableReason({ type: "bar", measure: id, grouping })
+        }
+      />
+      {type === "scatter" && (
+        <Choice
+          label="Measure (across)"
+          options={MEASURES}
+          nameOf={(id) => MEASURE_NAMES[id]}
+          value={secondMeasure}
+          onChange={(id) => setChart({ ...chart, secondMeasure: id })}
+          reasonAgainst={(id) =>
+            unavailableReason({ ...chart, secondMeasure: id })
+          }
+        />
+      )}
+      <Choice
+        label={type === "grid" ? "Group by (rows)" : "Group by"}
+        options={GROUPINGS}
+        value={grouping}
+        onChange={(id) => setChart(withFittingType({ ...chart, grouping: id }))}
+        reasonAgainst={(id) =>
+          unavailableReason({ type: "bar", measure, grouping: id })
+        }
+      />
+      {type === "grid" && (
+        <Choice
+          label="Group by (columns)"
+          options={GROUPINGS}
+          value={secondGrouping}
+          onChange={(id) => setChart({ ...chart, secondGrouping: id })}
+          reasonAgainst={(id) =>
+            unavailableReason({ ...chart, secondGrouping: id })
+          }
+        />
+      )}
+      <Choice
+        label="Chart"
+        options={CHART_TYPES}
+        nameOf={(id) => CHART_TYPE_NAMES[id]}
+        iconOf={(id) => TYPE_ICONS[id]}
+        value={type}
+        onChange={(id) => setChart(withType(chart, id))}
+        reasonAgainst={(id) => unavailableReason(withType(chart, id))}
+      />
+    </>
   )
 }
 
@@ -202,14 +235,14 @@ function Choice<T extends string>({
   iconOf?: (option: T) => LucideIcon
   value: T | undefined
   onChange: (option: T) => void
-  /** Why an option cannot be chosen, or null when it can. */
-  reasonAgainst: (option: T) => string | null
+  /** Why an option cannot be chosen, or null when it can. Without it all of them can. */
+  reasonAgainst?: (option: T) => string | null
 }) {
   const id = useId()
   const [focused, setFocused] = useState<T | null>(null)
   const [hovered, setHovered] = useState<T | null>(null)
   const pointedAt = hovered ?? focused
-  const reason = pointedAt && reasonAgainst(pointedAt)
+  const reason = pointedAt && reasonAgainst?.(pointedAt)
 
   return (
     <fieldset className="flex flex-col gap-2">
@@ -222,7 +255,7 @@ function Choice<T extends string>({
             name={nameOf(option)}
             Icon={iconOf?.(option)}
             isChosen={option === value}
-            reasonAgainst={reasonAgainst(option)}
+            reasonAgainst={reasonAgainst?.(option) ?? null}
             onChoose={() => onChange(option)}
             onFocusChange={(isFocused) => setFocused(isFocused ? option : null)}
             onHoverChange={(isHovered) => setHovered(isHovered ? option : null)}
@@ -230,7 +263,7 @@ function Choice<T extends string>({
         ))}
       </div>
       {/* Its height stays without a reason, so that pointing at an option moves nothing. */}
-      <p className="min-h-8 text-xs text-muted">{reason}</p>
+      {reasonAgainst && <p className="min-h-8 text-xs text-muted">{reason}</p>}
     </fieldset>
   )
 }
