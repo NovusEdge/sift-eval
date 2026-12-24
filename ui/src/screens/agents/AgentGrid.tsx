@@ -1,0 +1,84 @@
+import { Tile } from "@/components/sift/Tile"
+import { TrustMark } from "@/components/sift/TrustMark"
+import { Link } from "@/lib/route"
+
+import { type AgentRow, overviewLink } from "./agentRows"
+import { LastBatchFigures } from "./AgentTable"
+import { CopyIdButton } from "./CopyIdButton"
+
+export function AgentGrid({ rows }: { rows: AgentRow[] }) {
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-4">
+      {rows.map((row) => (
+        <Card key={row.agent.agentId} row={row} />
+      ))}
+    </div>
+  )
+}
+
+function Card({ row }: { row: AgentRow }) {
+  const { agent, gradedTrials, rateWarning, lastBatch } = row
+  const { destination, label } = overviewLink(agent)
+  const meaning =
+    agent.passRate === null
+      ? "pass rate: no graded trials"
+      : `pass rate over ${gradedTrials} graded ${gradedTrials === 1 ? "trial" : "trials"}`
+
+  return (
+    <Tile
+      title={agent.program ?? "not recorded"}
+      isName
+      actions={
+        <span className="font-mono text-xs text-muted">{agent.version}</span>
+      }
+      // The link lies over the whole card, so every button has to be raised above it.
+      className="relative outline-offset-2 outline-ring has-[a:focus-visible]:outline-2 [&_button]:relative [&_button]:z-10"
+    >
+      <Link
+        {...destination}
+        aria-label={label}
+        className="absolute inset-0 rounded-sm outline-none"
+      />
+      <div className="mb-4 font-mono">
+        <p>{agent.model ?? "–"}</p>
+        <p className="text-xs text-muted">{agent.configs.join(", ")}</p>
+      </div>
+      <div className="mb-1 flex h-12 items-baseline gap-2.5">
+        <p className="flex items-baseline gap-2.5">
+          <span className="sr-only">{meaning}: </span>
+          <span className="text-[64px] leading-12 font-bold tracking-tighter">
+            {agent.passRate === null ? "–" : Math.round(agent.passRate * 100)}
+          </span>
+          {agent.passRate !== null && (
+            <span className="text-2xl leading-12 font-light text-muted">%</span>
+          )}
+        </p>
+        {rateWarning && (
+          <span className="self-end">
+            <TrustMark {...rateWarning} label="pass rate" />
+          </span>
+        )}
+      </div>
+      {/* The height stays without a last batch, so the lines below align across cards. */}
+      <div className="mb-4 flex h-6 items-center gap-2 font-mono text-xs">
+        {lastBatch && (
+          <>
+            <span className="text-muted">last batch</span>
+            <LastBatchFigures lastBatch={lastBatch} />
+          </>
+        )}
+      </div>
+      <div className="flex items-center justify-between gap-4 font-mono text-xs text-muted">
+        <span className="flex items-center gap-2">
+          {agent.agentId}
+          <CopyIdButton id={agent.agentId} />
+        </span>
+        {/* The link covers the figure, so its denominator cannot be a hover title. */}
+        <span>
+          {agent.trials} {agent.trials === 1 ? "trial" : "trials"}
+          {gradedTrials !== agent.trials && `, ${gradedTrials} graded`}
+        </span>
+      </div>
+    </Tile>
+  )
+}

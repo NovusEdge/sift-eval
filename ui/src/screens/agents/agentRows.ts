@@ -55,6 +55,22 @@ export function agentRows(
     .sort((a, b) => compareNames(configNames(a), configNames(b)))
 }
 
+/** Where a row or a card leads, and the accessible name of its link. */
+export function overviewLink(agent: Agent) {
+  const name = [
+    agent.program ?? "agent not recorded",
+    agent.version,
+    agent.configs.join(", "),
+    agent.agentId,
+  ]
+    .filter(Boolean)
+    .join(" ")
+  return {
+    destination: { to: "/", filters: { agent: agent.agentId } },
+    label: `${name}: open in Overview`,
+  }
+}
+
 const configNames = ({ agent }: AgentRow) => agent.configs.join()
 
 const compareNames = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1)

@@ -1,4 +1,4 @@
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { fetchTrials, type Summary, type TrialListItem } from "@/lib/api"
@@ -6,12 +6,18 @@ import { startTimeRange } from "@/lib/data/dateRange"
 import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
 import { type Filters, useFilters } from "@/lib/filters"
 import { useSettings } from "@/lib/settings"
-import { combineAnswers, useApi } from "@/lib/useApi"
+import { type ApiState, combineAnswers, useApi } from "@/lib/useApi"
 import { useEvalData } from "@/shell/evalData"
-import { ScreenFrame } from "@/shell/ScreenFrame"
+import { ScreenBody, ScreenFrame } from "@/shell/ScreenFrame"
 
+import { AgentGrid } from "./agents/AgentGrid"
 import { agentRows } from "./agents/agentRows"
+import { AgentsToolbar } from "./agents/AgentsToolbar"
 import { AgentTable } from "./agents/AgentTable"
+import { matchesQuery } from "./agents/matchesQuery"
+import { useAgentsView } from "./agents/useAgentsView"
+
+const SKELETON = <Skeleton shape="block" height={400} />
 
 export function Agents() {
   // The summary only describes agents and names shaky trials, and no filter changes either.
@@ -22,21 +28,24 @@ export function Agents() {
   const trials = useApi(() => fetchTrials(serverFilters), [serverFilters], {
     refetchOnFocus: true,
   })
-  const { data, error, loading } = combineAnswers(summary, evalTrials, trials)
+  // The filtered trials stay out of the frame's states: they load anew on each filter change,
+  // and the toolbar that made the change has to stay mounted.
+  const { data, error, loading } = combineAnswers(summary, evalTrials)
 
   return (
     <ScreenFrame
       title="Agents"
-      loading={loading && <Skeleton shape="block" height={400} />}
-      error={error}
+      showFilters={false}
+      loading={loading && SKELETON}
+      error={error ?? (trials.data ? trials.error : null)}
       data={data}
-      empty={data && noTrialsMessage(data[1], data[2])}
+      empty={data && noTrialsMessage(data[1], data[1])}
     >
       {data && (
         <AgentList
           summary={data[0]}
           evalTrials={data[1]}
-          trials={data[2]}
+          trials={trials}
           filters={filters}
         />
       )}
@@ -53,10 +62,12 @@ function AgentList({
   summary: Summary
   /** Every trial of the eval, whatever the filters. */
   evalTrials: TrialListItem[]
-  trials: TrialListItem[]
+  trials: ApiState<TrialListItem[]>
   filters: Filters
 }) {
   const { regressionThreshold } = useSettings().settings
+  const [query, setQuery] = useState("")
+  const [view, setView] = useAgentsView()
   const rows = useMemo(() => {
     // A previous batch is comparable only over the same task and config.
     const baseline = evalTrials.filter(
@@ -64,7 +75,57 @@ function AgentList({
         (!task || trial.task === task) &&
         (!config || trial.config_slug === config)
     )
-    return agentRows(trials, baseline, summary, regressionThreshold / 100)
-  }, [trials, evalTrials, summary, task, config, regressionThreshold])
-  return <AgentTable rows={rows} />
+    return agentRows(
+      trials.data ?? [],
+      baseline,
+      summary,
+      regressionThreshold / 100
+    )
+  }, [trials.data, evalTrials, summary, task, config, regressionThreshold])
+  const shown = rows.filter((row) => matchesQuery(row.agent, query))
+
+  const toolbar = (
+    <AgentsToolbar
+      query={query}
+      onQueryChange={setQuery}
+      view={view}
+      onViewChange={setView}
+    />
+  )
+  const body = (
+    <ScreenBody
+      loading={trials.loading && SKELETON}
+      // With data, a failed refetch is the frame's line.
+      error={trials.data ? null : trials.error}
+      data={trials.data}
+      empty={
+        trials.data &&
+        (noTrialsMessage(evalTrials, trials.data) ||
+          (shown.length === 0 && `No agent matches "${query}"`))
+      }
+    >
+      {view === "list" ? (
+        <AgentTable rows={shown} />
+      ) : (
+        <AgentGrid rows={shown} />
+      )}
+    </ScreenBody>
+  )
+  const content =
+    shown.length > 0 ? body : <div className="flex flex-col py-10">{body}</div>
+
+  if (view === "grid") {
+    return (
+      <div className="flex flex-col gap-4">
+        {toolbar}
+        {content}
+      </div>
+    )
+  }
+  return (
+    <div className="rounded-sm border border-line bg-surface">
+      <div className="border-b border-line px-6 py-3">{toolbar}</div>
+      {content}
+    </div>
+  )
 }

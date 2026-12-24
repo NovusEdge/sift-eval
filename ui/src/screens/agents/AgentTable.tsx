@@ -12,38 +12,36 @@ import {
 } from "@/components/ui/table"
 import { Link } from "@/lib/route"
 
-import type { AgentRow, LastBatch } from "./agentRows"
+import { type AgentRow, type LastBatch, overviewLink } from "./agentRows"
 import { CopyIdButton } from "./CopyIdButton"
 
 const HEAD = "h-10 text-xs font-normal text-muted"
 
 export function AgentTable({ rows }: { rows: AgentRow[] }) {
   return (
-    <div className="rounded-sm border border-line bg-surface">
-      <Table className="font-mono [&_td:first-child]:pl-6 [&_td:last-child]:pr-6 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
-        <TableHeader>
-          <TableRow className="hover:bg-transparent">
-            <TableHead className={HEAD}>agent</TableHead>
-            <TableHead className={HEAD}>model</TableHead>
-            <TableHead className={HEAD}>config</TableHead>
-            <TableHead className={HEAD}>id</TableHead>
-            <TableHead className={HEAD}>pass rate</TableHead>
-            <TableHead
-              className={HEAD}
-              title="The agent's latest graded batch against its previous graded one"
-            >
-              last batch
-            </TableHead>
-            <TableHead className={`${HEAD} text-right`}>trials</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((row) => (
-            <Row key={row.agent.agentId} row={row} />
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+    <Table className="font-mono [&_td:first-child]:pl-6 [&_td:last-child]:pr-6 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
+      <TableHeader>
+        <TableRow className="hover:bg-transparent">
+          <TableHead className={HEAD}>agent</TableHead>
+          <TableHead className={HEAD}>model</TableHead>
+          <TableHead className={HEAD}>config</TableHead>
+          <TableHead className={HEAD}>id</TableHead>
+          <TableHead className={HEAD}>pass rate</TableHead>
+          <TableHead
+            className={HEAD}
+            title="The agent's latest graded batch against its previous graded one"
+          >
+            last batch
+          </TableHead>
+          <TableHead className={`${HEAD} text-right`}>trials</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((row) => (
+          <Row key={row.agent.agentId} row={row} />
+        ))}
+      </TableBody>
+    </Table>
   )
 }
 
@@ -51,22 +49,14 @@ function Row({ row }: { row: AgentRow }) {
   const { agent, gradedTrials, rateWarning, lastBatch } = row
   const program = agent.program ?? "not recorded"
   const configs = agent.configs.join(", ")
-  const destination = { to: "/", filters: { agent: agent.agentId } }
-  const name = [
-    agent.program ?? "agent not recorded",
-    agent.version,
-    configs,
-    agent.agentId,
-  ]
-    .filter(Boolean)
-    .join(" ")
+  const { destination, label } = overviewLink(agent)
 
   return (
     <LinkRow {...destination} className="h-18">
       <TableCell>
         <Link
           {...destination}
-          aria-label={`${name}: open in Overview`}
+          aria-label={label}
           className="rounded-sm outline-ring focus-visible:outline-2 focus-visible:outline-offset-4"
         >
           {program} <span className="text-xs text-muted">{agent.version}</span>
@@ -94,7 +84,7 @@ function Row({ row }: { row: AgentRow }) {
   )
 }
 
-function LastBatchFigures({ lastBatch }: { lastBatch: LastBatch }) {
+export function LastBatchFigures({ lastBatch }: { lastBatch: LastBatch }) {
   const { rate, gradedTrials, rateWarning } = lastBatch
   const { previousRate, changeWarning } = lastBatch
   return (

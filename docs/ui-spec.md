@@ -94,7 +94,12 @@ A 560px panel over the Failures screen, with its own URL. In order:
 
 ### Agents
 
-Each agent that ran trials on this eval: program, version, model, config, the 12-character id, pass rate with change, trial count.
+Each agent that ran trials on this eval: program, version, model, config, the 12-character id, pass rate with change, trial count. A row or card opens Overview filtered to that agent.
+
+- Two modes, list (the default) and grid. The browser remembers the choice.
+- List is a table with one row per agent. Grid is one card per agent, with the pass rate as the large figure.
+- One toolbar holds the search, the filters and the list or grid switch. The header has no filters on this screen. In list mode the toolbar is the top row of the table's card; in grid mode it sits above the cards.
+- Search keeps the agents whose program, version, model, config name or id contains the text, ignoring case. It is not part of the URL.
 
 ### Experiments
 
