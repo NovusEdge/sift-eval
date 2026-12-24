@@ -402,6 +402,23 @@ def test_runner_scripts_flags_and_exit_75(tmp_path: Path):
     pi_args = args_log.read_text(encoding="utf-8").splitlines()
     assert "--no-session" in pi_args
 
+    # A config's reasoning_effort reaches each program under that program's own flag.
+    effort_flags = {
+        "run-claude.py": ["--effort", "high"],
+        "run-codex.py": ["-c", "model_reasoning_effort=high"],
+        "run-pi.py": ["--thinking", "high"],
+    }
+    for runner_name, flag in effort_flags.items():
+        runner_path = str(REPO_ROOT / "snippets" / "runners" / runner_name)
+        env_effort = dict(base_env, SIFT_REASONING_EFFORT="high")
+        res = subprocess.run([sys.executable, runner_path], env=env_effort, capture_output=True, text=True)
+        assert res.returncode == 0
+        logged = args_log.read_text(encoding="utf-8").splitlines()
+        assert logged[logged.index(flag[0]) + 1] == flag[1], runner_name
+
+        res = subprocess.run([sys.executable, runner_path], env=base_env, capture_output=True, text=True)
+        assert flag[0] not in args_log.read_text(encoding="utf-8").splitlines(), runner_name
+
     # The prompt travels on stdin, never argv, and a missing SIFT_PROMPT is a config error.
     tricky_prompt = 'say "hi" & echo %PATH%'
     for runner_name in ("run-claude.py", "run-codex.py", "run-pi.py"):

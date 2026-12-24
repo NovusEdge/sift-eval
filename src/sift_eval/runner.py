@@ -85,6 +85,7 @@ def _build_runner_env(
     env["SIFT_TASK"] = task.name
     env["SIFT_CONFIG"] = cfg.name
     env["SIFT_MODEL"] = model or ""
+    env["SIFT_REASONING_EFFORT"] = cfg.reasoning_effort or ""
     env["SIFT_PROMPT"] = task.prompt
     env["SIFT_TRIAL"] = trial_id
     env["SIFT_RUN_DIR"] = str(run_dir)
@@ -431,6 +432,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
                 raw_output=proc.stdout,
                 succeeded=status == "ok",
                 timed_out=proc.timed_out,
+                requested_effort=cfg.reasoning_effort,
             )
         )
 

@@ -101,6 +101,9 @@ def main() -> int:
     model = os.environ.get("SIFT_MODEL", "").strip()
     if model:
         args.extend(["--model", model])
+    effort = os.environ.get("SIFT_REASONING_EFFORT", "").strip()
+    if effort:
+        args.extend(["--thinking", effort])
 
     # The prompt goes on stdin: on Windows the CLI is an npm .cmd shim, and cmd.exe
     # re-parses argv, so quotes, % or & in a prompt would be mangled or executed.

@@ -169,6 +169,7 @@ def _parse_config(raw: dict[str, Any], source_path: Path) -> ConfigSpec:
         name=name,
         runner=runner,
         model=str(raw["model"]) if raw.get("model") is not None else None,
+        reasoning_effort=(str(raw.get("reasoning_effort") or "").strip() or None),
         sandbox=sandbox,
         trace_parser=str(raw.get("trace_parser", "auto")),
         timeout_secs=float(raw.get("timeout_secs", 300.0)),
