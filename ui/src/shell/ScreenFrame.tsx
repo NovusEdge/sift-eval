@@ -28,9 +28,11 @@ export function ScreenFrame({
   actions?: ReactNode
 }) {
   return (
+    // Without `relative`, absolutely positioned content below the fold, such as sr-only text,
+    // is placed against the page and gives it a second scrollbar.
     <section
       aria-label={title}
-      className="flex h-svh flex-col overflow-y-auto px-10 pt-7 pb-10"
+      className="relative flex h-svh flex-col overflow-y-auto px-10 pt-7 pb-10"
     >
       <header className="mb-6 flex min-h-9 flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-medium">{title}</h1>
