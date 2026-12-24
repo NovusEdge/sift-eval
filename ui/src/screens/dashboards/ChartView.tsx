@@ -13,13 +13,13 @@ import {
 import { ScatterDots } from "@/components/sift/charts/ScatterDots"
 import type { Summary, TrialListItem } from "@/lib/api"
 import { UNTRACKED } from "@/lib/data/batches"
+import { checkCounts } from "@/lib/data/checkCounts"
 import type { Currency } from "@/lib/data/cost"
 import type { Filters } from "@/lib/filters"
 import { navigate, trialPath } from "@/lib/route"
 import type { ConfigFigures } from "@/screens/overview/figures"
 
 import {
-  checkTotals,
   groupTrials,
   measureDots,
   measureSeries,
@@ -226,7 +226,7 @@ function CheckChart({
   data: DashboardData
   isExpanded: boolean
 }) {
-  const checks = checkTotals(filteredSummary, filters)
+  const checks = checkCounts(filteredSummary, filters)
   if (checks.length === 0) {
     return <NothingToDraw>No check has a result</NothingToDraw>
   }

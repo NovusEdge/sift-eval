@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest"
 
-import type { CheckTally, ConfigReport } from "@/lib/api"
+import type { ConfigReport } from "@/lib/api"
 import { testTrial } from "@/lib/data/testTrial"
 
 import {
   agentLabels,
-  checkTotals,
   groupTrials,
   markLanes,
   measureDots,
@@ -115,39 +114,6 @@ describe("measureDots", () => {
     // One undecided trial out of four moves the rate by 25 points.
     expect(warnedBy("trials", "pass-rate", 0.3)).toEqual(["few"])
     expect(warnedBy("trials", "failures", 0.05)).toEqual([])
-  })
-})
-
-describe("checkTotals", () => {
-  const tally = (ran: number, fail: number, uncertain = 0): CheckTally => ({
-    ran,
-    fail,
-    uncertain,
-    error: 0,
-  })
-  const report = (total: CheckTally, onTaskA: CheckTally) =>
-    ({
-      checks: { lint: { ...total, layer: "x", tasks: { "task-a": onTaskA } } },
-    }) as unknown as ConfigReport
-  const summary = {
-    configs: {
-      "fast@m1": report(tally(10, 4, 1), tally(5, 3)),
-      "fast@m2": report(tally(6, 1), tally(2, 1)),
-      faster: report(tally(3, 3), tally(1, 1)),
-    },
-  }
-
-  it("adds up the configs", () => {
-    expect(checkTotals(summary, {})).toEqual([
-      { name: "lint", ran: 19, fail: 8, uncertain: 1 },
-    ])
-  })
-
-  it("keeps only the filtered config and task", () => {
-    const filters = { config: "fast@m1", task: "task-a" }
-    expect(checkTotals(summary, filters)).toEqual([
-      { name: "lint", ran: 5, fail: 3, uncertain: 0 },
-    ])
   })
 })
 

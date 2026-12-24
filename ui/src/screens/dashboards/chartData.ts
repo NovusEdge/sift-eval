@@ -1,13 +1,12 @@
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import type { ScatterDot } from "@/components/sift/charts/ScatterDots"
 import { batchLabel, formatDay } from "@/components/sift/format"
-import type { CheckTally, Summary, TrialListItem } from "@/lib/api"
+import type { Summary, TrialListItem } from "@/lib/api"
 import { distinctAgents } from "@/lib/data/agents"
 import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
 import { averageCost } from "@/lib/data/cost"
 import { failuresGrid, type GridRow } from "@/lib/data/grid"
 import { groupBy } from "@/lib/data/groupBy"
-import { matchesConfig } from "@/lib/data/matchesConfig"
 import { isGraded, type ShakyTrials, suitePassRate } from "@/lib/data/passRate"
 import type { SeriesPoint } from "@/lib/data/series"
 import { rateWarning } from "@/lib/data/trust"
@@ -174,37 +173,6 @@ export function measureDots(
       },
     ]
   })
-}
-
-export type CheckTotals = { name: string } & Pick<
-  CheckTally,
-  "ran" | "fail" | "uncertain"
->
-
-/**
- * Each check's totals over the configs, the most failures first. `config` and `task` are
- * applied here because the summary endpoint has no such filters.
- */
-export function checkTotals(
-  summary: Pick<Summary, "configs">,
-  { config, task }: { config?: string; task?: string }
-): CheckTotals[] {
-  const totals = new Map<string, CheckTotals>()
-  for (const [slug, report] of Object.entries(summary.configs)) {
-    if (!matchesConfig(slug, config)) continue
-    for (const [name, check] of Object.entries(report.checks)) {
-      const tally = task ? check.tasks[task] : check
-      if (!tally) continue
-      const total = totals.get(name) ?? { name, ran: 0, fail: 0, uncertain: 0 }
-      total.ran += tally.ran
-      total.fail += tally.fail
-      total.uncertain += tally.uncertain
-      totals.set(name, total)
-    }
-  }
-  return [...totals.values()].sort(
-    (a, b) => b.fail - a.fail || b.ran - a.ran || a.name.localeCompare(b.name)
-  )
 }
 
 export type TrialGrid = {

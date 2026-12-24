@@ -9,11 +9,10 @@ import {
 } from "@/components/sift/charts/timeRange"
 import { Tile } from "@/components/sift/Tile"
 import type { Summary, TrialListItem } from "@/lib/api"
+import { checkCounts } from "@/lib/data/checkCounts"
 import { consistencyByConfig, gradedTaskCount } from "@/lib/data/consistency"
 import { useFilters } from "@/lib/filters"
 import { focusFilter } from "@/shell/filterControl"
-
-import { checkCounts } from "./checkCounts"
 
 export function ByCheckTile({ summary }: { summary: Summary }) {
   const { filters } = useFilters()
