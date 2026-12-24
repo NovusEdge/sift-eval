@@ -1,5 +1,5 @@
 import { line } from "d3-shape"
-import { useMemo } from "react"
+import { type KeyboardEvent, useMemo, useRef, useState } from "react"
 
 import {
   Area,
@@ -19,8 +19,15 @@ import { XAxis } from "@/components/dither-kit/x-axis"
 import { YAxis } from "@/components/dither-kit/y-axis"
 import type { SeriesPoint } from "@/lib/data/series"
 
-import { batchLabel, formatDay, formatPercent } from "../format"
-import { bridgeGaps } from "./points"
+import { batchLabel, formatDay } from "../format"
+import { type Measure, PASS_RATE } from "./measure"
+import {
+  bridgeGaps,
+  nearestPoint,
+  pointAfterKey,
+  type PointPosition,
+} from "./points"
+import { Readout } from "./Readout"
 
 /** One config's line. `accent` marks the lead config, which also gets the dithered fill. */
 export type ChartSeries = {
@@ -40,16 +47,25 @@ const REFERENCE_KEY = "reference rate"
 
 const isLead = ({ color }: { color: DitherColor }) => color === "accent"
 
-/** Pass rate for each batch, one line per config. Expects points oldest first. */
+const byLeadLast = (a: ChartSeries, b: ChartSeries) =>
+  Number(isLead(a)) - Number(isLead(b))
+
+/**
+ * Pass rate for each batch, one line per config. Expects points oldest first. With another
+ * `measure`, each point's `rate` holds that measure's value. The y axis runs from zero to
+ * a round number above the largest value.
+ */
 export function PassRateLine({
   points,
   series,
+  measure = PASS_RATE,
   hasAxes = false,
   reference,
   onPointClick,
 }: {
   points: SeriesPoint[]
   series: ChartSeries[]
+  measure?: Measure
   hasAxes?: boolean
   reference?: ReferenceRate
   /** `index` is the point's position in `points`. */
@@ -65,15 +81,13 @@ export function PassRateLine({
     if (reference) entries[REFERENCE_KEY] = { color: "grey" }
     return entries
   }, [series, reference])
-  const leadLast = series.toSorted(
-    (a, b) => Number(isLead(a)) - Number(isLead(b))
-  )
+  const leadLast = series.toSorted(byLeadLast)
   const lead = series.find(isLead)
 
   return (
     <div
       role="group"
-      aria-label="Pass rate by batch"
+      aria-label={`${measure.name} by batch`}
       // dither-kit's axis text is 10px, below the smallest size in the design.
       className="size-full min-h-0 [&_svg_text]:text-xs"
     >
@@ -85,13 +99,13 @@ export function PassRateLine({
         animate={false}
         margins={
           hasAxes
-            ? { top: 8, right: 24, bottom: 28, left: 48 }
+            ? { top: 8, right: 24, bottom: 28, left: 56 }
             : { top: 8, right: 4, bottom: 4, left: 4 }
         }
       >
         <Grid strokeDasharray="none" />
         {lead && <Area dataKey={lead.config} variant="dotted" />}
-        {hasAxes && <YAxis tickFormatter={formatPercent} />}
+        {hasAxes && <YAxis tickFormatter={measure.format} />}
         {hasAxes && (
           <XAxis tickFormatter={(_, i) => formatDay(points[i].startedAt)} />
         )}
@@ -103,11 +117,12 @@ export function PassRateLine({
           />
         )}
         <Lines points={points} series={leadLast} hasDots={hasAxes} />
-        <CrosshairTooltip points={points} series={series} />
+        <CrosshairTooltip points={points} series={series} measure={measure} />
         {onPointClick && (
           <PointButtons
             points={points}
-            series={leadLast}
+            series={series}
+            measure={measure}
             onPointClick={onPointClick}
           />
         )}
@@ -245,30 +260,25 @@ function Lines({
   )
 }
 
-const TOOLTIP_GAP = 16
-
 function CrosshairTooltip({
   points,
   series,
+  measure,
 }: {
   points: SeriesPoint[]
   series: ChartSeries[]
+  measure: Measure
 }) {
   const { hoverIndex, xCenter, plot, margins, seedOf, ready } = useChart()
   if (hoverIndex === null || !ready || !points[hoverIndex]) return null
   const { startedAt, batchId, configs } = points[hoverIndex]
-  const x = xCenter(hoverIndex)
-  const isRightHalf = x > plot.width / 2
 
   return (
-    <div
-      className="pointer-events-none absolute z-10 grid grid-cols-[1fr_auto_auto] gap-x-4 gap-y-1 rounded-sm border border-line bg-raised px-4 py-3 font-mono text-sm whitespace-nowrap"
-      style={{
-        top: margins.top,
-        ...(isRightHalf
-          ? { right: margins.right + plot.width - x + TOOLTIP_GAP }
-          : { left: margins.left + x + TOOLTIP_GAP }),
-      }}
+    <Readout
+      x={margins.left + xCenter(hoverIndex)}
+      width={margins.left + plot.width + margins.right}
+      vertical={{ top: margins.top }}
+      className="grid-cols-[1fr_auto_auto]"
     >
       <span className="col-span-3 text-xs text-muted">
         {formatDay(startedAt)} · {batchLabel(batchId)}
@@ -279,14 +289,16 @@ function CrosshairTooltip({
           <div key={config} className="contents">
             <span style={{ color: rgb(seedOf(config).fill) }}>{config}</span>
             <span className="text-right">
-              {own ? formatPercent(own.rate) : "–"}
+              {own ? measure.format(own.rate) : "–"}
             </span>
             <span className="text-right text-muted">{own?.trials ?? 0}</span>
           </div>
         )
       })}
-      <span className="col-span-3 text-xs text-muted">pass rate · trials</span>
-    </div>
+      <span className="col-span-3 text-xs text-muted">
+        {measure.name} · trials
+      </span>
+    </Readout>
   )
 }
 
@@ -297,41 +309,94 @@ const LARGEST_TARGET = 24
 /**
  * dither-kit's own click selects a whole series, so each point gets a button over it.
  * They are HTML because the chart's SVG has role="img", which hides anything inside it
- * from a screen reader.
+ * from a screen reader. Together they are one tab stop, and the arrow keys move between
+ * them: left and right along a line, up and down through the series in legend order.
  */
 function PointButtons({
   points,
   series,
+  measure,
   onPointClick,
 }: {
   points: SeriesPoint[]
   series: ChartSeries[]
+  measure: Measure
   onPointClick: (config: string, index: number) => void
 }) {
   const { xCenter, y, plot, margins, ready, setHoverIndex } = useChart()
+  const buttons = useRef(new Map<string, HTMLButtonElement>())
+  const [lastFocused, setLastFocused] = useState<PointPosition | null>(null)
   if (!ready) return null
+
+  const configs = series.map(({ config }) => config)
+  const tabStop = tabStopOf(points, configs, lastFocused)
   const spacing = plot.width / Math.max(points.length - 1, 1)
 
-  return series.flatMap(({ config }) =>
-    knownPoints(points, config).map(({ index, rate, trials }) => (
-      <button
-        key={`${config} ${index}`}
-        type="button"
-        title="Open these trials"
-        aria-label={`Open the ${config} trials of ${formatDay(points[index].startedAt)}: ${formatPercent(rate)} over ${trials} trials`}
-        onClick={() => onPointClick(config, index)}
-        onFocus={() => setHoverIndex(index)}
-        onBlur={() => setHoverIndex(null)}
-        className="absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full outline-ring focus-visible:outline-2"
-        style={{
-          left: margins.left + xCenter(index),
-          top: margins.top + y(rate),
-          width: Math.min(LARGEST_TARGET, spacing),
-          height: LARGEST_TARGET,
-        }}
-      />
-    ))
+  const moveFocus = (event: KeyboardEvent, from: PointPosition) => {
+    if (!event.key.startsWith("Arrow")) return
+    // Otherwise the page scrolls as well.
+    event.preventDefault()
+    const next = pointAfterKey(points, configs, from, event.key)
+    if (next) buttons.current.get(keyOf(next))?.focus()
+  }
+
+  // The lead's buttons come last, so they are on top where two points meet.
+  const leadLast = series.toSorted(byLeadLast)
+  return leadLast.flatMap(({ config }) =>
+    knownPoints(points, config).map(({ index, rate, trials }) => {
+      const position = { config, index }
+      const key = keyOf(position)
+      return (
+        <button
+          key={key}
+          ref={(button) => {
+            if (button) buttons.current.set(key, button)
+            return () => void buttons.current.delete(key)
+          }}
+          type="button"
+          title="Open these trials"
+          aria-label={`Open the ${config} trials of ${formatDay(points[index].startedAt)}: ${measure.format(rate)} over ${trials} trials`}
+          tabIndex={tabStop && keyOf(tabStop) === key ? 0 : -1}
+          onClick={() => onPointClick(config, index)}
+          onKeyDown={(event) => moveFocus(event, position)}
+          onFocus={() => {
+            setLastFocused(position)
+            setHoverIndex(index)
+          }}
+          onBlur={() => setHoverIndex(null)}
+          className="absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full outline-ring focus-visible:outline-2"
+          style={{
+            left: margins.left + xCenter(index),
+            top: margins.top + y(rate),
+            width: Math.min(LARGEST_TARGET, spacing),
+            height: LARGEST_TARGET,
+          }}
+        />
+      )
+    })
   )
+}
+
+const keyOf = ({ config, index }: PointPosition) => `${config} ${index}`
+
+/** The last focused point while it is still drawn, else the newest point of a series. */
+function tabStopOf(
+  points: SeriesPoint[],
+  configs: string[],
+  lastFocused: PointPosition | null
+): PointPosition | null {
+  if (
+    lastFocused &&
+    configs.includes(lastFocused.config) &&
+    points[lastFocused.index]?.configs[lastFocused.config]
+  ) {
+    return lastFocused
+  }
+  for (const config of configs) {
+    const newest = nearestPoint(points, config, points.length - 1)
+    if (newest) return newest
+  }
+  return null
 }
 
 PointButtons.chartLayer = "dom" as const

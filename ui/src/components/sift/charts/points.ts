@@ -1,22 +1,5 @@
 import type { SeriesPoint } from "@/lib/data/series"
 
-const DAY_MS = 24 * 60 * 60 * 1000
-
-/**
- * The points of the last `days` days, counted back from the newest point and not from
- * today, so an eval last run a month ago still has something to show. Null keeps all.
- * Takes and returns points oldest first.
- */
-export function pointsInRange(
-  points: SeriesPoint[],
-  days: number | null
-): SeriesPoint[] {
-  const newest = points.at(-1)
-  if (!newest || days === null) return points
-  const oldestAllowed = Date.parse(newest.startedAt) - days * DAY_MS
-  return points.filter((point) => Date.parse(point.startedAt) >= oldestAllowed)
-}
-
 /**
  * Fills each run of nulls between two known values with a straight line. Nulls before the
  * first known value and after the last one stay.
@@ -35,4 +18,50 @@ export function bridgeGaps(values: (number | null)[]): (number | null)[] {
     lastKnown = { index, value }
   }
   return bridged
+}
+
+/** One config's point in one batch; `index` is the batch's place in the points. */
+export type PointPosition = { config: string; index: number }
+
+/** The batch closest to `index` that the config has a value in, or null when it has none. */
+export function nearestPoint(
+  points: SeriesPoint[],
+  config: string,
+  index: number
+): PointPosition | null {
+  for (let distance = 0; distance < points.length; distance++) {
+    for (const candidate of [index - distance, index + distance]) {
+      if (points[candidate]?.configs[config]) {
+        return { config, index: candidate }
+      }
+    }
+  }
+  return null
+}
+
+/**
+ * The point an arrow key leads to: left and right along the config's line, up and down
+ * through `configs` in their order. Null at an edge and for any other key.
+ */
+export function pointAfterKey(
+  points: SeriesPoint[],
+  configs: string[],
+  from: PointPosition,
+  key: string
+): PointPosition | null {
+  if (key === "ArrowLeft" || key === "ArrowRight") {
+    const step = key === "ArrowLeft" ? -1 : 1
+    for (let i = from.index + step; i >= 0 && i < points.length; i += step) {
+      if (points[i].configs[from.config]) return { ...from, index: i }
+    }
+  }
+  if (key === "ArrowUp" || key === "ArrowDown") {
+    const step = key === "ArrowUp" ? -1 : 1
+    const start = configs.indexOf(from.config) + step
+    for (let i = start; i >= 0 && i < configs.length; i += step) {
+      const nearest = nearestPoint(points, configs[i], from.index)
+      if (nearest) return nearest
+    }
+  }
+  return null
 }

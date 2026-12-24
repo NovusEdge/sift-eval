@@ -1,0 +1,28 @@
+import { describe, expect, it } from "vitest"
+
+import { itemsInRange } from "./timeRange"
+
+describe("itemsInRange", () => {
+  // Newest first, as the server lists trials.
+  const starts = [
+    "2024-02-27T00:00:00Z",
+    "2024-02-20T00:00:00Z",
+    "2024-01-01T00:00:00Z",
+  ]
+  const startOf = (start: string) => start
+
+  it("counts back from the newest item, however old it is", () => {
+    expect(itemsInRange(starts, "7d", startOf)).toEqual(starts.slice(0, 2))
+  })
+
+  it("finds the newest item in either order", () => {
+    const oldestFirst = starts.toReversed()
+    expect(itemsInRange(oldestFirst, "7d", startOf)).toEqual(
+      oldestFirst.slice(1)
+    )
+  })
+
+  it("keeps everything when there is no limit", () => {
+    expect(itemsInRange(starts, "all", startOf)).toEqual(starts)
+  })
+})

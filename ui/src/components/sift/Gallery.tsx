@@ -5,7 +5,12 @@ import type { TrialListItem } from "@/lib/api"
 import { groupByBatch, changeAgainstPrevious } from "@/lib/data/batches"
 import { consistencyByConfig } from "@/lib/data/consistency"
 import { averageCost } from "@/lib/data/cost"
-import { passRateRange, shakyTrialIds } from "@/lib/data/passRate"
+import {
+  isGraded,
+  passRateRange,
+  shakyTrialIds,
+  suitePassRate,
+} from "@/lib/data/passRate"
 import { passRateSeries, type SeriesPoint } from "@/lib/data/series"
 import { trustReasons } from "@/lib/data/trust"
 import { fixtureSummary, fixtureTrials } from "@/lib/fixtures"
@@ -15,13 +20,16 @@ import { ChartDialog } from "./ChartDialog"
 import { CheckIcon } from "./CheckIcon"
 import { CheckBars } from "./charts/CheckBars"
 import { ConsistencyBars } from "./charts/ConsistencyBars"
+import { averageCostIn, type Measure } from "./charts/measure"
 import {
   type ChartSeries,
   PassRateLine,
   type ReferenceRate,
 } from "./charts/PassRateLine"
-import { ScatterDots } from "./charts/ScatterDots"
+import { type ScatterDot, ScatterDots } from "./charts/ScatterDots"
+import { itemsInRange, type TimeRangeId } from "./charts/timeRange"
 import { Cost } from "./Cost"
+import { LineChartDialog } from "./LineChartDialog"
 import { SplitBar } from "./SplitBar"
 import { SymbolButton } from "./SymbolButton"
 import { Tag } from "./Tag"
@@ -58,6 +66,14 @@ const longHistory: SeriesPoint[] = Array.from({ length: 24 }, (_, i) => {
     configs,
   }
 })
+
+const costHistory: SeriesPoint[] = longHistory.map((point, i) => ({
+  ...point,
+  configs: {
+    careful: { rate: 2.4 + Math.sin(i * 1.7) * 0.5, trials: 24 },
+    fast: { rate: 0.6 + i * 0.01, trials: 24 },
+  },
+}))
 
 /** Every shared unit on one page, from the fixtures. Open it at /gallery.html. */
 export function Gallery() {
@@ -136,42 +152,51 @@ export function Gallery() {
         ))}
       </Section>
 
-      <Section title="PassRateLine and ChartDialog">
+      <Section title="PassRateLine and LineChartDialog">
         <ExpandableChart title="Pass rate" points={fixturePoints} />
         <ExpandableChart
           title="Pass rate, long history"
           points={longHistory}
           reference={{ rate: 0.67, label: "previous 67%" }}
         />
+        <ExpandableChart
+          title="Average cost"
+          points={costHistory}
+          measure={averageCostIn(DOLLARS)}
+        />
       </Section>
 
-      <Section title="ScatterDots, ConsistencyBars, CheckBars">
-        <Tile title="Pass rate against cost" className="h-72 w-[348px]">
-          <ScatterDots
-            currency={DOLLARS}
-            dots={SERIES.flatMap(({ config, color }) => {
-              const own = trialsOf(config)
-              const rate = summary.configs[config]?.suite_pass_rate ?? null
-              const costUsd = averageCost(own)
-              return rate === null || costUsd === null
-                ? []
-                : [{ config, color, rate, costUsd }]
-            })}
-          />
-        </Tile>
-        <Tile title="Consistency" className="h-72 w-[348px]">
-          <ConsistencyBars
-            rows={consistencyByConfig(trials)}
-            show="passes"
-            leadConfig="careful"
-          />
-        </Tile>
-        <Tile title="Consistency" className="h-72 w-[348px]">
-          <ConsistencyBars rows={consistencyByConfig(trials)} show="failures" />
-        </Tile>
-        <Tile title="By check" className="w-[348px]">
-          <CheckBars checks={checkCounts()} />
-        </Tile>
+      <Section title="ScatterDots, ConsistencyBars, CheckBars and ChartDialog">
+        <ExpandableTrialsChart
+          title="Pass rate against cost"
+          chartOf={(shown, isExpanded) => (
+            <ScatterDots
+              dots={costDots(shown)}
+              xMeasure={averageCostIn(DOLLARS)}
+              hasAxes={isExpanded}
+            />
+          )}
+        />
+        <ExpandableTrialsChart
+          title="Consistency"
+          chartOf={(shown) => (
+            <ConsistencyBars
+              rows={consistencyByConfig(shown)}
+              show="passes"
+              leadConfig="careful"
+            />
+          )}
+        />
+        <ExpandableTrialsChart
+          title="Consistency of failures"
+          chartOf={(shown) => (
+            <ConsistencyBars
+              rows={consistencyByConfig(shown)}
+              show="failures"
+            />
+          )}
+        />
+        <ExpandableCheckBars />
       </Section>
     </main>
   )
@@ -243,10 +268,12 @@ function ConfigTile({ config }: { config: string }) {
 function ExpandableChart({
   title,
   points,
+  measure,
   reference,
 }: {
   title: string
   points: SeriesPoint[]
+  measure?: Measure
   reference?: ReferenceRate
 }) {
   const tileRef = useRef<HTMLElement>(null)
@@ -260,14 +287,15 @@ function ExpandableChart({
       actions={<span className="text-xs text-muted">{clicked}</span>}
       className="h-80 w-[528px]"
     >
-      <PassRateLine points={points} series={SERIES} />
-      <ChartDialog
+      <PassRateLine points={points} series={SERIES} measure={measure} />
+      <LineChartDialog
         open={isOpen}
         onOpenChange={setIsOpen}
         originRef={tileRef}
         title={title}
         points={points}
         series={SERIES}
+        measure={measure}
         reference={reference}
         onPointClick={(config, index) =>
           setClicked(`${config}, ${points[index].batchId}`)
@@ -277,8 +305,76 @@ function ExpandableChart({
   )
 }
 
-const trialsOf = (config: string) =>
-  trials.filter((trial) => trial.config_slug === config)
+/** A chart computed from trials: the tile shows all of them, the dialog those in range. */
+function ExpandableTrialsChart({
+  title,
+  chartOf,
+}: {
+  title: string
+  chartOf: (shown: TrialListItem[], isExpanded: boolean) => ReactNode
+}) {
+  const tileRef = useRef<HTMLElement>(null)
+  const [isOpen, setIsOpen] = useState(false)
+  const [rangeId, setRangeId] = useState<TimeRangeId>("30d")
+  return (
+    <Tile
+      ref={tileRef}
+      title={title}
+      onExpand={() => setIsOpen(true)}
+      className="h-72 w-[348px]"
+    >
+      {chartOf(trials, false)}
+      <ChartDialog
+        open={isOpen}
+        onOpenChange={setIsOpen}
+        originRef={tileRef}
+        title={title}
+        range={{ value: rangeId, onChange: setRangeId }}
+      >
+        {chartOf(
+          itemsInRange(trials, rangeId, (trial) => trial.started_at),
+          true
+        )}
+      </ChartDialog>
+    </Tile>
+  )
+}
+
+function ExpandableCheckBars() {
+  const tileRef = useRef<HTMLElement>(null)
+  const [isOpen, setIsOpen] = useState(false)
+  const bars = <CheckBars checks={checkCounts()} note="over all trials" />
+  return (
+    <Tile
+      ref={tileRef}
+      title="By check"
+      onExpand={() => setIsOpen(true)}
+      className="w-[348px]"
+    >
+      {bars}
+      <ChartDialog
+        open={isOpen}
+        onOpenChange={setIsOpen}
+        originRef={tileRef}
+        title="By check"
+      >
+        {bars}
+      </ChartDialog>
+    </Tile>
+  )
+}
+
+function costDots(shown: TrialListItem[]): ScatterDot[] {
+  return SERIES.flatMap(({ config, color }) => {
+    const own = shown.filter(
+      (trial) => trial.config_slug === config && isGraded(trial)
+    )
+    const rate = suitePassRate(own)
+    const cost = averageCost(own)
+    if (rate === null || cost === null) return []
+    return [{ config, color, x: cost, y: rate, trials: own.length }]
+  })
+}
 
 function checkCounts() {
   const totals = new Map<string, { fail: number; uncertain: number }>()
