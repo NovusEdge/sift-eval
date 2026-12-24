@@ -10,7 +10,7 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift report <suite> [-g GRADER] [--by-task] [--k K] [--uncertain] [--disagreements] [--undecided] [--batch ID] [--experiment NAME] [--agent ID] [--json\|--md]` | Pass rates, `pass@k` and `pass^k`, cost per successful task, p50/p95 duration, agreement with human reviews |
 | `sift gate <suite> [--min-pass-rate R] [--min-trials N] [--baseline FILE] [--max-regression R] [--json] ...` | Exit 1 if a CI threshold is not met |
 | `sift inspect <trial_dir> [--grader GRADER] [--json]` | Print one trial and its grades |
-| `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders |
+| `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders, by a judge model over saved trials; no agent runs. The judge is served by Ollama on this machine unless `--provider` says otherwise. Exits 1 when no pair was judged |
 | `sift serve [path ...] [--host HOST] [--port PORT] [-g GRADER] [--allow-remote-writes]` | Local web UI and JSON API for diffs, traces and human review. A path is an eval or a folder of evals; see [Serving several evals](#serving-several-evals) |
 
 With `rich` and `rich-argparse` installed, as they are by default, the plain `report` tables, `gate` results, the grades in `inspect`, `--help`, and the progress bar and summary line of `run` are styled on a terminal. Piped, `--json` and `--md` output are unchanged.

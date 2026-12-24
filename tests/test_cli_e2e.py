@@ -261,6 +261,19 @@ def test_gate_allow_ungraded_and_stale_flags(tmp_path: Path):
     assert main(["gate", str(suite_dir), "--min-trials", "1", "--allow-stale", "1"]) == 0
 
 
+def test_compare_fails_when_the_judge_answers_for_no_pair(tmp_path: Path, capsys):
+    suite_dir = tmp_path / "evals"
+    assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
+    (suite_dir / "configs" / "other.toml").write_text('name = "other"\nrunner = "echo"\n')
+    assert main(["run", str(suite_dir), "-c", "default", "-c", "other"]) == 0
+    capsys.readouterr()
+
+    # Port 1 refuses the connection.
+    command = ["compare", str(suite_dir), "--config-a", "default", "--config-b", "other"]
+    assert main([*command, "--endpoint", "http://127.0.0.1:1/x"]) == 1
+    assert "no pair was judged" in capsys.readouterr().err
+
+
 def test_docker_missing_and_multiline_prompt(
     tmp_path: Path,
 ):

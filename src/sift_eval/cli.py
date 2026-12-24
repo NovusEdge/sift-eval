@@ -457,6 +457,14 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
         print(format_pairwise_text(report))
+    summary = report["summary"]
+    # Exit 0 would read as a finished comparison when the judge answered for no pair.
+    if summary["errors"] == summary["total_pairs"]:
+        print(
+            f"sift compare: no pair was judged (provider {report['provider']}); see --provider",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 
@@ -572,12 +580,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_insp.add_argument("--json", action="store_true", help="Print the run record, full trace and grades as JSON")
     p_insp.set_defaults(func=_cmd_inspect)
 
-    p_cmp = sub.add_parser("compare", help="Order-swapped pairwise A/B comparison across two configs")
+    compare_help = (
+        "Order-swapped pairwise A/B comparison across two configs: "
+        "a judge model reads saved trials, no agent runs"
+    )
+    p_cmp = sub.add_parser("compare", help=compare_help, description=compare_help)
     p_cmp.add_argument("suite")
     p_cmp.add_argument("--config-a", required=True)
     p_cmp.add_argument("--config-b", required=True)
     p_cmp.add_argument("-t", "--task", action="append")
-    p_cmp.add_argument("--provider", choices=["vertex", "ollama", "system_one"], default="ollama")
+    p_cmp.add_argument(
+        "--provider",
+        choices=["vertex", "ollama", "system_one"],
+        default="ollama",
+        help="Who serves the judge model. Default: ollama, a server on this machine",
+    )
     p_cmp.add_argument("--model", default=None)
     p_cmp.add_argument("--project", default=None)
     p_cmp.add_argument("--location", default="global")
