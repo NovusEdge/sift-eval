@@ -1,7 +1,7 @@
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import type { ScatterDot } from "@/components/sift/charts/ScatterDots"
 import {
-  TIME_RANGES,
+  rangeStartTime,
   type TimeRangeId,
 } from "@/components/sift/charts/timeRange"
 import type { TrialListItem } from "@/lib/api"
@@ -15,14 +15,18 @@ import { averageCost } from "@/lib/data/cost"
 import { groupBy } from "@/lib/data/groupBy"
 import {
   isGraded,
-  isShaky,
   type PassRateRange,
   passRateRange,
   type ShakyTrials,
   shakyTrialIds,
   suitePassRate,
 } from "@/lib/data/passRate"
-import { trustMark, type TrustReason, trustReasons } from "@/lib/data/trust"
+import {
+  changeWarning,
+  hasTooFewTrials,
+  rateWarning,
+  type TrustWarning,
+} from "@/lib/data/trust"
 
 export type ConfigFigures = {
   config: string
@@ -33,7 +37,7 @@ export type ConfigFigures = {
   undecided: number
   failed: number
   /** About `passRate`, over every trial given. */
-  warning: Warning | null
+  warning: TrustWarning | null
   /** Null without a graded batch and a graded one before it. */
   lastBatch: LastBatch | null
 }
@@ -47,13 +51,10 @@ export type LastBatch = {
   previousRate: number
   batch: Batch
   previous: Batch
+  /** About `rate`. Null when the doubt is about the change, which `changeWarning` covers. */
+  rateWarning: TrustWarning | null
   /** About the change between the two rates. */
-  warning: Warning | null
-}
-
-export type Warning = {
-  reasons: TrustReason[]
-  shakyTrials: number
+  changeWarning: TrustWarning | null
 }
 
 /**
@@ -71,26 +72,23 @@ export function figuresByConfig(
   const shakyIds = shakyTrialIds(summary)
   return [...groupBy(trials, (trial) => trial.config_slug)]
     .map(([config, own]) => {
-      const passRate = passRateRange(own, shakyIds)
-      const mark =
-        passRate &&
-        trustMark({
-          range: passRate,
-          trials: own,
-          threshold,
-          comparedWith: null,
-        })
       const count = (verdict: TrialListItem["verdict"]) =>
         own.filter((trial) => trial.verdict === verdict).length
       return {
         config,
         averageCostUsd: averageCost(own),
-        passRate,
+        passRate: passRateRange(own, shakyIds),
         passed: count("pass"),
         undecided: count("uncertain"),
         failed: count("fail"),
-        warning: mark && warningOver(own, summary),
-        lastBatch: lastBatchOf(config, own, baselineBatches, summary),
+        warning: rateWarning(own, summary, { threshold, comparedWith: null }),
+        lastBatch: lastBatchOf(
+          config,
+          own,
+          baselineBatches,
+          summary,
+          threshold
+        ),
       }
     })
     .sort(byConfig)
@@ -103,7 +101,8 @@ function lastBatchOf(
   config: string,
   own: readonly TrialListItem[],
   baselineBatches: readonly Batch[],
-  summary: ShakyTrials
+  summary: ShakyTrials,
+  threshold: number
 ): LastBatch | null {
   const batch = groupByBatch(own.filter(isGraded)).findLast(
     ({ id }) => id !== UNTRACKED
@@ -114,59 +113,24 @@ function lastBatchOf(
     ...before,
     trials: before.trials.filter((trial) => trial.config_slug === config),
   }
-  const range = passRateRange(batch.trials, shakyTrialIds(summary))
+  const rate = suitePassRate(batch.trials)
   const previousRate = suitePassRate(previous.trials)
-  if (range === null || previousRate === null) return null
+  if (rate === null || previousRate === null) return null
   return {
-    rate: range.rate,
+    rate,
     previousRate,
     batch,
     previous,
-    warning: changeWarning(batch, range, previous, previousRate, summary),
+    rateWarning: rateWarning(batch.trials, summary, {
+      threshold,
+      comparedWith: previousRate,
+    }),
+    changeWarning: changeWarning(
+      batch.trials,
+      { rate: previousRate, trials: previous.trials },
+      summary
+    ),
   }
-}
-
-function changeWarning(
-  batch: Batch,
-  range: PassRateRange,
-  previous: Batch,
-  previousRate: number,
-  summary: ShakyTrials
-): Warning | null {
-  const mark = trustMark({
-    range,
-    trials: batch.trials,
-    // A wide range alone does not change which way the arrow points.
-    threshold: Infinity,
-    comparedWith: previousRate,
-  })
-  const hasThinPrevious = hasTooFewTrials(previous.trials)
-  if (!mark && !hasThinPrevious) return null
-  const warning = warningOver(batch.trials, summary)
-  if (!hasThinPrevious) return warning
-  const thinPrevious = {
-    reason: "graded in the batch before, too few to rely on",
-    count: previous.trials.filter(isGraded).length,
-  }
-  return { ...warning, reasons: [...warning.reasons, thinPrevious] }
-}
-
-function warningOver(
-  trials: readonly TrialListItem[],
-  summary: ShakyTrials
-): Warning {
-  const shakyIds = shakyTrialIds(summary)
-  return {
-    reasons: trustReasons(trials, summary),
-    shakyTrials: trials.filter((trial) => isShaky(trial, shakyIds)).length,
-  }
-}
-
-/** Asks `trustMark`, so that the number of trials that is enough is stated once. */
-function hasTooFewTrials(trials: readonly TrialListItem[]): boolean {
-  const range = { rate: 0, low: 0, high: 0 }
-  const mark = trustMark({ range, trials, threshold: 0, comparedWith: null })
-  return mark === "few-trials"
 }
 
 const OTHER_STYLES: Omit<ChartSeries, "config">[] = [
@@ -233,8 +197,6 @@ export function costDots(
   })
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000
-
 /**
  * The `from` filter that stands for a dialog's time range over these trials, or undefined at
  * "all". A `from` already set stays when it is the later one, since the trials start there.
@@ -244,10 +206,8 @@ export function rangeStartDay(
   rangeId: TimeRangeId,
   from: string | undefined
 ): string | undefined {
-  const days = TIME_RANGES.find(({ id }) => id === rangeId)?.days ?? null
-  if (days === null || trials.length === 0) return undefined
-  const newest = Math.max(...trials.map((t) => Date.parse(t.started_at)))
-  const start = new Date(newest - days * DAY_MS).toISOString()
-  const startDay = start.slice(0, "YYYY-MM-DD".length)
+  const start = rangeStartTime(trials, rangeId, (trial) => trial.started_at)
+  if (start === null) return undefined
+  const startDay = new Date(start).toISOString().slice(0, "YYYY-MM-DD".length)
   return from && from > startDay ? from : startDay
 }

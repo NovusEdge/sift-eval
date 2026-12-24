@@ -63,7 +63,8 @@ describe("figuresByConfig", () => {
       previousRate: 0.25,
       batch: { id: "b2" },
       previous: { id: "b1" },
-      warning: null,
+      rateWarning: null,
+      changeWarning: null,
     })
   })
 
@@ -97,42 +98,48 @@ describe("figuresByConfig", () => {
       reasons: [{ reason: "stale", count: 3 }],
       shakyTrials: 3,
     })
-    expect(figures.lastBatch?.warning).toEqual({
-      reasons: [{ reason: "stale", count: 2 }],
-      shakyTrials: 2,
+    expect(figures.lastBatch).toMatchObject({
+      rateWarning: null,
+      changeWarning: {
+        reasons: [{ reason: "stale", count: 2 }],
+        shakyTrials: 2,
+      },
     })
   })
 
-  it("marks only the rate when the change holds either way", () => {
+  it("marks the last batch's rate when it could move but the change holds", () => {
+    const latest = batchOf("b2", 3)
+    const trials = [...batchOf("b1", 1), ...latest]
+    const summary = { ...NOTHING_SHAKY, stale_trials: [latest[0]] }
+    const [figures] = figuresByConfig(trials, trials, summary, THRESHOLD)
+    expect(figures.lastBatch).toMatchObject({
+      rateWarning: {
+        reasons: [{ reason: "stale", count: 1 }],
+        shakyTrials: 1,
+      },
+      changeWarning: null,
+    })
+  })
+
+  it("marks only the overall rate when no shaky trial is in the last batch", () => {
     const earlier = batchOf("b1", 1)
     const trials = [...earlier, ...batchOf("b2", 3)]
     const summary = { ...NOTHING_SHAKY, stale_trials: [earlier[0]] }
     const [figures] = figuresByConfig(trials, trials, summary, THRESHOLD)
     expect(figures.warning).not.toBeNull()
-    expect(figures.lastBatch?.warning).toBeNull()
+    expect(figures.lastBatch).toMatchObject({
+      rateWarning: null,
+      changeWarning: null,
+    })
   })
 
-  it("marks a change when either batch has too few graded trials", () => {
-    const warningOf = (previous: TrialListItem[], last: TrialListItem[]) => {
-      const trials = [...previous, ...last]
-      const [figures] = figuresByConfig(
-        trials,
-        trials,
-        NOTHING_SHAKY,
-        THRESHOLD
-      )
-      return figures.lastBatch?.warning
-    }
-    expect(warningOf(batchOf("b1", 0).slice(0, 1), batchOf("b2", 3))).toEqual({
-      reasons: [
-        { reason: "graded in the batch before, too few to rely on", count: 1 },
-      ],
-      shakyTrials: 0,
-    })
-    expect(warningOf(batchOf("b1", 0), batchOf("b2", 3).slice(0, 2))).toEqual({
-      reasons: [{ reason: "few-trials", count: 2 }],
-      shakyTrials: 0,
-    })
+  it("marks a change from a previous batch with too few graded trials", () => {
+    const trials = [...batchOf("b1", 0).slice(0, 1), ...batchOf("b2", 3)]
+    const [figures] = figuresByConfig(trials, trials, NOTHING_SHAKY, THRESHOLD)
+    expect(figures.lastBatch?.rateWarning).toBeNull()
+    expect(figures.lastBatch?.changeWarning?.reasons).toEqual([
+      { reason: "graded in the batch before, too few to rely on", count: 1 },
+    ])
   })
 })
 

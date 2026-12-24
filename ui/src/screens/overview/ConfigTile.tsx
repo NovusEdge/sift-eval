@@ -7,7 +7,7 @@ import { TrustMark } from "@/components/sift/TrustMark"
 import type { Batch } from "@/lib/data/batches"
 import type { Currency } from "@/lib/data/cost"
 
-import type { ConfigFigures, LastBatch, Warning } from "./figures"
+import type { ConfigFigures, LastBatch } from "./figures"
 
 export function ConfigTile({
   figures,
@@ -44,7 +44,7 @@ export function ConfigTile({
         </p>
         {warning && (
           <span className="self-end">
-            <WarningMark warning={warning} />
+            <TrustMark {...warning} label="pass rate" />
           </span>
         )}
       </div>
@@ -63,27 +63,22 @@ export function ConfigTile({
 }
 
 function LastBatchLine({ lastBatch }: { lastBatch: LastBatch }) {
-  const { rate, previousRate, batch, previous, warning } = lastBatch
+  const { rate, previousRate, batch, previous } = lastBatch
+  const { rateWarning, changeWarning } = lastBatch
   return (
     <>
       <span
         title={`last graded batch: ${batchName(batch)}, against ${batchName(previous)}`}
-        className="mr-2 font-mono text-xs whitespace-nowrap text-muted"
+        className="font-mono text-xs whitespace-nowrap text-muted"
       >
         last batch {formatPercent(rate)}
       </span>
-      <ChangeArrow rate={rate} previousRate={previousRate} />
-      {warning && <WarningMark warning={warning} />}
+      {rateWarning && <TrustMark {...rateWarning} label="last batch" />}
+      <span className="ml-2 inline-flex items-center">
+        <ChangeArrow rate={rate} previousRate={previousRate} />
+        {changeWarning && <TrustMark {...changeWarning} label="change" />}
+      </span>
     </>
-  )
-}
-
-function WarningMark({ warning }: { warning: Warning }) {
-  return (
-    <TrustMark
-      reasons={warning.reasons}
-      shakyTrials={warning.shakyTrials || undefined}
-    />
   )
 }
 
