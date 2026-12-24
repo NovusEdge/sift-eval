@@ -648,6 +648,8 @@ def build_undecided(
             {
                 "behaviour": d.behaviour,
                 "check": d.check,
+                # Two decisions can name one behaviour for different tasks.
+                "tasks": list(d.tasks),
                 "gone": _what_is_gone(d, suite, _check_names(suite, grader_name)),
             }
             for d in stale_decisions

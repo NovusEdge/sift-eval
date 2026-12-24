@@ -458,25 +458,28 @@ def test_report_counts_each_checks_failures_per_task(tmp_path: Path):
     for (task, trial_id), checks in trials.items():
         _seed_trial(
             suite.runs_dir, suite.name, task, "cand", trial_id,
-            status="ok", verdict="fail", checks=checks,
+            # Trial "a" is graded error though its lint check failed.
+            status="ok", verdict="error" if trial_id == "a" else "fail", checks=checks,
         )
 
     by_check = build_report(suite, "default", k=1)["configs"]["cand"]["checks"]
 
     assert by_check["tests"] == {
         "layer": "outcome",
-        "ran": 4, "fail": 1, "uncertain": 0, "error": 1,
+        "ran": 4, "fail": 1, "uncertain": 0, "error": 1, "failed_trials": 1,
         "tasks": {
-            "t1": {"ran": 2, "fail": 1, "uncertain": 0, "error": 0},
-            "t2": {"ran": 2, "fail": 0, "uncertain": 0, "error": 1},
+            "t1": {"ran": 2, "fail": 1, "uncertain": 0, "error": 0, "failed_trials": 1},
+            "t2": {"ran": 2, "fail": 0, "uncertain": 0, "error": 1, "failed_trials": 0},
         },
     }
+    # lint failed one trial, and that trial was not graded fail: it has no share of the
+    # failed trials.
     assert by_check["lint"] == {
         "layer": "outcome",
-        "ran": 2, "fail": 1, "uncertain": 1, "error": 0,
+        "ran": 2, "fail": 1, "uncertain": 1, "error": 0, "failed_trials": 0,
         "tasks": {
-            "t1": {"ran": 1, "fail": 1, "uncertain": 0, "error": 0},
-            "t2": {"ran": 1, "fail": 0, "uncertain": 1, "error": 0},
+            "t1": {"ran": 1, "fail": 1, "uncertain": 0, "error": 0, "failed_trials": 0},
+            "t2": {"ran": 1, "fail": 0, "uncertain": 1, "error": 0, "failed_trials": 0},
         },
     }
 
@@ -583,11 +586,13 @@ def test_a_decision_naming_a_missing_check_is_skipped_and_reported(tmp_path: Pat
         {
             "behaviour": "tool:delete_order",
             "check": "removed_check",
+            "tasks": [],
             "gone": "check removed_check",
         },
         {
             "behaviour": "tool:search_orders",
             "check": "removed_check",
+            "tasks": [],
             "gone": "check removed_check",
         },
     ]
@@ -753,7 +758,8 @@ def test_a_saved_decision_for_a_renamed_task_is_set_aside_and_can_be_removed(tmp
     report = build_undecided(suite, "default")
 
     assert report["stale_decisions"] == [
-        {"behaviour": "tool:Bash", "check": None, "gone": "task t1"}
+        # The tasks tell this entry from another decision on the same behaviour.
+        {"behaviour": "tool:Bash", "check": None, "tasks": ["t1"], "gone": "task t1"}
     ]
     assert "tool:Bash (task t1)" in format_undecided_text(report)
     # The file still loads, so the stale decision can be taken out and others saved.
@@ -795,6 +801,21 @@ def test_a_saved_name_with_terminal_codes_is_escaped_in_the_report(tmp_path: Pat
 
     assert "\x1b" not in text
     assert "\nt1: nothing undecided (9 trials)" not in text
+
+
+def test_two_files_that_differ_by_an_unseen_character_print_differently(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    # A variation selector, a Hangul filler and the blank braille pattern count as
+    # printable and are drawn as nothing or as a space.
+    unseen = ["\ufe0f", "\u3164", "\u2800", "\U000e0100"]
+    files = ["src/app.py", *(f"src/app{char}.py" for char in unseen)]
+    _seed_trial_with_behaviours(suite, "r1", tools=[], files=files)
+
+    text = format_undecided_text(build_undecided(suite, "default"))
+
+    assert not any(char in text for char in unseen)
+    printed = [line.split()[-1] for line in text.splitlines() if "file:src/app" in line]
+    assert len(set(printed)) == len(files)
 
 
 def test_undecided_counts_what_it_cannot_read(tmp_path: Path):
