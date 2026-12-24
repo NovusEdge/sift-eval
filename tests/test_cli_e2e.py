@@ -288,13 +288,15 @@ def test_isolated_agent_settings_reach_claude_code_and_the_record(tmp_path: Path
     odd_runner.write_text(
         "import json, os, pathlib\n"
         "pathlib.Path(os.environ['SIFT_RUN_DIR'], 'agent.json').write_text(json.dumps(\n"
-        "    {'program': 'x', 'settings': ['isolated'], 'loaded': 'yes'}))\n"
+        "    {'program': 'x', 'settings': ['isolated'], 'loaded': 'yes',\n"
+        "     'env_kept_out': {'CLAUDE_X': 1}}))\n"
     )
     (suite_dir / "configs" / "odd.toml").write_text(
         f'name = "odd"\nrunner = "{sys.executable} {odd_runner}"\n'
     )
     odd = run("odd")
     assert odd["agent"] == {"program": "x"}
+    assert "CLAUDE_X" not in odd["env_kept_out"]
     assert main(["report", str(suite_dir), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["configs"]["odd"]["agent_settings"] == {"untracked": 1}
     (odd_dir,) = (suite_dir / "runs").rglob(odd["trial_id"])
