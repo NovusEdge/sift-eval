@@ -27,6 +27,7 @@ from sift_eval.metrics import (
 )
 from sift_eval.models import RunRecord, SuiteSpec, UnknownNameError
 from sift_eval.pairwise import compare_configs, format_pairwise_text
+from sift_eval.reparse import reparse_suite
 from sift_eval.runner import run_suite
 from sift_eval.selfcheck import grade_unchanged_runs
 from sift_eval.serve import serve_paths
@@ -435,6 +436,33 @@ def _cmd_selfcheck(args: argparse.Namespace) -> int:
     return 0 if result["ok"] else 1
 
 
+def _cmd_reparse(args: argparse.Namespace) -> int:
+    result = reparse_suite(
+        _load_suite_arg(args), tasks=args.task, configs=args.config, dry_run=args.dry_run
+    )
+    if args.json:
+        _print_json(result)
+        return 0
+    counts = result["counts"]
+    would = "would be " if args.dry_run else ""
+    for trial in result["trials"]:
+        if trial["result"] == "unchanged":
+            continue
+        name = escape_unprintable(f"{trial['task']} {trial['config_slug']} {trial['trial_id']}")
+        if trial["result"] == "skipped":
+            print(f"  skipped    {name}: {trial['reason']}")
+            continue
+        before = "none" if trial["events_before"] is None else trial["events_before"]
+        print(f"  {would}rewritten  {name}: {before} -> {trial['events_after']} trace lines")
+    print(
+        f"{counts['rewritten']} trial(s) {would}rewritten, {counts['unchanged']} unchanged, "
+        f"{counts['skipped']} skipped"
+    )
+    if counts["rewritten"] and not args.dry_run:
+        print("Their grades are stale now: run `sift grade --regrade`")
+    return 0
+
+
 def _cmd_gate(args: argparse.Namespace) -> int:
     suite = _load_suite_arg(args)
     rep = _build_suite_report(args, suite)
@@ -542,6 +570,12 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         print(f"Agent-program variables it started with: {agent_env}")
     if run.trace_written_by == "runner":
         print("Trace: written by the runner, not by sift; the agent could have written it")
+    elif (run.trace_from or {}).get("parser"):
+        origin = run.trace_from
+        print(
+            f"Trace: parsed as {escape_unprintable(str(origin['parser']))}, parser revision "
+            f"{origin.get('parser_revision')}, by sift {origin.get('sift_version')}"
+        )
     if (trial_dir / TRAJECTORY_FILE).is_file():
         session = run.agent or {}
         parts = [f"session={session['session_id']}"] if session.get("session_id") else []
@@ -952,6 +986,24 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_self.add_argument("--json", action="store_true", help="Print the result as JSON on stdout")
     p_self.set_defaults(func=_cmd_selfcheck)
+
+    reparse_help = "Write saved trials' traces again from their output, with the current parser"
+    p_reparse = sub.add_parser(
+        "reparse",
+        help=reparse_help,
+        description=reparse_help
+        + ". A trial that comes out different keeps its old trace beside the new one, and"
+        " its grades become stale until `sift grade --regrade`.",
+    )
+    p_reparse.add_argument("suite", help=suite_help)
+    p_reparse.add_argument("-t", "--task", action="append", default=None, help=only_task_help)
+    p_reparse.add_argument("-c", "--config", action="append", default=None, help=only_config_help)
+    p_reparse.add_argument("--runs-dir", default=None, help=runs_dir_help)
+    p_reparse.add_argument(
+        "--dry-run", action="store_true", help="Say which trials would change, and write nothing"
+    )
+    p_reparse.add_argument("--json", action="store_true", help="Print the result as JSON on stdout")
+    p_reparse.set_defaults(func=_cmd_reparse)
 
     p_val = sub.add_parser(
         "validate", help="Check an eval's files for problems without starting a trial"
