@@ -16,6 +16,7 @@ import type { Summary, TrialListItem } from "@/lib/api"
 import { type Agent, distinctAgents } from "@/lib/data/agents"
 import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
 import { type FilterName, useFilters } from "@/lib/filters"
+import type { BlockName } from "@/lib/prune"
 import { cn } from "@/lib/utils"
 
 import { useEvalData } from "./evalData"
@@ -25,6 +26,15 @@ type Option = { value: string; label: string }
 type ChoiceName = Exclude<FilterName, "from" | "to">
 
 const CHOICES: ChoiceName[] = ["experiment", "batch", "agent", "config", "task"]
+
+/** The names the prune panel hides the choices by. */
+const BLOCKS: Record<ChoiceName, BlockName> = {
+  experiment: "filters.experiment",
+  batch: "filters.batch",
+  agent: "filters.agent",
+  config: "filters.config",
+  task: "filters.task",
+}
 
 export function FilterBar() {
   const { summary, trials } = useEvalData()
@@ -51,23 +61,29 @@ export function FilterBar() {
           onChange={(value) => setFilters({ [name]: value })}
         />
       ))}
-      <DateInput
-        name="from"
-        label="From date (UTC)"
-        value={filters.from}
-        max={filters.to}
-        onChange={(from) => setFilters({ from })}
-      />
-      <span aria-hidden className="text-sm text-muted">
-        to
-      </span>
-      <DateInput
-        name="to"
-        label="To date (UTC)"
-        value={filters.to}
-        min={filters.from}
-        onChange={(to) => setFilters({ to })}
-      />
+      {/* A date in use keeps both boxes shown, as with the choices. */}
+      <div
+        data-block={filters.from || filters.to ? undefined : "filters.dates"}
+        className="contents"
+      >
+        <DateInput
+          name="from"
+          label="From date (UTC)"
+          value={filters.from}
+          max={filters.to}
+          onChange={(from) => setFilters({ from })}
+        />
+        <span aria-hidden className="text-sm text-muted">
+          to
+        </span>
+        <DateInput
+          name="to"
+          label="To date (UTC)"
+          value={filters.to}
+          min={filters.from}
+          onChange={(to) => setFilters({ to })}
+        />
+      </div>
       {Object.keys(filters).length > 0 && (
         <Button
           variant="secondary"
@@ -114,6 +130,8 @@ function FilterChoice({
       autoHighlight
     >
       <ComboboxTrigger
+        // A filter in use cannot be hidden, or it could not be seen or cleared.
+        data-block={value ? undefined : BLOCKS[name]}
         id={filterControlId(name)}
         title={description}
         aria-label={description}

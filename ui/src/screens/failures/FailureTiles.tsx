@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 
 import { ChartDialog } from "@/components/sift/ChartDialog"
-import { BY_CHECK_NOTE } from "@/components/sift/charts/CheckBars"
 import { CheckList } from "@/components/sift/charts/CheckList"
 import { ConsistencyBars } from "@/components/sift/charts/ConsistencyBars"
 import {
@@ -26,14 +25,19 @@ export function ByCheckTile({ summary }: { summary: Summary }) {
       <CheckList
         checks={checks}
         failedTrials={failedTrialCount(summary, filters)}
-        note={BY_CHECK_NOTE}
       />
     ) : (
       <p className="text-muted">No check has a result.</p>
     )
 
   return (
-    <Tile ref={tileRef} title="By check" onExpand={() => setIsOpen(true)}>
+    <Tile
+      data-block="failures.by-check"
+      expandBlock="bycheck.expand"
+      ref={tileRef}
+      title="By check"
+      onExpand={() => setIsOpen(true)}
+    >
       {/* The tile is as high as its lines, so a cap on the list would make them scroll. */}
       <div className="h-full *:h-full *:max-h-none *:justify-between">
         {bars}
@@ -85,6 +89,7 @@ export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
 
   return (
     <Tile
+      data-block="failures.consistency"
       ref={tileRef}
       title="Consistency"
       onExpand={() => {
@@ -139,6 +144,7 @@ function FailureConsistency({
   return (
     <ConsistencyBars
       rows={rows}
+      trials={trials}
       show="failures"
       isExpanded={isExpanded}
       pickedConfig={pickedConfig}

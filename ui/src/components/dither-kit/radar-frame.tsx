@@ -5,7 +5,7 @@ const LEVELS = 4
 
 /** Built-in radar chrome: concentric polygon rings, spokes, and axis labels.
  * Rendered behind the dither canvas by the radar root. */
-export function RadarFrame() {
+export function RadarFrame({ labels = true }: { labels?: boolean }) {
   const ctx = usePolarChart()
   if (!ctx.ready || !ctx.radar) return null
   const { axes } = ctx.radar
@@ -39,7 +39,7 @@ export function RadarFrame() {
         ))}
       </g>
       <g className="font-mono text-[10px]">
-        {axes.map((ax, i) => {
+        {(labels ? axes : []).map((ax, i) => {
           const lx = polarX(cx, R + 10, ax.angle)
           const ly = polarY(cy, R + 10, ax.angle)
           const anchor =

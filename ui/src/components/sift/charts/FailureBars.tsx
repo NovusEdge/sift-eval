@@ -241,8 +241,9 @@ function BatchReadout({
 BatchReadout.chartLayer = "dom" as const
 
 /**
- * A button over each bar and its shape. They are one tab stop: left and right keep the config,
- * up and down keep the batch or go to the nearest one the next config ran in.
+ * A target over each bar and its shape. With `onOpen` they are buttons and one tab stop: left
+ * and right keep the config, up and down keep the batch or go to the nearest one the next
+ * config ran in. Without it there is nothing to press, and they only name their bar.
  */
 function BarButtons({
   batches,
@@ -295,28 +296,39 @@ function BarButtons({
           LEAST_TARGET_HEIGHT,
           floor - chart.y(own.failed!) + SHAPE_LIFT * 2
         )
+        const label = `${config} trials of ${labels[index]}, ${batchLabel(batch.batchId)}: ${describe(own)}`
+        const style = {
+          left: chart.margins.left + x - width * 0.08,
+          width: width / 0.84,
+          top: chart.margins.top + floor - height,
+          height,
+        }
         return (
           <span key={id} data-mark-id={id}>
-            <button
-              type="button"
-              title={onOpen && "Open these trials"}
-              aria-label={`${onOpen ? "Open the " : ""}${config} trials of ${labels[index]}, ${batchLabel(batch.batchId)}: ${describe(own)}`}
-              tabIndex={tabIndexOf(id)}
-              onClick={() => onOpen?.(config, batch.batchId)}
-              onFocus={() => {
-                onFocusChange(index)
-                // Otherwise a resting pointer hides where the keyboard went.
-                chart.setHoverIndex(null)
-              }}
-              onBlur={() => onFocusChange(null)}
-              className="absolute cursor-pointer rounded-sm outline-ring focus-visible:outline-2"
-              style={{
-                left: chart.margins.left + x - width * 0.08,
-                width: width / 0.84,
-                top: chart.margins.top + floor - height,
-                height,
-              }}
-            />
+            {onOpen ? (
+              <button
+                type="button"
+                title="Open these trials"
+                aria-label={`Open the ${label}`}
+                tabIndex={tabIndexOf(id)}
+                onClick={() => onOpen(config, batch.batchId)}
+                onFocus={() => {
+                  onFocusChange(index)
+                  // Otherwise a resting pointer hides where the keyboard went.
+                  chart.setHoverIndex(null)
+                }}
+                onBlur={() => onFocusChange(null)}
+                className="absolute cursor-pointer rounded-sm outline-ring focus-visible:outline-2"
+                style={style}
+              />
+            ) : (
+              <span
+                role="img"
+                aria-label={label}
+                className="absolute"
+                style={style}
+              />
+            )}
           </span>
         )
       })}

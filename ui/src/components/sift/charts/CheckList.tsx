@@ -10,13 +10,10 @@ import type { CheckCount } from "./CheckBars"
 export function CheckList({
   checks,
   failedTrials,
-  note,
 }: {
   checks: CheckCount[]
   /** A trial counts under each check it failed, so the shares can add up to more than all. */
   failedTrials: number
-  /** Printed under the lines. */
-  note?: string
 }) {
   return (
     <div className="flex max-h-full min-h-0 flex-col gap-4 font-mono">
@@ -72,7 +69,6 @@ export function CheckList({
           )
         })}
       </ul>
-      {note && <p className="shrink-0 text-xs text-muted">{note}</p>}
     </div>
   )
 }

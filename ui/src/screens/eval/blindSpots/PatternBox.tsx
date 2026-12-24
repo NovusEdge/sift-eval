@@ -74,7 +74,7 @@ export function PatternBox({
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div data-block="blind.pattern-box" className="flex flex-col gap-2">
       <div className="flex min-h-9 flex-wrap items-center gap-3">
         <input
           ref={input}

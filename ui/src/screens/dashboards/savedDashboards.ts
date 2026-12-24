@@ -34,10 +34,12 @@ export const minTileSize = ({ kind }: TileContent) =>
 
 export function newTileSize(content: TileContent) {
   if (content.kind === "config") return { w: 4, h: 2 }
-  // The bars by check have a note under them, which leaves four checks no room in 4 rows.
-  const isByCheck =
-    content.kind === "chart" && content.chart.grouping === "check"
-  return { w: 6, h: isByCheck ? 5 : 4 }
+  // The bars by check have a note under them, which leaves four checks no room in 4 rows. A
+  // radar is round and has a legend above it, so 4 rows leave it too small to read.
+  const isTall =
+    content.kind === "chart" &&
+    (content.chart.grouping === "check" || content.chart.type === "radar")
+  return { w: 6, h: isTall ? 5 : 4 }
 }
 
 /** Overview's tiles: up to three configs beside the line, and any more below the charts. */

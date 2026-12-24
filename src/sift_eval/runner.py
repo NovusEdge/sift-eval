@@ -21,7 +21,7 @@ from sift_eval.adapters.trace_parsers import (
     reported_setup,
     resolve_parser,
 )
-from sift_eval.grader import grade_run
+from sift_eval.grader import checks_outside_sandbox_warning, grade_run
 from sift_eval.models import (
     EX_TEMPFAIL,
     ISOLATED_SETTINGS,
@@ -967,6 +967,8 @@ def run_suite(
         if gname not in suite.graders:
             raise UnknownNameError(f"Unknown grader {gname!r} in suite {suite.name!r}")
         grader = suite.graders[gname]
+    # Without --grade the trials are most likely graded by the eval's default grader later.
+    grader_to_warn_about = grader or suite.graders.get(suite.default_grader)
 
     # A batch id has the same shape as a trial id: a UTC timestamp and a random suffix.
     batch = _Batch(batch_id=make_trial_id(), experiment=(experiment or "").strip() or None)
@@ -1055,6 +1057,9 @@ def run_suite(
             for warning in [
                 _unsandboxed_overlay_warning(selected_tasks, selected_configs),
                 _worked_outside_warning(results),
+                checks_outside_sandbox_warning(grader_to_warn_about, selected_configs)
+                if grader_to_warn_about is not None
+                else None,
             ]
             if warning
         ],

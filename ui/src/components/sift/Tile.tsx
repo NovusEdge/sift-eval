@@ -14,7 +14,12 @@ export function Tile({
   className,
   ref,
   children,
+  "data-block": block,
+  expandBlock,
 }: {
+  /** The names the prune panel hides the tile and its expand button by. */
+  "data-block"?: string
+  expandBlock?: string
   title: string
   /** Drawn in place of the title's text. The title still names the tile on hover. */
   titleMark?: ReactNode
@@ -30,6 +35,7 @@ export function Tile({
 }) {
   return (
     <section
+      data-block={block}
       ref={ref}
       className={cn(
         "flex min-h-0 min-w-0 flex-col gap-4 rounded-sm border border-line bg-surface p-6 text-sm",
@@ -49,6 +55,7 @@ export function Tile({
         {actions}
         {onExpand && (
           <SymbolButton
+            data-block={expandBlock}
             size="small"
             label={`Expand ${title}`}
             onClick={onExpand}

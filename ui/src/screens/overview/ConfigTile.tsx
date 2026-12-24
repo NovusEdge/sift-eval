@@ -7,9 +7,11 @@ import {
   gradingErrors,
   withoutGrade,
 } from "@/components/sift/format"
+import { ConfigLogo } from "@/components/sift/ModelName"
 import { SplitBar } from "@/components/sift/SplitBar"
 import { Tile } from "@/components/sift/Tile"
 import { TrustMark } from "@/components/sift/TrustMark"
+import type { TrialListItem } from "@/lib/api"
 import type { Batch } from "@/lib/data/batches"
 import type { Currency } from "@/lib/data/cost"
 
@@ -17,10 +19,13 @@ import type { ConfigFigures, LastBatch } from "./figures"
 
 export function ConfigTile({
   figures,
+  trials,
   currency,
   className,
 }: {
   figures: ConfigFigures
+  /** The trials the filters select, of any config. */
+  trials: TrialListItem[]
   currency: Currency
   className?: string
 }) {
@@ -34,6 +39,16 @@ export function ConfigTile({
   return (
     <Tile
       title={config}
+      titleMark={
+        <>
+          <ConfigLogo
+            config={config}
+            trials={trials}
+            className="mr-2 inline-block align-middle"
+          />
+          {config}
+        </>
+      }
       isName
       actions={<Cost usd={averageCostUsd} {...currency} />}
       className={className}

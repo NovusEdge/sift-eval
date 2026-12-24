@@ -35,6 +35,7 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
   )
   return (
     <section
+      data-block="failures.by-task"
       aria-label="By task"
       // The scroll padding keeps a focused cell clear of the sticky task column.
       className="min-w-0 rounded-sm border border-line bg-surface px-6 py-4 text-sm *:scroll-pl-56 *:[scrollbar-width:thin]"
