@@ -1,0 +1,146 @@
+# sift UI: design spec
+
+The web UI for one sift eval. It reads the review server (`sift serve`) and writes nothing. `docs/ui-discussion.md` holds the history behind each decision; this file is what gets built.
+
+## Scope
+
+Version 1 covers the single eval that `sift serve` loads.
+
+| In | Out, and why |
+|---|---|
+| Overview, Failures, Trial panel, Eval, Agents, Experiments, Settings, Dashboards | Evals home, first-run folder, cross-eval views: the server serves one suite and lists none |
+| Expanded chart dialog, trust marks, step strip | Undecided screen: its four endpoints do not exist yet |
+| Loading and empty state for every screen | Running batches: sift writes no batch record at start |
+| | Search, sounds, light theme, step graph with subagents, saving human reviews |
+
+## Stack
+
+- Vite, React 19, Tailwind v4, shadcn on Base UI, in `ui/`. Package manager: pnpm.
+- Charts: the local copy of dither-kit in `ui/src/components/dither-kit`.
+- Loading placeholders: Fabric Kit's Skeleton, installed through the shadcn CLI.
+- Motion: the `motion` package and transition-kit, both already available.
+- No router dependency and no data-fetching dependency: a route table over `location` and plain `fetch`.
+- In development the Vite server proxies `/api` to `sift serve` on port 8765.
+
+## Look
+
+Dark only. Values are CSS custom properties; components never hold a hex value.
+
+| Token | Periwinkle (default) | Lavender |
+|---|---|---|
+| `--color-surface` | `#0F1115` | `#0A0A0A` |
+| `--color-raised` | `#1A1D26` | `#1A1A1A` |
+| `--color-line` | `#232733` | `#2A2A2A` |
+| `--color-muted` | `#8A90A0` | `#8A8A8A` |
+| `--color-text` | `#EEF0F6` | `#F2F2F2` |
+| `--color-accent` | `#8FA8FF` | `#D2A8FF` |
+
+Fixed in every preset: `--color-pass` `#3DDC84`, `--color-fail` `#FF5A4F`, `--color-undecided` `#FFB020`.
+
+- Type: Geist for labels, Geist Mono for names and figures. Sizes 12, 14, 16, 24, 64. Radius 4px. Spacing in steps of 8.
+- Green, red and amber mean pass, fail and undecided, plus the change arrows and warning marks. Nothing else uses them, and the accent is never one of them.
+- A verdict differs by shape as well as colour: a filled square failed, a hollow square undecided, a small dot passed.
+- Little text. A symbol stands alone where its meaning is obvious, and always carries a hover title and a screen-reader name.
+- Buttons: filled accent for the one main action on a screen, outlined for others, a symbol in a grey square for minor actions.
+
+## Words
+
+sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attempt at one task. A "batch" is one `sift run` call. A "config" is a named agent setup.
+
+## Shell
+
+- A left sidebar, 232px expanded and 72px collapsed, with a control at the bottom that switches. Top: the sift logo (mark alone when collapsed). Then the eval's name, then Overview, Failures, Eval, Agents, Experiments, Dashboards, with Settings above the collapse control.
+- A filter bar in each screen's header: experiment, batch, agent, config, task, dates. It lives in the URL query, so a link carries it.
+- Failures by check ignores the date filter until `/api/summary` takes a date range. Say so in the tile's hover text when dates are set.
+
+## Screens
+
+### Overview
+
+A tile grid.
+
+- Pass rate over time, one line per config, the lead config in the accent with a dithered fill.
+- One tile per config: name, average cost of one trial, pass rate as the large figure, change against the previous batch, outcome split bar.
+- Pass rate against cost: one dot per config.
+- Consistency: per config, the share of tasks passing every repeat and at least once.
+
+### Failures
+
+- By task: a grid of tasks against configs, worst task first. Each cell shows one mark per trial and passed over trials. A click on a mark opens that trial.
+- By check: one bar per check, counting the trials whose verdict it decided, with undecided as a hollow amber bar.
+- Consistency: per config, tasks that always fail against tasks that sometimes fail.
+
+### Trial panel
+
+A 560px panel over the Failures screen, with its own URL. In order:
+
+- Task, config, which repeat, previous and next.
+- Verdict, duration, cost.
+- The check that decided the verdict, with its note.
+- A warning when the record is incomplete: no steps, diff not captured, timed out.
+- Agent, experiment, batch.
+- Folds: Checks (uncounted ones dimmed), Diff, Steps, Prompt.
+- The Steps fold shows a strip without being opened: one bar per tool call, by kind (read, edit, command, failed command). Codex traces hold commands only.
+
+### Eval
+
+- The grader's checks as a chain in run order: a symbol for the check's type, a mark on required ones, and how many trials it failed.
+- The task list: name, tags, whether it has hidden tests; the prompt opens on a click.
+- Read only. The data comes from trial detail until sift serves grader and task definitions, so a task that never ran is missing.
+
+### Agents
+
+Each agent that ran trials on this eval: program, version, model, config, the 12-character id, pass rate with change, trial count.
+
+### Experiments
+
+Each named experiment and its batches, newest first: when, trials, pass rate, change against the previous batch, outcome split. Batches with no experiment are listed as "untracked".
+
+### Dashboards
+
+A tile grid the person arranges. A custom chart is a measure, a grouping and a chart type, with a second measure for scatter and a second grouping for grid. Chart types: line, bar, dot with range, scatter, strip, split, grid. Dashboards are saved in the browser.
+
+### Settings
+
+- Theme: accent presets, periwinkle and lavender to start.
+- Regression threshold, default 5 points. It sets the UI's warning marks only.
+- Currency: a symbol and a rate, default `$` and 1. sift records dollars.
+
+## Expanded chart
+
+Every chart tile opens in a dialog over the dimmed screen: time range (7d, 30d, 90d, all), series that hide and show from their legend key, axes, the previous batch as a dashed line where it applies, a crosshair with each series' value and trial count, and a click on a point that opens its trials. The dialog grows out of its tile and shrinks back, in about 300ms.
+
+## Trust marks
+
+A number gets a warning mark only when shaky trials could change the conclusion.
+
+- Shaky trials are stale and undecided ones. Incomplete records join them once sift lists the reason per trial.
+- The range runs from the pass rate if every shaky trial failed to the pass rate if every one passed.
+- Mark the rate when the range is wider than the threshold.
+- Mark the change arrow instead when the range crosses the value it is compared with.
+- Mark any number built on fewer than 3 trials.
+- Below those lines there is no mark; the range still shows as a faint band on a bar.
+- The mark opens the list of reasons with counts.
+
+## Cost
+
+A bare figure with the chosen symbol: the mean of `cost_usd` over trials that have one, times the rate. Hover text names it as the average cost of one trial.
+
+## Motion and states
+
+- The chart dialog grows from its tile, the trial panel slides in from the right, the sidebar collapses by width. Under reduced motion each switches instantly.
+- Every screen has a loading state built from Skeleton in the shape of its content, an empty state that says what is missing, and an error state that shows the server's message.
+
+## Data
+
+| Need | Source |
+|---|---|
+| Pass rates, counts, per-task and per-check tallies | `/api/summary`, filtered by `batch`, `experiment`, `agent` |
+| Trials with verdict, cost, start time, batch, experiment, agent | `/api/trials` |
+| One trial: checks, diff, trace, run record | `/api/trial/<task>/<config>/<trial>` |
+| Change against the previous batch, average cost, time series | Computed in the UI from `/api/trials` |
+| Check order, type and required mark; task prompt and tags | Trial detail (`grade.hash_inputs.grader.checks`, `run.task_snapshot`) |
+
+## Asked of sift, not yet served
+
+Several evals at once, the Undecided endpoints, a batch record at batch start, grader and task definitions, the incomplete-record reason per trial, a date range on the summary.
