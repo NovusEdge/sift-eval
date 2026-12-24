@@ -10,7 +10,8 @@ import { useEvalData } from "@/shell/evalData"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
 import { ByCheckTile, ConsistencyTile } from "./failures/FailureTiles"
-import { TaskGrid } from "./failures/TaskGrid"
+import { FindingsTile } from "./failures/FindingsTile"
+import { TaskTable } from "./failures/TaskTable"
 import { useShownTrials } from "./failures/useShownTrials"
 
 export function Failures() {
@@ -42,9 +43,12 @@ export function Failures() {
     >
       {data && (
         <Layout>
-          <TaskGrid trials={data[0]} />
-          <ByCheckTile summary={data[1]} />
-          <ConsistencyTile trials={shownTrials.ofEveryConfig ?? data[0]} />
+          <FindingsTile trials={data[0]} summary={data[1]} />
+          <TaskTable trials={data[0]} />
+          <SideBySide>
+            <ByCheckTile summary={data[1]} />
+            <ConsistencyTile trials={shownTrials.ofEveryConfig ?? data[0]} />
+          </SideBySide>
         </Layout>
       )}
     </ScreenFrame>
@@ -54,20 +58,27 @@ export function Failures() {
 function FailuresSkeleton() {
   return (
     <Layout>
-      <Skeleton shape="block" height="100%" className="min-h-120" />
-      <Skeleton shape="block" height="100%" className="min-h-64" />
-      <Skeleton shape="block" height="100%" className="min-h-64" />
+      <Skeleton shape="block" height={440} />
+      <Skeleton shape="block" height={200} />
+      <SideBySide>
+        <Skeleton shape="block" height={240} />
+        <Skeleton shape="block" height={240} />
+      </SideBySide>
     </Layout>
   )
 }
 
-/** The grid beside the two tiles, or above them where the three do not fit side by side. */
+/** A column that the screen scrolls, as high as what it holds. */
 function Layout({ children }: { children: ReactNode }) {
+  return <div className="@container flex flex-col gap-4">{children}</div>
+}
+
+function SideBySide({ children }: { children: ReactNode }) {
+  // Each tile is as high as its own lines: Consistency has a row per config and can be far
+  // longer than By check.
   return (
-    <div className="@container min-h-0 flex-1">
-      <div className="grid grid-cols-2 gap-4 pb-10 *:first:col-span-2 @min-[1080px]:h-full @min-[1080px]:min-h-140 @min-[1080px]:grid-cols-[minmax(0,1fr)_360px] @min-[1080px]:grid-rows-[4fr_3fr] @min-[1080px]:pb-0 @min-[1080px]:*:first:col-span-1 @min-[1080px]:*:first:row-span-2">
-        {children}
-      </div>
+    <div className="grid items-start gap-4 @min-[880px]:grid-cols-2">
+      {children}
     </div>
   )
 }

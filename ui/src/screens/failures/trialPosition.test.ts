@@ -33,6 +33,14 @@ it("stops at both ends of the grid", () => {
   expect(trialPosition(trials, last.trial_id)?.next).toBeNull()
 })
 
+it("walks only the given trials, and the grid's order from a trial outside them", () => {
+  const walk = [first, last]
+  expect(trialPosition(trials, first.trial_id, walk)?.next).toBe(last)
+  expect(trialPosition(trials, last.trial_id, walk)?.previous).toBe(first)
+  expect(trialPosition(trials, last.trial_id, walk)?.next).toBeNull()
+  expect(trialPosition(trials, second.trial_id, walk)?.next).toBe(third)
+})
+
 it("has no position for a trial the filters left out", () => {
   expect(trialPosition(trials, "elsewhere")).toBeNull()
 })

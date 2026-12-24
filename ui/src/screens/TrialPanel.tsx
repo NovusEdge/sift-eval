@@ -6,13 +6,14 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { SymbolButton } from "@/components/sift/SymbolButton"
 import { fetchTrial, type TrialListItem } from "@/lib/api"
-import { navigate, trialPath } from "@/lib/route"
+import { findingIn, navigate, trialPath, useSearch } from "@/lib/route"
 import { useApi } from "@/lib/useApi"
 import { ScreenBody } from "@/shell/ScreenFrame"
 
 import { markOf } from "./failures/markOf"
 import { trialPosition } from "./failures/trialPosition"
 import { TrialReport } from "./failures/TrialReport"
+import { useFindingWalk } from "./failures/useFindingWalk"
 import { useShownTrials } from "./failures/useShownTrials"
 
 export function TrialPanel({
@@ -30,12 +31,24 @@ export function TrialPanel({
     { refetchOnFocus: true }
   )
   const { data: shownTrials } = useShownTrials()
+  const findingId = findingIn(useSearch()) ?? undefined
+  const walk = useFindingWalk(findingId, shownTrials)
   const position = useMemo(
-    () => shownTrials && trialPosition(shownTrials, trialId),
-    [shownTrials, trialId]
+    () => shownTrials && trialPosition(shownTrials, trialId, walk),
+    [shownTrials, trialId, walk]
   )
   const panelRef = useRef<HTMLDivElement>(null)
-  const [openedTrialId] = useState(trialId)
+  // Read on the first render, while the focus is still on what opened the panel.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null)
+  const [openerFinding] = useState(() => opener?.closest("[data-finding-id]"))
+
+  /** The mark of the trial shown last, in the finding the panel was opened from if any. */
+  function whereFocusReturns() {
+    if (openerFinding) return markOf(trialId, openerFinding) ?? opener
+    // A cell of the table, unless the screen under the panel has changed since.
+    if (opener && opener !== document.body && opener.isConnected) return opener
+    return markOf(trialId)
+  }
   const isPresent = useIsPresent()
   const prefersReducedMotion = useReducedMotion()
   const transition = {
@@ -72,7 +85,7 @@ export function TrialPanel({
           ref={panelRef}
           // The panel itself, so that arrow keys scroll it and a reader starts at its name.
           initialFocus={panelRef}
-          finalFocus={() => markOf(openedTrialId)}
+          finalFocus={whereFocusReturns}
           className="fixed inset-y-0 right-0 z-40 flex w-[560px] max-w-full [scrollbar-width:thin] flex-col overflow-y-auto border-l border-line bg-surface px-8 pb-10 text-text outline-none"
           render={
             <motion.div
@@ -97,7 +110,11 @@ export function TrialPanel({
               </span>
             </Dialog.Title>
             <div className="flex min-w-0 items-center gap-2 font-mono text-sm text-muted">
-              <StepButton label="Previous trial" to={position?.previous}>
+              <StepButton
+                label="Previous trial"
+                to={position?.previous}
+                finding={findingId}
+              >
                 <ChevronLeft />
               </StepButton>
               <p aria-live="polite" className="flex min-w-0 whitespace-pre">
@@ -114,7 +131,11 @@ export function TrialPanel({
                   </span>
                 )}
               </p>
-              <StepButton label="Next trial" to={position?.next}>
+              <StepButton
+                label="Next trial"
+                to={position?.next}
+                finding={findingId}
+              >
                 <ChevronRight />
               </StepButton>
             </div>
@@ -140,10 +161,12 @@ export function TrialPanel({
 function StepButton({
   label,
   to,
+  finding,
   children,
 }: {
   label: string
   to: TrialListItem | null | undefined
+  finding: string | undefined
   children: React.ReactNode
 }) {
   return (
@@ -154,7 +177,8 @@ function StepButton({
       focusableWhenDisabled
       className="aria-disabled:opacity-50"
       onClick={() =>
-        to && navigate(trialPath(to.task, to.config_slug, to.trial_id))
+        to &&
+        navigate(trialPath(to.task, to.config_slug, to.trial_id), { finding })
       }
     >
       {children}
