@@ -38,9 +38,9 @@ export type ReferenceRate = { rate: number; label: string }
 
 type Row = Record<string, number | null>
 
-// A series only to dither-kit, so its y axis reaches the reference line. The space keeps
-// it apart from every config slug.
-const REFERENCE_KEY = "reference rate"
+// A series only to dither-kit, which has no setting for how far its y axis reaches. The
+// space keeps it apart from every config slug.
+const AXIS_REACH_KEY = "axis reach"
 
 /** Geist Mono at the axis' 12px. */
 const LABEL_CHARACTER_WIDTH = 7.2
@@ -52,13 +52,14 @@ const byLeadLast = (a: ChartSeries, b: ChartSeries) =>
 
 /**
  * Pass rate for each batch, one line per config. Expects points oldest first. With another
- * `measure`, each point's `rate` holds that measure's value. The y axis runs from zero to
- * a round number above the largest value.
+ * `measure`, each point's `rate` holds that measure's value. The y axis of a share runs from
+ * 0 to 100%, any other from zero to a round number above the largest value.
  */
 export function PassRateLine({
   points,
   series,
   measure = PASS_RATE,
+  name = `${measure.name} by batch`,
   hasAxes = false,
   reference,
   onPointClick,
@@ -66,21 +67,23 @@ export function PassRateLine({
   points: SeriesPoint[]
   series: ChartSeries[]
   measure?: Measure
+  /** What the chart is called where it has a title, for screen readers. */
+  name?: string
   hasAxes?: boolean
   reference?: ReferenceRate
   /** `index` is the point's position in `points`. */
   onPointClick?: (config: string, index: number) => void
 }) {
+  const axisReach = measure.isShare ? 1 : (reference?.rate ?? 0)
   const rows = useMemo(
-    () => toRows(points, series, reference?.rate),
-    [points, series, reference?.rate]
+    () => toRows(points, series, axisReach),
+    [points, series, axisReach]
   )
   const chartConfig = useMemo(() => {
-    const entries: ChartConfig = {}
+    const entries: ChartConfig = { [AXIS_REACH_KEY]: { color: "grey" } }
     for (const { config, color } of series) entries[config] = { color }
-    if (reference) entries[REFERENCE_KEY] = { color: "grey" }
     return entries
-  }, [series, reference])
+  }, [series])
   const leadLast = series.toSorted(byLeadLast)
   const lead = series.find(isLead)
   const labels = startLabels(points)
@@ -97,8 +100,9 @@ export function PassRateLine({
 
   return (
     <div
-      role="group"
-      aria-label={`${measure.name} by batch`}
+      // An image hides what is in it, which is only dither-kit's own image, named "Chart".
+      role={onPointClick ? "group" : "img"}
+      aria-label={name}
       // dither-kit's axis text is 10px, below the smallest size in the design.
       className="size-full min-h-0 [&_svg_text]:text-xs"
     >
@@ -161,11 +165,10 @@ export function PassRateLine({
 function toRows(
   points: SeriesPoint[],
   series: ChartSeries[],
-  referenceRate: number | undefined
+  /** The value the y axis reaches even when every point is below it. */
+  axisReach: number
 ): Row[] {
-  const rows = points.map((): Row =>
-    referenceRate === undefined ? {} : { [REFERENCE_KEY]: referenceRate }
-  )
+  const rows = points.map((): Row => ({ [AXIS_REACH_KEY]: axisReach }))
   for (const { config } of series) {
     const rates = points.map((point) => point.configs[config]?.rate ?? null)
     bridgeGaps(rates).forEach((rate, i) => (rows[i][config] = rate))
@@ -437,6 +440,8 @@ function PointButtons({
 
   const moveFocus = (event: KeyboardEvent, from: PointPosition) => {
     if (!event.key.startsWith("Arrow")) return
+    // With a modifier the key belongs to the browser: Alt and Left goes back.
+    if (event.altKey || event.ctrlKey || event.metaKey) return
     // Otherwise the page scrolls as well.
     event.preventDefault()
     const next = pointAfterKey(points, configs, from, event.key)

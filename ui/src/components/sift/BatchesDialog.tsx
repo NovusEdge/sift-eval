@@ -2,6 +2,7 @@ import { type ComponentProps, useMemo } from "react"
 
 import { navigate } from "@/lib/route"
 
+import { leadSeries } from "./charts/leadSeries"
 import { formatPercent } from "./format"
 import { LineChartDialog } from "./LineChartDialog"
 
@@ -24,8 +25,7 @@ export function BatchesDialog({
    */
   previousRate: number | null
 }) {
-  const lead = series.find(({ color }) => color === "accent") ?? series.at(0)
-  const leadConfig = lead?.config
+  const leadConfig = leadSeries(series)?.config
   const reference = useMemo(
     () =>
       previousRate === null

@@ -3,6 +3,7 @@ import { type ReactNode, useMemo, useRef, useState } from "react"
 
 import { BatchesDialog } from "@/components/sift/BatchesDialog"
 import { ConsistencyBars } from "@/components/sift/charts/ConsistencyBars"
+import { leadSeries } from "@/components/sift/charts/leadSeries"
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import { ExpandingTile } from "@/components/sift/ExpandingTile"
 import { LineLegend } from "@/components/sift/LineLegend"
@@ -12,7 +13,7 @@ import { Tile } from "@/components/sift/Tile"
 import { consistencyByConfig } from "@/lib/data/consistency"
 import { ConfigTile } from "@/screens/overview/ConfigTile"
 
-import { measureSeries } from "./chartData"
+import { hasValues, measureSeries } from "./chartData"
 import {
   type ChartDefinition,
   chartTitle,
@@ -115,7 +116,7 @@ function ConsistencyChart({
     <ConsistencyBars
       rows={rows}
       show="passes"
-      leadConfig={leadOf(series)?.config}
+      leadConfig={leadSeries(series)?.config}
     />
   )
 }
@@ -144,6 +145,17 @@ function LineTile({
   const tileRef = useRef<HTMLElement>(null)
   const [isOpen, setIsOpen] = useState(false)
   const title = chartTitle(chart)
+  const hasLines = useMemo(
+    () => hasValues(measureSeries(data.trials, chart.measure)),
+    [data.trials, chart.measure]
+  )
+  if (!hasLines) {
+    return (
+      <Tile title={title} actions={menu} className="h-full">
+        <ChartView chart={chart} trials={data.trials} data={data} />
+      </Tile>
+    )
+  }
   return (
     <Tile
       ref={tileRef}
@@ -245,9 +257,8 @@ function MeasureDialog({
     () => measureSeries(trials, measureId),
     [trials, measureId]
   )
-  const lead = leadOf(series) ?? series.at(0)
-  const { lastBatch } =
-    figures.find(({ config }) => config === lead?.config) ?? {}
+  const lead = leadSeries(series)?.config
+  const { lastBatch } = figures.find(({ config }) => config === lead) ?? {}
   return (
     <BatchesDialog
       open={isOpen}
@@ -263,6 +274,3 @@ function MeasureDialog({
     />
   )
 }
-
-const leadOf = (series: ChartSeries[]) =>
-  series.find(({ color }) => color === "accent")

@@ -22,6 +22,7 @@ import type { ConfigFigures } from "@/screens/overview/figures"
 
 import {
   groupTrials,
+  hasValues,
   measureDots,
   measureSeries,
   measureValue,
@@ -96,10 +97,10 @@ export function ChartView({
   }
   if (type === "line") {
     const points = measureSeries(trials, measureId)
-    if (!points.some(({ configs }) => Object.keys(configs).length > 0)) {
+    if (!hasValues(points)) {
       return <NothingToDraw>{NO_VALUE[measureId]}</NothingToDraw>
     }
-    return <PassRateLine points={points} series={series} measure={measure} />
+    return <PassRateLine {...{ name, points, series, measure }} />
   }
 
   const openTrial = ({ task, config_slug, trial_id }: TrialListItem) =>

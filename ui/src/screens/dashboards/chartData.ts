@@ -138,6 +138,10 @@ export function measureSeries(
   })
 }
 
+/** Whether a line chart of these points has anything to draw. */
+export const hasValues = (points: readonly SeriesPoint[]) =>
+  points.some(({ configs }) => Object.keys(configs).length > 0)
+
 /** What a pass rate's warning depends on besides its trials. */
 export type TrustSettings = {
   summary: ShakyTrials
