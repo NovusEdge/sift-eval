@@ -41,10 +41,10 @@ One file `tasks/<name>.toml` per task, or a `.jsonl` file with one JSON object p
 | `name` | string | required | The task's name, unique in the eval |
 | `prompt` | string | `""` | What the agent is asked. The runner gets it as `SIFT_PROMPT` |
 | `workspace` | path, or `path@ref` | none | The starting repository, copied afresh for every trial. `path@ref` takes that git ref of the repository at `path` |
-| `overlay` | path to a folder | none | Files copied into the workspace at grading, after the agent has exited. The agent never sees them in the workspace, so this is where hidden tests go. A file here replaces the agent's version of the same path |
-| `immutable_paths` | list of globs | `[]` | Files the agent must not change. A `diff_guard` check fails the trial when the diff touches one |
+| `overlay` | path to a folder | none | Files copied into the workspace at grading, after the agent has exited, for the checks that run in the workspace. This is where hidden tests go. A file here replaces the agent's version of the same path. Keep the folder outside the `workspace` folder, or its files are copied into the agent's workspace with the rest |
+| `immutable_paths` | list of globs | `[]` | Paths the agent must not change. A `diff_guard` check in the grader finds a diff that touches one, and the trial fails when that check is `required`. With no `diff_guard` check nothing enforces them |
 | `tags` | list of strings | `[]` | Labels saved with each trial |
-| `expected` | table | `{}` | Reference data for the task. A model judge sees it when its `fields` include `expected` |
+| `expected` | table | `{}` | Reference data for the task. A `decision_model` check shows it to the judge when its `state_fields` list `expected` |
 | any other key | | | Kept under `extra` and passed to the runner in `SIFT_TASK_JSON` |
 
 ```toml
@@ -59,9 +59,9 @@ tags = ["feature"]
 status_for_unknown_id = 404
 ```
 
-`immutable_paths` and `overlay` protect tests in different ways. `immutable_paths = ["tests/**"]` fails any trial that edits a test, which suits a bug fix where the tests are the specification and fails an agent that adds tests for a new feature. Putting the tests that decide the grade in `overlay` lets the agent edit and add tests freely: its versions of those files are replaced before the checks run.
+`immutable_paths` and `overlay` protect tests in different ways. With a required `diff_guard` check, `immutable_paths = ["tests/**"]` fails any trial that changes a file under `tests/`; a test file elsewhere, such as `test_app.py` at the top, needs its own pattern. That suits a bug fix where the tests are the specification, and it fails an agent that adds tests for a new feature. Putting the tests that decide the grade in `overlay` lets the agent edit and add tests freely: its versions of those files are replaced before a check runs in the workspace. The grader then needs such a check, for example `test_truth`, to run them; `diff_guard` alone never looks at the overlay.
 
-The overlay folder sits outside the workspace, but without a sandbox the agent runs on the same machine and can read any path the person can, the overlay included.
+Keep the overlay folder outside the workspace folder. Even then, without a sandbox the agent runs on the same machine and can read any path the person can, the overlay included.
 
 ## Config
 
@@ -80,7 +80,7 @@ One file `configs/<name>.toml` per agent setup.
 | `passthrough_env` | list of names | `[]` | Variables a sandbox wrapper forwards into the sandbox, and the ones a runner keeps when `inherit_env = false` |
 | `[env]` | table of strings | `{}` | Variables set for the runner, over the inherited ones. `run.json` saves their names, not their values |
 | `ignore_globs` | list of globs | `.git`, `__pycache__`, `.venv`, `node_modules`, `.pytest_cache` | Files left out of the workspace's baseline and of the diff |
-| `max_diff_bytes` | integer | `10485760` | A larger diff is saved truncated, and every check that needs the diff or the workspace then fails |
+| `max_diff_bytes` | integer | `10485760` | A larger diff is saved truncated. These checks then fail: every check with `needs_workspace = true`, `diff_guard`, and a `decision_model` whose `state_fields` list `diff`. An `exec` check with `needs_workspace = false` still runs, so a script that reads `diff.patch` itself must look at `workspace.diff_truncated` in `run.json` |
 
 ```toml
 name = "haiku"
@@ -108,7 +108,7 @@ One file `graders/<name>.toml` per grader. `name` defaults to the file's name. E
 | `required` | boolean | `false` | A required check that fails settles the trial's verdict as fail |
 | `layer` | string | by type | `outcome`, `behavior` or `runtime`: the group the report counts the check under |
 | `needs_workspace` | boolean | by type | Whether sift rebuilds the trial's workspace for this check and runs it there |
-| `use_sandbox` | boolean | `true` | Whether the check's command runs through the config's `sandbox`, when there is one |
+| `use_sandbox` | boolean | `true` | Whether the check's command may run through the config's `sandbox`. `test_truth` and `ael` then run in it whenever the config has one. `command` and `exec` run in it only when `needs_workspace` is also `true`: an `exec` check, whose `needs_workspace` is `false` unless set, runs on the host |
 | `timeout_secs` | number | `120` | The check's time limit |
 | any other key | | | An option of the check type, listed in [checkers.md](checkers.md) |
 
@@ -135,6 +135,7 @@ required = true
 [[checks]]
 name = "tests"
 type = "test_truth"
+framework = "pytest"
 cmd = "pytest -q"
 min_passed = 3
 required = true
