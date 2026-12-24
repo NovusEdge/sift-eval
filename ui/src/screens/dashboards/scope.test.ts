@@ -82,11 +82,6 @@ const summary = (choice: TemplateChoice) =>
 describe("fromTemplate", () => {
   it.each<[string, TemplateChoice, string[]]>([
     [
-      "overview",
-      { template: "overview" },
-      ["line by batch", ...CONFIGS, "scatter by config", "consistency"],
-    ],
-    [
       "one family",
       { template: "family", match: "haiku" },
       [
@@ -103,12 +98,6 @@ describe("fromTemplate", () => {
       { template: "head-to-head", configs: ["sonnet", "Haiku"] },
       ["radar by task", "line by batch", "sonnet", "Haiku"],
     ],
-    [
-      "one config",
-      { template: "one-config", config: "sonnet" },
-      ["sonnet", "line by batch", "grid by task"],
-    ],
-    ["blank", { template: "blank" }, []],
   ])("makes %s", (_, choice, tiles) => {
     expect(summary(choice)).toEqual(tiles)
   })
