@@ -14,6 +14,8 @@ import { ChecksFold } from "./ChecksFold"
 import { DiffFold } from "./DiffFold"
 import { Fold } from "./Fold"
 import { OutputFold } from "./OutputFold"
+import { OverlayCallList } from "./OverlayCallList"
+import { type OverlayCall, overlayCalls } from "./overlayCalls"
 import { StepsFold } from "./StepsFold"
 import {
   diffState,
@@ -35,7 +37,19 @@ export function TrialReport({ detail }: { detail: TrialDetail }) {
   return (
     <div className="flex flex-col gap-4 text-sm">
       <Outcome detail={detail} />
-      {reason && <Reason reason={reason} />}
+      {reason && (
+        <Reason
+          reason={reason}
+          calls={
+            reason.isCheck
+              ? overlayCalls(
+                  grade?.checks.find(({ name }) => name === reason.title)
+                    ?.details
+                )
+              : null
+          }
+        />
+      )}
       {warnings.length > 0 && (
         <ul className="flex flex-wrap gap-x-6 gap-y-2">
           {warnings.map((warning) => (
@@ -106,8 +120,11 @@ function Outcome({ detail: { run, grade } }: { detail: TrialDetail }) {
 
 function Reason({
   reason: { verdict, title, isCheck, aside, note, failedChecks },
+  calls,
 }: {
   reason: VerdictReason
+  /** The deciding check's tool calls into the hidden tests, listed in place of its note. */
+  calls: OverlayCall[] | null
 }) {
   return (
     <section
@@ -125,7 +142,11 @@ function Reason({
           <span className="shrink-0 font-mono text-xs text-muted">{aside}</span>
         )}
       </h3>
-      {note && <p className="break-words whitespace-pre-wrap">{note}</p>}
+      {calls ? (
+        <OverlayCallList calls={calls} />
+      ) : (
+        note && <p className="break-words whitespace-pre-wrap">{note}</p>
+      )}
       {failedChecks.length > 0 && (
         <p className="text-muted">
           Also failed:{" "}

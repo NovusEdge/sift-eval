@@ -44,6 +44,8 @@ export function SegmentedControl<Id extends string>({
    */
   items: readonly {
     id: Id
+    /** Written on the choice in place of its id. */
+    text?: string
     label?: string
     icon?: LucideIcon
     block?: string
@@ -62,7 +64,7 @@ export function SegmentedControl<Id extends string>({
       // Pressing the chosen one again would clear it; one is always chosen.
       onValueChange={([chosen]) => chosen && onChange(chosen as Id)}
     >
-      {items.map(({ id, label, icon: Icon, block }) => (
+      {items.map(({ id, text, label, icon: Icon, block }) => (
         <ToggleGroupItem
           key={id}
           data-block={block}
@@ -71,7 +73,7 @@ export function SegmentedControl<Id extends string>({
           aria-label={label}
           className="px-3.5! font-mono font-normal text-muted aria-pressed:bg-raised aria-pressed:text-text"
         >
-          {Icon ? <Icon aria-hidden /> : id}
+          {Icon ? <Icon aria-hidden /> : (text ?? id)}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>

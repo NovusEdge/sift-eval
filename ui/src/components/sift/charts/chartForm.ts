@@ -37,13 +37,3 @@ export function openingForm(
 ): ChartForm {
   return opensOnTrials(points, configs) ? "trials" : "lines"
 }
-
-/** The stored choice if it is a form, else the opening rule's. */
-export function chosenForm(
-  stored: string | null,
-  points: readonly SeriesPoint[],
-  configs: readonly string[]
-): ChartForm {
-  const chosen = CHART_FORMS.find(({ id }) => id === stored)
-  return chosen?.id ?? openingForm(points, configs)
-}

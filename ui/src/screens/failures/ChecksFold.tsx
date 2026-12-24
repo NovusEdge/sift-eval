@@ -3,6 +3,8 @@ import type { CheckResult } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 import { Fold } from "./Fold"
+import { OverlayCallList } from "./OverlayCallList"
+import { overlayCalls } from "./overlayCalls"
 import { VERDICT_TEXT } from "./trialText"
 
 export function ChecksFold({ checks }: { checks: CheckResult[] }) {
@@ -24,12 +26,13 @@ export function ChecksFold({ checks }: { checks: CheckResult[] }) {
 }
 
 function Check({
-  check: { name, verdict, counted, notes },
+  check: { name, verdict, counted, notes, details },
 }: {
   check: CheckResult
 }) {
   const wasSkipped = verdict === "skipped"
   const outcome = VERDICT_TEXT[verdict]
+  const calls = overlayCalls(details)
   return (
     <li className="flex flex-col gap-1">
       <div className="flex items-center gap-3">
@@ -43,10 +46,17 @@ function Check({
           {counted || wasSkipped ? outcome : `${outcome} · not counted`}
         </span>
       </div>
-      {notes && (
-        <p className="pl-[22px] font-sans text-xs break-words whitespace-pre-wrap text-muted">
-          {notes}
-        </p>
+      {calls ? (
+        <OverlayCallList
+          calls={calls}
+          className="pl-[22px] text-xs text-muted"
+        />
+      ) : (
+        notes && (
+          <p className="pl-[22px] font-sans text-xs break-words whitespace-pre-wrap text-muted">
+            {notes}
+          </p>
+        )
       )}
     </li>
   )

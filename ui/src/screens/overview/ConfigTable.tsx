@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, SquareTerminal } from "lucide-react"
+import { SquareTerminal } from "lucide-react"
 import {
   type MouseEvent,
   type ReactNode,
@@ -12,9 +12,10 @@ import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import { formatPercent } from "@/components/sift/format"
 import { HelpTip } from "@/components/sift/HelpTip"
 import { AgentLogo, ModelText } from "@/components/sift/ModelName"
+import { Pager } from "@/components/sift/Pager"
+import { usePaged } from "@/components/sift/paging"
 import { ShareBar } from "@/components/sift/ShareBar"
 import { TrustMark } from "@/components/sift/TrustMark"
-import { Button } from "@/components/ui/button"
 import {
   Table,
   TableBody,
@@ -30,6 +31,7 @@ import { type Currency, formatCost } from "@/lib/data/cost"
 import { groupBy } from "@/lib/data/groupBy"
 import { isGraded } from "@/lib/data/passRate"
 import { useIsHidden } from "@/lib/prune"
+import { useSearch } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
 import { PassRateExpand } from "./ChartTiles"
@@ -37,9 +39,7 @@ import { ConfigDialog } from "./ConfigDialog"
 import {
   type ConfigRow,
   FIRST_DIRECTION,
-  type OpenedRows,
   rankConfigRows,
-  shownRows,
   type Sort,
   type SortKey,
   troubles,
@@ -64,8 +64,6 @@ export function ConfigTable({
   currency,
   sort,
   onSort,
-  openedRows,
-  onOpenedRowsChange,
 }: {
   figures: ConfigFigures[]
   /** The trials the filters select, of any config. */
@@ -76,9 +74,6 @@ export function ConfigTable({
   /** Held by the screen: a filter change swaps the table for a skeleton. */
   sort: Sort
   onSort: (sort: Sort) => void
-  /** Held by the screen for the same reason. */
-  openedRows: OpenedRows
-  onOpenedRowsChange: (opened: OpenedRows) => void
 }) {
   // The config stays while its dialog is closed, for the closing animation.
   const [dialog, setDialog] = useState({ config: "", isOpen: false })
@@ -96,10 +91,15 @@ export function ConfigTable({
     }))
   }, [figures, trials])
   const ranked = rankConfigRows(rows, sort)
-  const { rated, unrated, allLabel, unratedLabel } = shownRows(
-    ranked,
-    openedRows
+  // Overview applies the batch itself, so a change of batch does not remount the table.
+  const search = useSearch()
+  const paged = usePaged(
+    [...ranked.rated, ...ranked.unrated],
+    "configs",
+    JSON.stringify([sort, search])
   )
+  const rated = paged.rows.filter(({ figures }) => figures.passRate !== null)
+  const unrated = paged.rows.filter(({ figures }) => figures.passRate === null)
   const leadConfig = series.find(({ color }) => color === "accent")?.config
   const opened = figures.find(({ config }) => config === dialog.config)
   const isTrendHidden = useIsHidden("overview.trend")
@@ -257,45 +257,11 @@ export function ConfigTable({
           ))}
         </TableBody>
       </Table>
-      {(allLabel || unratedLabel) && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-2">
-          {allLabel && (
-            <Button
-              variant="secondary"
-              size="xs"
-              aria-expanded={openedRows.isAll}
-              onClick={() =>
-                onOpenedRowsChange({
-                  isAll: !openedRows.isAll,
-                  showsUnrated: !openedRows.isAll,
-                })
-              }
-            >
-              {allLabel}
-            </Button>
-          )}
-          {unratedLabel && (
-            <Button
-              variant="ghost"
-              size="xs"
-              aria-expanded={openedRows.showsUnrated}
-              onClick={() =>
-                onOpenedRowsChange({
-                  ...openedRows,
-                  showsUnrated: !openedRows.showsUnrated,
-                })
-              }
-            >
-              {openedRows.showsUnrated ? (
-                <ChevronDown aria-hidden className="size-3.5" />
-              ) : (
-                <ChevronRight aria-hidden className="size-3.5" />
-              )}
-              {unratedLabel}
-            </Button>
-          )}
-        </div>
-      )}
+      <Pager
+        paged={paged}
+        unit="configs"
+        className="border-t border-line px-4 py-2"
+      />
       {opened && (
         <ConfigDialog
           key={opened.config}

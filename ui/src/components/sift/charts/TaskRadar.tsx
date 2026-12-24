@@ -6,11 +6,12 @@ import { polarX, polarY } from "@/components/dither-kit/polar"
 import { usePolarChart } from "@/components/dither-kit/polar-context"
 import { Radar } from "@/components/dither-kit/radar"
 import { RadarChart } from "@/components/dither-kit/radar-chart"
+import { useChartDimensions } from "@/components/dither-kit/use-chart-dimensions"
 import { formatPercent } from "@/components/sift/format"
 import { cn } from "@/lib/utils"
 
 import type { ChartSeries } from "./PassRateLine"
-import type { RadarSpoke } from "./radarData"
+import type { RadarSpoke, Tally } from "./radarData"
 import { Readout } from "./Readout"
 import { SeriesSwatch, ShapePath } from "./SeriesShape"
 import { useMarkNavigation } from "./useMarkNavigation"
@@ -23,20 +24,55 @@ const MARGINS = { top: 18, right: 72, bottom: 18, left: 72 }
 const LABEL_GAP = 10
 /** Between the shapes of configs that have the same rate on a spoke. */
 const SHAPE_SPREAD = 9
-
 /**
- * Each config's pass rate on each task, one dithered polygon per config. `series` and every
- * spoke's tallies are in the same order.
+ * All round a circle that has no names beside it. Below zero, because the kit keeps 20px
+ * round a radar for labels, and this leaves 4.
  */
-export function TaskRadar({
-  spokes,
-  series,
-  onTaskOpen,
-}: {
+const BARE_MARGINS = { top: -16, right: -16, bottom: -16, left: -16 }
+/** With `namesWhenRoom`, a circle smaller than this is worth more than the names. */
+const SMALLEST_NAMED_RADIUS = 88
+
+type TaskRadarProps = {
   spokes: RadarSpoke[]
   series: ChartSeries[]
   onTaskOpen?: (task: string) => void
-}) {
+  /** Draws the names only where the box has room, and otherwise the circle alone. */
+  namesWhenRoom?: boolean
+  /** A tally in words, for the readout and screen readers. */
+  detailOf?: (tally: Tally) => string
+  /** What opening a task does, after its figures for screen readers. */
+  openHint?: string
+}
+
+const passedDetail = ({ passed, graded }: Tally) =>
+  `${passed} of ${graded} passed`
+
+/**
+ * Each config's pass rate on each task, one dithered polygon per config. `series` and every
+ * spoke's tallies are in the same order. A spoke nothing was graded on has a dashed ring.
+ */
+export function TaskRadar({ namesWhenRoom, ...props }: TaskRadarProps) {
+  const { ref, size } = useChartDimensions<HTMLDivElement>()
+  const namedRadius = Math.min(
+    (size.width - MARGINS.left - MARGINS.right) / 2,
+    (size.height - MARGINS.top - MARGINS.bottom) / 2
+  )
+  const isBare = Boolean(namesWhenRoom) && namedRadius < SMALLEST_NAMED_RADIUS
+  return (
+    <div ref={ref} className="size-full min-h-0">
+      <Drawn {...props} isBare={isBare} />
+    </div>
+  )
+}
+
+function Drawn({
+  spokes,
+  series,
+  onTaskOpen,
+  detailOf = passedDetail,
+  openHint = "Open its trials",
+  isBare,
+}: Omit<TaskRadarProps, "namesWhenRoom"> & { isBare: boolean }) {
   const rows = JSON.stringify(
     spokes.map(({ task, tallies }) => ({
       [TASK_KEY]: task,
@@ -64,18 +100,46 @@ export function TaskRadar({
       nameKey={TASK_KEY}
       max={1}
       labels={false}
-      margins={MARGINS}
+      margins={isBare ? BARE_MARGINS : MARGINS}
     >
       {series.map(({ config, isDotted }) => (
         <Radar
           key={config}
           dataKey={config}
-          variant={isDotted ? "dotted" : "gradient"}
+          // Dots only tell overlapping polygons apart.
+          variant={isDotted && series.length > 1 ? "dotted" : "gradient"}
         />
       ))}
-      <CornerShapes series={series} />
-      <Spokes spokes={spokes} series={series} onTaskOpen={onTaskOpen} />
+      {/* A lone polygon has the kit's own marks on its corners. */}
+      {series.length > 1 && <CornerShapes series={series} />}
+      <NotRun spokes={spokes} />
+      <Spokes
+        spokes={spokes}
+        series={series}
+        onTaskOpen={onTaskOpen}
+        detailOf={detailOf}
+        openHint={openHint}
+        isBare={isBare}
+      />
     </RadarChart>
+  )
+}
+
+/** A dashed ring at the end of a spoke that no config shown has a graded trial on. */
+function NotRun({ spokes }: { spokes: RadarSpoke[] }) {
+  const { radar, center, outerRadius } = usePolarChart()
+  if (!radar) return null
+  return radar.axes.map(({ label, angle }, index) =>
+    spokes[index].tallies.some(({ graded }) => graded > 0) ? null : (
+      <circle
+        key={label}
+        cx={polarX(center.x, outerRadius, angle)}
+        cy={polarY(center.y, outerRadius, angle)}
+        r={3}
+        strokeDasharray="2 2"
+        className="fill-surface stroke-muted"
+      />
+    )
   )
 }
 
@@ -116,10 +180,17 @@ function Spokes({
   spokes,
   series,
   onTaskOpen,
+  detailOf,
+  openHint,
+  isBare,
 }: {
   spokes: RadarSpoke[]
   series: ChartSeries[]
   onTaskOpen?: (task: string) => void
+  detailOf: (tally: Tally) => string
+  openHint: string
+  /** The names take the keyboard but are not drawn; the readout names the spoke. */
+  isBare: boolean
 }) {
   const chart = usePolarChart()
   const { radar, center, outerRadius, margins, plot } = chart
@@ -185,14 +256,14 @@ function Spokes({
             left: { right: width - x, maxWidth: x },
           }[side]
           const rates = series.map(
-            ({ config }, own) => `${config} ${inWords(tallies[own])}`
+            ({ config }, own) => `${config} ${inWords(tallies[own], detailOf)}`
           )
           return (
             <span key={task} data-mark-id={task}>
               <button
                 type="button"
                 title={task}
-                aria-label={`${task}: ${rates.join("; ")}${onTaskOpen ? ". Open its trials" : ""}`}
+                aria-label={`${task}: ${rates.join("; ")}${onTaskOpen ? `. ${openHint}` : ""}`}
                 tabIndex={tabIndexOf(task)}
                 onClick={() => onTaskOpen?.(task)}
                 onFocus={() => setHoverIndex(index)}
@@ -201,9 +272,10 @@ function Spokes({
                   "absolute w-max -translate-y-1/2 truncate rounded-sm font-mono text-[10px] leading-4 text-muted outline-ring hover:text-text focus-visible:outline-2",
                   side === "middle" && "-translate-x-1/2",
                   onTaskOpen && "cursor-pointer",
-                  hoverIndex === index && "text-text"
+                  hoverIndex === index && "text-text",
+                  isBare && "sr-only"
                 )}
-                style={{ top: y, ...place }}
+                style={isBare ? undefined : { top: y, ...place }}
               >
                 {task}
               </button>
@@ -237,10 +309,10 @@ function Spokes({
                   {config}
                 </span>
                 <span className="text-right">
-                  {formatPercent(passed / graded)}
+                  {graded > 0 ? formatPercent(passed / graded) : "–"}
                 </span>
                 <span className="text-right text-muted">
-                  {passed} of {graded} passed
+                  {graded > 0 ? detailOf({ passed, graded }) : "not run"}
                 </span>
               </div>
             )
@@ -253,5 +325,7 @@ function Spokes({
 
 Spokes.chartLayer = "dom" as const
 
-const inWords = ({ passed, graded }: { passed: number; graded: number }) =>
-  `${formatPercent(passed / graded)}, ${passed} of ${graded} passed`
+const inWords = (tally: Tally, detailOf: (tally: Tally) => string) =>
+  tally.graded > 0
+    ? `${formatPercent(tally.passed / tally.graded)}, ${detailOf(tally)}`
+    : "not run"

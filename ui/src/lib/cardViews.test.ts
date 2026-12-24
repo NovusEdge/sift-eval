@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { readCardView, writeCardView } from "./cardViews"
+import { parseLayout, readCardView, writeCardView } from "./cardViews"
 
 let saved: Map<string, string>
 
@@ -15,7 +15,7 @@ beforeEach(() => {
 })
 
 describe("card views", () => {
-  const view = { form: "failures", configs: ["a", "b"], range: "7d" } as const
+  const view = { form: "tasks", configs: ["a", "b"], range: "7d" } as const
 
   it("reads back what was written, for its own eval and card only", () => {
     writeCardView("one", "pass-rate", { ...view, configs: ["a", "b"] })
@@ -30,12 +30,28 @@ describe("card views", () => {
       expect(readCardView("one", "pass-rate")).toEqual({})
     }
   })
+})
 
-  it("takes the old stored form until the card has a view of its own", () => {
-    saved.set("sift.passRateForm.one", "trials")
-    expect(readCardView("one", "pass-rate")).toEqual({ form: "trials" })
-    expect(readCardView("one", "pass-rate-cost")).toEqual({})
-    writeCardView("one", "pass-rate", {})
-    expect(readCardView("one", "pass-rate")).toEqual({})
+describe("parseLayout", () => {
+  const defaults = [
+    { id: "a", x: 0, y: 0, w: 8, h: 8 },
+    { id: "b", x: 8, y: 0, w: 4, h: 8 },
+  ]
+
+  it("takes the kept places when every card has one", () => {
+    const moved = [
+      { id: "b", x: 0, y: 0, w: 4, h: 8 },
+      { id: "a", x: 4, y: 0, w: 8, h: 8 },
+    ]
+    expect(parseLayout(JSON.stringify(moved), defaults)).toEqual([
+      moved[1],
+      moved[0],
+    ])
+  })
+
+  it("goes back to the default for anything else", () => {
+    for (const text of [null, "{", "{}", '[{"id":"a","x":1}]']) {
+      expect(parseLayout(text, defaults)).toBe(defaults)
+    }
   })
 })
