@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest"
 
 import type {
   CoveringDecision,
+  DecisionList,
+  ListedDecision,
   UndecidedReport,
   VerdictCounts,
 } from "@/lib/api"
@@ -12,9 +14,12 @@ import {
   decisionProgress,
   linesOnScreen,
   linesUnderDecided,
+  openTicks,
   printable,
   rangeBetween,
   undecidedLines,
+  withDecision,
+  withoutDecision,
 } from "./undecided"
 
 const counts = (pass: number, fail = 0): VerdictCounts => ({
@@ -241,5 +246,49 @@ describe("decisionOnLine", () => {
   it("leaves a line open under a pattern for some tasks, or a stale one", () => {
     expect(decisionOnLine(line, [{ ...pattern, tasks: ["a"] }])).toBeNull()
     expect(decisionOnLine(line, [{ ...pattern, stale: true }])).toBeNull()
+  })
+})
+
+const listed = (
+  behaviour: string,
+  extra: Partial<ListedDecision> = {}
+): ListedDecision => ({ ...decision(behaviour), stale: false, ...extra })
+
+const listOf = (...decisions: ListedDecision[]): DecisionList => ({
+  grader: "default",
+  decisions_file: "default.toml",
+  saved_decisions_file: "default.saved.toml",
+  decisions,
+})
+
+describe("the decision list after a save or an undo", () => {
+  it("replaces the first decision for a behaviour with the second", () => {
+    const list = listOf(listed("tool:Bash"))
+    const { decisions } = withDecision(list, {
+      behaviour: "tool:Bash",
+      match: "exact",
+      check: "lint_clean",
+    })
+    expect(decisions).toMatchObject([{ check: "lint_clean" }])
+    expect(decisions[0]).not.toHaveProperty("ignored")
+  })
+
+  it("never drops a decision that only the hand-edited file holds", () => {
+    const byHand = listed("tool:Bash", { source: "file" })
+    const list = listOf(byHand, listed("tool:Bash"))
+    const removed = { behaviour: "tool:Bash", match: "exact" } as const
+    expect(withoutDecision(list, removed).decisions).toEqual([byHand])
+  })
+})
+
+describe("openTicks", () => {
+  it("leaves only the refused line of a batch ticked", () => {
+    const ticked = new Set(["tool:Bash", "tool:Edit", "tool:Grep", "gone"])
+    const onLine = new Map([
+      ["tool:Bash", decision("tool:Bash")],
+      ["tool:Edit", null],
+      ["tool:Grep", decision("tool:Grep")],
+    ])
+    expect([...openTicks(ticked, onLine)]).toEqual(["tool:Edit"])
   })
 })

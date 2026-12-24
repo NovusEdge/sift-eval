@@ -14,10 +14,10 @@ describe("overviewSentence", () => {
     const batch_id = "20261224-161700-6f148c"
     const trials = [
       testTrial({ batch_id, config_slug: "a", task: "one" }),
-      testTrial({ batch_id, config_slug: "b", task: "two", verdict: "fail" }),
+      testTrial({ batch_id, config_slug: "b", task: "one", verdict: "fail" }),
     ]
     expect(said(trials)).toBe(
-      "Batch 6f148c ran 2 configs on 2 tasks: 2 trials, 1 passed, 1 failed"
+      "Batch 6f148c ran 2 configs on 1 task: 2 trials, 1 passed, 1 failed"
     )
   })
 

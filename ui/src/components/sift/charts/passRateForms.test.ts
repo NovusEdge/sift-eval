@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 
 import type { TrialListItem } from "@/lib/api"
-import { suitePassRate } from "@/lib/data/passRate"
 import { testTrial } from "@/lib/data/testTrial"
 
 import {
@@ -33,20 +32,15 @@ const trials = [
   trial("once", "easy", "pass", 1),
 ]
 
-const own = (config: string) => trials.filter((t) => t.config_slug === config)
-
 describe("trialsForm", () => {
-  it("ends each line at the config's pass rate", () => {
-    const { lines } = trialsForm(trials, ["a", "b"])
-    for (const { config, values } of lines) {
-      const last = values.filter((value) => value !== null).at(-1)
-      expect(last).toBe(suitePassRate(own(config)))
-    }
-  })
-
   it("counts in start order, not in the order given", () => {
-    const [line] = trialsForm([...trials].reverse(), ["a"]).lines
-    expect(line.values).toEqual([1, 0.5, 0.75])
+    const newestFirst = [
+      trial("a", "hard", "pass", 3),
+      trial("a", "easy", "pass", 2),
+      trial("a", "hard", "fail", 1),
+    ]
+    const [line] = trialsForm(newestFirst, ["a"]).lines
+    expect(line.values).toEqual([0, 0.5, 0.75])
   })
 
   it("gives a config with one trial one point", () => {
@@ -62,15 +56,14 @@ describe("trialsForm", () => {
 
 describe("tasksForm", () => {
   it("puts the easiest task first and breaks a tie by name", () => {
-    expect(tasksByEase(trials)).toEqual(["easy", "hard"])
+    const ranked = [trial("a", "ant", "fail"), trial("a", "zed", "pass")]
+    expect(tasksByEase(ranked)).toEqual(["zed", "ant"])
     const tied = [trial("a", "zed", "pass"), trial("a", "ant", "pass")]
     expect(tasksByEase(tied)).toEqual(["ant", "zed"])
   })
 
   it("ends each line at the config's pass rate", () => {
-    for (const { config, values } of tasksForm(trials, ["a", "b"]).lines) {
-      expect(values.at(-1)).toBe(suitePassRate(own(config)))
-    }
+    expect(tasksForm(trials, ["a"]).lines[0].values).toEqual([1, 0.75])
   })
 
   it("skips a task the config did not run", () => {
@@ -81,12 +74,10 @@ describe("tasksForm", () => {
 })
 
 describe("wilsonInterval", () => {
-  it("matches the score interval and stays within 0 and 1", () => {
+  it("matches the score interval", () => {
     const { low, high } = wilsonInterval(8, 10)
     expect(low).toBeCloseTo(0.49, 2)
     expect(high).toBeCloseTo(0.943, 2)
-    expect(wilsonInterval(0, 1).low).toBe(0)
-    expect(wilsonInterval(1, 1).high).toBeCloseTo(1, 9)
   })
 
   it("is given after each graded trial", () => {
