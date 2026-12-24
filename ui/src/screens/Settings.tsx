@@ -1,5 +1,254 @@
+import { Check } from "lucide-react"
+import { type ReactNode, useId, useState } from "react"
+
+import type { ThemeName } from "@/components/theme-provider"
+import { Input } from "@/components/ui/input"
+import { formatCost } from "@/lib/data/cost"
+import { useSettings } from "@/lib/settings"
+import { cn } from "@/lib/utils"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
+const THEMES: { name: ThemeName; label: string }[] = [
+  { name: "periwinkle", label: "Periwinkle" },
+  { name: "lavender", label: "Lavender" },
+]
+
 export function Settings() {
-  return <ScreenFrame title="Settings" showFilters={false} />
+  const { settings, updateSettings } = useSettings()
+  const { theme, regressionThreshold, currency } = settings
+
+  return (
+    <ScreenFrame title="Settings" showFilters={false}>
+      <div className="flex flex-col gap-4">
+        <SettingRow title="Theme" role="radiogroup">
+          <div className="flex flex-wrap gap-4">
+            {THEMES.map(({ name, label }) => (
+              <ThemeSwatch
+                key={name}
+                name={name}
+                label={label}
+                isSelected={name === theme}
+                onSelect={() => updateSettings({ theme: name })}
+              />
+            ))}
+          </div>
+        </SettingRow>
+
+        <SettingRow title="Regression threshold">
+          <NumberField
+            label="Threshold in points"
+            value={regressionThreshold}
+            isAllowed={(points) => points >= 0}
+            requirement="Enter a number, 0 or more."
+            onChange={(points) =>
+              updateSettings({ regressionThreshold: points })
+            }
+          />
+          <Note>
+            Sets this UI&apos;s warning marks only. A pass rate is marked when
+            its range is wider than this.
+          </Note>
+        </SettingRow>
+
+        <SettingRow title="Currency">
+          <div className="flex flex-wrap items-start gap-4">
+            <Field label="Symbol">
+              {(id) => (
+                <Input
+                  id={id}
+                  value={currency.symbol}
+                  maxLength={8}
+                  autoComplete="off"
+                  onChange={(event) =>
+                    updateSettings({
+                      currency: { ...currency, symbol: event.target.value },
+                    })
+                  }
+                  className="w-24 font-mono"
+                />
+              )}
+            </Field>
+            <NumberField
+              label="Rate per US dollar"
+              value={currency.rate}
+              isAllowed={(rate) => rate > 0}
+              requirement="Enter a number above 0."
+              onChange={(rate) =>
+                updateSettings({ currency: { ...currency, rate } })
+              }
+            />
+          </div>
+          <Note>
+            sift records dollars. A cost of 1 dollar shows as{" "}
+            <span className="font-mono text-text">
+              {formatCost(1, currency)}
+            </span>
+            .
+          </Note>
+        </SettingRow>
+      </div>
+    </ScreenFrame>
+  )
+}
+
+function SettingRow({
+  title,
+  role = "group",
+  children,
+}: {
+  title: string
+  role?: "group" | "radiogroup"
+  children: ReactNode
+}) {
+  const titleId = useId()
+  return (
+    <div
+      role={role}
+      aria-labelledby={titleId}
+      className="grid gap-4 rounded-md border border-line p-6 md:grid-cols-[14rem_1fr]"
+    >
+      <h2 id={titleId}>{title}</h2>
+      <div className="flex min-w-0 flex-col gap-4">{children}</div>
+    </div>
+  )
+}
+
+function Note({ children }: { children: ReactNode }) {
+  return <p className="text-sm text-muted">{children}</p>
+}
+
+function ThemeSwatch({
+  name,
+  label,
+  isSelected,
+  onSelect,
+}: {
+  name: ThemeName
+  label: string
+  isSelected: boolean
+  onSelect: () => void
+}) {
+  return (
+    <label title={`${label} theme`} className="w-48 cursor-pointer">
+      <input
+        type="radio"
+        name="theme"
+        value={name}
+        checked={isSelected}
+        onChange={onSelect}
+        className="peer sr-only"
+      />
+      <span
+        data-theme={name}
+        className={cn(
+          "block rounded-md border-2 bg-surface p-4 peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50",
+          isSelected ? "border-accent" : "border-line"
+        )}
+      >
+        <svg
+          aria-hidden
+          viewBox="0 0 160 64"
+          className="block w-full fill-none stroke-accent stroke-2"
+        >
+          <polyline points="0,52 32,46 64,50 96,30 128,22 160,12" />
+        </svg>
+      </span>
+      <span
+        className={cn(
+          "mt-2 flex items-center gap-2 text-sm",
+          isSelected ? "text-text" : "text-muted"
+        )}
+      >
+        {isSelected && <Check aria-hidden className="size-4 text-accent" />}
+        {label}
+      </span>
+    </label>
+  )
+}
+
+function Field({
+  label,
+  children,
+}: {
+  label: string
+  children: (inputId: string) => ReactNode
+}) {
+  const id = useId()
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor={id} className="text-sm text-muted">
+        {label}
+      </label>
+      {children(id)}
+    </div>
+  )
+}
+
+/**
+ * Saves on blur or Enter. Saving each keystroke would store numbers nobody chose: emptying
+ * a field that holds 10.92 passes through 10 and 1.
+ */
+function NumberField({
+  label,
+  value,
+  isAllowed,
+  requirement,
+  onChange,
+}: {
+  label: string
+  value: number
+  isAllowed: (value: number) => boolean
+  requirement: string
+  onChange: (value: number) => void
+}) {
+  const problemId = useId()
+  /** What is typed, while it can differ from the saved value. */
+  const [draft, setDraft] = useState<string | null>(null)
+  const [isInvalid, setIsInvalid] = useState(false)
+
+  // valueAsNumber is NaN for an empty field, where Number("") would be 0.
+  const accepts = (input: HTMLInputElement) =>
+    Number.isFinite(input.valueAsNumber) && isAllowed(input.valueAsNumber)
+
+  const save = (input: HTMLInputElement) => {
+    if (!accepts(input)) {
+      setIsInvalid(true)
+      return
+    }
+    setDraft(null)
+    onChange(input.valueAsNumber)
+  }
+
+  return (
+    <Field label={label}>
+      {(id) => (
+        <div className="flex flex-wrap items-center gap-4">
+          <Input
+            id={id}
+            type="number"
+            min={0}
+            step="any"
+            value={draft ?? value}
+            aria-invalid={isInvalid}
+            aria-describedby={isInvalid ? problemId : undefined}
+            onChange={({ target }) => {
+              setDraft(target.value)
+              if (accepts(target)) setIsInvalid(false)
+            }}
+            onBlur={({ target }) => save(target)}
+            onKeyDown={({ key, currentTarget }) => {
+              if (key === "Enter") save(currentTarget)
+            }}
+            // The stock invalid state is red, which here means a failed trial.
+            className="w-32 font-mono aria-invalid:border-text aria-invalid:ring-text/20 dark:aria-invalid:border-text dark:aria-invalid:ring-text/20"
+          />
+          {isInvalid && (
+            <p id={problemId} role="alert" className="text-sm">
+              {requirement} Still using {value}.
+            </p>
+          )}
+        </div>
+      )}
+    </Field>
+  )
 }
