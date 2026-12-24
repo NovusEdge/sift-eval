@@ -4,7 +4,7 @@ import { type ReactNode, useId, useState } from "react"
 import type { ThemeName } from "@/components/theme-provider"
 import { Input } from "@/components/ui/input"
 import { formatCost } from "@/lib/data/cost"
-import { useSettings } from "@/lib/settings"
+import { isThreshold, useSettings } from "@/lib/settings"
 import { cn } from "@/lib/utils"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
@@ -38,8 +38,9 @@ export function Settings() {
           <NumberField
             label="Threshold in points"
             value={regressionThreshold}
-            isAllowed={(points) => points >= 0}
-            requirement="Enter a number, 0 or more."
+            max={100}
+            isAllowed={isThreshold}
+            requirement="Enter a number from 0 to 100."
             onChange={(points) =>
               updateSettings({ regressionThreshold: points })
             }
@@ -52,22 +53,12 @@ export function Settings() {
 
         <SettingRow title="Currency">
           <div className="flex flex-wrap items-start gap-4">
-            <Field label="Symbol">
-              {(id) => (
-                <Input
-                  id={id}
-                  value={currency.symbol}
-                  maxLength={8}
-                  autoComplete="off"
-                  onChange={(event) =>
-                    updateSettings({
-                      currency: { ...currency, symbol: event.target.value },
-                    })
-                  }
-                  className="w-24 font-mono"
-                />
-              )}
-            </Field>
+            <SymbolField
+              value={currency.symbol}
+              onChange={(symbol) =>
+                updateSettings({ currency: { ...currency, symbol } })
+              }
+            />
             <NumberField
               label="Rate per US dollar"
               value={currency.rate}
@@ -184,6 +175,36 @@ function Field({
   )
 }
 
+/** Saves each keystroke. The store reads an empty symbol as `$`. */
+function SymbolField({
+  value,
+  onChange,
+}: {
+  value: string
+  onChange: (symbol: string) => void
+}) {
+  /** What is typed. Without it, emptying the field to type another symbol would fill in `$`. */
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <Field label="Symbol">
+      {(id) => (
+        <Input
+          id={id}
+          value={draft ?? value}
+          maxLength={8}
+          autoComplete="off"
+          onChange={({ target }) => {
+            setDraft(target.value)
+            onChange(target.value)
+          }}
+          onBlur={() => setDraft(null)}
+          className="w-24 font-mono"
+        />
+      )}
+    </Field>
+  )
+}
+
 /**
  * Saves on blur or Enter. Saving each keystroke would store numbers nobody chose: emptying
  * a field that holds 10.92 passes through 10 and 1.
@@ -191,12 +212,15 @@ function Field({
 function NumberField({
   label,
   value,
+  max,
   isAllowed,
   requirement,
   onChange,
 }: {
   label: string
   value: number
+  /** Where the field's own up and down controls stop. */
+  max?: number
   isAllowed: (value: number) => boolean
   requirement: string
   onChange: (value: number) => void
@@ -227,6 +251,7 @@ function NumberField({
             id={id}
             type="number"
             min={0}
+            max={max}
             step="any"
             value={draft ?? value}
             aria-invalid={isInvalid}

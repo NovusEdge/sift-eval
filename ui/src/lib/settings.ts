@@ -25,9 +25,14 @@ export function useSettings() {
   return { settings, updateSettings }
 }
 
+/** In points. A pass rate cannot move by more than 100 of them. */
+export function isThreshold(points: unknown): points is number {
+  return typeof points === "number" && points >= 0 && points <= 100
+}
+
 function updateSettings(changes: Partial<Settings>) {
   const next = { ...parseSettings(readStored()), ...changes }
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(withDefaults(next)))
   // The browser sends this event to other tabs only.
   window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }))
 }
@@ -41,29 +46,40 @@ function subscribe(onChange: () => void) {
   return () => window.removeEventListener("storage", onChange)
 }
 
+export function parseSettings(stored: string | null): Settings {
+  try {
+    return withDefaults(JSON.parse(stored ?? "null"))
+  } catch {
+    return DEFAULTS
+  }
+}
+
+/** The shape of `Settings` as far as anyone knows: the storage can hold anything. */
+type SavedSettings = {
+  theme?: unknown
+  regressionThreshold?: unknown
+  currency?: { symbol?: unknown; rate?: unknown } | null
+} | null
+
 /** Any value that is missing or unusable falls back to its default. */
-function parseSettings(stored: string | null): Settings {
-  const saved = parseJson(stored)
+function withDefaults(saved: SavedSettings): Settings {
   const { theme, regressionThreshold: threshold, currency } = saved ?? {}
   const { symbol, rate } = currency ?? {}
   return {
     theme:
       theme === "periwinkle" || theme === "lavender" ? theme : DEFAULTS.theme,
-    regressionThreshold:
-      Number.isFinite(threshold) && threshold >= 0
-        ? threshold
-        : DEFAULTS.regressionThreshold,
+    regressionThreshold: isThreshold(threshold)
+      ? threshold
+      : DEFAULTS.regressionThreshold,
     currency: {
-      symbol: typeof symbol === "string" ? symbol : DEFAULTS.currency.symbol,
-      rate: Number.isFinite(rate) && rate > 0 ? rate : DEFAULTS.currency.rate,
+      symbol:
+        typeof symbol === "string" && symbol.trim()
+          ? symbol
+          : DEFAULTS.currency.symbol,
+      rate:
+        typeof rate === "number" && Number.isFinite(rate) && rate > 0
+          ? rate
+          : DEFAULTS.currency.rate,
     },
-  }
-}
-
-function parseJson(text: string | null) {
-  try {
-    return JSON.parse(text ?? "null")
-  } catch {
-    return null
   }
 }
