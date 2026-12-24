@@ -26,11 +26,19 @@ describe("combineAnswers", () => {
   const loading = { data: null, error: null, loading: true }
   const failed = { data: null, error, loading: false }
 
-  it("gives the data in order once every request has some, even a stale one", () => {
+  it("gives the data in order once every request has some", () => {
     const trials = { data: ["trial"], error: null, loading: false }
-    expect(combineAnswers(loadedThenFailed, trials)).toEqual({
+    expect(combineAnswers(loaded, trials)).toEqual({
       data: ["summary", ["trial"]],
       error: null,
+      loading: false,
+    })
+  })
+
+  it("gives the error of a failed refetch beside the data", () => {
+    expect(combineAnswers(loaded, loadedThenFailed)).toEqual({
+      data: ["summary", "summary"],
+      error,
       loading: false,
     })
   })

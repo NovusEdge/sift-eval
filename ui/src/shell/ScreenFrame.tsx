@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 
 import { FilterBar } from "./FilterBar"
 
-/** Both from `useApi`. Data that is there outranks an error, so an error cannot come alone. */
+/** Both from `useApi`: an error means one thing with data and another without, so neither comes alone. */
 type RequestResult =
   | { error: Error | null; data: unknown }
   | { error?: undefined; data?: undefined }
@@ -50,19 +50,32 @@ export function ScreenFrame({
 
 /**
  * The content, or the state that stands in for it: an error without data wins over loading,
- * and loading over empty. An error with data is a failed refetch, and the content stays. The
- * messages centre themselves in a flex column parent.
+ * and loading over empty. An error with data is a failed refetch: the content stays, under a
+ * line that says it is old. The messages centre themselves in a flex column parent.
  */
-export function ScreenBody({
-  loading,
-  error,
-  data,
-  empty,
-  children,
-}: ScreenStates) {
+export function ScreenBody({ error, data, ...states }: ScreenStates) {
   if (error && data == null) {
     return <ScreenError title="Could not load this screen" error={error} />
   }
+  return (
+    <>
+      {error && (
+        <p role="alert" className="mb-4 shrink-0 text-sm">
+          Could not refresh:{" "}
+          <span className="font-mono break-words">{error.message}</span>. These
+          are the last figures that loaded.
+        </p>
+      )}
+      <LoadedBody {...states} />
+    </>
+  )
+}
+
+function LoadedBody({
+  loading,
+  empty,
+  children,
+}: Pick<ScreenStates, "loading" | "empty" | "children">) {
   if (loading) {
     return (
       <div role="status" aria-label="Loading">

@@ -33,10 +33,10 @@ export function answerAfterFailure<T>(
  * With `refetchOnFocus` it also asks again when the window regains focus. The previous data
  * stays, without `loading`, until new data replaces it. If the refetch fails, `data` and
  * `error` are both set: the data is the last that loaded. An `error` with null `data` means
- * nothing has loaded for these deps.
+ * nothing has loaded for these deps. A fetcher gives null when there is nothing to ask for yet.
  */
 export function useApi<T>(
-  fetcher: () => Promise<T>,
+  fetcher: () => Promise<T | null>,
   deps: readonly unknown[],
   { refetchOnFocus = false }: { refetchOnFocus?: boolean } = {}
 ): ApiState<T> {
@@ -74,7 +74,8 @@ export function useApi<T>(
 
 /**
  * One state for a screen that needs several requests. `data` is a tuple in the order given,
- * null until every request has data. `error` comes only from a request that has no data, so a
+ * null until every request has data. `data` and `error` together mean a failed refetch, as in
+ * `useApi`. While `data` is null, `error` comes only from a request that has no data, so a
  * failed refetch of one does not show as an error while another is still loading.
  */
 export function combineAnswers<T extends readonly unknown[]>(
@@ -82,7 +83,9 @@ export function combineAnswers<T extends readonly unknown[]>(
 ): ApiState<T> {
   const states: readonly ApiState<unknown>[] = requests
   const hasAllData = states.every(({ data }) => data !== null)
-  const failed = states.find(({ data, error }) => data === null && error)
+  const failed = states.find(
+    ({ data, error }) => error && (hasAllData || data === null)
+  )
   return {
     data: hasAllData ? (states.map(({ data }) => data) as unknown as T) : null,
     error: failed?.error ?? null,

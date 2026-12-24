@@ -1,8 +1,13 @@
 import { Skeleton } from "@/components/fabricui/skeleton"
-import { type EvalDefinition, fetchDefinition, fetchSummary } from "@/lib/api"
+import {
+  type EvalDefinition,
+  fetchDefinition,
+  fetchSummary,
+  type Summary,
+} from "@/lib/api"
 import { startTimeRange } from "@/lib/data/dateRange"
 import { useFilters } from "@/lib/filters"
-import { useApi } from "@/lib/useApi"
+import { type ApiState, useApi } from "@/lib/useApi"
 import { useEvalData } from "@/shell/evalData"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
@@ -26,21 +31,21 @@ function NamedEval({ evalName }: { evalName: string }) {
   const definition = useApi(() => fetchDefinition(evalName), [evalName], {
     refetchOnFocus: true,
   })
+  // Not combined with the definition: filters change the counts and nothing else here.
+  const counts = useCounts(definition.data)
+  // Counts that never loaded are the chain's to report, since the rest of the screen is there.
+  const failedCountsRefresh = counts.data && counts.error
 
   return (
     <ScreenFrame
       title="Eval"
       loading={definition.loading && <EvalSkeleton />}
-      error={definition.error}
+      error={definition.error ?? failedCountsRefresh}
       data={definition.data}
     >
       {definition.data && (
         <div className="flex flex-col gap-6">
-          {definesDefaultGrader(definition.data) ? (
-            <DefaultGraderChain definition={definition.data} />
-          ) : (
-            <CheckChain definition={definition.data} summary={NOT_REQUESTED} />
-          )}
+          <CheckChain definition={definition.data} summary={counts} />
           <TaskTable tasks={definition.data.tasks} />
         </div>
       )}
@@ -48,28 +53,21 @@ function NamedEval({ evalName }: { evalName: string }) {
   )
 }
 
-const NOT_REQUESTED = { data: null, error: null, loading: false }
-
-/** An eval can name a default it does not define, and the server refuses such a grader. */
-function definesDefaultGrader({ default_grader, graders }: EvalDefinition) {
-  return graders.some(({ name }) => name === default_grader)
+/** For the default grader and the current filters. No data until the definition names one. */
+function useCounts(definition: EvalDefinition | null): ApiState<Summary> {
+  const { experiment, batch, agent, from, to } = useFilters().filters
+  const grader = definition && definedDefaultGrader(definition)
+  const filters = { experiment, batch, agent, ...startTimeRange(from, to) }
+  return useApi(
+    async () => (grader ? fetchSummary({ ...filters, grader }) : null),
+    [filters, grader],
+    { refetchOnFocus: true }
+  )
 }
 
-/** Its own component because the counts can only be asked for once the grader's name is known. */
-function DefaultGraderChain({ definition }: { definition: EvalDefinition }) {
-  const { experiment, batch, agent, from, to } = useFilters().filters
-  const filters = {
-    experiment,
-    batch,
-    agent,
-    ...startTimeRange(from, to),
-    grader: definition.default_grader,
-  }
-  // Not combined with the definition: filters change the counts and nothing else here.
-  const summary = useApi(() => fetchSummary(filters), [filters], {
-    refetchOnFocus: true,
-  })
-  return <CheckChain definition={definition} summary={summary} />
+/** An eval can name a default it does not define, and the server refuses such a grader. */
+function definedDefaultGrader({ default_grader, graders }: EvalDefinition) {
+  return graders.find(({ name }) => name === default_grader)?.name ?? null
 }
 
 function EvalSkeleton() {
