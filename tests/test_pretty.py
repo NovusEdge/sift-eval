@@ -77,11 +77,18 @@ def test_square_brackets_print_as_written():
     assert "output missing [bold]fixed[/bold]" in _printed(console)
 
 
-def test_styled_run_summary_matches_plain():
+def test_styled_run_summary_is_the_plain_line_unwrapped():
+    summary = SimpleNamespace(
+        executed=3, ok=2, agent_error=1, infra_error=0, graded=3, batch_id="20261224T000000Z-ab12"
+    )
+    # Narrower than the line: a styled line that wrapped would no longer match.
     console = _console(40)
-    summary = SimpleNamespace(executed=3, ok=2, agent_error=1, infra_error=0, graded=3)
+
     pretty.print_run_summary(console, summary)
-    assert _printed(console) == "executed=3 ok=2 agent_error=1 infra_error=0 graded=3\n"
+
+    assert _printed(console) == (
+        "executed=3 ok=2 agent_error=1 infra_error=0 graded=3 batch=20261224T000000Z-ab12\n"
+    )
 
 
 def test_run_suite_reports_progress_for_every_trial(tmp_path):

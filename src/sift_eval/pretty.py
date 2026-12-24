@@ -116,14 +116,19 @@ def print_gate(console: Console, *, passed: bool, config_slug: str, reasons: lis
     console.print(Panel.fit(result, border_style=colour))
 
 
+def run_summary_fields(summary: Any) -> list[tuple[str, Any]]:
+    """The fields of the line `sift run` ends on, for its plain and its styled form alike."""
+    counts = ("executed", "ok", "agent_error", "infra_error", "graded")
+    return [*((name, getattr(summary, name)) for name in counts), ("batch", summary.batch_id)]
+
+
 def print_run_summary(console: Console, summary: Any) -> None:
     """The same key=value line cli.py prints, with failures in red."""
     line = Text()
-    for name in ("executed", "ok", "agent_error", "infra_error", "graded"):
-        count = getattr(summary, name)
-        failed = name.endswith("_error") and count > 0
+    for name, value in run_summary_fields(summary):
+        failed = name.endswith("_error") and value > 0
         line.append(f"{name}=", style="dim")
-        line.append(f"{count} ", style="bold red" if failed else "bold")
+        line.append(f"{value} ", style="bold red" if failed else "bold")
     line.rstrip()
     console.print(line, soft_wrap=True)
 
