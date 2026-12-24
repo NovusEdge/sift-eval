@@ -132,7 +132,7 @@ function FilterChoice({
           {value ? selected.label : name}
         </span>
       </ComboboxTrigger>
-      <ComboboxContent align="end" className="w-64">
+      <ComboboxContent align="start" className="w-64">
         <ComboboxInput
           showTrigger={false}
           placeholder={`Find ${name}`}
