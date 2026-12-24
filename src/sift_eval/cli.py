@@ -22,6 +22,7 @@ from sift_eval.metrics import (
 from sift_eval.models import RunRecord, SuiteSpec
 from sift_eval.pairwise import compare_configs, format_pairwise_text
 from sift_eval.runner import run_suite
+from sift_eval.selfcheck import grade_unchanged_runs
 from sift_eval.serve import serve_paths
 from sift_eval.store import (
     _validate_name,
@@ -64,6 +65,11 @@ _CODING_TEMPLATE: dict[str, str] = {
         'runner = "echo"\n'
         'model = "anthropic/claude-sonnet-5-5"\n'
         'timeout_secs = 300\n'
+        "# The agent program starts with your own plugins, skills, hooks and MCP servers.\n"
+        "# run-claude.py and run-codex.py start it without them when this is set:\n"
+        '# agent_settings = "isolated"\n\n'
+        "# The variables a sandbox wrapper forwards. The runner gets the whole environment\n"
+        "# unless inherit_env = false, and then only PATH and these.\n"
         'passthrough_env = ["HOME", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_CLOUD_PROJECT"]\n'
     ),
     "graders/default.toml": (
@@ -300,6 +306,41 @@ def _cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _selfcheck_line(row: dict[str, Any]) -> str:
+    def checks_with(wanted: str) -> str:
+        return ", ".join(name for name, verdict in row["checks"].items() if verdict == wanted)
+
+    verdict = row["verdict"]
+    if verdict == "fail":
+        return f"fails ({checks_with('fail')})"
+    if verdict == "pass":
+        return "PASSES: its checks hold before any work is done"
+    if verdict is None:
+        return f"not graded: {escape_unprintable(row['error'])}"
+    return f"cannot tell: graded {verdict} ({checks_with(verdict)})"
+
+
+def _cmd_selfcheck(args: argparse.Namespace) -> int:
+    try:
+        result = grade_unchanged_runs(
+            args.suite, config=args.config, grader=args.grader, tasks=args.task
+        )
+    except KeyError as exc:
+        print(f"Error: {exc.args[0]}", file=sys.stderr)
+        return 2
+    if args.json:
+        _print_json(result)
+        return 0 if result["ok"] else 1
+    print(f"A run that changes nothing, graded by {result['grader']} as {result['config']}:")
+    width = max((len(row["task"]) for row in result["tasks"]), default=0)
+    for row in result["tasks"]:
+        print(f"  {row['task']:<{width}}  {_selfcheck_line(row)}")
+    not_failing = sum(1 for row in result["tasks"] if row["verdict"] != "fail")
+    if not_failing:
+        print(f"{not_failing} of {len(result['tasks'])} task(s) do not fail a run that changes nothing")
+    return 0 if result["ok"] else 1
+
+
 def _cmd_gate(args: argparse.Namespace) -> int:
     suite = _load_suite_arg(args)
     rep = _build_suite_report(args, suite)
@@ -371,6 +412,21 @@ def _inspect_payload(trial_dir: Path, run: RunRecord, grader: str | None) -> dic
     }
 
 
+def _agent_settings_line(agent: dict[str, Any]) -> str:
+    """Whose settings the agent program started with, and what it says it loaded."""
+    line = escape_unprintable(str(agent.get("settings") or "not recorded"))
+    loaded = agent.get("loaded")
+    if not isinstance(loaded, dict):
+        return line
+
+    def amount(kind: str) -> int:
+        # A run.json written by hand can hold anything here.
+        return len(loaded[kind]) if isinstance(loaded.get(kind), list) else 0
+
+    amounts = f"{amount('plugins')} plugins, {amount('skills')} skills, {amount('mcp_servers')} MCP servers"
+    return f"{line} (started with {amounts}; {loaded.get('hooks_run', 0)} hooks ran)"
+
+
 def _cmd_inspect(args: argparse.Namespace) -> int:
     trial_dir = Path(args.trial_dir).resolve()
     run_json = trial_dir / "run.json"
@@ -386,6 +442,7 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     if run.agent:
         reported = ", ".join(f"{key}={run.agent[key]}" for key in ("program", "version", "model") if run.agent.get(key))
         print(f"Agent: {reported}")
+        print(f"Agent settings: {_agent_settings_line(run.agent)}")
     if (trial_dir / TRAJECTORY_FILE).is_file():
         session = run.agent or {}
         parts = [f"session={session['session_id']}"] if session.get("session_id") else []
@@ -624,6 +681,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_gate.add_argument("--min-regression-trials", type=int, default=3)
     p_gate.add_argument("--runs-dir", default=None)
     p_gate.set_defaults(func=_cmd_gate)
+
+    selfcheck_help = "Check that a run which changes nothing fails every task"
+    p_self = sub.add_parser(
+        "selfcheck",
+        help=selfcheck_help,
+        description=selfcheck_help
+        + ". Starts no agent and saves no trial. Exits 1 when a task passes or cannot be graded.",
+    )
+    p_self.add_argument("suite")
+    p_self.add_argument("-c", "--config", default=None, help="Config whose sandbox the checks run in")
+    p_self.add_argument("-g", "--grader", default=None)
+    p_self.add_argument("-t", "--task", action="append", default=None)
+    p_self.add_argument("--json", action="store_true", help="Print the result as JSON on stdout")
+    p_self.set_defaults(func=_cmd_selfcheck)
 
     p_insp = sub.add_parser("inspect", help="Inspect a single trial directory")
     p_insp.add_argument("trial_dir")

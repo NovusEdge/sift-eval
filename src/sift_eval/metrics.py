@@ -8,7 +8,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sift_eval.models import VALID_HUMAN_VERDICTS, GraderSpec, SuiteSpec
+from sift_eval.models import (
+    ISOLATED_SETTINGS,
+    USER_SETTINGS,
+    VALID_HUMAN_VERDICTS,
+    GraderSpec,
+    SuiteSpec,
+)
 from sift_eval.store import (
     compute_grader_hash,
     discover_runs,
@@ -172,6 +178,7 @@ def build_report(
         agents: dict[str, dict[str, Any]] = {}
         batches: dict[str, int] = {}
         experiments: dict[str, int] = {}
+        agent_settings: dict[str, int] = {}
 
         for rdir, run, grade in entries:
             agent = agents.setdefault(
@@ -188,6 +195,11 @@ def build_report(
             batches[batch_key] = batches.get(batch_key, 0) + 1
             experiment_key = run.experiment or UNTRACKED
             experiments[experiment_key] = experiments.get(experiment_key, 0) + 1
+            settings_key = (run.agent or {}).get("settings")
+            if settings_key not in (USER_SETTINGS, ISOLATED_SETTINGS):
+                # Also a value of another type, which a hand-written run.json can hold.
+                settings_key = UNTRACKED
+            agent_settings[settings_key] = agent_settings.get(settings_key, 0) + 1
             t_bucket = by_task_raw.setdefault(
                 run.task,
                 {"n": 0, "c": 0, "fail": 0, "uncertain": 0, "error": 0, "infra_error": 0},
@@ -360,6 +372,7 @@ def build_report(
             "agents": agents,
             "batches": batches,
             "experiments": experiments,
+            "agent_settings": agent_settings,
             "layers": {
                 layer: {
                     cname: (st["pass"] / st["total"]) if st["total"] else None
@@ -509,6 +522,14 @@ def report_tables(
     total_no_steps = sum(c["counts"].get("no_steps", 0) for c in report.get("configs", {}).values())
     if total_no_steps > 0:
         lines.append(f"Note: {total_no_steps} run(s) have no recorded steps (no trace.jsonl)")
+    total_user_settings = sum(
+        c.get("agent_settings", {}).get(USER_SETTINGS, 0) for c in report.get("configs", {}).values()
+    )
+    if total_user_settings > 0:
+        lines.append(
+            f"Note: {total_user_settings} run(s) started the agent with the agent settings of "
+            'the home folder it ran in (agent_settings = "isolated" in a config keeps them out)'
+        )
     for slug, c in report.get("configs", {}).items():
         cost_runs = c.get("cost_runs", {"reported": 0, "total": 0})
         if cost_runs["reported"] < cost_runs["total"]:
