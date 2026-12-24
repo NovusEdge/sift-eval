@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import math
 import os
 import shlex
 import subprocess
@@ -488,6 +489,46 @@ def _capture_trial_diff(
     return ws_meta, "agent_error", f"{error}; {diff_error}" if error else diff_error
 
 
+_USAGE_NUMBERS = (
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "cost_usd",
+)
+
+
+def _usage_with_numbers_only(
+    usage: dict[str, Any] | None,
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """`usage` without the token counts and the cost that are not finite numbers, and
+    the names of those left out.
+
+    A runner's usage.json, which the agent can write too, and a Python target can hold
+    any JSON there. The report, the prices and the `trajectory` check do arithmetic on
+    these values: a 400-digit integer ended `sift report` with OverflowError.
+    """
+
+    def is_a_number(value: Any) -> bool:
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return False
+        try:
+            return math.isfinite(float(value))
+        except OverflowError:
+            return False
+
+    if not isinstance(usage, dict):
+        return usage, []
+    not_numbers = [
+        key
+        for key in _USAGE_NUMBERS
+        if usage.get(key) is not None and not is_a_number(usage[key])
+    ]
+    if not not_numbers:
+        return usage, []
+    return {key: value for key, value in usage.items() if key not in not_numbers}, not_numbers
+
+
 def _with_cost_from_prices(
     usage: dict[str, Any] | None, prices: dict[str, float]
 ) -> dict[str, Any] | None:
@@ -524,6 +565,8 @@ def _with_cost_from_prices(
         + cache_write * per_token.get("cache_write", per_token["input"])
         + count("output_tokens") * per_token["output"]
     )
+    if not math.isfinite(cost):
+        return usage
     return {**usage, "cost_usd": round(cost, 10), "cost_from": "prices"}
 
 
@@ -545,6 +588,12 @@ def _finalize_trial(
     trace_written_by: str | None = None,
 ) -> tuple[Path, RunRecord]:
     suite, task, cfg, run_dir = start.suite, start.task, start.cfg, start.run_dir
+    usage, not_numbers = _usage_with_numbers_only(usage)
+    if not_numbers:
+        warnings = [
+            *(warnings or []),
+            f"usage: {', '.join(not_numbers)} left out, not a number sift can count",
+        ]
     if cfg.prices and start.model != cfg.model:
         # `sift run --model` runs one config with several models, and the config's one
         # price table is right for at most one of them.

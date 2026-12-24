@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from sift_eval import run_suite
@@ -112,6 +112,9 @@ def _a_file_left_in_the_trial_folder(name: str) -> st.SearchStrategy[Any]:
     agent=_a_file_left_in_the_trial_folder("agent.json"),
     usage=_a_file_left_in_the_trial_folder("usage.json"),
 )
+# Found by this test on 2026-12-24: each ended `sift run` or the report with OverflowError.
+@example(agent={}, usage={"input_tokens": 10**400})
+@example(agent={}, usage={"cost_usd": 10**400})
 @settings(
     max_examples=25,
     deadline=None,
