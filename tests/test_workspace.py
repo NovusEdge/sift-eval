@@ -390,8 +390,16 @@ def test_files_left_out_of_the_diff_are_listed(tmp_path: Path):
     ws = provision_workspace(str(fixture), ignore_globs=("node_modules",))
     try:
         (ws.path / "dist" / "out.js").write_text("built\n")
+        # A link to a folder is neither entered nor passed over.
+        (ws.path / "dist" / "link").symlink_to(ws.path / "node_modules")
+        # The config's globs hold inside a folder a `.gitignore` matches too.
+        (ws.path / "dist" / "node_modules" / "pkg").mkdir(parents=True)
+        (ws.path / "dist" / "node_modules" / "pkg" / "x.js").write_text("ignored\n")
         (ws.path / "local.cfg").write_text("debug = true and more\n")
-        (ws.path / ".gitignore").write_text("dist/\nlocal.cfg\n.env\nsecret.txt\n")
+        # An ignored folder with no file of its own, only a folder.
+        (ws.path / "cache" / "sub").mkdir(parents=True)
+        (ws.path / "cache" / "sub" / "f.bin").write_text("cached\n")
+        (ws.path / ".gitignore").write_text("dist/\nlocal.cfg\n.env\nsecret.txt\ncache/\n")
         (ws.path / "secret.txt").write_text("hidden\n")
         # Under one of the config's own ignore_globs: left out by sift's choice, not a gap.
         (ws.path / "node_modules" / "pkg" / "extra.js").write_text("ignored\n")
@@ -409,7 +417,13 @@ def test_files_left_out_of_the_diff_are_listed(tmp_path: Path):
         "modified": [".gitignore"],
         "deleted": [],
     }
-    assert captured.ignored == ["dist/out.js", "local.cfg", "secret.txt"]
+    assert captured.ignored == [
+        "cache/sub/f.bin",
+        "dist/link",
+        "dist/out.js",
+        "local.cfg",
+        "secret.txt",
+    ]
     # Where file names ignore case, git takes `tools/.GIT` for a `.git` and does not list it.
     if sys.platform == "linux":
         assert captured.not_captured == ["tools/.GIT/x.txt"]
@@ -449,16 +463,18 @@ def test_what_git_cannot_reach_is_reported_and_the_rest_captured(tmp_path: Path)
     fixture.mkdir()
     (fixture / "a.py").write_text("one\n")
     ws = provision_workspace(str(fixture), ignore_globs=())
-    locked = [ws.path / "stuck", ws.path / "closed"]
+    locked = [ws.path / "stuck", ws.path / "closed", ws.path / "odd\nname"]
     try:
-        # A repository whose `.git` cannot be moved out, and a folder nobody may open.
+        # A repository whose `.git` cannot be moved out, and two folders nobody may open.
         _make_repository(ws.path / "stuck")
         (ws.path / "stuck" / "s.py").write_text("s\n")
-        (ws.path / "closed").mkdir()
-        (ws.path / "closed" / "payload.py").write_text("p\n")
+        for closed in locked[1:]:
+            closed.mkdir()
+            (closed / "payload.py").write_text("p\n")
         (ws.path / "new.py").write_text("new\n")
         locked[0].chmod(0o555)
         locked[1].chmod(0o000)
+        locked[2].chmod(0o000)
 
         captured = capture_diff(ws, max_diff_bytes=1 << 20)
     finally:
@@ -467,7 +483,7 @@ def test_what_git_cannot_reach_is_reported_and_the_rest_captured(tmp_path: Path)
         ws.remove()
 
     assert captured.changed_files["added"] == ["new.py"]
-    assert captured.not_captured == ["closed/", "stuck/"]
+    assert captured.not_captured == ["closed/", "odd\nname/", "stuck/"]
 
 
 def test_an_agents_repository_is_put_back_when_the_capture_fails(tmp_path: Path, monkeypatch):
@@ -496,15 +512,21 @@ def test_an_agents_repository_is_put_back_when_the_capture_fails(tmp_path: Path,
         ws.remove()
 
 
-def test_a_fixture_file_the_agent_stops_ignoring_is_there_at_grading(tmp_path: Path):
+@pytest.mark.parametrize("how", ["rewritten", "a tracked file moved onto it"])
+def test_a_fixture_file_the_agent_stops_ignoring_is_there_at_grading(tmp_path: Path, how: str):
     fixture = tmp_path / "fixture"
     (fixture / "dist").mkdir(parents=True)
     (fixture / ".gitignore").write_text("dist/\n")
     (fixture / "dist" / "o.js").write_text("built\n")
+    (fixture / "src.js").write_text("rebuilt\n" * 20)
     ws = provision_workspace(str(fixture), ignore_globs=())
     try:
         (ws.path / ".gitignore").write_text("")
-        (ws.path / "dist" / "o.js").write_text("rebuilt\n")
+        if how == "rewritten":
+            (ws.path / "dist" / "o.js").write_text("rebuilt\n" * 20)
+        else:
+            # git writes this as a rename, not as a new file.
+            (ws.path / "src.js").replace(ws.path / "dist" / "o.js")
         captured = capture_diff(ws, max_diff_bytes=1 << 20)
         baseline_tree_sha = ws.baseline_tree_sha
     finally:
@@ -516,7 +538,7 @@ def test_a_fixture_file_the_agent_stops_ignoring_is_there_at_grading(tmp_path: P
     patch_path.write_bytes(captured.patch_bytes)
     graded = materialize_for_grading(str(fixture), baseline_tree_sha, (), patch_path)
     try:
-        assert (graded / "dist" / "o.js").read_text() == "rebuilt\n"
+        assert (graded / "dist" / "o.js").read_text() == "rebuilt\n" * 20
     finally:
         shutil.rmtree(graded, ignore_errors=True)
 

@@ -344,9 +344,9 @@ def _gitignored_files(
     """
 
     def ignored(*rules: str) -> list[bytes]:
-        listing = git(
-            "ls-files", "-o", "-i", "--directory", "--no-empty-directory", "-z", *rules
-        ).stdout
+        # Not with --no-empty-directory: git 2.56 then leaves out an ignored folder that
+        # holds only folders. An empty one costs nothing here, since only files are kept.
+        listing = git("ls-files", "-o", "-i", "--directory", "-z", *rules).stdout
         return [entry for entry in listing.split(b"\x00") if entry]
 
     by_config = set(ignored(f"--exclude-from={git_dir / 'info' / 'exclude'}"))
@@ -367,20 +367,32 @@ def _gitignored_files(
         if entry.endswith(b"/"):
             inside = []
             for folder, subfolders, names in os.walk(listed):
-                # A repository's own files are not what the agent was asked to write.
-                subfolders[:] = [name for name in subfolders if name != ".git"]
-                inside.extend(Path(folder) / name for name in names)
+                here = Path(folder)
+                # os.walk does not enter a link to a folder, and does not name it as a file.
+                inside.extend(here / name for name in subfolders if (here / name).is_symlink())
+                subfolders[:] = [
+                    name
+                    for name in subfolders
+                    # A repository's own files are not what the agent was asked to write.
+                    if name != ".git"
+                    and os.fsencode((here / name).relative_to(ws_path).as_posix()) + b"/"
+                    not in by_config
+                ]
+                inside.extend(here / name for name in names)
         for path in inside:
+            relative = path.relative_to(ws_path).as_posix()
+            if os.fsencode(relative) in by_config:
+                continue
             with suppress(OSError):
                 status = path.lstat()
-                files[path.relative_to(ws_path).as_posix()] = (
-                    status.st_size,
-                    status.st_mtime_ns,
-                )
+                files[relative] = (status.st_size, status.st_mtime_ns)
     return files
 
 
-_UNREADABLE_FOLDER = re.compile(rb"^warning: could not open directory '(.*)': ", re.MULTILINE)
+# The name is the agent's and may hold a line break, which git prints as it is.
+_UNREADABLE_FOLDER = re.compile(
+    rb"^warning: could not open directory '(.*?)': [^\n]*$", re.MULTILINE | re.DOTALL
+)
 
 
 def capture_diff(ws: ProvisionedWorkspace, *, max_diff_bytes: int) -> CapturedDiff:
@@ -509,7 +521,11 @@ def _clear_the_way_for_new_files(ws_path: Path, patch_text: str) -> None:
         if not created.is_new or not is_inside or created.path.encode() in tracked:
             continue
         in_the_way = ws_path / relative
-        # Only a file reached without a link: a path in a patch is not trusted to stay inside.
+        # A path in a patch is not trusted to stay inside. On Windows `C:/x` is neither
+        # absolute nor has `..`, and joined to the workspace it is `C:\x`.
+        if not in_the_way.is_relative_to(ws_path):
+            continue
+        # And only a file reached without a link.
         if _reaches_through_a_link(ws_path, created.path):
             continue
         if in_the_way.is_symlink() or in_the_way.is_file():
