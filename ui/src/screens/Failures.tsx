@@ -3,8 +3,10 @@ import type { ReactNode } from "react"
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { fetchSummary } from "@/lib/api"
 import { startTimeRange } from "@/lib/data/dateRange"
+import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
 import { useFilters } from "@/lib/filters"
 import { combineAnswers, useApi } from "@/lib/useApi"
+import { useEvalData } from "@/shell/evalData"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
 import { ByCheckTile, ConsistencyTile } from "./failures/FailureTiles"
@@ -23,8 +25,11 @@ export function Failures() {
   const summary = useApi(() => fetchSummary(serverFilters), [serverFilters], {
     refetchOnFocus: true,
   })
-  const { data, error, loading } = combineAnswers(useShownTrials(), summary)
-  const hasFilters = Object.keys(filters).length > 0
+  const { data, error, loading } = combineAnswers(
+    useShownTrials(),
+    summary,
+    useEvalData().trials
+  )
 
   return (
     <ScreenFrame
@@ -32,12 +37,7 @@ export function Failures() {
       loading={loading && <FailuresSkeleton />}
       error={error}
       data={data}
-      empty={
-        data?.[0].length === 0 &&
-        (hasFilters
-          ? "No trials match these filters."
-          : "No trials yet. sift run records them.")
-      }
+      empty={data && noTrialsMessage(data[2], data[0])}
     >
       {data && (
         <Layout>

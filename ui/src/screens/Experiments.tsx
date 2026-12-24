@@ -3,6 +3,7 @@ import { useMemo } from "react"
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { fetchTrials, type Summary, type TrialListItem } from "@/lib/api"
 import { startTimeRange } from "@/lib/data/dateRange"
+import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
 import { useFilters } from "@/lib/filters"
 import { useSettings } from "@/lib/settings"
 import { combineAnswers, useApi } from "@/lib/useApi"
@@ -29,12 +30,7 @@ export function Experiments() {
       loading={loading && <Skeleton shape="block" height={320} />}
       error={error}
       data={data}
-      empty={
-        data?.[2].length === 0 &&
-        (data[1].length === 0
-          ? "No trials yet. sift run records them."
-          : "No trials match these filters.")
-      }
+      empty={data && noTrialsMessage(data[1], data[2])}
     >
       {data && (
         <ExperimentList
