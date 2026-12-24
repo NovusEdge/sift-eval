@@ -1,6 +1,7 @@
 import { Agentation } from "agentation"
 import { AnimatePresence } from "motion/react"
 
+import { PrunePanel } from "@/components/sift/PrunePanel"
 import { ThemeProvider } from "@/components/theme-provider"
 import { fetchSummary, fetchTrials } from "@/lib/api"
 import { type Route, useRoute, useSearch } from "@/lib/route"
@@ -38,6 +39,7 @@ export function App() {
           </main>
         </div>
       </EvalDataContext>
+      {import.meta.env.DEV && <PrunePanel />}
       {import.meta.env.DEV && <Agentation endpoint="http://localhost:4747" />}
     </ThemeProvider>
   )
