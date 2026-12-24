@@ -36,6 +36,8 @@ from sift_eval.models import (
     TraceRecorder,
     TrialContext,
 )
+from sift_eval.outside_workspace import WARNING_PREFIX as OUTSIDE_WORKSPACE_WARNING
+from sift_eval.outside_workspace import outside_workspace
 from sift_eval.proc import build_sandbox_argv, run_process
 from sift_eval.store import (
     atomic_write_json,
@@ -43,6 +45,7 @@ from sift_eval.store import (
     load_suite,
     make_config_slug,
     make_trial_id,
+    read_trace_jsonl,
     run_dir_for,
     utc_now_iso,
     write_trace_jsonl,
@@ -194,6 +197,21 @@ def _unsandboxed_overlay_warning(tasks: Sequence[TaskSpec], cfgs: Sequence[Confi
     return (
         f"hidden tests of {', '.join(with_overlay)} can be read by the agent: "
         f"{', '.join(unsandboxed)} has no sandbox, so the agent can open the overlay folder"
+    )
+
+
+def _worked_outside_warning(trials: Sequence[tuple[Path, RunRecord]]) -> str | None:
+    """What an agent did outside its workspace is in no diff, so no check has seen it."""
+    outside = [
+        str(trial_dir)
+        for trial_dir, run in trials
+        if any(warning.startswith(OUTSIDE_WORKSPACE_WARNING) for warning in run.warnings)
+    ]
+    if not outside:
+        return None
+    return (
+        f"{len(outside)} trial(s) wrote or ran commands outside their workspace, which their "
+        f"diff does not show; see `sift inspect` on {', '.join(outside)}"
     )
 
 
@@ -445,6 +463,21 @@ def _finalize_trial(
     return run_dir, rec
 
 
+def _shows_no_model_call(parser: str, trace_file: Path, usage: dict[str, Any] | None) -> bool:
+    """Whether the agent program's own output shows that no model took part.
+
+    Such a trial says nothing about the agent: a saved login that could not be renewed
+    ended eight trials this way, and they were graded as failures. Only output a parser
+    could read counts, with no tool call in it and no token reported. Where the parser
+    could not read the output, nothing is known and the trial stays the agent's failure.
+    """
+    if parser == "none" or not trace_file.is_file():
+        return False
+    if any((usage or {}).get(key) for key in ("input_tokens", "output_tokens")):
+        return False
+    return not any(event.get("type") == "tool_call" for event in read_trace_jsonl(trace_file))
+
+
 def _read_runner_json(path: Path, warnings: list[str]) -> dict[str, Any] | None:
     """A JSON object the runner may leave in the run directory; a bad file becomes a warning."""
     if not path.is_file():
@@ -589,9 +622,22 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             if usage is None and parsed_usage is not None:
                 usage = parsed_usage
 
+        # In a sandbox the trace holds the sandbox's own paths, which say nothing here.
+        if ws is not None and cfg.sandbox is None and trace_file.is_file():
+            warnings.extend(outside_workspace(read_trace_jsonl(trace_file), ws.path).warnings())
+
+        program_failed = status == "agent_error" and not proc.timed_out
+
         # A failed diff capture turns an ok trial into agent_error, and the trajectory
         # records how the trial ended, so the diff has to be captured first.
         ws_meta, status, error = _capture_trial_diff(start, status, error)
+        if (
+            program_failed
+            and not (ws_meta or {}).get("has_diff")
+            and _shows_no_model_call(parser, trace_file, usage)
+        ):
+            status = "infra_error"
+            error = f"the agent program failed before any model call: {error}"
         warnings.extend(
             record_trajectory(
                 run_dir,
@@ -903,7 +949,10 @@ def run_suite(
         batch_id=batch.batch_id,
         warnings=[
             warning
-            for warning in [_unsandboxed_overlay_warning(selected_tasks, selected_configs)]
+            for warning in [
+                _unsandboxed_overlay_warning(selected_tasks, selected_configs),
+                _worked_outside_warning(results),
+            ]
             if warning
         ],
     )

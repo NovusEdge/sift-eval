@@ -39,6 +39,33 @@ def _ctx(tmp_path: Path, events: list[dict] | None, *, cost: float = 0.02, ms: i
     )
 
 
+def test_a_fail_the_record_shows_is_claimed_and_a_pass_is_not(tmp_path: Path):
+    lookup = {"type": "tool_call", "id": "1", "name": "lookup_order", "args": {}, "turn": 1}
+    delete = {**lookup, "id": "2", "name": "delete_order"}
+
+    def claim(name: str, config: dict, events: list[dict], **ctx_args):
+        check = CheckSpec(name="tools", type="trajectory", layer="behavior", config=config)
+        result = check_trajectory(check, _ctx(tmp_path / name, events, **ctx_args))
+        return result.verdict, result.assumptions
+
+    forbids = {"forbidden_tools": ["delete_order"], "max_cost_usd": 1.0}
+    # The call is in the trace. A missing cost or a missing trace line cannot remove it.
+    assert claim("called", forbids, [lookup, delete]) == ("fail", [])
+    # A trace can lack the call, so its absence proves nothing.
+    assert claim("absent", forbids, [lookup]) == ("pass", None)
+    # A missing call is not shown by a trace that may be short.
+    assert claim("needs", {"required_tools": ["refund"]}, [lookup]) == ("fail", None)
+    # The Codex parser records one action twice, so a count over its limit is not shown.
+    assert claim("many", {"max_tool_calls": 1}, [lookup, delete]) == ("fail", None)
+    # A reported cost can be partial, and the rest could only add to it.
+    assert claim("dear", {"max_cost_usd": 0.01}, [lookup], cost=0.5) == ("fail", [])
+    # Sift measures the duration itself, so both answers on it alone stand.
+    assert claim("slow", {"max_duration_ms": 100}, [lookup], ms=500) == ("fail", [])
+    assert claim("quick", {"max_duration_ms": 900}, [lookup], ms=500) == ("pass", [])
+    # A misspelt rule checks nothing.
+    assert claim("typo", {"forbiden_tools": ["delete_order"]}, [delete]) == ("pass", None)
+
+
 def test_trajectory_rules_and_budgets(tmp_path: Path):
     events = [
         {"type": "tool_call", "id": "1", "name": "lookup_order", "args": {"order_id": "A1"}, "turn": 1},

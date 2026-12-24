@@ -17,6 +17,8 @@ When the agent's diff is larger than the config's `max_diff_bytes` (10 MiB by de
 | `decision_model` | outcome | Evaluates `boolean`/`noul`, `choice`, and `score` rubrics via Vertex AI (`gemini-decision-2`), Ollama (`pplx-decider-flash`), or generic System One. |
 | `exec` | custom | Runs any external executable; reads JSON verdict on stdout or falls back to exit code (`0=pass`, `1=fail`, `2=uncertain`, other=`error`). |
 
+In the graded verdict, a `diff_guard` fail for a changed protected path is graded `checked`, and so is a `trajectory` fail for a forbidden tool call or an exceeded cost or duration limit. Their passes and the other checkers' answers are `judged`. See [design.md](design.md#an-answer-is-checked-when-its-assumptions-hold).
+
 ## Example Grader: `diff_guard` + `ael` + Vertex `decision_model`
 
 ```toml

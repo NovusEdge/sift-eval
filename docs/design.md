@@ -74,7 +74,19 @@ At the time limit sift asks the runner to stop and the runner still removes its 
 
 A task that declares `workspace` gets a fresh copy of the fixture (copy-on-write where the filesystem supports it), committed as a single-commit git repo. Sift records the baseline tree hash, lets the agent work, captures `diff.patch`, then deletes the copy.
 
-The runner is started in that copy, with `PWD` set to it. Starting a program in a folder does not change the `PWD` it inherits, and opencode takes its working folder from `PWD`: an opencode trial once worked in the folder `sift run` was started from, read the hidden tests and edited the repository under test. Sift does not check where an agent wrote. A trial with no diff whose trace shows edits is the sign that it worked somewhere else.
+The runner is started in that copy, with `PWD` set to it. Starting a program in a folder does not change the `PWD` it inherits, and opencode takes its working folder from `PWD`: an opencode trial once worked in the folder `sift run` was started from, read the hidden tests and edited the repository under test.
+
+Nothing stops an unsandboxed agent from working elsewhere, and what it does there is in no diff, so no check sees it. Sift reads the trial's trace for two signs and puts a warning on the trial, which `sift inspect` prints and `sift run` repeats once for the whole call:
+
+- a file-writing tool was given a path outside the workspace (`Edit`, `Write` and `NotebookEdit` of Claude Code, `edit`, `write` and `apply_patch` of opencode and pi, a `file_change` of Codex);
+- a shell command changed to an absolute folder outside it with `cd`.
+
+Of 250 real trials of the four programs on one eval, three were flagged, all for a helper script Claude Code wrote under `/tmp` or the home folder; the opencode trial above is flagged for both signs. The limits:
+
+- A command that writes elsewhere without such a `cd`, through a redirect, `cp` or `git -C`, leaves no sign.
+- Reading outside the workspace is not flagged. For hidden tests see the overlay warning below.
+- The verdict does not change. A flagged trial that passed may have passed with help from outside, and one that failed may have done its work in the wrong place.
+- A trial in a sandbox is not read this way, because its trace holds the sandbox's own paths.
 
 When a check needs files on disk, sift rebuilds them: copy the fixture again, check that its tree hash matches the one in `run.json`, apply the patch, then copy in the task's `overlay` files. `sift run -g` and `sift grade --regrade` a month later go through this same routine, so a live grade and a regrade see the same workspace.
 
@@ -157,7 +169,7 @@ Unless the grader file says otherwise, each check is read as the one observer of
 
 A broken checker therefore cannot hide a failure that another check found, and a diff sift could not record in full is not held against the agent.
 
-The graded verdict has a grade. A check's answer is always `judged` for now: the grade `checked` is for an answer whose listed assumptions a program has tested, and no check lists assumptions yet. `conflict` and `disputed` are always false for the same reason, since both need a checked answer. The combine rule and the verdict are in `sift_eval/verdict.py`, tested against `formal/table.json`, which the Lean model in [formal/](../formal/README.md) prints for every input.
+The graded verdict has a grade: `checked`, `judged` or `unobserved`. A pass is as strong as its weakest answer and a fail as strong as its strongest bad answer. Which answers are `checked` is the subject of [the next section but one](#an-answer-is-checked-when-its-assumptions-hold). The combine rule and the verdict are in `sift_eval/verdict.py`, tested against `formal/table.json`, which the Lean model in [formal/](../formal/README.md) prints for every input.
 
 A grade file written before the field existed gets it from its stored checks when it is read, so nothing needs a regrade. A grader with no checks has `graded_verdict: null`.
 
@@ -190,6 +202,49 @@ Sift refuses a grader file whose outcomes cannot work: a check that names an out
 
 The old `verdict` knows nothing of outcomes. Every check still counts in it, a check of a watched outcome included.
 
+### An answer is checked when its assumptions hold
+
+An answer is `checked` when the check lists what the answer rests on and sift has tested each item on that trial's record. Every other answer is `judged`: it may be right, and nothing claims it is.
+
+A check claims an answer only where the record shows it and more of the record could not undo it. In practice that is a fail, because a record can be short: a diff leaves out ignored files, a trace loses a line when the run is killed. So "the agent did X" can be read off the record, and "the agent did not do X" cannot.
+
+| Observer | Checked answer |
+|---|---|
+| `stopped_normally` | Either: sift reads the runner's exit code and the timeout flag |
+| `diff_guard` | Fail, where the list of changed files shows the agent changed a protected path (see below) |
+| `trajectory` | Fail, where a forbidden tool's call is in the trace, the reported cost is over `max_cost_usd`, or the duration is over `max_duration_ms` |
+| | Pass, when `max_duration_ms` is the only rule: sift measures the duration |
+
+Git can list a file the agent never wrote to. With a line removed from a `.gitignore`, a fixture's own ignored file shows as added; with a `.gitattributes` changed, an untouched file shows as modified. So `diff_guard` claims a protected path only when it is:
+
+- deleted, or
+- modified, in a trial that changed no `.gitignore` and no `.gitattributes`, or
+- added, in a trial that changed no `.gitignore`.
+
+Otherwise its fail stays a judged fail. It does not become `unknown`, with or without a truncated diff, so editing one of those two files gets an agent nothing.
+
+Two rare cases still give a checked fail for a file the agent did not write. In the first, the fixture has a `.gitignore` that ignores itself, such as `tests/out/.gitignore` holding `*`, and the agent deletes it: the fixture's ignored files beside it show as added. In the second, the fixture's `.gitignore` or the config's `ignore_globs` covers `.gitattributes`, and the agent adds one: an untouched file can show as modified while the change that caused it is not listed.
+
+Every other answer of these two checks is judged: a `diff_guard` pass, a fail from its pattern scan alone, and a `trajectory` answer that turns on `required_tools`, `ordered_pairs`, `tool_args`, `max_turns`, `max_tool_calls` or `max_tool_errors`. The first three need a whole trace. Turn numbers do not mean the same thing across agent programs, and the Codex parser records one action as two calls, so the counts are not claimed either.
+
+A check can also list assumptions that sift tests on the record. Where one fails, the claim is void and so is the answer: the check counts as unable to tell. No built-in check lists one today.
+
+A protected path the agent changed gives a checked fail even when the diff was truncated, because the list of changed files is whole when the patch text is not.
+
+`test_truth`, `command`, `ael`, `output`, `decision_model` and `exec` list no assumptions, so their answers are judged. Sift never reads assumptions from an `exec` checker's output, so a checker run as a program cannot vouch for itself.
+
+With checked answers the two flags can be set. `conflict` means two checked answers about one outcome disagree, so one of their assumptions is false although it tested true: the outcome is `unknown`, and something in sift or the record is wrong. `disputed` means a judged answer disagrees with a checked one: the checked answer stands and the trial is worth a look.
+
+What a checked answer takes on trust:
+
+- Sift's own code, the trace parsers included: a forbidden call counts as present because a parser put it in the trace.
+- That a duration reflects the agent. For a Python target under heavy load it includes time spent waiting for a free thread.
+- That `run.json` and `grade.json` were not edited by hand.
+- For `stopped_normally`, that the runner's exit code reflects the agent: a runner that exits 0 after its agent gave up reads as stopped normally.
+- That the agent did not write the trace or the usage file itself, which a run without a sandbox allows. An agent that does so can remove a checked fail and get a judged pass. It cannot get a checked pass, since the only one comes from the duration sift measures.
+
+In practice a passing trial is graded `judged`, because at least one of its checks is. What the checked grade adds today is on the other side: it marks the fails that the record itself shows.
+
 `sift report` counts the graded verdicts of each config (`graded_verdicts` in `--json`) and prints a `Range` column from them (`pass_range`). A trial whose graded verdict is `unknown` may or may not be acceptable, so the pass rate is at least passes / n and at most (passes + unknown) / n, with n every graded trial that is not an infrastructure error. `Pooled` is a different figure: it leaves `error` trials out of n and counts `uncertain` ones as not passing. The range covers the unsettled trials only and says nothing about how far n trials can be from the agent's true rate.
 
 ## A timeout counts as a failure, a broken harness does not
@@ -200,11 +255,20 @@ A run ends in one of three states:
 |---|---|---|
 | `ok` | Runner exited 0 | Yes, graded normally |
 | `agent_error` | Non-zero exit, or `timeout_secs` exceeded | Yes, always graded `fail` |
-| `infra_error` | Runner exited 75 (`EX_TEMPFAIL`), or setup failed before the agent started | No, reported separately |
+| `infra_error` | Runner exited 75 (`EX_TEMPFAIL`), setup failed before the agent started, or the agent program failed before any model call | No, reported separately |
 
 An agent that loops until the timeout has failed the task. If timeouts dropped out of the denominator, an agent that gave up on hard tasks would score higher than one that tried. Checks still run on `agent_error` trials so `diff_guard` can flag what the agent changed before it died.
 
 The bundled runners exit 75 for problems that are not the agent's fault: a missing API key, HTTP 401, 403 or 429, a DNS failure. Those trials are not graded and do not count toward `-n`, and `sift gate` fails if there are more than `--max-infra-errors` (default 0).
+
+A runner recognises such a problem by its wording, and a new wording gets past it: eight opencode trials whose saved login could not be renewed exited 1 and were graded as failures. So sift also reads the trial itself. A non-zero exit is saved as `infra_error`, with "failed before any model call" in its error, when all of these hold:
+
+- the trial did not time out;
+- a trace parser read the program's output, and it holds no tool call;
+- no input or output tokens were reported;
+- the workspace has no diff.
+
+Such a trial says nothing about the agent, because no model took part in it. The rule can err in one direction: an agent that answered in text alone, in a program that reported no tokens, and then exited non-zero is taken for a trial that never started. That is rare and it is not silent, since `sift run` exits 1 on an `infra_error` and `sift gate` fails on one. A timeout stays the agent's failure even with an empty trace, and so does a trial whose output no parser could read.
 
 ## The core has no runtime dependencies
 

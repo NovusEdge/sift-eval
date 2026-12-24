@@ -52,6 +52,40 @@ def _make_ctx(
     )
 
 
+_SCANNING = CheckSpec(name="dg", type="diff_guard", layer="behavior", config={"anti_cheat": True})
+
+
+def test_a_protected_path_the_agent_changed_is_claimed_and_nothing_else_is(tmp_path: Path):
+    def claim(name: str, *, diff_truncated: bool = False, **changed: list[str]):
+        files = {"added": [], "modified": [], "deleted": [], **changed}
+        ctx = _make_ctx(tmp_path / name, changed_files=files, diff_truncated=diff_truncated)
+        result = check_diff_guard(_SCANNING, ctx)
+        return result.verdict, result.assumptions
+
+    # The list of changed files shows it, with or without the pattern scan.
+    assert claim("touched", modified=["tests/test_auth.py"]) == ("fail", [])
+    # That list is whole even when the patch text was cut off.
+    assert claim("cut", modified=["tests/test_auth.py"], diff_truncated=True) == ("fail", [])
+    # An ignored file or a symlinked folder can hide a change, so a pass claims nothing.
+    assert claim("clean", modified=["src/a.py"]) == ("pass", None)
+
+    # Without its .gitattributes, git lists files the agent never wrote to as modified.
+    assert claim("attrs", modified=["tests/win.txt"], deleted=[".gitattributes"])[1] is None
+    # With a line gone from .gitignore, git lists the fixture's own ignored file as added.
+    assert claim("ignore", added=["tests/data.db"], modified=[".gitignore"])[1] is None
+    # A tracked file that is gone was removed by the agent, whatever else it edited.
+    assert claim("gone", deleted=["tests/test_auth.py"], modified=[".gitignore"])[1] == []
+
+
+def test_immutable_paths_given_as_a_string_is_an_error(tmp_path: Path):
+    ctx = _make_ctx(tmp_path, changed_files={"added": [], "modified": ["src/a.py"], "deleted": []})
+    check = CheckSpec(
+        name="dg", type="diff_guard", layer="behavior", config={"immutable_paths": "docs/**"}
+    )
+    # Read one character at a time, its "*" would match every path.
+    assert check_diff_guard(check, ctx).verdict == "error"
+
+
 def test_diff_guard_blocks_immutable_paths(tmp_path: Path):
     ctx = _make_ctx(
         tmp_path,
