@@ -67,7 +67,8 @@ function Screen({ route }: { route: Route }) {
         </>
       )
     case "eval":
-      return <Eval />
+    case "blind-spots":
+      return <Eval view={route.screen} />
     case "agents":
       return <Agents />
     case "experiments":

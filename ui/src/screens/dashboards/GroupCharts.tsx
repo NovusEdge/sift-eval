@@ -2,6 +2,7 @@ import { rgb, usePalette } from "@/components/dither-kit/palette"
 import type { Measure } from "@/components/sift/charts/measure"
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import { formatPercent } from "@/components/sift/format"
+import { ShareBar } from "@/components/sift/ShareBar"
 import { SplitBar } from "@/components/sift/SplitBar"
 import type { TrialVerdict } from "@/lib/api"
 import {
@@ -107,7 +108,7 @@ function PassRateBars({
       rows={passRateRows(groups, trust).map(({ group, range, ...row }) => ({
         ...row,
         plot: (
-          <span className="relative h-3.5 w-full bg-line">
+          <span className="relative w-full">
             <Bar share={range?.rate ?? 0} color={colorOf(group)} />
             {range && (
               <span
@@ -195,14 +196,11 @@ const rangeStyle = ({ low, high }: PassRateRange) => ({
 
 function Bar({ share, color }: { share: number; color: ChartSeries["color"] }) {
   const palette = usePalette()
+  // The plot is a flex box, where a bar without a width of its own would have none.
   return (
-    <span
-      className="block h-3.5"
-      style={{
-        width: `${share * 100}%`,
-        background: rgb(palette[color].fill),
-      }}
-    />
+    <span className="block w-full">
+      <ShareBar share={share} color={rgb(palette[color].fill)} size="lg" />
+    </span>
   )
 }
 

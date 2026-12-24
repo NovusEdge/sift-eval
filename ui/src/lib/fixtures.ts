@@ -18,8 +18,8 @@ import type {
   UncertainTrial,
 } from "./api"
 
-const SUITE = "my-coding-eval"
-const GRADER = "default"
+export const SUITE = "my-coding-eval"
+export const GRADER = "default"
 const SIFT_VERSION = "0.1.3"
 const RUNS_DIR = `/home/dev/evals/${SUITE}/runs/${SUITE}`
 
@@ -253,7 +253,7 @@ type TrialPlan = {
 const DETAILS: TrialDetail[] = planTrials().map(writeDetail)
 
 export function fixtureSummary(filters: SummaryFilters = {}): Summary {
-  const details = DETAILS.filter((detail) => matches(detail, filters))
+  const details = fixtureDetails(filters)
   const configs: Summary["configs"] = {}
   for (const { name } of CONFIGS) {
     const own = details.filter((d) => d.run.config_slug === name)
@@ -287,9 +287,20 @@ export function fixtureSummary(filters: SummaryFilters = {}): Summary {
 }
 
 export function fixtureTrials(filters: TrialFilters = {}): TrialListItem[] {
-  return DETAILS.filter((detail) => matches(detail, filters))
+  return fixtureDetails(filters)
     .map(listItem)
     .sort((a, b) => (a.trial_id < b.trial_id ? 1 : -1))
+}
+
+export function fixtureDetails(filters: TrialFilters): TrialDetail[] {
+  return DETAILS.filter((detail) => matches(detail, filters))
+}
+
+export function fixtureRecordGaps({ run, trace }: TrialDetail): string[] {
+  const gaps: string[] = []
+  if (trace.length === 0) gaps.push("no steps recorded")
+  if (run.timed_out) gaps.push("run stopped at its timeout")
+  return gaps
 }
 
 export function fixtureTrial(
@@ -489,6 +500,7 @@ function writeDetail(plan: TrialPlan): TrialDetail {
       checks,
       checker_errors: [],
     },
+    stale: gradedBeforeChange,
     diff,
     output: timedOut
       ? ""
@@ -736,10 +748,8 @@ function finalTestRun(name: string, failedCheck: string | null): ToolUse {
   }
 }
 
-function listItem({ run, grade, trace }: TrialDetail): TrialListItem {
-  const recordGaps: string[] = []
-  if (trace.length === 0) recordGaps.push("no steps recorded")
-  if (run.timed_out) recordGaps.push("run stopped at its timeout")
+function listItem(detail: TrialDetail): TrialListItem {
+  const { run, grade } = detail
   return {
     task: run.task,
     config: run.config,
@@ -754,7 +764,7 @@ function listItem({ run, grade, trace }: TrialDetail): TrialListItem {
     cost_usd: run.usage?.cost_usd ?? null,
     started_at: run.started_at,
     human_annotations_count: 0,
-    record_gaps: recordGaps,
+    record_gaps: fixtureRecordGaps(detail),
   }
 }
 
@@ -875,9 +885,7 @@ function checkLayers(details: TrialDetail[]): ConfigReport["layers"] {
   return layers
 }
 
-function isStale({ run, grade }: TrialDetail): boolean {
-  return grade !== null && grade.grader_hash !== currentGraderHash(run.task)
-}
+const isStale = ({ stale }: TrialDetail) => stale
 
 function trialRef({ run }: TrialDetail) {
   return {

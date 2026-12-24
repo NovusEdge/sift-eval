@@ -24,6 +24,7 @@ import { type ReactNode, useMemo, useState } from "react"
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { withoutGrade } from "@/components/sift/format"
 import type { TaskDefinition, TrialListItem } from "@/lib/api"
+import { Link } from "@/lib/route"
 
 import { CheckCard, Results } from "./CheckCard"
 import {
@@ -45,7 +46,14 @@ type CheckNode = Node<
   "check"
 >
 type VerdictNode = Node<TrialsData, "verdict">
-type LifecycleNode = TasksNode | ConfigsNode | RunNode | CheckNode | VerdictNode
+type BlindSpotsNode = Node<{ toDecide: number }, "blindSpots">
+type LifecycleNode =
+  | TasksNode
+  | ConfigsNode
+  | RunNode
+  | CheckNode
+  | VerdictNode
+  | BlindSpotsNode
 
 // React Flow builds its node renderers again whenever this object is a new one.
 const NODE_TYPES = {
@@ -54,6 +62,7 @@ const NODE_TYPES = {
   run: RunStage,
   check: CheckStage,
   verdict: VerdictStage,
+  blindSpots: BlindSpotsPill,
 }
 
 const STAGE_WIDTH = 208
@@ -85,6 +94,10 @@ const settlesLine = (offset: number) => ({
 /** How far above the highest stage in their way those lines run. */
 const SETTLES_CLEARANCE = 36
 
+const BLIND_SPOTS_ID = "blind spots"
+/** From the run stage's bottom edge to the middle of the blind spots pill. */
+const BLIND_SPOTS_DROP = 56
+
 /** Of a check with two lines of counts, so that the checks' cards share their edges. */
 const CHECK_HEIGHT = 296
 
@@ -103,6 +116,7 @@ export function LifecycleCanvas({
   isLoadingTrials,
   isLoadingCounts,
   hasCounts,
+  toDecide,
   onOpenTasks,
 }: {
   evalName: string
@@ -115,6 +129,8 @@ export function LifecycleCanvas({
   isLoadingCounts: boolean
   /** The summary is there and is about the grader shown. */
   hasCounts: boolean
+  /** Behaviours without a decision, or null until known. */
+  toDecide: number | null
   onOpenTasks: () => void
 }) {
   const store = movedStagesStore(evalName)
@@ -165,13 +181,33 @@ export function LifecycleCanvas({
         data: trialsData,
       },
     ]
-    return stages.map((stage) => ({
+    const placed = stages.map((stage) => ({
       ...stage,
       position: moved[stage.id] ?? stage.position,
       // A new node object without its size is hidden and measured again, and a drag
       // that runs in between misplaces it.
       measured: measured[stage.id],
     }))
+    const run = placed.find(({ id }) => id === "run")
+    if (!toDecide || !run) return placed
+    const runHeight = run.measured?.height ?? CHECK_HEIGHT
+    // Placed from the run stage and never dragged, so no arrangement holds a place for it.
+    const pill: BlindSpotsNode = {
+      id: BLIND_SPOTS_ID,
+      type: "blindSpots",
+      position: {
+        x: run.position.x,
+        y: run.position.y + runHeight / 2 + BLIND_SPOTS_DROP,
+      },
+      data: { toDecide },
+      measured: measured[BLIND_SPOTS_ID],
+      draggable: false,
+      // Its link is the one tab stop.
+      focusable: false,
+      // React Flow turns the pointer off for a node that can be neither dragged nor selected.
+      style: { pointerEvents: "all" },
+    }
+    return [...placed, pill]
   }, [
     tasks,
     configs,
@@ -180,6 +216,7 @@ export function LifecycleCanvas({
     isLoadingTrials,
     isLoadingCounts,
     hasCounts,
+    toDecide,
     onOpenTasks,
     moved,
     measured,
@@ -240,7 +277,22 @@ export function LifecycleCanvas({
         Math.max(...ends)
       ) - SETTLES_CLEARANCE
 
+    const toBlindSpots: Edge[] = boxes.has(BLIND_SPOTS_ID)
+      ? [
+          {
+            id: `run ${BLIND_SPOTS_ID}`,
+            source: "run",
+            sourceHandle: handleId("source", "bottom"),
+            target: BLIND_SPOTS_ID,
+            targetHandle: handleId("target", "top"),
+            type: "straight",
+            style: { stroke: "var(--color-undecided)", strokeDasharray: "4 4" },
+          },
+        ]
+      : []
+
     return [
+      ...toBlindSpots,
       step("tasks", "run"),
       step("configs", "run"),
       ...row.slice(1).map((target, index) => step(row[index], target)),
@@ -468,6 +520,24 @@ function RunStage({ data: { trials, isLoading } }: NodeProps<RunNode>) {
           isLoading && <Skeleton shape="block" height={56} />
         )}
       </Stage>
+      <SideHandles />
+    </>
+  )
+}
+
+function BlindSpotsPill({ data: { toDecide } }: NodeProps<BlindSpotsNode>) {
+  return (
+    <>
+      <div style={{ width: STAGE_WIDTH }} className="flex justify-center">
+        <Link
+          to="/eval/blind-spots"
+          // Without `nopan` a press on the link starts to pan the canvas.
+          className="nopan cursor-pointer rounded-full border border-undecided bg-surface px-3 py-1 text-xs whitespace-nowrap text-text outline-ring hover:bg-raised focus-visible:outline-2"
+        >
+          {toDecide} {toDecide === 1 ? "behaviour" : "behaviours"} no check
+          reads <span aria-hidden>→</span>
+        </Link>
+      </div>
       <SideHandles />
     </>
   )

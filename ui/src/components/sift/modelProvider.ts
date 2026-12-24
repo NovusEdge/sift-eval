@@ -17,6 +17,17 @@ const MARK_OF: Record<string, string> = {
   zhipuai: "zhipu",
 }
 
+/** An agent program, as sift records it, to the mark of the company that makes it. */
+const MAKER_MARK_OF: Record<string, string> = {
+  claude: "anthropic",
+  codex: "openai",
+  gemini: "google",
+}
+
+/** The file name, without the extension, of the mark for a program's maker, when there is one. */
+export const programMark = (program: string): string | null =>
+  MAKER_MARK_OF[program.toLowerCase()] ?? null
+
 export type ModelParts = {
   /** The provider as written, when there is a mark for it. */
   provider: string | null

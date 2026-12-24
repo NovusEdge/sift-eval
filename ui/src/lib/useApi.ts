@@ -1,6 +1,7 @@
 import {
   useEffect,
   useEffectEvent,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react"
@@ -23,6 +24,15 @@ export function answerAfterFailure<T>(
   return { key, data: previous?.key === key ? previous.data : null, error }
 }
 
+/** `change` brings the held data up to date before the server is asked again. */
+export function answerAfterChange<T>(
+  previous: Answer<T> | null,
+  change: (data: T) => T
+): Answer<T> | null {
+  if (!previous || previous.data === null) return previous
+  return { ...previous, data: change(previous.data) }
+}
+
 /**
  * Runs the fetcher on mount and whenever `deps` change. They are compared as JSON, so an
  * object built during render, such as the filters, is a fine dependency.
@@ -34,42 +44,55 @@ export function answerAfterFailure<T>(
  * stays, without `loading`, until new data replaces it. If the refetch fails, `data` and
  * `error` are both set: the data is the last that loaded. An `error` with null `data` means
  * nothing has loaded for these deps. A fetcher gives null when there is nothing to ask for yet.
+ *
+ * `refetch` asks again the same way, for after a write. It first applies `change` to the data
+ * held, and the answer to any request already under way is dropped, since it can predate the
+ * write.
  */
 export function useApi<T>(
   fetcher: () => Promise<T | null>,
   deps: readonly unknown[],
   { refetchOnFocus = false }: { refetchOnFocus?: boolean } = {}
-): ApiState<T> {
+): ApiState<T> & { refetch: (change?: (data: T) => T) => void } {
   const key = JSON.stringify(deps)
   const [answer, setAnswer] = useState<Answer<T> | null>(null)
-  const [timesFocused, setTimesFocused] = useState(0)
+  const [timesAskedAgain, setTimesAskedAgain] = useState(0)
+  // A ref, not the effect's cleanup: `refetch` must drop the request before the next render.
+  const latestRequest = useRef(0)
   const fetchCurrent = useEffectEvent(fetcher)
 
   useEffect(() => {
     if (!refetchOnFocus) return
-    const refetch = () => setTimesFocused((times) => times + 1)
-    window.addEventListener("focus", refetch)
-    return () => window.removeEventListener("focus", refetch)
+    const askAgain = () => setTimesAskedAgain((times) => times + 1)
+    window.addEventListener("focus", askAgain)
+    return () => window.removeEventListener("focus", askAgain)
   }, [refetchOnFocus])
 
   useEffect(() => {
-    let isStale = false
+    const request = ++latestRequest.current
     trackRequest(fetchCurrent()).then(
       (data) => {
-        if (!isStale) setAnswer({ key, data, error: null })
+        if (request === latestRequest.current) {
+          setAnswer({ key, data, error: null })
+        }
       },
       (error: Error) => {
-        if (isStale) return
+        if (request !== latestRequest.current) return
         setAnswer((previous) => answerAfterFailure(previous, key, error))
       }
     )
-    return () => {
-      isStale = true
-    }
-  }, [key, timesFocused])
+  }, [key, timesAskedAgain])
 
-  if (answer?.key !== key) return { data: null, error: null, loading: true }
-  return { data: answer.data, error: answer.error, loading: false }
+  const refetch = (change?: (data: T) => T) => {
+    latestRequest.current += 1
+    if (change) setAnswer((previous) => answerAfterChange(previous, change))
+    setTimesAskedAgain((times) => times + 1)
+  }
+
+  if (answer?.key !== key) {
+    return { data: null, error: null, loading: true, refetch }
+  }
+  return { data: answer.data, error: answer.error, loading: false, refetch }
 }
 
 /**

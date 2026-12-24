@@ -1,25 +1,24 @@
 import { formatPercent } from "./format"
-
-// A bar with one outcome has no neighbour to compare its colour with. Not the diagonal hatch
-// of `ConsistencyBars`, which stands for tasks that fail only sometimes.
-const DASHES =
-  "bg-[repeating-linear-gradient(90deg,var(--color-fail)_0_5px,transparent_5px_7px)]"
+import { ShareBar } from "./ShareBar"
 
 /**
- * Trials by outcome, always in the order passed, undecided, failed: solid, outlined and
- * dashed.
+ * Trials by outcome, one bar each, always in the order passed, undecided, failed. Each is
+ * that outcome's share of the three together.
  */
 export function SplitBar({
   passed,
   undecided,
   failed,
   range,
+  isPlain,
 }: {
   passed: number
   undecided: number
   failed: number
   /** The pass rates shaky trials could lead to, as shares; drawn as a faint band. */
   range?: { low: number; high: number }
+  /** For a row of a list that can run to hundreds; see `ShareBar`. */
+  isPlain?: boolean
 }) {
   const counts = `${passed} passed, ${undecided} undecided, ${failed} failed`
   const low = range && formatPercent(range.low)
@@ -28,8 +27,27 @@ export function SplitBar({
     low === high
       ? counts
       : `${counts}. The pass rate could be ${low} to ${high}`
+  const total = passed + undecided + failed || 1
   return (
     <div role="img" title={label} aria-label={label} className="relative py-1">
+      <div className="flex flex-col gap-0.5">
+        <ShareBar
+          share={passed / total}
+          color="var(--color-pass)"
+          isPlain={isPlain}
+        />
+        <ShareBar
+          share={undecided / total}
+          color="var(--color-undecided)"
+          isPlain={isPlain}
+        />
+        <ShareBar
+          share={failed / total}
+          color="var(--color-fail)"
+          isPlain={isPlain}
+        />
+      </div>
+      {/* After the bars, whose tracks are opaque and would hide it. */}
       {range && (
         <span
           className="absolute inset-y-0 bg-text/15"
@@ -39,19 +57,6 @@ export function SplitBar({
           }}
         />
       )}
-      <div className="relative flex h-1.5 gap-[3px]">
-        {passed > 0 && <span className="bg-pass" style={{ flex: passed }} />}
-        {undecided > 0 && (
-          <span
-            className="border-[1.5px] border-undecided"
-            style={{ flex: undecided }}
-          />
-        )}
-        {failed > 0 && <span className={DASHES} style={{ flex: failed }} />}
-        {passed + undecided + failed === 0 && (
-          <span className="flex-1 bg-line" />
-        )}
-      </div>
     </div>
   )
 }

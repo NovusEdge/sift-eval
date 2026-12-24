@@ -257,6 +257,7 @@ Two clickable variants were built for this discussion and have since been remove
 Settled:
 
 - A is chosen: the UI saves decisions.
+- On 2026-12-24 the user chose to make the screen a tab of Eval named "Blind spots" (considered: Behaviours, Blind spots). A sidebar entry of its own was dropped because the list is about the eval's checks, which the Eval screen shows. A behaviour is "to decide" or "decided", and "undecided" stays the verdict word.
 - The screen helps the person decide, with an outcome split per line (how the trials showing the behaviour were graded), evidence on click (the commands run or lines changed), and a suggested check offered first in the menu. The person still accepts a suggestion by hand, since sift never decides a line by itself.
 - The check that covers a line is picked from a searchable popup (shadcn's combobox), because a plain menu becomes hard to read once an eval has many checks. The row keeps one quiet symbol; clicking it opens a popup with a search field above the list. A search box on every row was tried and rejected as too heavy. The right-click menu on a line offers Ignore, a "Covered by" submenu with the same search field above its list, and Undo once decided.
 - The action is labelled "Checked by", with the hint "a check in the eval already looks at this", because "covered by" was unclear. Every symbol's hover text says what it means, not only its name.
@@ -295,9 +296,42 @@ Settled. No screen of its own.
 
 - A custom right-click menu on things a person can act on, in place of visible buttons. Tried on variant A of the undecided list. A submenu with a long list carries a search field; this is the pattern for any long list inside a menu. Conditions if adopted: it replaces the browser's menu only on rows and units, never on plain text or empty page; every action in it has one other visible route, since nothing on screen tells a person a right-click menu exists and touch screens have no right-click.
 
+- More chart types from dither-kit (https://www.tripwire.sh/dither-kit). The user raised it on 2026-12-24: "they got bar charts and line charts and radial and polygon ones too". The whole kit is already copied into `ui/src/components/dither-kit`, and the UI uses only its area chart (as the pass rate line), its palette and its avatar. Installed and unused: `BarChart` (plain, stacked, or stacked to 100%), `PieChart` (a donut with `innerRadius`), `RadarChart`, `Sparkline`, `DitherButton`, `DitherGradient`. The kit has no gauge, radial bar or heat grid. Its charts are drawn on a canvas, have a tooltip and a legend, and document no click callback, which matters where a bar picks a config today. Where each could go, not yet discussed:
+  - Stacked bars: a chart type on Dashboards for failures by check or outcomes by config, in the same family as the pass rate line.
+  - Radar: one polygon per config over the eval's tasks or checks, to show where a config is strong.
+  - Donut: the outcome split of one config or one batch.
+  - Sparkline: the pass rate trend beside an agent, an experiment or an eval in a list.
+  Share bars inside rows and tiles use Fabric Kit's Progress since 2026-12-24, so the two kits split by job: Fabric for a bar in a row, dither-kit for a chart in a tile. Draw an options sheet before building any of these.
+
 ## Later
 
 - Interface sounds, using https://cuelume.dev/. Not looked into yet.
+
+### A canvas to sketch a new eval
+
+The user's idea, 2026-12-24, in their words: "some kinda screen, like a thing to CREATE new evals but not in the literal sense, it'll be a canvas where the user can add in more blocks and connect them and add like rough text descriptions into each or smth. Then this gets passed onto an agent via a MCP so that it can work on the formal and solid stuff."
+
+What is fixed by that:
+
+- The screen is a canvas. A person adds blocks, connects them, and writes a rough description in each.
+- The sketch is a brief, not an eval. It creates no eval files by itself.
+- An agent receives the sketch through an MCP server and writes the formal eval from it.
+
+A first reading, not yet discussed with the user:
+
+- It is the Eval canvas in a second, editable mode. The Eval screen already draws tasks, configs, the run, the checks and the verdict as connected stages, with React Flow.
+- The blocks are the same kinds as those stages: a task, a config, a check, a rule for the verdict. A block's description is free text, for example "fails if the agent edits the tests".
+- The MCP server belongs to sift. Its smallest form gives an agent one read: the sketch as blocks, connections and descriptions.
+
+Open questions, to settle before any drawing:
+
+- What the MCP server offers beyond reading the sketch: writing eval files, running `sift init` or `sift run`, reporting back what it made.
+- Where a sketch is saved: in the browser, like the canvas layout, or as a file in the eval's folder, where an agent and git can see it.
+- Whether the canvas shows the agent's work coming back, for example a block turning from a sketch into a real check once its file exists.
+- How a sketch starts: empty, from an existing eval, or from a template.
+- Which blocks a person may add. A fixed set keeps the sketch readable for the agent. Free blocks keep it open.
+
+When this is picked up, it follows the same order as the rest of the UI: the questions first, then the views, then mockups in Doop.
 
 ## Left out
 

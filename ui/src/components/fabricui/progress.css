@@ -1,0 +1,52 @@
+.progress:where(.fui-progress, .fui-progress *) {
+  --h: 6px;
+  --track: var(--fabric-raised);
+  --fill: var(--fabric-text);
+  position: relative;
+  display: block;
+  width: 100%;
+  height: var(--h);
+  border-radius: calc(var(--h) * var(--fabric-roundness));
+  background: var(--track);   /* until the canvas has drawn */
+}
+.progress--sm:where(.fui-progress, .fui-progress *) { --h: 4px; }
+.progress--lg:where(.fui-progress, .fui-progress *) { --h: 8px; }
+.progress > canvas:where(.fui-progress, .fui-progress *),
+.progress-ring > canvas:where(.fui-progress, .fui-progress *),
+.progress-steps > canvas:where(.fui-progress, .fui-progress *) { position: absolute; inset: 0; width: 100%; height: 100%; }
+.progress[data-ready]:where(.fui-progress, .fui-progress *),
+.progress-steps[data-ready]:where(.fui-progress, .fui-progress *) { background: none; }
+
+.progress-steps:where(.fui-progress, .fui-progress *) {
+  --h: 6px;
+  --track: var(--fabric-raised);
+  --fill: var(--fabric-text);
+  position: relative;
+  display: block;
+  width: 100%;
+  height: var(--h);
+}
+
+.progress-ring:where(.fui-progress, .fui-progress *) {
+  --s: 72px;
+  --track: var(--fabric-raised);
+  --fill: var(--fabric-text);
+  position: relative;
+  flex: none;
+  width: var(--s);
+  height: var(--s);
+  display: grid;
+  place-items: center;
+}
+.progress-ring__label:where(.fui-progress, .fui-progress *) {
+  position: relative;
+  font-size: calc(var(--s) * 0.2);
+  line-height: 1;
+  font-weight: 500;
+  color: var(--fabric-text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+:is(.progress, .progress-ring, .progress-steps)[data-state="done"]:where(.fui-progress, .fui-progress *) { --fill: var(--fabric-success); }
+:is(.progress, .progress-ring, .progress-steps)[data-state="paused"]:where(.fui-progress, .fui-progress *) { --fill: var(--fabric-text-dim); }

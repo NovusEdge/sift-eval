@@ -1,6 +1,6 @@
 # sift UI: design spec
 
-The web UI for one sift eval. It reads the review server (`sift serve`) and writes nothing. `docs/ui-discussion.md` holds the history behind each decision; this file is what gets built.
+The web UI for one sift eval. It reads the review server (`sift serve`) and writes one thing through it: the decisions made on the Blind spots tab of Eval. `docs/ui-discussion.md` holds the history behind each decision; this file is what gets built.
 
 ## Scope
 
@@ -8,9 +8,9 @@ Version 1 covers the single eval that `sift serve` loads.
 
 | In | Out, and why |
 |---|---|
-| Overview, Failures, Trial panel, Eval, Agents, Experiments, Settings, Dashboards | Evals home, first-run folder, cross-eval views: the server serves one suite and lists none |
-| Expanded chart dialog, trust marks, step strip | Undecided screen: its four endpoints do not exist yet |
-| Loading and empty state for every screen | Running batches: sift writes no batch record at start |
+| Overview, Failures, Trial panel, Eval with Blind spots, Agents, Experiments, Settings, Dashboards | Evals home, first-run folder, cross-eval views: the server serves one suite and lists none |
+| Expanded chart dialog, trust marks, step strip | Running batches: sift writes no batch record at start |
+| Loading and empty state for every screen | Decisions by pattern or for single tasks: made in the hand-edited file |
 | | Search, sounds, light theme, step graph with subagents, saving human reviews |
 
 ## Stack
@@ -18,6 +18,7 @@ Version 1 covers the single eval that `sift serve` loads.
 - Vite, React 19, Tailwind v4, shadcn on Base UI, in `ui/`. Package manager: pnpm.
 - Charts: the local copy of dither-kit in `ui/src/components/dither-kit`.
 - Loading placeholders: Fabric Kit's Skeleton, installed through the shadcn CLI.
+- Bars that show a share: Fabric Kit's Progress, installed the same way. It draws one value, so a bar with several parts is drawn as one thin bar per part. Each bar is a canvas, and 200 list rows of them took two seconds to appear, so a list that can grow that long draws its bars in the same sizes and colours without the canvas.
 - Motion: the `motion` package and transition-kit, both already available.
 - No router dependency and no data-fetching dependency: a route table over `location` and plain `fetch`.
 - In development the Vite server proxies `/api` to `sift serve` on port 8765.
@@ -45,13 +46,13 @@ Fixed in every preset: `--color-pass` `#3DDC84`, `--color-fail` `#FF5A4F`, `--co
 
 ## Words
 
-sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attempt at one task. A "batch" is one `sift run` call. A "config" is a named agent setup.
+sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attempt at one task. A "batch" is one `sift run` call. A "config" is a named agent setup. A "behaviour" is a tool an agent called or a file it changed. A "decision" says that a check reads a behaviour or that the behaviour is ignored. "Undecided" is a verdict, so it is said of trials only: a behaviour is "to decide" until it has a decision, and "decided" once it has one.
 
 ## Shell
 
 - A left sidebar, 232px expanded and 72px collapsed, with a control at the bottom that switches. Top: the sift logo (mark alone when collapsed). Then the eval's name, then Overview, Failures, Eval, Agents, Experiments, Dashboards, with Settings above the collapse control.
-- A filter bar in the header of every screen but Settings: experiment, batch, agent, config, task, dates. It lives in the URL query, so a link carries it. The config filter means exactly one config: it is sent as `config_slug`, so `fast` does not include `fast@model`. A batch is listed by its start time (UTC) and short id.
-- Dates go to the server as `since` and `until` on the summary and the trial list, so every figure follows the date filter.
+- A filter bar in the header of every screen but Settings: experiment, batch, agent, config, task, dates. It has a row of its own under the screen's title, aligned with the content's left edge, and wraps on a narrow window. A screen's own controls sit at the right end of the title's row. It lives in the URL query, so a link carries it. The config filter means exactly one config: it is sent as `config_slug`, so `fast` does not include `fast@model`. A batch is listed by its start time (UTC) and short id.
+- Dates go to the server as `since` and `until` on the summary, the trial list and the undecided routes, so every figure follows the date filter.
 
 ## Screens
 
@@ -65,13 +66,13 @@ A tile grid.
 - The previous batch is the last earlier batch that has a graded trial of the config. It is looked up under the task filter only, so a filter on batch or dates cannot remove the batch a change compares with. The Agents screen also stays within one agent: an agent's change compares it with its own earlier batch.
 - Pass rate against cost: one dot per config.
 - A trial whose grading errored is in no pass rate. A config tile says how many there are ("5 grading errors") in muted text, and the Failures by-check bars say the same per check.
-- Consistency: per config, the share of tasks passing every repeat and at least once.
+- Consistency: per config, the share of tasks passing every repeat and at least once, as two bars.
 
 ### Failures
 
 - By task: a grid of tasks against configs, worst task first. Each cell shows one mark per trial and passed over trials. A click on a mark opens that trial. A cell with more than 20 trials draws the newest 20 and counts the earlier ones as `+N`; a batch or date filter brings them into view.
-- By check: one bar per check, counting the trials it failed, with undecided as a hollow amber bar. Only checks that counted toward the verdict are tallied, so a check that ran after a required check had already failed the trial adds nothing. A trial with two counted failures adds to two bars. The bars do not open trials in v1: no route lists the trials a check failed.
-- Consistency: per config, tasks that always fail against tasks that sometimes fail. A click on a config's bar sets the config filter. The other configs stay in the tile, greyed, and a second click clears the filter.
+- By check: a ranked list, one line per check, the most failed first, with a rule between lines. The name is at the left, then the count of trials it failed and that count's share of the failed trials under the filters. A trial counts under each check it failed, so the shares can add up to more than 100%. A check with no failed trial shows a dash for its share. Undecided trials follow the count in amber ("2 + 11"). The lines start at the top of the tile and the footnote sits at the bottom. Only checks that counted toward the verdict are tallied, so a check that ran after a required check had already failed the trial adds nothing. The lines do not open trials in v1: no route lists the trials a check failed.
+- Consistency: per config, tasks that always fail against tasks that sometimes fail, as two bars. A click on either of a config's bars sets the config filter. The other configs stay in the tile, greyed, and a second click clears the filter.
 
 ### Trial panel
 
@@ -88,11 +89,69 @@ A 560px panel over the Failures screen, with its own URL. In order:
 
 ### Eval
 
+Two tabs, each with its own address: Lifecycle at `/eval` and Blind spots at `/eval/blind-spots`. They are links under the filter bar, and both keep the title "Eval" and the sidebar's Eval entry. The Blind spots tab carries the number of behaviours to decide under the filters, in amber, when it is above zero and known.
+
+Lifecycle:
+
+- When there are behaviours to decide, a small amber pill under the agent's run ("14 behaviours no check reads"), joined to it by a dashed line, leads to Blind spots. It moves with the run stage and is not part of the saved arrangement.
 - A canvas of what a trial goes through, left to right: the tasks and configs, the agent's run, the default grader's checks in run order, and the verdict. It pans on a drag and zooms on a scroll. A stage moves on a drag; where the stages are put is kept in the browser per eval, and one button puts them back. The connections are the eval's and cannot be changed, but their lines follow the stages: a line joins the sides of two stages that face each other, and the lines from the required checks to the verdict share one run above every stage between them.
 - A check shows a symbol for its type, a mark if it is required, and how many trials it failed. A required check has a second, dashed line to the verdict, because its fail settles the verdict.
 - The run shows the trial count and the runs that ended in an agent or infra error. The verdict shows the graded trials by verdict, and the ungraded ones apart. Both follow the filters.
 - The task list is in a drawer that opens from the tasks stage or the header: name, tags, whether it has hidden tests; the prompt opens on a click.
 - Read only. The definition comes from `/api/evals/<name>/definition`, the counts from the summary and the trial list.
+
+### Blind spots
+
+A tab of Eval at `/eval/blind-spots`: the behaviours of saved trials that no decision covers. A person settles each one: a check of the eval already looks at it, or it is ignored.
+
+List:
+
+- One line per behaviour, merged across tasks: a symbol for tool or file, the name, how many trials show it, and how those trials were graded. Most trials first, then by name.
+- The outcome split is a bar with the counts beside it, in the order passed, undecided, failed. The bar's length is the line's share of all the trials the filters select. Grading errors and trials without a grade are named in muted text.
+- An agent chooses the names. Characters that do not print (line breaks and text-direction controls included), a backslash, and every space other than the plain one are shown as escape codes, and a run of plain spaces keeps its length, so one name cannot pass for another. This holds wherever a name is shown: the list, evidence, Decided and hover texts. A long name wraps.
+- A list of more than 200 lines shows the first 200 and a "Show all" button.
+
+Progress:
+
+- A large figure over the list: decided lines out of all lines, decided and to decide ("2 / 16 decided"), with a bar. A pattern counts by the lines it covers. A behaviour that is still to decide in any task counts as to decide. With no lines there is no figure.
+- Under a filter the figure counts the lines of the filtered trials.
+- Beside it is the file the decisions are saved to, with the full path on hover.
+
+Incomplete records:
+
+- Trials whose record is incomplete are listed apart, under the list: each reason with its number of trials. A trial with two reasons counts under both. No decision can cover them, and they are not in the progress figure.
+- The same place says how many run folders have no `run.json`, and which files a config's `ignore_globs` keep out of every record, when there are any.
+
+Evidence:
+
+- A click on a line's name, or on an incomplete-record reason, opens evidence under it. One is open at a time.
+- It covers one task, starting with the task where the most trials show the behaviour, and a control switches between the line's tasks. It sets the outcome split of the trials that show the behaviour beside the split of all the task's trials.
+- Then the newest 5 trials: verdict, config, start time, a link to the trial, and what the trial shows. For a tool, that is its first calls (at most 3) and how many there were. For a file, it is the start of its diff with lines added and removed; a binary file, a rename, and a file the saved diff does not hold are named as such. For an incomplete record there is only the trial.
+
+Settling a line:
+
+- Each line has two symbols. Hover text says what each means: "Ignore: this does not matter for the eval" and "Checked by: a check in the eval already looks at this".
+- Checked by opens a popup with a search field over the grader's checks in run order. The person picks one; the UI suggests none. For a grader without checks, or one the eval does not have, the popup says so and Checked by is off.
+- A right click on a line opens a menu with Ignore, a Checked by submenu with the same search field and list, and, once the line is settled, Undo alone.
+- A decision covers that one behaviour in every task, whatever the filters are. It is saved at once.
+- A line settled during this visit stays in its place, dimmed, with its decision in words ("ignored", or the check's name) and an Undo symbol ("Undo: put this back in the list"). It stays there when the list loads again, which happens whenever the window regains focus. It leaves the list for Decided when the filters change or the screen is opened again.
+- If a save or an undo fails, the line stays as it was and shows the server's message.
+
+Decided:
+
+- A section below the list, closed at first. First the decided lines not already shown in the list: behaviour, how many trials show it, how those were graded (the same bar, with the counts in words), and what covers it. A line decided in only some of the filtered tasks stays in the list for the others and is listed here too, with the trials of the decided tasks and what covers them; settling it leaves it where it was in the list.
+- What covers a line is "ignored" or the check's name, the pattern when the decision is one, the tasks it is limited to, and when it was made if the server has the time. A line that several decisions cover names each.
+- Then the decisions that cover no line of the filtered trials, without counts.
+- A decision saved from the UI, for one exact behaviour, has an Undo. No other has one. One from the hand-edited file is marked with that file's name, because sift never writes that file.
+- A decision whose check or tasks are gone from the eval carries a warning that names what is gone. It covers nothing, and its behaviours are back in the list. The section's header counts these. A decision that matches no trial says so; under a filter this is not known and not shown.
+
+Filters: every filter of the bar, the dates included. Evidence follows them too.
+
+States:
+
+- Empty: no trials, no trials under these filters, or nothing left to decide. The last keeps the progress figure, the incomplete records and Decided on the screen.
+- A server that refuses writes (code `remote_writes_off`) shows this at the first refused save: a line under the header with the server's message, and the settle and undo controls are off until the screen is opened again. The list and evidence keep working.
+- A decisions file that cannot be read (code `decisions_invalid`) stops the list from loading. The screen shows the server's message, which names the file and the entry. The file is corrected by hand, and the screen loads again when the window regains focus.
 
 ### Agents
 
@@ -104,6 +163,7 @@ Each agent that ran trials on this eval: program, version, model, config, the 12
 - Search keeps the agents whose program, version, model, config name or id contains the text, ignoring case. It is not part of the URL.
 - Each agent has dither-kit's avatar, drawn from its id, so the same agent always looks the same. The kit picks the hue from the id too.
 - A model whose provider has a mark shows the mark in place of the provider's name, with the full text on hover; other models print in full. The trial panel does the same.
+- An agent program whose maker has a mark shows that mark in place of the program's name, with the name on hover: Anthropic's for `claude`, OpenAI's for `codex`, Google's for `gemini`. Other programs print their name.
 
 ### Experiments
 
@@ -164,7 +224,10 @@ A bare figure with the chosen symbol: the mean of `cost_usd` over trials that ha
 | Change against the previous batch, average cost, time series | Computed in the UI from `/api/trials` |
 | Check order, type and required mark; task prompt, tags, hidden tests | `/api/evals/<name>/definition` |
 | Date range | `since` and `until` on the summary and the trial list |
+| Behaviours to decide and decided, with their verdicts, and incomplete records | `/api/undecided/grades` with `decided=1`, filtered by `task`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
+| What a trial shows of a behaviour | `/api/undecided/evidence` |
+| Decisions from both files; saving and removing one | `/api/decisions`, `/api/decisions/remove` |
 
 ## Served by sift, not yet used by the UI
 
-Several evals at once (`/api/evals` and the prefixed routes), and the read-only Undecided routes (`/undecided`, `/undecided/grades`, `/undecided/evidence`). Still to come from sift: saving a decision from the browser, and a batch record at batch start.
+Several evals at once (`/api/evals` and the prefixed routes), and `/api/decisions/coverage`, which lists what a pattern would cover. Still to come from sift: a batch record at batch start.

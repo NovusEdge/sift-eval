@@ -1,6 +1,26 @@
 import { describe, expect, it } from "vitest"
 
-import { answerAfterFailure, combineAnswers } from "./useApi"
+import { answerAfterChange, answerAfterFailure, combineAnswers } from "./useApi"
+
+describe("answerAfterChange", () => {
+  const add = (trials: string[]) => [...trials, "new"]
+
+  it("leaves an answer without data as it is", () => {
+    const failed = { key: "a", data: null, error: new Error("502") }
+    expect(answerAfterChange(failed, add)).toEqual(failed)
+    expect(answerAfterChange(null, add)).toBeNull()
+  })
+
+  it("changes the data held beside an error", () => {
+    const error = new Error("502")
+    const held = { key: "a", data: ["trial"], error }
+    expect(answerAfterChange(held, add)).toEqual({
+      key: "a",
+      data: ["trial", "new"],
+      error,
+    })
+  })
+})
 
 describe("answerAfterFailure", () => {
   const error = new Error("The server answered 502")

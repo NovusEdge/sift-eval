@@ -28,12 +28,8 @@ import { Warning } from "./Warning"
 /** Everything the panel says about one trial, below its header. */
 export function TrialReport({ detail }: { detail: TrialDetail }) {
   const { run, grade, diff, trace, output, stderr } = detail
-  const { data: summary } = useEvalData().summary
   const reason = verdictReason(detail)
-  const warnings = [
-    ...recordWarnings(detail),
-    ...(summary ? gradeWarnings(run.trial_id, summary) : []),
-  ]
+  const warnings = [...recordWarnings(detail), ...gradeWarnings(detail)]
   const prompt = run.task_snapshot.prompt ?? ""
 
   return (

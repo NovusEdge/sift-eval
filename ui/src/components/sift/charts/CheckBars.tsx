@@ -1,6 +1,7 @@
 import type { CheckTally } from "@/lib/api"
 
 import { gradingErrors } from "../format"
+import { ShareBar } from "../ShareBar"
 
 export type CheckCount = { name: string } & Pick<
   CheckTally,
@@ -79,7 +80,6 @@ function CheckBar({
   /** The count that fills the whole width. */
   longest: number
 }) {
-  const widthOf = (count: number) => `${(count / longest) * 100}%`
   return (
     <span className="flex flex-col gap-2">
       <span className="flex items-baseline gap-4">
@@ -101,14 +101,9 @@ function CheckBar({
           )}
         </span>
       </span>
-      <span className="flex h-3.5 gap-[3px]">
-        <span className="bg-fail" style={{ width: widthOf(fail) }} />
-        {uncertain > 0 && (
-          <span
-            className="border-2 border-undecided"
-            style={{ width: widthOf(uncertain) }}
-          />
-        )}
+      <span className="flex flex-col gap-0.5">
+        <ShareBar share={fail / longest} color="var(--color-fail)" size="lg" />
+        <ShareBar share={uncertain / longest} color="var(--color-undecided)" />
       </span>
     </span>
   )
