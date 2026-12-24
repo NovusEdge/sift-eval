@@ -46,9 +46,12 @@ export type UncertainTrial = TrialRef & { checks: string[] }
 
 export type CheckTally = {
   ran: number
+  /** Every trial the check failed, those graded `error` by another check included. */
   fail: number
   uncertain: number
   error: number
+  /** The trials the check failed that were graded `fail`. Absent from an older server. */
+  failed_trials?: number
 }
 
 export type AgentSummary = {
@@ -369,6 +372,8 @@ export type StaleDecision = {
   check: string | null
   /** What the eval no longer has, such as "check no_network". */
   gone: string
+  /** The tasks the decision is limited to, empty for all. Absent from an older server. */
+  tasks?: string[]
 }
 
 export type UndecidedReport = {

@@ -8,7 +8,10 @@ export type CheckCount = { name: string } & Pick<
   "fail" | "uncertain"
 > &
   /** Trials the check could not grade: written beside the bar and not part of it. */
-  Partial<Pick<CheckTally, "error">>
+  Partial<Pick<CheckTally, "error">> & {
+    /** The trials it failed that were graded `fail`, where the server says. */
+    failedTrials?: number | null
+  }
 
 /** The `note` for bars by check, whose counts can add up to more than the failed trials. */
 export const BY_CHECK_NOTE = "a trial counts under each check it failed"

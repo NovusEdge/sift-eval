@@ -119,10 +119,11 @@ export function fixtureUndecided(filters: UndecidedFilters): UndecidedReport {
       : inForce.filter((d) => !used.has(d)).map((d) => d.behaviour),
     stale_decisions: decisions
       .filter((decision) => decision.stale)
-      .map(({ behaviour, check }) => ({
+      .map(({ behaviour, check, tasks }) => ({
         behaviour,
         check: check ?? null,
         gone: `check ${check}`,
+        tasks: tasks ?? [],
       })),
     custom_ignore_globs: ["coverage/**"],
   }
