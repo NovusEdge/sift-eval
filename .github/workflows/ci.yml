@@ -18,6 +18,14 @@ jobs:
         run: >
           uv run --group dev ruff check
           src tests snippets/runners snippets/sandboxes
+      # The tests run from the checkout, where the runners are found beside the source.
+      # Only an installed wheel shows whether it carries them.
+      - name: sift init --agent from the built wheel
+        run: |
+          uv build --wheel --out-dir dist
+          cd "$RUNNER_TEMP"
+          uv run --isolated --no-project --with "$GITHUB_WORKSPACE"/dist/sift_eval-*.whl -- \
+            sift init demo --agent claude --agent codex --agent pi --agent opencode
 
   test:
     runs-on: ubuntu-latest
