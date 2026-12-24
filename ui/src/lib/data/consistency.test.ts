@@ -1,0 +1,42 @@
+import { expect, it } from "vitest"
+
+import type { TrialVerdict } from "../api"
+import { consistencyByConfig } from "./consistency"
+import { testTrial } from "./testTrial"
+
+function repeats(task: string, verdicts: TrialVerdict[], config = "default") {
+  return verdicts.map((verdict) =>
+    testTrial({ task, verdict, config_slug: config })
+  )
+}
+
+it("sorts each config's tasks by how their repeats ended", () => {
+  const result = consistencyByConfig([
+    ...repeats("steady", ["pass", "pass"]),
+    ...repeats("steady-with-an-error", ["pass", "error"]),
+    ...repeats("flaky", ["pass", "fail"]),
+    ...repeats("broken", ["fail", "fail"]),
+    ...repeats("half-decided", ["fail", "uncertain"]),
+    ...repeats("undecided", ["uncertain", "uncertain"]),
+    ...repeats("never-graded", ["ungraded"]),
+    ...repeats("flaky", ["pass"], "careful"),
+  ])
+  expect(result).toEqual([
+    {
+      config: "careful",
+      tasks: 1,
+      passEvery: 1,
+      passAtLeastOnce: 1,
+      alwaysFail: 0,
+      sometimesFail: 0,
+    },
+    {
+      config: "default",
+      tasks: 6,
+      passEvery: 2,
+      passAtLeastOnce: 3,
+      alwaysFail: 1,
+      sometimesFail: 2,
+    },
+  ])
+})
