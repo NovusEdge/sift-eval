@@ -1,0 +1,370 @@
+export type RunStatus = "ok" | "agent_error" | "infra_error"
+export type GradeVerdict = "pass" | "fail" | "uncertain" | "error"
+/** "ungraded" covers trials with no grade yet and every infra_error trial. */
+export type TrialVerdict = GradeVerdict | "ungraded"
+export type CheckVerdict = GradeVerdict | "skipped"
+export type HumanVerdict = "pass" | "fail" | "uncertain"
+
+export type SummaryFilters = {
+  batch?: string
+  experiment?: string
+  /** The 12-character agent id. */
+  agent?: string
+}
+
+export type TrialFilters = SummaryFilters & {
+  task?: string
+  /** A config slug, or a bare config name to match all of its `name@model` slugs. */
+  config?: string
+  verdict?: TrialVerdict
+  status?: RunStatus
+}
+
+export type TrialRef = {
+  config_slug: string
+  task: string
+  trial_id: string
+  run_dir: string
+}
+
+export type StaleTrial = TrialRef & {
+  stored_hash: string
+  expected_hash: string
+}
+
+/** `checks` names the checks that came back uncertain. */
+export type UncertainTrial = TrialRef & { checks: string[] }
+
+export type CheckTally = {
+  ran: number
+  fail: number
+  uncertain: number
+  error: number
+}
+
+export type AgentSummary = {
+  program: string | null
+  version: string | null
+  model: string | null
+  trials: number
+}
+
+export type TaskReport = {
+  n: number
+  c: number
+  pass_rate: number | null
+  "pass@1": number | null
+  "pass^1": number | null
+  fail: number
+  uncertain: number
+  error: number
+  infra_error: number
+}
+
+export type ConfigReport = {
+  counts: Record<
+    | GradeVerdict
+    | "ungraded"
+    | "stale"
+    | "no_steps"
+    | "agent_error"
+    | "infra_error",
+    number
+  >
+  suite_pass_rate: number | null
+  pooled_pass_rate: number | null
+  "pass@1": number | null
+  "pass^1": number | null
+  cpst_usd: number | null
+  duration_p50_ms: number | null
+  duration_p95_ms: number | null
+  /** Keyed by agent id. */
+  agents: Record<string, AgentSummary>
+  /** Trials per batch id; trials with no batch are under "untracked". */
+  batches: Record<string, number>
+  /** Trials per experiment name; trials with none are under "untracked". */
+  experiments: Record<string, number>
+  layers: Record<string, Record<string, number | null>>
+  /** Leaves out a check's results on trials an earlier required check had already failed. */
+  checks: Record<
+    string,
+    CheckTally & { layer: string; tasks: Record<string, CheckTally> }
+  >
+  tasks: Record<string, TaskReport>
+}
+
+export type HumanReviewOutcome = "disagree" | "undecided" | "split"
+
+export type HumanReviewTrial = TrialRef & {
+  outcome: HumanReviewOutcome
+  sift_verdict: GradeVerdict | null
+  stale: boolean
+  reviews: { reviewer: string; verdict: HumanVerdict; notes: string }[]
+}
+
+export type Summary = {
+  suite: string
+  grader: string
+  k: number
+  incomplete_dirs: number
+  expected_tasks: string[]
+  tasks: string[]
+  configs: Record<string, ConfigReport>
+  uncertain_trials: UncertainTrial[]
+  stale_trials: StaleTrial[]
+  human_review: {
+    counts: Record<
+      HumanReviewOutcome | "reviewed" | "agree" | "not_compared",
+      number
+    >
+    trials: HumanReviewTrial[]
+  }
+}
+
+export type TrialListItem = {
+  task: string
+  config: string
+  config_slug: string
+  trial_id: string
+  batch_id: string | null
+  experiment: string | null
+  agent_id: string
+  status: RunStatus
+  verdict: TrialVerdict
+  duration_ms: number
+  cost_usd: number | null
+  started_at: string
+  human_annotations_count: number
+}
+
+export type MessageEvent = {
+  type: "message"
+  role: string
+  content: unknown
+  turn: number
+}
+
+export type ToolCallEvent = {
+  type: "tool_call"
+  id: string
+  name: string
+  args: Record<string, unknown>
+  turn: number
+}
+
+export type ToolResultEvent = {
+  type: "tool_result"
+  id: string
+  /** Empty for Claude Code, whose results carry only the call id. */
+  name: string
+  output: unknown
+  is_error: boolean
+  turn: number
+  ms?: number
+}
+
+export type UsageEvent = {
+  type: "usage"
+  input_tokens: number
+  output_tokens: number
+  model?: string
+  cost_usd?: number
+}
+
+export type TraceEvent =
+  MessageEvent | ToolCallEvent | ToolResultEvent | UsageEvent
+
+export type TaskSnapshot = {
+  name: string
+  prompt: string
+  workspace: string | null
+  immutable_paths: string[]
+  /** The directory of hidden tests copied in for grading, or null when there are none. */
+  overlay: string | null
+  tags: string[]
+  expected: Record<string, unknown>
+  extra?: Record<string, unknown>
+}
+
+export type RunAgent = {
+  program?: string | null
+  version?: string | null
+  model?: string | null
+  [key: string]: unknown
+}
+
+export type RunWorkspace = {
+  source?: string
+  baseline_tree_sha?: string
+  changed_files?: { added?: string[]; modified?: string[]; deleted?: string[] }
+  has_diff?: boolean
+  diff_truncated?: boolean
+  diff_capture_failed?: boolean
+}
+
+export type RunRecord = {
+  schema_version: number
+  sift_version: string | null
+  agent: RunAgent | null
+  agent_id: string
+  batch_id: string | null
+  experiment: string | null
+  suite: string
+  task: string
+  config: string
+  config_slug: string
+  model: string | null
+  trial_id: string
+  started_at: string
+  finished_at: string
+  duration_ms: number
+  status: RunStatus
+  exit_code: number | null
+  timed_out: boolean
+  error: string | null
+  usage: {
+    input_tokens?: number
+    output_tokens?: number
+    cost_usd?: number
+  } | null
+  workspace: RunWorkspace | null
+  /** Empty on a record that was saved without one. */
+  task_snapshot: Partial<TaskSnapshot>
+  config_snapshot: Record<string, unknown>
+  warnings: string[]
+}
+
+export type CheckSpec = {
+  name: string
+  type: string
+  layer: string
+  required: boolean
+  needs_workspace: boolean
+  use_sandbox: boolean
+  timeout_secs: number
+  config: Record<string, unknown>
+}
+
+export type CheckResult = {
+  name: string
+  type: string
+  layer: string
+  verdict: CheckVerdict
+  /** False when an earlier required check had already failed the trial. */
+  counted: boolean
+  score: number | null
+  metrics: Record<string, unknown>
+  notes: string
+  details: Record<string, unknown>
+}
+
+export type GradeRecord = {
+  schema_version: number
+  grader: string
+  grader_hash: string
+  /** Empty on a grade that was saved without them. */
+  hash_inputs: {
+    grader?: { name: string; checks: CheckSpec[] }
+    sift_version?: string
+    exec_scripts?: Record<string, string>
+    overlay_files?: Record<string, string>
+  }
+  verdict: GradeVerdict
+  graded_at: string
+  run_status: RunStatus
+  checks: CheckResult[]
+  checker_errors: string[]
+}
+
+export type HumanAnnotation = {
+  reviewer: string
+  verdict: HumanVerdict
+  notes: string
+  annotated_at: string
+}
+
+export type TrialDetail = {
+  run: RunRecord
+  grade: GradeRecord | null
+  /** Empty when no diff was captured. */
+  diff: string
+  output: string
+  stderr: string
+  trace: TraceEvent[]
+  /** Keyed by reviewer. */
+  human_annotations: Record<string, HumanAnnotation>
+}
+
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = "ApiError"
+    this.status = status
+  }
+}
+
+export async function fetchSummary(
+  filters: SummaryFilters = {}
+): Promise<Summary> {
+  if (usesFixtures()) {
+    const { fixtureSummary } = await import("./fixtures")
+    return fixtureSummary(filters)
+  }
+  return getJson<Summary>(`/api/summary${queryString(filters)}`)
+}
+
+export async function fetchTrials(
+  filters: TrialFilters = {}
+): Promise<TrialListItem[]> {
+  if (usesFixtures()) {
+    const { fixtureTrials } = await import("./fixtures")
+    return fixtureTrials(filters)
+  }
+  return getJson<TrialListItem[]>(`/api/trials${queryString(filters)}`)
+}
+
+export async function fetchTrial(
+  task: string,
+  configSlug: string,
+  trialId: string
+): Promise<TrialDetail> {
+  if (usesFixtures()) {
+    const { fixtureTrial } = await import("./fixtures")
+    const detail = fixtureTrial(task, configSlug, trialId)
+    if (detail === null) throw new ApiError(404, "Trial not found")
+    return detail
+  }
+  const path = [task, configSlug, trialId].map(encodeURIComponent).join("/")
+  return getJson<TrialDetail>(`/api/trial/${path}`)
+}
+
+function usesFixtures(): boolean {
+  return new URLSearchParams(location.search).get("fixtures") === "1"
+}
+
+function queryString(filters: TrialFilters): string {
+  const params = new URLSearchParams()
+  for (const [name, value] of Object.entries(filters)) {
+    if (value) params.set(name, value)
+  }
+  const query = params.toString()
+  return query && `?${query}`
+}
+
+async function getJson<T>(url: string): Promise<T> {
+  const response = await fetch(url)
+  if (!response.ok) {
+    throw new ApiError(response.status, await errorMessage(response))
+  }
+  return response.json()
+}
+
+async function errorMessage(response: Response): Promise<string> {
+  // The dev proxy answers without JSON when `sift serve` is not running.
+  const body = await response.json().catch(() => null)
+  return typeof body?.error === "string"
+    ? body.error
+    : `The server answered ${response.status}`
+}
