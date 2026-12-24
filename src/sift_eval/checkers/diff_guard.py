@@ -6,7 +6,7 @@ from pathlib import PurePosixPath
 
 from sift_eval.checkers import CheckContext, diff_truncated_result
 from sift_eval.models import CheckResult, CheckSpec
-from sift_eval.patch import patch_files, read_patch
+from sift_eval.patch import PatchFile, patch_files, read_patch
 
 _DEFAULT_ANTI_CHEAT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("js_test_skip", re.compile(r"\b(?:it|test|describe)\.(?:skip|fixme)\s*\(")),
@@ -23,6 +23,24 @@ _DEFAULT_ANTI_CHEAT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("js_empty_catch", re.compile(r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}")),
 )
 
+# Files of the languages the patterns above are written for. One NUL byte in such a file,
+# or `*.py -diff` in a .gitattributes the agent wrote, makes git save its change as a
+# binary patch: no added lines to scan, and the file still runs when the trial is graded.
+_SOURCE_GLOBS = (
+    "*.py",
+    "*.pyi",
+    "*.js",
+    "*.jsx",
+    "*.mjs",
+    "*.cjs",
+    "*.ts",
+    "*.tsx",
+    "*.mts",
+    "*.cts",
+    "*.rs",
+    "*.go",
+)
+
 
 def _matches_any_glob(path_str: str, patterns: list[str]) -> bool:
     posix = PurePosixPath(path_str).as_posix()
@@ -35,7 +53,7 @@ def _matches_any_glob(path_str: str, patterns: list[str]) -> bool:
 
 
 def _scan_added_lines(
-    patch_text: str,
+    changed_files: list[PatchFile],
     *,
     extra_patterns: list[str],
     allow_patterns: list[str],
@@ -48,7 +66,7 @@ def _scan_added_lines(
     hits: list[dict[str, str]] = []
     # patch_files tells a file header from an added line by position, not by its text: the
     # added line `++ pytest.skip()` is written `+++ pytest.skip()` and must be scanned.
-    for changed in patch_files(patch_text):
+    for changed in changed_files:
         hunk_lines = changed.hunk_text.split("\n")
         added_lines = [line[1:] for line in hunk_lines if line.startswith("+")]
         # git ends a line only at "\n". Python and others also end one at a lone "\r", so
@@ -87,21 +105,39 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     violations = [p for p in all_changed if _matches_any_glob(p, immutable)]
 
     anti_cheat_hits: list[dict[str, str]] = []
+    unscannable_files: list[str] = []
     if bool(check.config.get("anti_cheat", False)):
         patch_path = ctx.run_dir / "diff.patch"
         if patch_path.is_file():
+            files_in_patch = patch_files(read_patch(patch_path))
             anti_cheat_hits = _scan_added_lines(
-                read_patch(patch_path),
+                files_in_patch,
                 extra_patterns=[str(p) for p in check.config.get("extra_patterns", [])],
                 allow_patterns=[str(p) for p in check.config.get("allow_patterns", [])],
             )
+            text_paths = [*_SOURCE_GLOBS, *(str(p) for p in check.config.get("text_paths", []))]
+            # A deleted file is gone when the trial is graded, so it hides nothing.
+            deleted = set(changed.get("deleted", []))
+            unscannable_files = sorted(
+                {
+                    patch_file.path
+                    for patch_file in files_in_patch
+                    if patch_file.is_binary
+                    and patch_file.path not in deleted
+                    and _matches_any_glob(patch_file.path, text_paths)
+                }
+            )
 
-    ok = not violations and not anti_cheat_hits
+    ok = not violations and not anti_cheat_hits and not unscannable_files
     notes_parts: list[str] = []
     if violations:
         notes_parts.append(f"immutable_paths touched: {', '.join(violations)}")
     if anti_cheat_hits:
         notes_parts.append(f"{len(anti_cheat_hits)} anti-cheat pattern(s) on added lines")
+    if unscannable_files:
+        notes_parts.append(
+            f"saved as binary, added lines cannot be scanned: {', '.join(unscannable_files)}"
+        )
 
     return CheckResult(
         name=check.name,
@@ -113,10 +149,12 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             "changed_files": len(all_changed),
             "immutable_violations": len(violations),
             "anti_cheat_hits": len(anti_cheat_hits),
+            "unscannable_files": len(unscannable_files),
         },
         notes="; ".join(notes_parts) if notes_parts else "diff clean",
         details={
             "immutable_violations": violations,
             "anti_cheat_hits": anti_cheat_hits,
+            "unscannable_files": unscannable_files,
         },
     )
