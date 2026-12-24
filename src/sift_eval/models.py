@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from sift_eval.verdict import graded_verdict as compute_graded_verdict
+
 SCHEMA_VERSION = 1
 EX_TEMPFAIL = 75
 DEFAULT_MAX_DIFF_BYTES = 10 * 1024 * 1024
@@ -402,6 +404,9 @@ class GradeRecord:
     run_status: str
     checks: list[CheckResult]
     checker_errors: list[str] = field(default_factory=list)
+    # The verdict of docs/formalism.md, kept beside `verdict`, which every report,
+    # gate and screen still reads. None for a grader with no checks.
+    graded_verdict: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -410,6 +415,7 @@ class GradeRecord:
             "grader_hash": self.grader_hash,
             "hash_inputs": dict(self.hash_inputs),
             "verdict": self.verdict,
+            "graded_verdict": self.graded_verdict,
             "graded_at": self.graded_at,
             "run_status": self.run_status,
             "checks": [c.to_dict() for c in self.checks],
@@ -418,6 +424,14 @@ class GradeRecord:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GradeRecord:
+        run_status = str(data["run_status"])
+        checks = [CheckResult.from_dict(c) for c in data.get("checks", [])]
+        # A file written before the field existed gets it from the stored checks, so
+        # old grades need no regrade.
+        if "graded_verdict" in data:
+            graded = data["graded_verdict"]
+        else:
+            graded = compute_graded_verdict(run_status, checks)
         return cls(
             schema_version=_schema_version(data),
             grader=str(data["grader"]),
@@ -425,7 +439,8 @@ class GradeRecord:
             hash_inputs=dict(data.get("hash_inputs", {})),
             verdict=str(data["verdict"]),
             graded_at=str(data["graded_at"]),
-            run_status=str(data["run_status"]),
-            checks=[CheckResult.from_dict(c) for c in data.get("checks", [])],
+            run_status=run_status,
+            checks=checks,
             checker_errors=list(data.get("checker_errors", [])),
+            graded_verdict=graded,
         )

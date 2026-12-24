@@ -26,6 +26,7 @@ from sift_eval.models import (
     SuiteSpec,
     TaskSpec,
 )
+from sift_eval.verdict import STOPPED_NORMALLY
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\Z")
 _DEFAULT_LAYERS: dict[str, str] = {
@@ -203,6 +204,11 @@ def _parse_grader(raw: dict[str, Any], source_path: Path) -> GraderSpec:
         cname = _validate_name(str(entry.get("name") or f"{ctype}_{idx}"), "check")
         if cname in seen_check_names:
             raise ValueError(f"Duplicate check name {cname!r} in {source_path}")
+        if cname == STOPPED_NORMALLY:
+            raise ValueError(
+                f"Check name {cname!r} in {source_path} is taken: every grade has an outcome "
+                "of that name for how the run stopped"
+            )
         seen_check_names.add(cname)
 
         layer = str(entry.get("layer") or _DEFAULT_LAYERS.get(ctype, "outcome"))

@@ -72,7 +72,7 @@ def test_square_brackets_print_as_written():
         notes="output missing [bold]fixed[/bold]",
     )
     pretty.print_report(console, [], [(None, ["Task"], [["fix[red]bug"]])])
-    pretty.print_grade(console, "default", SimpleNamespace(verdict="fail", grader_hash="8391cbb4c60b", checks=[check]))
+    pretty.print_grade(console, "default", SimpleNamespace(verdict="fail", grader_hash="8391cbb4c60b", checks=[check], graded_verdict=None))
     assert "fix[red]bug" in _printed(console)
     assert "output missing [bold]fixed[/bold]" in _printed(console)
 

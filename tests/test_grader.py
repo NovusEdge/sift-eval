@@ -60,6 +60,30 @@ def _make_run(
     return rdir, run
 
 
+def test_grade_json_holds_a_graded_verdict_beside_the_verdict(tmp_path: Path):
+    rdir, run = _make_run(tmp_path, output="hello")
+    grader = GraderSpec(
+        name="default",
+        checks=(
+            CheckSpec(name="fails", type="output", layer="outcome", config={"contains": "absent"}),
+            CheckSpec(name="errors", type="nonexistent", layer="outcome"),
+        ),
+    )
+
+    grade, _ = grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader)
+
+    # The verdict reports the broken checker; the graded verdict still reports the failure.
+    assert grade.verdict == "error"
+    stored = json.loads((rdir / "grades" / "default" / "grade.json").read_text())
+    assert stored["verdict"] == "error"
+    assert stored["graded_verdict"]["verdict"] == "fail"
+    assert [(o["name"], o["answer"]) for o in stored["graded_verdict"]["outcomes"]] == [
+        ("stopped_normally", "top"),
+        ("fails", "bot"),
+        ("errors", "unknown"),
+    ]
+
+
 def test_checks_after_a_required_failure_are_recorded_but_not_counted(tmp_path: Path, monkeypatch):
     rdir, run = _make_run(tmp_path, output="hello")
     task = TaskSpec(name="t1", prompt="p")
@@ -105,6 +129,7 @@ def test_checks_after_a_required_failure_are_recorded_but_not_counted(tmp_path: 
         ("errors", "error", False),
         ("judge", "skipped", False),
     ]
+    assert grade.graded_verdict["verdict"] == "fail"
     assert judge_calls == []
 
     grade_all, _ = grade_run(rdir, run, task, grader, regrade=True, all_checks=True)
@@ -407,6 +432,8 @@ def test_truncated_diff_fails_workspace_checks(
     assert grade.checks[0].verdict == "fail"
     assert grade.checks[0].details == {"diff_truncated": True}
     assert (grade.checks[1].verdict, grade.checks[1].counted) == ("pass", False)
+    # The cut-off diff settles nothing about the tests, and nothing else failed.
+    assert grade.graded_verdict["verdict"] == "unknown"
 
 
 def test_grade_suite_counts_and_jobs(tmp_path: Path):

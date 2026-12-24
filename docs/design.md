@@ -93,6 +93,27 @@ The grade has four outcomes:
 
 `uncertain` keeps an unsure judge from being counted as a pass or a fail. Those trials go to the review queue in `sift serve`, and `sift gate` fails if there are more of them than `--allow-uncertain` permits (default 0). `error` is kept apart from `fail` so a broken grader is not reported as a bad agent.
 
+## A second verdict follows the formal model
+
+`grade.json` also holds `graded_verdict`, the verdict of parts 2 and 3 of [formalism.md](formalism.md). Reports, `sift gate` and `sift serve` still read `verdict`; `sift inspect` prints both.
+
+Each check is read as the one observer of a wanted outcome named after it, and how the run stopped is one more wanted outcome, `stopped_normally`, so no check may take that name. A check answers that its outcome holds (`pass`), does not hold (`fail`), or that it cannot tell (`uncertain`, `error`, `skipped`, or the `fail` that a check needing the workspace gets when the diff was truncated).
+
+`stopped_normally` holds for a run with status `ok`, and for an `agent_error` run that exited 0 without timing out: sift records `agent_error` there because it could not capture the diff. It does not hold for a timeout or a non-zero exit. A grade file written before the field existed holds only the status, so every `agent_error` in it counts as not having stopped normally. One answer that an outcome does not hold fails the trial, a pass needs every outcome to hold, and anything else is `unknown`.
+
+| Trial | `verdict` | `graded_verdict.verdict` |
+|---|---|---|
+| A checker errors and another check fails | `error` | `fail` |
+| A checker errors, or a judge is unsure, and nothing fails | `error` or `uncertain` | `unknown` |
+| The diff was truncated, a check needs the workspace, and nothing else fails | `fail` | `unknown` |
+| The agent timed out | `fail` | `fail` |
+
+A broken checker therefore cannot hide a failure that another check found, and a diff sift could not record in full is not held against the agent.
+
+The graded verdict has a grade, and every grade is `judged` for now. The grade `checked` is for an answer whose listed assumptions a program has tested, and no check lists assumptions yet. `conflict` and `disputed` are always false for the same reason: they need several observers of one outcome. The combine rule and the verdict are in `sift_eval/verdict.py`, tested against `formal/table.json`, which the Lean model in [formal/](../formal/README.md) prints for every input.
+
+A grade file written before the field existed gets it from its stored checks when it is read, so nothing needs a regrade. A grader with no checks has `graded_verdict: null`.
+
 ## A timeout counts as a failure, a broken harness does not
 
 A run ends in one of three states:
