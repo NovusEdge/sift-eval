@@ -15,7 +15,20 @@ export type ShakyTrials = {
   uncertain_trials: { trial_id: string }[]
 }
 
-/** The stale and undecided trials. `isShaky` adds the ones with an incomplete record. */
+/**
+ * The record gaps that could change a trial's verdict.
+ *
+ * "no steps recorded" is not one. A runner that records no steps gives every trial that gap,
+ * so every rate would range from 0 to 100%. Only a check that reads the steps depends on
+ * them, and it already grades such a trial undecided.
+ */
+const VERDICT_AFFECTING_GAPS = new Set([
+  "run stopped at its timeout",
+  "diff truncated",
+  "diff capture failed",
+])
+
+/** The stale and undecided trials. `isShaky` adds the ones with a gap that counts. */
 export function shakyTrialIds(summary: ShakyTrials): Set<string> {
   return new Set(
     [...summary.stale_trials, ...summary.uncertain_trials].map(
@@ -24,7 +37,7 @@ export function shakyTrialIds(summary: ShakyTrials): Set<string> {
   )
 }
 
-/** Whether a trial's verdict could change: it is stale, undecided, or its record is incomplete. */
+/** Whether a trial's verdict could change: it is stale, undecided, or has a gap that counts. */
 export function isShaky(
   trial: TrialListItem,
   shakyIds: ReadonlySet<string>
@@ -33,11 +46,12 @@ export function isShaky(
 }
 
 /**
- * The gaps in a trial's record that make a number shaky. An ungraded trial has none that
- * count: most infra errors saved no steps, and no pass rate includes them.
+ * The gaps in a trial's record that make a number shaky. An errored or ungraded trial has
+ * none, because it is in no pass rate.
  */
 export function countedGaps(trial: TrialListItem): string[] {
-  return trial.verdict === "ungraded" ? [] : trial.record_gaps
+  if (!isGraded(trial)) return []
+  return trial.record_gaps.filter((gap) => VERDICT_AFFECTING_GAPS.has(gap))
 }
 
 /** Whether a trial counts towards a pass rate; errored and ungraded ones do not. */
@@ -64,7 +78,7 @@ export function suitePassRate(trials: readonly TrialListItem[]): number | null {
 
 /**
  * The pass rate and how far shaky trials could move it, or null when nothing was graded.
- * `shakyIds` comes from `shakyTrialIds`; trials with an incomplete record are found here.
+ * `shakyIds` comes from `shakyTrialIds`; trials with a gap that counts are found here.
  */
 export function passRateRange(
   trials: readonly TrialListItem[],

@@ -12,7 +12,7 @@ export type TrustMark = "rate" | "change" | "few-trials"
 export type TrustReason = {
   /**
    * "stale", "undecided", "few-trials", or a phrase from `record_gaps` as the server words
-   * it, such as "no steps recorded". Show a phrase as it is.
+   * it, such as "diff truncated". Show a phrase as it is.
    */
   reason: string
   count: number

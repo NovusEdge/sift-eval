@@ -49,4 +49,10 @@ describe("filterByDates", () => {
     expect(filterByDates(trials, null, "2026-12-01")).toEqual([trials[0]])
     expect(filterByDates(trials, "2026-12-04", null)).toEqual([trials[3]])
   })
+
+  it("keeps nothing for a day that does not exist, which the server refuses", () => {
+    expect(filterByDates(trials, "2026-02-30", null)).toEqual([])
+    expect(filterByDates(trials, null, "2026-12-32")).toEqual([])
+    expect(filterByDates(trials, null, "someday")).toEqual([])
+  })
 })

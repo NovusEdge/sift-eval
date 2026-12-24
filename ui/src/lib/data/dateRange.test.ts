@@ -23,6 +23,9 @@ it("leaves out a side without a day", () => {
   expect(startTimeRange(undefined, undefined)).toEqual({})
 })
 
-it("hands on a day it cannot read, so the server's error names it", () => {
-  expect(startTimeRange(undefined, "someday")).toEqual({ until: "someday" })
-})
+it.each(["someday", "2026-02-30", "2026-13-01"])(
+  "hands on %s as it is, so the server's error names it",
+  (day) => {
+    expect(startTimeRange(day, day)).toEqual({ since: day, until: day })
+  }
+)

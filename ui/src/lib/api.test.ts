@@ -23,6 +23,14 @@ describe("requests to the server", () => {
     })
   })
 
+  it("asks for a definition by the eval's encoded name", async () => {
+    const fetchMock = serverAnswers(Response.json({}))
+    await fetchDefinition("my eval/v2")
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "/api/evals/my%20eval%2Fv2/definition"
+    )
+  })
+
   it("still throws an ApiError when the error body is not JSON", async () => {
     serverAnswers(new Response("", { status: 500 }))
     await expect(fetchSummary()).rejects.toMatchObject({

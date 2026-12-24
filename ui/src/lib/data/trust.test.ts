@@ -58,19 +58,21 @@ describe("trustReasons", () => {
     ])
   })
 
-  it("names each record gap with the trials that have it", () => {
+  it("names each gap that could change a verdict, with its graded trials", () => {
     const timedOut = "run stopped at its timeout"
     const trials = [
       testTrial({ record_gaps: ["no steps recorded", timedOut] }),
-      testTrial({ record_gaps: [timedOut] }),
+      testTrial({ record_gaps: [timedOut, "diff truncated"] }),
+      testTrial({ record_gaps: ["diff capture failed"] }),
       testTrial(),
-      testTrial({ verdict: "ungraded", record_gaps: ["no steps recorded"] }),
+      testTrial({ verdict: "error", record_gaps: ["diff truncated"] }),
     ]
-    const summary = { stale_trials: [trials[2]], uncertain_trials: [] }
+    const summary = { stale_trials: [trials[3]], uncertain_trials: [] }
     expect(trustReasons(trials, summary)).toEqual([
       { reason: "stale", count: 1 },
-      { reason: "no steps recorded", count: 1 },
       { reason: timedOut, count: 2 },
+      { reason: "diff truncated", count: 1 },
+      { reason: "diff capture failed", count: 1 },
     ])
   })
 

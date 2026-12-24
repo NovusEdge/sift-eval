@@ -1,17 +1,29 @@
+const DAY_LENGTH = "YYYY-MM-DD".length
+
 /**
  * The filter bar's days as the server's time range: the same trials `filterByDates` keeps.
  *
  * Days are `YYYY-MM-DD` in UTC and both are included. The server leaves out a trial that
  * started at `until`, so the last day ends where the next one starts.
+ *
+ * A day typed into the URL can be anything. One that does not exist is handed on unchanged,
+ * and the server refuses it with an error that names it.
  */
 export function startTimeRange(
   from: string | undefined,
   to: string | undefined
 ): { since?: string; until?: string } {
   return {
-    ...(from && { since: startOfDay(from) }),
-    ...(to && { until: startOfNextDay(to) }),
+    ...(from && { since: isCalendarDay(from) ? startOfDay(from) : from }),
+    ...(to && { until: isCalendarDay(to) ? startOfNextDay(to) : to }),
   }
+}
+
+/** Whether the text is a `YYYY-MM-DD` day that exists. */
+export function isCalendarDay(text: string): boolean {
+  const date = new Date(startOfDay(text))
+  // Date accepts 30 February and moves it into March, so only a real day comes back the same.
+  return !Number.isNaN(date.getTime()) && utcDay(date) === text
 }
 
 function startOfDay(day: string): string {
@@ -20,8 +32,10 @@ function startOfDay(day: string): string {
 
 function startOfNextDay(day: string): string {
   const date = new Date(startOfDay(day))
-  // A day typed into the URL can be anything; the server's error names what it cannot read.
-  if (Number.isNaN(date.getTime())) return day
   date.setUTCDate(date.getUTCDate() + 1)
-  return startOfDay(date.toISOString().slice(0, "YYYY-MM-DD".length))
+  return startOfDay(utcDay(date))
+}
+
+function utcDay(date: Date): string {
+  return date.toISOString().slice(0, DAY_LENGTH)
 }

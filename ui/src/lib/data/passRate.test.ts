@@ -61,19 +61,24 @@ describe("passRateRange", () => {
     })
   })
 
-  it("keeps an ungraded trial out of the range, since it is not in the rate", () => {
-    const infraError = testTrial({
-      verdict: "ungraded",
-      status: "infra_error",
-      record_gaps: ["no steps recorded"],
-    })
-    expect(isShaky(infraError, NONE)).toBe(false)
-    expect(passRateRange([testTrial(), infraError], NONE)).toEqual({
-      rate: 1,
-      low: 1,
-      high: 1,
-    })
+  it("does not move a trial for having no steps", () => {
+    const noSteps = testTrial({ record_gaps: ["no steps recorded"] })
+    expect(isShaky(noSteps, NONE)).toBe(false)
+    expect(passRateRange([noSteps], NONE)).toEqual({ rate: 1, low: 1, high: 1 })
   })
+
+  it.each(["ungraded", "error"] as const)(
+    "keeps an %s trial with a gap out of the range, since it is not in the rate",
+    (verdict) => {
+      const unrated = testTrial({ verdict, record_gaps: ["diff truncated"] })
+      expect(isShaky(unrated, NONE)).toBe(false)
+      expect(passRateRange([testTrial(), unrated], NONE)).toEqual({
+        rate: 1,
+        low: 1,
+        high: 1,
+      })
+    }
+  )
 
   it("adds a stale errored trial to both ends, though the rate leaves it out", () => {
     // Grading it again gives it a verdict, and so a place in the rate.
