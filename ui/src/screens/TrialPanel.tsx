@@ -6,7 +6,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { SymbolButton } from "@/components/sift/SymbolButton"
 import { fetchTrial, type TrialListItem } from "@/lib/api"
-import { findingIn, navigate, trialPath, useSearch } from "@/lib/route"
+import { navigate, trialPath } from "@/lib/route"
 import { useApi } from "@/lib/useApi"
 import { ScreenBody } from "@/shell/ScreenFrame"
 
@@ -20,10 +20,13 @@ export function TrialPanel({
   task,
   configSlug,
   trialId,
+  findingId,
 }: {
   task: string
   configSlug: string
   trialId: string
+  /** The finding whose trials previous and next walk. */
+  findingId: string | undefined
 }) {
   const { data, loading, error } = useApi(
     () => fetchTrial(task, configSlug, trialId),
@@ -31,7 +34,6 @@ export function TrialPanel({
     { refetchOnFocus: true }
   )
   const { data: shownTrials } = useShownTrials()
-  const findingId = findingIn(useSearch()) ?? undefined
   const { walk, isPending: isWalkPending } = useFindingWalk(
     findingId,
     shownTrials
@@ -144,9 +146,13 @@ export function TrialPanel({
                 </span>
                 {counter && (
                   <span title={counter.meaning}>
-                    {" · "}
-                    <span className="text-text">{counter.at}</span>
-                    {` / ${counter.of}`}
+                    <span aria-hidden>
+                      {" · "}
+                      <span className="text-text">{counter.at}</span>
+                      {` / ${counter.of}`}
+                    </span>
+                    {/* The digits alone do not say what they count, and `title` is not read. */}
+                    <span className="sr-only">{`, ${counter.meaning}`}</span>
                   </span>
                 )}
               </p>
