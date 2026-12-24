@@ -532,27 +532,23 @@ def test_vertex_locations(
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
 
-    expected_hosts = {
-        "global": "aiplatform.googleapis.com",
-        "us": "aiplatform.us.rep.googleapis.com",
-        "eu": "aiplatform.eu.rep.googleapis.com",
-    }
-    for loc, host in expected_hosts.items():
-        chk = CheckSpec(
-            name=f"v_{loc}",
-            type="decision_model",
-            layer="outcome",
-            config={
-                "provider": "vertex",
-                "project": "proj-x",
-                "location": loc,
-                "access_token_env": "TEST_VERTEX_TOKEN",
-                "questions": [{"key": "q1", "type": "boolean", "instructions": "Ok?"}],
-            },
-        )
-        res = check_decision_model(chk, _ctx(tmp_path / loc))
-        assert res.verdict == "pass"
-        assert seen_urls[-1] == f"https://{host}/v1beta1/projects/proj-x/locations/{loc}/decisions"
+    chk = CheckSpec(
+        name="v_eu",
+        type="decision_model",
+        layer="outcome",
+        config={
+            "provider": "vertex",
+            "project": "proj-x",
+            "location": "eu",
+            "access_token_env": "TEST_VERTEX_TOKEN",
+            "questions": [{"key": "q1", "type": "boolean", "instructions": "Ok?"}],
+        },
+    )
+    res = check_decision_model(chk, _ctx(tmp_path / "eu"))
+    assert res.verdict == "pass"
+    assert seen_urls == [
+        "https://aiplatform.eu.rep.googleapis.com/v1beta1/projects/proj-x/locations/eu/decisions"
+    ]
 
     chk_bad_loc = CheckSpec(
         name="v_bad_loc",

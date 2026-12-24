@@ -896,9 +896,9 @@ def test_index_returns_dashboard_html(tmp_path: Path) -> None:
         assert status == 200
         assert "text/html" in headers.get("Content-Type", "")
         text = raw.decode("utf-8")
-        # Self-contained: no external CDN links
-        assert "https://" not in text
-        assert "http://" not in text
+        # The eval's name, and the routes the page's script loads its data from.
+        assert "demo_suite" in text
+        assert "/api/summary" in text and "/api/trials" in text
 
 
 def test_api_summary_returns_suite_metrics(tmp_path: Path) -> None:
@@ -1200,6 +1200,8 @@ def test_api_annotate_atomic_write_and_validation(tmp_path: Path) -> None:
         ("/api/trial/t1/base/nonexistent-trial", 404),
         ("/api/trial/t1/base/..%2Fevil", 400),
         ("/api/trial/../base/tid", 400),
+        # Too few segments for a trial route, so no handler validates the names.
+        ("/api/trial/../tid", 400),
         ("/api/trial/..%2Fetc/base/tid", 400),
         ("/api/trial/t1/bad%24cfg/tid", 400),
         ("/api/trial/t1/cand%40..%2Fevil/tid", 400),

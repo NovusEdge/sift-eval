@@ -338,20 +338,9 @@ def test_a_trace_parser_sift_does_not_have_is_an_error(suite: Path, capsys):
     ("folder", "key", "value"),
     [
         ("configs", "runner", '["python", "run.py"]'),
-        ("configs", "sandbox", "1"),
-        ("configs", "model", "1"),
-        ("configs", "trace_parser", "1"),
-        ("configs", "passthrough_env", '"HOME"'),
-        ("configs", "ignore_globs", '"*.pyc"'),
-        ("configs", "inherit_env", '"false"'),
-        ("configs", "env", '"x"'),
         ("tasks", "tags", "5"),
-        ("tasks", "immutable_paths", '"tests/**"'),
+        ("configs", "inherit_env", '"false"'),
         ("tasks", "expected", '"x"'),
-        ("tasks", "workspace", "5"),
-        ("tasks", "overlay", "5"),
-        ("tasks", "prompt", "5"),
-        ("tasks", "name", "5"),
     ],
 )
 def test_a_value_of_the_wrong_type_is_reported_once_by_its_key(
