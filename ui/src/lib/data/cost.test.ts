@@ -19,8 +19,20 @@ describe("formatCost", () => {
     expect(formatCost(0.5, { symbol: "₹", rate: 90 })).toBe("₹45.00")
   })
 
-  it("does not round a small cost down to nothing", () => {
-    expect(formatCost(0.0031, { symbol: "$", rate: 1 })).toBe("$0.0031")
-    expect(formatCost(0, { symbol: "$", rate: 1 })).toBe("$0.00")
+  it("keeps two significant digits under one unit, and two decimals from there", () => {
+    const inDollars = (usd: number) => formatCost(usd, { symbol: "$", rate: 1 })
+    expect(
+      [0, 0.0031, 0.01303, 0.0138, 0.2, 0.254, 0.996, 1, 12.345].map(inDollars)
+    ).toEqual([
+      "$0.00",
+      "$0.0031",
+      "$0.013",
+      "$0.014",
+      "$0.20",
+      "$0.25",
+      "$1.00",
+      "$1.00",
+      "$12.35",
+    ])
   })
 })
