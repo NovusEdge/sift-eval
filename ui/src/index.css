@@ -1,0 +1,155 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/* Dark is the only mode, so the dark: utilities in stock components always apply. */
+@custom-variant dark (&);
+
+:root, [data-theme="periwinkle"] {
+  color-scheme: dark;
+
+  --color-surface: #0F1115;
+  --color-raised: #1A1D26;
+  --color-line: #232733;
+  --color-muted: #8A90A0;
+  --color-text: #EEF0F6;
+  --color-accent: #8FA8FF;
+
+  --color-pass: #3DDC84;
+  --color-fail: #FF5A4F;
+  --color-undecided: #FFB020;
+
+  /* Chart series after the accent. Kept clear of green, red and amber. */
+  --color-series-silver: #C9CEDC;
+  --color-series-cyan: #4FB9DB;
+  --color-series-pink: #DB7FBC;
+
+  --radius: 4px;
+
+  /* shadcn's names. Its --muted and --accent are fills, not our colours of the
+     same name; see --background-color-* below. They sit on --color-line because
+     a menu highlight in --color-raised would vanish on a raised popover. */
+  --background: var(--color-surface);
+  --foreground: var(--color-text);
+  --card: var(--color-raised);
+  --card-foreground: var(--color-text);
+  --popover: var(--color-raised);
+  --popover-foreground: var(--color-text);
+  --primary: var(--color-accent);
+  --primary-foreground: var(--color-surface);
+  --secondary: var(--color-line);
+  --secondary-foreground: var(--color-text);
+  --muted: var(--color-line);
+  --muted-foreground: var(--color-muted);
+  --accent: var(--color-line);
+  --accent-foreground: var(--color-text);
+  --destructive: var(--color-fail);
+  --border: var(--color-line);
+  --input: var(--color-line);
+  --ring: var(--color-accent);
+  --chart-1: var(--color-accent);
+  --chart-2: var(--color-series-silver);
+  --chart-3: var(--color-series-cyan);
+  --chart-4: var(--color-series-pink);
+  --chart-5: var(--color-muted);
+  --sidebar: var(--color-surface);
+  --sidebar-foreground: var(--color-text);
+  --sidebar-primary: var(--color-accent);
+  --sidebar-primary-foreground: var(--color-surface);
+  --sidebar-accent: var(--color-raised);
+  --sidebar-accent-foreground: var(--color-text);
+  --sidebar-border: var(--color-line);
+  --sidebar-ring: var(--color-accent);
+
+  /* The only Fabric Kit variables Skeleton and Moon read. Installing another
+     kit component writes the kit's whole theme back into this file. */
+  --fabric-raised: var(--color-line);
+  --fabric-text: var(--color-text);
+  --fabric-danger: var(--color-fail);
+  --fabric-shimmer: rgb(255 255 255 / 0.14);
+  --fabric-roundness: 0.4;
+  --fabric-fold-shade: 0.62;
+  --fabric-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+[data-theme="lavender"] {
+  --color-surface: #0A0A0A;
+  --color-raised: #1A1A1A;
+  --color-line: #2A2A2A;
+  --color-muted: #8A8A8A;
+  --color-text: #F2F2F2;
+  --color-accent: #D2A8FF;
+}
+
+@theme inline {
+  --font-sans: "Geist Variable", sans-serif;
+  --font-mono: "Geist Mono Variable", monospace;
+  --font-heading: var(--font-sans);
+
+  --color-surface: var(--color-surface);
+  --color-raised: var(--color-raised);
+  --color-line: var(--color-line);
+  --color-muted: var(--color-muted);
+  --color-text: var(--color-text);
+  --color-accent: var(--color-accent);
+  --color-pass: var(--color-pass);
+  --color-fail: var(--color-fail);
+  --color-undecided: var(--color-undecided);
+
+  /* Stock components use bg-muted and bg-accent as quiet fills. A solid accent
+     fill is bg-primary. */
+  --background-color-muted: var(--muted);
+  --background-color-accent: var(--accent);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --radius-sm: var(--radius);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius);
+  --radius-xl: var(--radius);
+  --radius-2xl: var(--radius);
+  --radius-3xl: var(--radius);
+  --radius-4xl: var(--radius);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+}

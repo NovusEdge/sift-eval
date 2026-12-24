@@ -1,0 +1,201 @@
+import { type ReactNode, useState } from "react"
+import {
+  Bot,
+  ChartNoAxesColumn,
+  FlaskConical,
+  Grid2x2X,
+  LayoutDashboard,
+  type LucideIcon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings2,
+  Workflow,
+} from "lucide-react"
+
+import { Moon } from "@/components/fabricui/moon"
+import { Skeleton } from "@/components/fabricui/skeleton"
+import { usesFixtures } from "@/lib/api"
+import { Link, matchRoute, type ScreenPath, useRoute } from "@/lib/route"
+import { textStore } from "@/lib/settings"
+import { useIsAnyRequestLoading } from "@/lib/useApi"
+import { cn } from "@/lib/utils"
+
+import { useEvalData } from "./evalData"
+import { Logo } from "./Logo"
+
+const collapsedStore = textStore("sift.sidebarCollapsed", () => localStorage)
+
+type NavItem = { path: ScreenPath; label: string; icon: LucideIcon }
+
+const SCREENS: NavItem[] = [
+  { path: "/", label: "Overview", icon: ChartNoAxesColumn },
+  { path: "/failures", label: "Failures", icon: Grid2x2X },
+  { path: "/eval", label: "Eval", icon: Workflow },
+  { path: "/agents", label: "Agents", icon: Bot },
+  { path: "/experiments", label: "Experiments", icon: FlaskConical },
+  { path: "/dashboards", label: "Dashboards", icon: LayoutDashboard },
+]
+const SETTINGS: NavItem = {
+  path: "/settings",
+  label: "Settings",
+  icon: Settings2,
+}
+
+const ROW =
+  "flex w-full items-center gap-3 overflow-hidden rounded px-2.5 text-sm whitespace-nowrap outline-none transition-[height,color] duration-200 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+const QUIET_ROW = "text-muted hover:text-text"
+
+export function Sidebar() {
+  const [isCollapsed, setIsCollapsed] = useState(
+    () => collapsedStore.read() === "true"
+  )
+
+  function toggle() {
+    collapsedStore.write(String(!isCollapsed))
+    setIsCollapsed(!isCollapsed)
+  }
+
+  const rowHeight = isCollapsed ? "h-10" : "h-9"
+  const listGap = cn(
+    "flex flex-col transition-[gap] duration-200 motion-reduce:transition-none",
+    isCollapsed ? "gap-2" : "gap-0.5"
+  )
+  const ToggleIcon = isCollapsed ? PanelLeftOpen : PanelLeftClose
+  const toggleLabel = isCollapsed ? "Expand sidebar" : "Collapse sidebar"
+
+  return (
+    <aside
+      className={cn(
+        "sticky top-0 flex h-svh shrink-0 flex-col justify-between overflow-x-hidden overflow-y-auto border-r border-line px-4 pt-7 pb-6 transition-[width] duration-200 motion-reduce:transition-none",
+        isCollapsed ? "w-18" : "w-58"
+      )}
+    >
+      <div>
+        <div className="mb-6 pl-2">
+          <Logo markOnly={isCollapsed} />
+        </div>
+        <EvalName isHidden={isCollapsed} />
+        <nav aria-label="Screens" className={cn("mt-6", listGap)}>
+          {SCREENS.map((item) => (
+            <NavLink
+              key={item.path}
+              item={item}
+              isCollapsed={isCollapsed}
+              className={rowHeight}
+            />
+          ))}
+        </nav>
+      </div>
+      <div className={listGap}>
+        <NavLink
+          item={SETTINGS}
+          isCollapsed={isCollapsed}
+          className={rowHeight}
+        />
+        <button
+          type="button"
+          onClick={toggle}
+          title={toggleLabel}
+          className={cn(ROW, QUIET_ROW, "cursor-pointer", rowHeight)}
+        >
+          <ToggleIcon aria-hidden className="size-5 shrink-0" />
+          <FadingText isHidden={isCollapsed}>{toggleLabel}</FadingText>
+        </button>
+      </div>
+    </aside>
+  )
+}
+
+function EvalName({ isHidden }: { isHidden: boolean }) {
+  const { summary, trials } = useEvalData()
+  const isLoading = useIsAnyRequestLoading()
+  const failedRefetch = [summary, trials].find(
+    ({ data, error }) => data && error
+  )
+  const name = summary.data?.suite
+
+  let activity = "Idle"
+  if (isLoading) activity = "Loading"
+  else if (failedRefetch)
+    activity = `Could not refresh: ${failedRefetch.error?.message}`
+
+  return (
+    <div className="flex min-h-6 items-center gap-3 overflow-hidden px-2.5">
+      <Moon
+        size={20}
+        state={isLoading ? "thinking" : "idle"}
+        label={activity}
+        title={isHidden && name ? `${name}: ${activity}` : activity}
+        className="shrink-0"
+      />
+      <FadingText isHidden={isHidden}>
+        {summary.loading ? (
+          <Skeleton width={120} />
+        ) : (
+          <span title={name} className="font-mono text-base">
+            {name}
+          </span>
+        )}
+        {usesFixtures() && (
+          <span className="block font-mono text-xs text-muted">
+            sample data
+          </span>
+        )}
+      </FadingText>
+    </div>
+  )
+}
+
+function NavLink({
+  item: { path, label, icon: Icon },
+  isCollapsed,
+  className,
+}: {
+  item: NavItem
+  isCollapsed: boolean
+  className: string
+}) {
+  const { screen } = useRoute()
+  // A trial opens over the Failures screen.
+  const openScreen = screen === "trial" ? "failures" : screen
+  const isCurrent = openScreen === matchRoute(path).screen
+
+  return (
+    <Link
+      to={path}
+      title={label}
+      aria-current={isCurrent ? "page" : undefined}
+      className={cn(
+        ROW,
+        isCurrent ? "bg-raised font-medium text-text" : QUIET_ROW,
+        className
+      )}
+    >
+      <Icon
+        aria-hidden
+        className={cn("size-5 shrink-0", isCurrent && "text-accent")}
+      />
+      <FadingText isHidden={isCollapsed}>{label}</FadingText>
+    </Link>
+  )
+}
+
+/** Hidden by opacity alone, so the text still names its control for a screen reader. */
+function FadingText({
+  isHidden,
+  children,
+}: {
+  isHidden: boolean
+  children: ReactNode
+}) {
+  return (
+    <span
+      className={cn(
+        "min-w-0 truncate transition-opacity duration-200 motion-reduce:transition-none",
+        isHidden && "opacity-0"
+      )}
+    >
+      {children}
+    </span>
+  )
+}

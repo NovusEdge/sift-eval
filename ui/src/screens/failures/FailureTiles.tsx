@@ -1,0 +1,137 @@
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
+
+import { ChartDialog } from "@/components/sift/ChartDialog"
+import { BY_CHECK_NOTE, CheckBars } from "@/components/sift/charts/CheckBars"
+import { ConsistencyBars } from "@/components/sift/charts/ConsistencyBars"
+import {
+  itemsInRange,
+  rangeStartDay,
+  type TimeRangeId,
+} from "@/components/sift/charts/timeRange"
+import { Tile } from "@/components/sift/Tile"
+import type { Summary, TrialListItem } from "@/lib/api"
+import { checkCounts } from "@/lib/data/checkCounts"
+import { consistencyByConfig, gradedTaskCount } from "@/lib/data/consistency"
+import { type Filters, useFilters } from "@/lib/filters"
+import { focusFilter } from "@/shell/filterControl"
+
+export function ByCheckTile({ summary }: { summary: Summary }) {
+  const { filters } = useFilters()
+  const tileRef = useRef<HTMLElement>(null)
+  const [isOpen, setIsOpen] = useState(false)
+  const checks = checkCounts(summary, filters)
+  const bars =
+    checks.length > 0 ? (
+      <CheckBars checks={checks} note={BY_CHECK_NOTE} />
+    ) : (
+      <p className="text-muted">No check has a result.</p>
+    )
+
+  return (
+    <Tile ref={tileRef} title="By check" onExpand={() => setIsOpen(true)}>
+      {/* Below the grid the tile is as high as its bars, and a cap would make them scroll. */}
+      <div className="flex h-full flex-col justify-center @max-[1080px]:*:max-h-none">
+        {bars}
+      </div>
+      {/* No time range: the counts come from the server's summary, so each range would need a
+          request of its own. The screen's date filter does change them. */}
+      <ChartDialog
+        open={isOpen}
+        onOpenChange={setIsOpen}
+        originRef={tileRef}
+        title="By check"
+      >
+        {bars}
+      </ChartDialog>
+    </Tile>
+  )
+}
+
+export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
+  const { filters, setFilters } = useFilters()
+  const tileRef = useRef<HTMLElement>(null)
+  const [isOpen, setIsOpen] = useState(false)
+  const [rangeId, setRangeId] = useState<TimeRangeId>("all")
+  const taskCount = useMemo(() => gradedTaskCount(trials), [trials])
+
+  function filterByConfig(changes: Filters) {
+    setFilters(changes)
+    // The screen loads again, which removes the segment that had the focus.
+    focusFilter("config")
+  }
+
+  // Set while the dialog closes: filtering at once would remove it in the middle of its motion.
+  const pickedFilters = useRef<Filters>(null)
+  function closeThenFilter(config: string) {
+    const from = rangeStartDay(trials, rangeId, filters.from)
+    // An undefined `from` would unset the filter.
+    pickedFilters.current = from ? { config, from } : { config }
+    setIsOpen(false)
+  }
+  function applyPickedFilters() {
+    if (pickedFilters.current === null) return
+    filterByConfig(pickedFilters.current)
+    pickedFilters.current = null
+  }
+
+  return (
+    <Tile
+      ref={tileRef}
+      title="Consistency"
+      onExpand={() => {
+        setRangeId("all")
+        setIsOpen(true)
+      }}
+      actions={
+        <span className="font-mono text-xs text-muted">
+          {taskCount} {taskCount === 1 ? "task" : "tasks"}
+        </span>
+      }
+    >
+      <FailureConsistency
+        trials={trials}
+        onConfigPick={(config) => filterByConfig({ config })}
+      />
+      <ChartDialog
+        open={isOpen}
+        onOpenChange={setIsOpen}
+        originRef={tileRef}
+        title="Consistency"
+        range={{ value: rangeId, onChange: setRangeId }}
+      >
+        <FailureConsistency
+          trials={itemsInRange(trials, rangeId, (trial) => trial.started_at)}
+          onConfigPick={closeThenFilter}
+        />
+        <OnUnmount run={applyPickedFilters} />
+      </ChartDialog>
+    </Tile>
+  )
+}
+
+function FailureConsistency({
+  trials,
+  onConfigPick,
+}: {
+  trials: TrialListItem[]
+  onConfigPick: (config: string) => void
+}) {
+  const rows = consistencyByConfig(trials)
+  if (rows.length === 0) {
+    return <p className="text-muted">No trial has a verdict.</p>
+  }
+  return (
+    <ConsistencyBars
+      rows={rows}
+      show="failures"
+      onSegmentClick={onConfigPick}
+    />
+  )
+}
+
+/** Inside a ChartDialog it runs when the closing motion ends, which is when the content goes. */
+function OnUnmount({ run }: { run: () => void }) {
+  const runLatest = useEffectEvent(run)
+  useEffect(() => () => runLatest(), [])
+  return null
+}

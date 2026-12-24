@@ -1,0 +1,567 @@
+import { line } from "d3-shape"
+import { TriangleAlert } from "lucide-react"
+import { type KeyboardEvent, useMemo, useRef, useState } from "react"
+
+import { Area, type DitherColor, Grid } from "@/components/dither-kit"
+import { CartesianCanvas } from "@/components/dither-kit/cartesian-canvas"
+import { CartesianRoot } from "@/components/dither-kit/cartesian-root"
+import {
+  type ChartConfig,
+  ChartContext,
+  useChart,
+} from "@/components/dither-kit/chart-context"
+import { rgb } from "@/components/dither-kit/palette"
+import { XAxis } from "@/components/dither-kit/x-axis"
+import { YAxis } from "@/components/dither-kit/y-axis"
+import type { SeriesPoint } from "@/lib/data/series"
+import { isTooFewGraded } from "@/lib/data/trust"
+
+import { batchLabel, formatDay } from "../format"
+import { reasonText } from "../reasonText"
+import { type Measure, PASS_RATE } from "./measure"
+import {
+  bridgeGaps,
+  labelStep,
+  nearestPoint,
+  pointAfterKey,
+  type PointPosition,
+  startLabels,
+} from "./points"
+import { Readout } from "./Readout"
+
+/** One config's line. `accent` marks the lead config, which also gets the dithered fill. */
+export type ChartSeries = {
+  /** The config slug, a key of `SeriesPoint.configs`. */
+  config: string
+  color: Exclude<DitherColor, "pass" | "fail" | "undecided">
+  isDotted?: boolean
+}
+
+export type ReferenceRate = {
+  rate: number
+  label: string
+  /** Puts the warning icon beside the label, which then has to say why. */
+  hasWarning?: boolean
+}
+
+type Row = Record<string, number | null>
+
+// A series only to dither-kit, which has no setting for how far its y axis reaches. The
+// space keeps it apart from every config slug.
+const AXIS_REACH_KEY = "axis reach"
+
+/** Geist Mono at the axis' 12px. */
+const LABEL_CHARACTER_WIDTH = 7.2
+
+const isLead = ({ color }: { color: DitherColor }) => color === "accent"
+
+const byLeadLast = (a: ChartSeries, b: ChartSeries) =>
+  Number(isLead(a)) - Number(isLead(b))
+
+/**
+ * Pass rate for each batch, one line per config. Expects points oldest first. With another
+ * `measure`, each point's `rate` holds that measure's value. The y axis of a share runs from
+ * 0 to 100%, any other from zero to a round number above the largest value.
+ */
+export function PassRateLine({
+  points,
+  series,
+  measure = PASS_RATE,
+  name = `${measure.name} by batch`,
+  hasAxes = false,
+  reference,
+  onPointClick,
+}: {
+  points: SeriesPoint[]
+  series: ChartSeries[]
+  measure?: Measure
+  /** What the chart is called where it has a title, for screen readers. */
+  name?: string
+  hasAxes?: boolean
+  reference?: ReferenceRate
+  /** `index` is the point's position in `points`. */
+  onPointClick?: (config: string, index: number) => void
+}) {
+  const axisReach = measure.isShare ? 1 : (reference?.rate ?? 0)
+  const rows = useMemo(
+    () => toRows(points, series, axisReach),
+    [points, series, axisReach]
+  )
+  const chartConfig = useMemo(() => {
+    const entries: ChartConfig = { [AXIS_REACH_KEY]: { color: "grey" } }
+    for (const { config, color } of series) entries[config] = { color }
+    return entries
+  }, [series])
+  const leadLast = series.toSorted(byLeadLast)
+  const lead = series.find(isLead)
+  const labels = startLabels(points)
+  const labelWidth =
+    Math.max(0, ...labels.map(({ length }) => length)) * LABEL_CHARACTER_WIDTH
+  // The first and last axis labels are centred on the plot's edges.
+  const labelOverhang = Math.ceil(labelWidth / 2) + 2
+
+  // Apart from dither-kit's hover index, which the pointer clears when it leaves the chart.
+  const [focused, setFocused] = useState<PointPosition | null>(null)
+  // React reports no blur for a focused button that new data removes.
+  const focusedIndex =
+    focused && isDrawn(points, series, focused) ? focused.index : null
+
+  return (
+    <div
+      // An image hides what is in it, which is only dither-kit's own image, named "Chart".
+      role={onPointClick ? "group" : "img"}
+      aria-label={reference ? `${name}. Dashed line: ${reference.label}` : name}
+      // dither-kit's axis text is 10px, below the smallest size in the design.
+      className="size-full min-h-0 [&_svg_text]:text-xs"
+    >
+      <CartesianRoot
+        chartType="area"
+        Canvas={LeadFill}
+        data={rows}
+        config={chartConfig}
+        animate={false}
+        margins={
+          hasAxes
+            ? {
+                top: 8,
+                right: Math.max(24, labelOverhang),
+                bottom: 28,
+                left: Math.max(56, labelOverhang),
+              }
+            : { top: 8, right: 4, bottom: 4, left: 4 }
+        }
+      >
+        <Grid strokeDasharray="none" />
+        {lead && <Area dataKey={lead.config} variant="dotted" />}
+        {hasAxes && <YAxis tickFormatter={measure.format} />}
+        {hasAxes && <BatchAxis labels={labels} labelWidth={labelWidth} />}
+        {reference && <ReferenceRateLine rate={reference.rate} />}
+        <Lines
+          points={points}
+          series={leadLast}
+          hasDots={hasAxes}
+          focusedIndex={focusedIndex}
+        />
+        {/* After the lines, so that none runs through its text. */}
+        {reference && (
+          <ReferenceRateLabel
+            reference={reference}
+            leadRate={lead && knownPoints(points, lead.config).at(-1)?.rate}
+          />
+        )}
+        <CrosshairTooltip
+          points={points}
+          series={series}
+          measure={measure}
+          focusedIndex={focusedIndex}
+        />
+        {onPointClick && (
+          <PointButtons
+            points={points}
+            labels={labels}
+            series={series}
+            measure={measure}
+            onPointClick={onPointClick}
+            onFocusChange={setFocused}
+          />
+        )}
+      </CartesianRoot>
+    </div>
+  )
+}
+
+function toRows(
+  points: SeriesPoint[],
+  series: ChartSeries[],
+  /** The value the y axis reaches even when every point is below it. */
+  axisReach: number
+): Row[] {
+  const rows = points.map((): Row => ({ [AXIS_REACH_KEY]: axisReach }))
+  for (const { config } of series) {
+    const rates = points.map((point) => point.configs[config]?.rate ?? null)
+    bridgeGaps(rates).forEach((rate, i) => (rows[i][config] = rate))
+  }
+  return rows
+}
+
+/**
+ * dither-kit's canvas, limited to the lead series. The canvas paints every series it is
+ * given and reads a missing value as zero, so the others are drawn as SVG lines and the
+ * fill is cut where the lead has no batch yet or none any more.
+ */
+function LeadFill() {
+  const chart = useChart()
+  const { config, configKeys, data } = chart
+  const leadKeys = useMemo(
+    () =>
+      configKeys.filter(
+        (key) => isLead(config[key]) && data.some((row) => row[key] !== null)
+      ),
+    [config, configKeys, data]
+  )
+  const isKnown = data.map((row) => leadKeys.some((key) => row[key] !== null))
+  const lastIndex = Math.max(data.length - 1, 1)
+  const cutLeft = (isKnown.indexOf(true) / lastIndex) * 100
+  const cutRight = (1 - isKnown.lastIndexOf(true) / lastIndex) * 100
+
+  if (leadKeys.length === 0) return null
+  return (
+    <div
+      // dither-kit fills solid at the floor; the mask fades it out there instead, so the
+      // grid and the lines below the lead stay readable.
+      className="contents [&>canvas]:mask-b-from-0% [&>canvas]:[clip-path:var(--fill-clip)]"
+      style={{ "--fill-clip": `inset(0 ${cutRight}% 0 ${cutLeft}%)` } as object}
+    >
+      <ChartContext
+        // Without a hover index the canvas leaves the crosshair to <Lines>.
+        value={{ ...chart, configKeys: leadKeys, hoverIndex: null }}
+      >
+        <CartesianCanvas />
+      </ChartContext>
+    </div>
+  )
+}
+
+function BatchAxis({
+  labels,
+  labelWidth,
+}: {
+  labels: string[]
+  /** Of the longest one. */
+  labelWidth: number
+}) {
+  const { plot } = useChart()
+  const step = labelStep(labels.length, plot.width, labelWidth)
+  return (
+    <XAxis
+      // dither-kit's own limit is a count, which cannot ask for every step.
+      maxTicks={Math.max(labels.length, 1)}
+      tickFormatter={(_, i) => (i % step === 0 ? labels[i] : "")}
+    />
+  )
+}
+
+type KnownPoint = { index: number; rate: number; trials: number }
+
+/** The batches the config has a rate in. */
+function knownPoints(points: SeriesPoint[], config: string): KnownPoint[] {
+  return points.flatMap((point, index) => {
+    const own = point.configs[config]
+    return own ? [{ index, ...own }] : []
+  })
+}
+
+/**
+ * In place of dither-kit's ReferenceLine, whose label has no outline and cannot be read
+ * over the fill.
+ */
+function ReferenceRateLine({ rate }: { rate: number }) {
+  const { y, plot } = useChart()
+  // Half a pixel, so that the 1px stroke does not blur over two rows.
+  const lineY = Math.round(y(rate)) + 0.5
+  return (
+    <line
+      x1={0}
+      x2={plot.width}
+      y1={lineY}
+      y2={lineY}
+      strokeDasharray="6 6"
+      className="stroke-muted-foreground"
+    />
+  )
+}
+
+const WARNING_SIZE = 12
+
+function ReferenceRateLabel({
+  reference: { rate, label, hasWarning },
+  leadRate,
+}: {
+  reference: ReferenceRate
+  /** Where the lead's line ends; the label goes on the other side of the reference. */
+  leadRate: number | undefined
+}) {
+  const { y, plot } = useChart()
+  const isLeadAbove = leadRate !== undefined && leadRate >= rate
+  // Clear of the newest batch's points, which are on the right edge.
+  const right = plot.width - 12
+  const baseline = Math.round(y(rate)) + (isLeadAbove ? 17 : -9)
+  return (
+    <>
+      <text
+        x={right}
+        y={baseline}
+        textAnchor="end"
+        // The outline is wide enough to close the gaps between letters and words, which
+        // makes it a solid backing without measuring the text.
+        className="fill-text stroke-surface stroke-[10px] font-mono [paint-order:stroke] [stroke-linejoin:round]"
+      >
+        {label}
+      </text>
+      {hasWarning && (
+        <TriangleAlert
+          x={right - label.length * LABEL_CHARACTER_WIDTH - WARNING_SIZE - 6}
+          y={baseline - WARNING_SIZE + 2}
+          size={WARNING_SIZE}
+          className="fill-surface text-undecided"
+        />
+      )}
+    </>
+  )
+}
+
+function Lines({
+  points,
+  series,
+  hasDots,
+  focusedIndex,
+}: {
+  points: SeriesPoint[]
+  series: ChartSeries[]
+  hasDots: boolean
+  focusedIndex: number | null
+}) {
+  const { xCenter, y, plot, hoverIndex, seedOf } = useChart()
+  const activeIndex = hoverIndex ?? focusedIndex
+  const pathOf = line<KnownPoint>()
+    .x(({ index }) => xCenter(index))
+    .y(({ rate }) => y(rate))
+
+  return (
+    <g fill="none">
+      {activeIndex !== null && (
+        <line
+          x1={xCenter(activeIndex)}
+          x2={xCenter(activeIndex)}
+          y1={0}
+          y2={plot.height}
+          className="stroke-text/40"
+        />
+      )}
+      {series.map((entry) => {
+        const { config, isDotted } = entry
+        const known = knownPoints(points, config)
+        const color = rgb(seedOf(config).fill)
+        const isLeadLine = isLead(entry)
+        const active = known.find(({ index }) => index === activeIndex)
+        return (
+          <g key={config} stroke={color}>
+            <path
+              d={pathOf(known) ?? undefined}
+              strokeWidth={isLeadLine ? 2.5 : 1.5}
+              strokeDasharray={isDotted ? "2 5" : undefined}
+            />
+            {/*
+              Without dots a line still gets one at its newest batch: a config that was
+              not run in the later batches then reads as ended, not as cut off, and a
+              config with a single batch has no line to show at all.
+            */}
+            {(hasDots ? known : known.slice(-1)).map(({ index, rate }) => (
+                <circle
+                  key={index}
+                  cx={xCenter(index)}
+                  cy={y(rate)}
+                  r={isLeadLine ? 3.5 : 2.5}
+                  fill={color}
+                  stroke="none"
+                />
+              ))}
+            {active && (
+              <circle
+                cx={xCenter(active.index)}
+                cy={y(active.rate)}
+                r={isLeadLine ? 6 : 5}
+                strokeWidth={isLeadLine ? 2.5 : 2}
+                className="fill-surface"
+              />
+            )}
+          </g>
+        )
+      })}
+    </g>
+  )
+}
+
+function CrosshairTooltip({
+  points,
+  series,
+  measure,
+  focusedIndex,
+}: {
+  points: SeriesPoint[]
+  series: ChartSeries[]
+  measure: Measure
+  focusedIndex: number | null
+}) {
+  const { hoverIndex, xCenter, plot, margins, seedOf, ready } = useChart()
+  const activeIndex = hoverIndex ?? focusedIndex
+  if (activeIndex === null || !ready || !points[activeIndex]) return null
+  const { startedAt, batchId, configs } = points[activeIndex]
+  const isWarned = (config: string) => {
+    const own = configs[config]
+    return own !== undefined && hasTooFewBehind(own.trials, measure)
+  }
+
+  return (
+    <Readout
+      x={margins.left + xCenter(activeIndex)}
+      width={margins.left + plot.width + margins.right}
+      vertical={{ top: margins.top }}
+      className="grid-cols-[1fr_auto_auto]"
+    >
+      <span className="col-span-3 text-xs text-muted">
+        {formatDay(startedAt)} · {batchLabel(batchId)}
+      </span>
+      {series.map(({ config }) => {
+        const own = configs[config]
+        return (
+          <div key={config} className="contents">
+            <span style={{ color: rgb(seedOf(config).fill) }}>{config}</span>
+            <span className="flex items-center justify-end gap-1.5">
+              {isWarned(config) && (
+                <TriangleAlert className="size-3 text-undecided" aria-hidden />
+              )}
+              {own ? measure.format(own.rate) : "–"}
+            </span>
+            <span className="text-right text-muted">{own?.trials ?? 0}</span>
+          </div>
+        )
+      })}
+      <span className="col-span-3 text-xs text-muted">
+        {measure.name} · trials
+      </span>
+      {series.some(({ config }) => isWarned(config)) && (
+        <span className="col-span-3 mt-1 flex items-center gap-2 border-t border-line pt-2 text-xs">
+          <TriangleAlert className="size-3 text-undecided" aria-hidden />
+          too few graded trials to rely on
+        </span>
+      )}
+    </Readout>
+  )
+}
+
+CrosshairTooltip.chartLayer = "dom" as const
+
+/** Only a pass rate rests on graded trials; a cost over two trials is what they cost. */
+const hasTooFewBehind = (trials: number, measure: Measure) =>
+  measure.isShare === true && isTooFewGraded(trials)
+
+/** What the readout shows for one point, in words. */
+function describePoint({ rate, trials }: KnownPoint, measure: Measure): string {
+  const figures = `${measure.format(rate)} over ${trials} ${trials === 1 ? "trial" : "trials"}`
+  if (!hasTooFewBehind(trials, measure)) return figures
+  return `${figures}. Warning: ${trials} ${reasonText("few-trials")}`
+}
+
+const LARGEST_TARGET = 24
+
+/**
+ * dither-kit's own click selects a whole series, so each point gets a button over it.
+ * They are HTML because the chart's SVG has role="img", which hides anything inside it
+ * from a screen reader. Together they are one tab stop, and the arrow keys move between
+ * them: left and right along a line, up and down through the series in legend order.
+ */
+function PointButtons({
+  points,
+  labels,
+  series,
+  measure,
+  onPointClick,
+  onFocusChange,
+}: {
+  points: SeriesPoint[]
+  /** When each point's batch started. */
+  labels: string[]
+  series: ChartSeries[]
+  measure: Measure
+  onPointClick: (config: string, index: number) => void
+  /** Called with null when focus leaves a point. */
+  onFocusChange: (focused: PointPosition | null) => void
+}) {
+  const { xCenter, y, plot, margins, ready, setHoverIndex } = useChart()
+  const buttons = useRef(new Map<string, HTMLButtonElement>())
+  const [lastFocused, setLastFocused] = useState<PointPosition | null>(null)
+  if (!ready) return null
+
+  const configs = series.map(({ config }) => config)
+  const tabStop = tabStopOf(points, series, lastFocused)
+  const spacing = plot.width / Math.max(points.length - 1, 1)
+
+  const moveFocus = (event: KeyboardEvent, from: PointPosition) => {
+    if (!event.key.startsWith("Arrow")) return
+    // With a modifier the key belongs to the browser: Alt and Left goes back.
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    // Otherwise the page scrolls as well.
+    event.preventDefault()
+    const next = pointAfterKey(points, configs, from, event.key)
+    if (next) buttons.current.get(keyOf(next))?.focus()
+  }
+
+  // The lead's buttons come last, so they are on top where two points meet.
+  const leadLast = series.toSorted(byLeadLast)
+  return leadLast.flatMap(({ config }) =>
+    knownPoints(points, config).map((point) => {
+      const { index, rate } = point
+      const position = { config, index }
+      const key = keyOf(position)
+      return (
+        <button
+          key={key}
+          ref={(button) => {
+            if (button) buttons.current.set(key, button)
+            return () => void buttons.current.delete(key)
+          }}
+          type="button"
+          title="Open these trials"
+          aria-label={`Open the ${config} trials of ${labels[index]}: ${describePoint(point, measure)}`}
+          tabIndex={tabStop && keyOf(tabStop) === key ? 0 : -1}
+          onClick={() => onPointClick(config, index)}
+          onKeyDown={(event) => moveFocus(event, position)}
+          onFocus={() => {
+            setLastFocused(position)
+            onFocusChange(position)
+            // Otherwise a resting pointer hides where the keyboard went.
+            setHoverIndex(null)
+          }}
+          onBlur={() => onFocusChange(null)}
+          className="absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full outline-ring focus-visible:outline-2"
+          style={{
+            left: margins.left + xCenter(index),
+            top: margins.top + y(rate),
+            width: Math.min(LARGEST_TARGET, spacing),
+            height: LARGEST_TARGET,
+          }}
+        />
+      )
+    })
+  )
+}
+
+const keyOf = ({ config, index }: PointPosition) => `${config} ${index}`
+
+function isDrawn(
+  points: SeriesPoint[],
+  series: ChartSeries[],
+  { config, index }: PointPosition
+): boolean {
+  return (
+    series.some((entry) => entry.config === config) &&
+    points[index]?.configs[config] !== undefined
+  )
+}
+
+/** The last focused point while it is still drawn, else the newest point of a series. */
+function tabStopOf(
+  points: SeriesPoint[],
+  series: ChartSeries[],
+  lastFocused: PointPosition | null
+): PointPosition | null {
+  if (lastFocused && isDrawn(points, series, lastFocused)) return lastFocused
+  for (const { config } of series) {
+    const newest = nearestPoint(points, config, points.length - 1)
+    if (newest) return newest
+  }
+  return null
+}
+
+PointButtons.chartLayer = "dom" as const

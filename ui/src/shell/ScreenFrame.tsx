@@ -1,0 +1,104 @@
+import { type ReactNode, useEffect } from "react"
+
+import { FilterBar } from "./FilterBar"
+
+/** Both from `useApi`: an error means one thing with data and another without, so neither comes alone. */
+type RequestResult =
+  | { error: Error | null; data: unknown }
+  | { error?: undefined; data?: undefined }
+
+type ScreenStates = RequestResult & {
+  /** The screen's skeleton while it loads, and nothing otherwise: `loading && <Skeleton />`. */
+  loading?: ReactNode
+  /** The sentence that says what is missing, or nothing when there is something to show. */
+  empty?: string | false | null
+  children?: ReactNode
+}
+
+export function ScreenFrame({
+  title,
+  showFilters = true,
+  actions,
+  ...states
+}: ScreenStates & {
+  title: string
+  /** Off where no filter could change what is shown. */
+  showFilters?: boolean
+  /** The screen's own controls, at the right end of the header. */
+  actions?: ReactNode
+}) {
+  useEffect(() => {
+    document.title = `${title} · sift`
+  }, [title])
+
+  return (
+    // Without `relative`, absolutely positioned content below the fold, such as sr-only text,
+    // is placed against the page and gives it a second scrollbar.
+    <section
+      aria-label={title}
+      className="relative flex h-svh flex-col overflow-y-auto px-10 pt-7 pb-10"
+    >
+      {/* min-h-9 lets a flex item shrink below its content, so without shrink-0 a tall body
+          would cover a wrapped filter bar. */}
+      <header className="mb-6 flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-4">
+        <h1 className="text-2xl font-medium">{title}</h1>
+        <div className="flex flex-wrap items-center gap-4">
+          {showFilters && <FilterBar />}
+          {actions}
+        </div>
+      </header>
+      <ScreenBody {...states} />
+    </section>
+  )
+}
+
+/**
+ * The content, or the state that stands in for it: an error without data wins over loading,
+ * and loading over empty. An error with data is a failed refetch: the content stays, under a
+ * line that says it is old. The messages centre themselves in a flex column parent.
+ */
+export function ScreenBody({ error, data, ...states }: ScreenStates) {
+  if (error && data == null) {
+    return <ScreenError title="Could not load this screen" error={error} />
+  }
+  return (
+    <>
+      {error && (
+        <p role="alert" className="mb-4 shrink-0 text-sm">
+          Could not refresh:{" "}
+          <span className="font-mono break-words">{error.message}</span>. These
+          are the last figures that loaded.
+        </p>
+      )}
+      <LoadedBody {...states} />
+    </>
+  )
+}
+
+function LoadedBody({
+  loading,
+  empty,
+  children,
+}: Pick<ScreenStates, "loading" | "empty" | "children">) {
+  if (loading) {
+    return (
+      <div role="status" aria-label="Loading">
+        {loading}
+      </div>
+    )
+  }
+  if (empty) {
+    return <p className="m-auto max-w-lg text-center text-muted">{empty}</p>
+  }
+  return children
+}
+
+/** Centres itself in a flex column parent. */
+export function ScreenError({ title, error }: { title: string; error: Error }) {
+  return (
+    <div role="alert" className="m-auto max-w-lg text-center">
+      <p>{title}</p>
+      <p className="mt-2 font-mono text-sm text-muted">{error.message}</p>
+    </div>
+  )
+}

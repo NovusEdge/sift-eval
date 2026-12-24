@@ -1,0 +1,79 @@
+import { type ReactNode, useRef, useState } from "react"
+
+import type { TrialListItem } from "@/lib/api"
+import { type Filters, useFilters } from "@/lib/filters"
+
+import { ChartDialog } from "./ChartDialog"
+import {
+  itemsInRange,
+  rangeStartDay,
+  type TimeRangeId,
+} from "./charts/timeRange"
+import { NothingToDraw } from "./NothingToDraw"
+import { Tile } from "./Tile"
+
+type ChartView = {
+  isExpanded: boolean
+  /** Added to a link to the trials, for the dialog's time range. An unset `from` is absent. */
+  rangeFilter: Filters
+}
+
+/** A chart computed from trials: the tile shows all of them, the dialog those in range. */
+export function ExpandingTile({
+  title,
+  trials,
+  nothingToDraw,
+  actions,
+  hasRange = true,
+  className,
+  chartOf,
+}: {
+  title: string
+  trials: TrialListItem[]
+  /** Stands in for the chart when the trials give it nothing to draw, and there is no dialog. */
+  nothingToDraw?: string | false
+  /** Shown at the right of the header, before the expand control. */
+  actions?: ReactNode
+  /** False for a chart that a time range cannot change. */
+  hasRange?: boolean
+  className?: string
+  chartOf: (shown: TrialListItem[], view: ChartView) => ReactNode
+}) {
+  const { filters } = useFilters()
+  const tileRef = useRef<HTMLElement>(null)
+  const [isOpen, setIsOpen] = useState(false)
+  const [rangeId, setRangeId] = useState<TimeRangeId>("all")
+  const startDay = rangeStartDay(trials, rangeId, filters.from)
+  const expand = () => {
+    // The dialog opens on what the tile shows, whatever range it was closed with.
+    setRangeId("all")
+    setIsOpen(true)
+  }
+  return (
+    <Tile
+      ref={tileRef}
+      title={title}
+      actions={actions}
+      onExpand={nothingToDraw ? undefined : expand}
+      className={className}
+    >
+      {nothingToDraw ? (
+        <NothingToDraw>{nothingToDraw}</NothingToDraw>
+      ) : (
+        chartOf(trials, { isExpanded: false, rangeFilter: {} })
+      )}
+      <ChartDialog
+        open={isOpen}
+        onOpenChange={setIsOpen}
+        originRef={tileRef}
+        title={title}
+        range={hasRange ? { value: rangeId, onChange: setRangeId } : undefined}
+      >
+        {chartOf(
+          itemsInRange(trials, rangeId, (trial) => trial.started_at),
+          { isExpanded: true, rangeFilter: startDay ? { from: startDay } : {} }
+        )}
+      </ChartDialog>
+    </Tile>
+  )
+}
