@@ -14,7 +14,7 @@ const THEMES: { name: ThemeName; label: string }[] = [
 ]
 
 export function Settings() {
-  const { settings, updateSettings } = useSettings()
+  const { settings, isSaved, updateSettings } = useSettings()
   const { theme, regressionThreshold, currency } = settings
 
   return (
@@ -77,6 +77,14 @@ export function Settings() {
             .
           </Note>
         </SettingRow>
+
+        {/* Last, so that it does not move the field in use. */}
+        {!isSaved && (
+          <p role="alert" className="text-sm">
+            Could not save: the browser refused. These settings will be lost on
+            reload.
+          </p>
+        )}
       </div>
     </ScreenFrame>
   )

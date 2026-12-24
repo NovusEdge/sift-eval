@@ -19,10 +19,12 @@ const DEFAULTS: Settings = {
   currency: { symbol: "$", rate: 1 },
 }
 
+/** `isSaved` is false while the browser refuses to store the settings: a reload loses them. */
 export function useSettings() {
-  const stored = useSyncExternalStore(subscribe, readStored)
-  const settings = useMemo(() => parseSettings(stored), [stored])
-  return { settings, updateSettings }
+  const saved = useSyncExternalStore(subscribe, store.read)
+  const isSaved = useSyncExternalStore(subscribe, store.isStored)
+  const settings = useMemo(() => parseSettings(saved), [saved])
+  return { settings, isSaved, updateSettings }
 }
 
 /** In points. A pass rate cannot move by more than 100 of them. */
@@ -31,14 +33,44 @@ export function isThreshold(points: unknown): points is number {
 }
 
 function updateSettings(changes: Partial<Settings>) {
-  const next = { ...parseSettings(readStored()), ...changes }
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(withDefaults(next)))
+  const next = { ...parseSettings(store.read()), ...changes }
+  store.write(JSON.stringify(withDefaults(next)))
   // The browser sends this event to other tabs only.
   window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }))
 }
 
-function readStored(): string | null {
-  return localStorage.getItem(STORAGE_KEY)
+const store = textStore(STORAGE_KEY, () => localStorage)
+
+/**
+ * The text under a key. One that the browser refuses to store is kept here instead, and read
+ * until a later one is stored. `getStorage` can throw too: `localStorage` does where it is
+ * blocked.
+ */
+export function textStore(
+  key: string,
+  getStorage: () => Pick<Storage, "getItem" | "setItem">
+) {
+  let refused: string | null = null
+  return {
+    read(): string | null {
+      if (refused !== null) return refused
+      try {
+        return getStorage().getItem(key)
+      } catch {
+        return null
+      }
+    },
+    write(text: string) {
+      try {
+        getStorage().setItem(key, text)
+        refused = null
+      } catch {
+        refused = text
+      }
+    },
+    /** False after a refused write, until a later one is stored. */
+    isStored: () => refused === null,
+  }
 }
 
 function subscribe(onChange: () => void) {

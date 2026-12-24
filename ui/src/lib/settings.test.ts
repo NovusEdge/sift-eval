@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
 
-import { parseSettings } from "./settings"
+import { parseSettings, textStore } from "./settings"
 
 const DEFAULTS = {
   theme: "periwinkle",
@@ -40,4 +40,35 @@ it("reads an empty or broken store as the defaults", () => {
   for (const stored of [null, "{", "null", "[]", '{"currency":null}']) {
     expect(parseSettings(stored)).toEqual(DEFAULTS)
   }
+})
+
+it("keeps a text the browser refuses until a later one is stored", () => {
+  const stored = new Map([["key", "old"]])
+  let isFull = true
+  const store = textStore("key", () => ({
+    getItem: (key) => stored.get(key) ?? null,
+    setItem: (key, text) => {
+      if (isFull) throw new DOMException("full", "QuotaExceededError")
+      stored.set(key, text)
+    },
+  }))
+  expect([store.read(), store.isStored()]).toEqual(["old", true])
+
+  store.write("refused")
+  expect([store.read(), store.isStored()]).toEqual(["refused", false])
+
+  isFull = false
+  store.write("new")
+  expect([stored.get("key"), store.isStored()]).toEqual(["new", true])
+  stored.set("key", "from another tab")
+  expect(store.read()).toBe("from another tab")
+})
+
+it("keeps the text where storage is blocked", () => {
+  const store = textStore("key", () => {
+    throw new DOMException("blocked", "SecurityError")
+  })
+  expect(store.read()).toBeNull()
+  store.write("text")
+  expect([store.read(), store.isStored()]).toEqual(["text", false])
 })
