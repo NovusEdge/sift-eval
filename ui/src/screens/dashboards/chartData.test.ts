@@ -1,0 +1,161 @@
+import { describe, expect, it } from "vitest"
+
+import type { CheckTally, ConfigReport } from "@/lib/api"
+import { testTrial } from "@/lib/data/testTrial"
+
+import {
+  agentLabels,
+  checkTotals,
+  groupTrials,
+  markLanes,
+  measureDots,
+  measureSeries,
+  trialGrid,
+} from "./chartData"
+
+const NO_AGENTS = new Map<string, string>()
+
+describe("groupTrials", () => {
+  it("puts batches in the order they ran, not in the order of their names", () => {
+    const trials = [
+      testTrial({ batch_id: "a-late", started_at: "2026-12-09T10:00:00Z" }),
+      testTrial({ batch_id: "z-early", started_at: "2026-12-02T10:00:00Z" }),
+      testTrial({ batch_id: null, started_at: "2026-12-05T10:00:00Z" }),
+    ]
+    const groups = groupTrials(trials, "batch", NO_AGENTS)
+    expect(groups.map(({ key }) => key)).toEqual([
+      "z-early",
+      "untracked",
+      "a-late",
+    ])
+  })
+})
+
+describe("agentLabels", () => {
+  it("adds the id only where two agents would read the same", () => {
+    const trials = ["one", "two", "three"].map((agent_id) =>
+      testTrial({ agent_id })
+    )
+    const agent = (model: string) => ({
+      program: "codex",
+      version: "1",
+      model,
+      trials: 1,
+    })
+    const agents = { one: agent("m"), two: agent("m"), three: agent("n") }
+    const summary = {
+      configs: { default: { agents } as unknown as ConfigReport },
+    }
+    expect([...agentLabels(trials, summary).values()]).toEqual([
+      "codex 1 m one",
+      "codex 1 m two",
+      "codex 1 n",
+    ])
+  })
+})
+
+describe("measureSeries", () => {
+  it("leaves out untracked trials and configs without a value", () => {
+    const trials = [
+      testTrial({ config_slug: "a", cost_usd: 0.2 }),
+      testTrial({ config_slug: "a", cost_usd: 0.4 }),
+      testTrial({ config_slug: "a", cost_usd: null }),
+      testTrial({ config_slug: "b", cost_usd: null }),
+      testTrial({ config_slug: "a", cost_usd: 9, batch_id: null }),
+    ]
+    const points = measureSeries(trials, "average-cost")
+    expect(points).toHaveLength(1)
+    expect(Object.keys(points[0].configs)).toEqual(["a"])
+    expect(points[0].configs.a.rate).toBeCloseTo(0.3)
+    expect(points[0].configs.a.trials).toBe(2)
+  })
+})
+
+describe("measureDots", () => {
+  it("draws no dot for a group that is missing one of the measures", () => {
+    const trials = [
+      testTrial({ task: "a", verdict: "fail", cost_usd: 0.2 }),
+      testTrial({ task: "b", cost_usd: null }),
+      testTrial({ task: "c", verdict: "error", cost_usd: 0.3 }),
+    ]
+    const dots = measureDots(
+      groupTrials(trials, "task", NO_AGENTS),
+      { x: "average-cost", y: "pass-rate" },
+      () => "silver"
+    )
+    expect(dots).toEqual([
+      { config: "a", color: "silver", x: 0.2, y: 0, trials: 1 },
+    ])
+  })
+})
+
+describe("checkTotals", () => {
+  const tally = (ran: number, fail: number, uncertain = 0): CheckTally => ({
+    ran,
+    fail,
+    uncertain,
+    error: 0,
+  })
+  const report = (total: CheckTally, onTaskA: CheckTally) =>
+    ({
+      checks: { lint: { ...total, layer: "x", tasks: { "task-a": onTaskA } } },
+    }) as unknown as ConfigReport
+  const summary = {
+    configs: {
+      "fast@m1": report(tally(10, 4, 1), tally(5, 3)),
+      "fast@m2": report(tally(6, 1), tally(2, 1)),
+      faster: report(tally(3, 3), tally(1, 1)),
+    },
+  }
+
+  it("adds up the configs", () => {
+    expect(checkTotals(summary, {})).toEqual([
+      { name: "lint", ran: 19, fail: 8, uncertain: 1 },
+    ])
+  })
+
+  it("keeps the filtered task, and every model of a bare config name", () => {
+    expect(checkTotals(summary, { config: "fast", task: "task-a" })).toEqual([
+      { name: "lint", ran: 7, fail: 4, uncertain: 0 },
+    ])
+  })
+})
+
+describe("trialGrid", () => {
+  it("groups by any two fields and returns the trials unchanged", () => {
+    const early = testTrial({
+      task: "a",
+      batch_id: "z",
+      started_at: "2026-12-01T10:00:00Z",
+    })
+    const late = testTrial({
+      task: "b",
+      batch_id: "y",
+      started_at: "2026-12-08T10:00:00Z",
+      verdict: "fail",
+    })
+    const { columns, rows } = trialGrid(
+      [early, late],
+      "task",
+      "batch",
+      NO_AGENTS
+    )
+    expect(columns.map(({ key }) => key)).toEqual(["z", "y"])
+    expect(rows.map(({ key, cells }) => ({ key, cells }))).toEqual([
+      { key: "b", cells: [[], [late]] },
+      { key: "a", cells: [[early], []] },
+    ])
+  })
+})
+
+describe("markLanes", () => {
+  it("moves a mark off the line only while it would cover another", () => {
+    expect(markLanes([0, 1, 2, 10], 5)).toEqual([0, 1, -1, 0])
+  })
+
+  it("uses the lane with the most room when all are taken", () => {
+    expect(markLanes([0, 1, 2, 3, 4, 5, 6], 100)).toEqual([
+      0, 1, -1, 2, -2, 0, 1,
+    ])
+  })
+})

@@ -1,0 +1,217 @@
+import { useMemo, useSyncExternalStore } from "react"
+
+import { GRID_COLUMNS, MAX_TILE_ROWS, type Placed } from "./arrange"
+import {
+  CHART_TYPES,
+  type ChartDefinition,
+  GROUPINGS,
+  MEASURES,
+  unavailableReason,
+  withType,
+} from "./chartDefinition"
+
+const STORAGE_KEY = "sift.dashboards"
+const VERSION = 1
+// Moving a tile tries one row after another, so an absurd row in the saved text would hang it.
+const MAX_ROW = 1000
+
+/** A chart from the builder, or one of the two Overview tiles the builder cannot make. */
+export type TileContent =
+  | { kind: "chart"; chart: ChartDefinition }
+  | { kind: "config"; config: string }
+  | { kind: "consistency" }
+
+export type DashboardTile = Placed & { content: TileContent }
+
+export type Dashboard = { id: string; name: string; tiles: DashboardTile[] }
+
+/** `selectedId` always names one of the dashboards, and there is at least one. */
+export type Dashboards = { selectedId: string; dashboards: Dashboard[] }
+
+export const minTileSize = ({ kind }: TileContent) =>
+  kind === "config" ? { w: 3, h: 2 } : { w: 3, h: 3 }
+
+/** Overview's tiles: up to three configs beside the line, and any more below the charts. */
+export function defaultTiles(configs: readonly string[]): DashboardTile[] {
+  const BESIDE_LINE = 3
+  const configTiles = configs.map((config, index): DashboardTile => {
+    const below = index - BESIDE_LINE
+    const place =
+      below < 0
+        ? { x: 8, y: 2 * index }
+        : { x: 4 * (below % 3), y: 10 + 2 * Math.floor(below / 3) }
+    const content = { kind: "config", config } as const
+    return { id: `config-${index}`, ...place, w: 4, h: 2, content }
+  })
+  return [
+    {
+      id: "pass-rate",
+      ...{ x: 0, y: 0, w: 8, h: 6 },
+      content: {
+        kind: "chart",
+        chart: { type: "line", measure: "pass-rate", grouping: "batch" },
+      },
+    },
+    ...configTiles,
+    {
+      id: "cost",
+      ...{ x: 0, y: 6, w: 6, h: 4 },
+      content: {
+        kind: "chart",
+        chart: {
+          type: "scatter",
+          measure: "pass-rate",
+          grouping: "config",
+          secondMeasure: "average-cost",
+        },
+      },
+    },
+    {
+      id: "consistency",
+      ...{ x: 6, y: 6, w: 6, h: 4 },
+      content: { kind: "consistency" },
+    },
+  ]
+}
+
+/** What is saved in this browser, or the default dashboard while nothing readable is. */
+export function useDashboards(defaults: DashboardTile[]) {
+  const stored = useSyncExternalStore(subscribe, readStored)
+  const saved = useMemo(
+    (): Dashboards =>
+      parseDashboards(stored) ?? {
+        selectedId: "default",
+        dashboards: [{ id: "default", name: "Default", tiles: defaults }],
+      },
+    [stored, defaults]
+  )
+  return { saved, save }
+}
+
+function save(dashboards: Dashboards) {
+  localStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({ version: VERSION, ...dashboards })
+  )
+  // The browser sends this event to other tabs only.
+  window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }))
+}
+
+const readStored = () => localStorage.getItem(STORAGE_KEY)
+
+function subscribe(onChange: () => void) {
+  window.addEventListener("storage", onChange)
+  return () => window.removeEventListener("storage", onChange)
+}
+
+/**
+ * The saved dashboards, or null when the text is missing, unreadable or of another version.
+ * A single tile or dashboard that cannot be used is left out and the rest stay.
+ */
+export function parseDashboards(text: string | null): Dashboards | null {
+  const saved = parseJson(text)
+  if (!isRecord(saved) || saved.version !== VERSION) return null
+  const dashboards = listOf(saved.dashboards, parseDashboard)
+  if (dashboards.length === 0) return null
+  const selected = dashboards.find(({ id }) => id === saved.selectedId)
+  return { selectedId: (selected ?? dashboards[0]).id, dashboards }
+}
+
+function parseJson(text: string | null): unknown {
+  try {
+    return JSON.parse(text ?? "null")
+  } catch {
+    return null
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null
+
+/** The usable items, without a second one of an id, which would be a second React key. */
+function listOf<T extends { id: string }>(
+  value: unknown,
+  parse: (item: Record<string, unknown>) => T | null
+): T[] {
+  if (!Array.isArray(value)) return []
+  const items = value.flatMap((item) => (isRecord(item) && parse(item)) || [])
+  return items.filter(
+    ({ id }, index) => items.findIndex((other) => other.id === id) === index
+  )
+}
+
+function parseDashboard({
+  id,
+  name,
+  tiles: savedTiles,
+}: Record<string, unknown>): Dashboard | null {
+  if (typeof id !== "string" || typeof name !== "string") return null
+  if (!Array.isArray(savedTiles)) return null
+  const tiles = listOf(savedTiles, parseTile)
+  // One left with nothing would look as if its tiles had been removed on purpose.
+  if (tiles.length === 0 && savedTiles.length > 0) return null
+  return { id, name, tiles }
+}
+
+function parseTile({
+  id,
+  x,
+  y,
+  w,
+  h,
+  content: savedContent,
+}: Record<string, unknown>): DashboardTile | null {
+  const content = parseContent(savedContent)
+  if (typeof id !== "string" || !content) return null
+  const min = minTileSize(content)
+  if (!isWholeNumber(w, min.w, GRID_COLUMNS)) return null
+  if (!isWholeNumber(h, min.h, MAX_TILE_ROWS)) return null
+  if (!isWholeNumber(x, 0, GRID_COLUMNS - w)) return null
+  if (!isWholeNumber(y, 0, MAX_ROW)) return null
+  return { id, x, y, w, h, content }
+}
+
+const isWholeNumber = (
+  value: unknown,
+  min: number,
+  max: number
+): value is number =>
+  Number.isSafeInteger(value) &&
+  (value as number) >= min &&
+  (value as number) <= max
+
+function parseContent(content: unknown): TileContent | null {
+  if (!isRecord(content)) return null
+  const { kind, config } = content
+  if (kind === "consistency") return { kind }
+  if (kind === "config" && typeof config === "string") return { kind, config }
+  if (kind !== "chart") return null
+  const chart = parseChart(content.chart)
+  return chart && { kind, chart }
+}
+
+function parseChart(chart: unknown): ChartDefinition | null {
+  if (!isRecord(chart)) return null
+  const type = oneOf(CHART_TYPES, chart.type)
+  const measure = oneOf(MEASURES, chart.measure)
+  const grouping = oneOf(GROUPINGS, chart.grouping)
+  if (!type || !measure || !grouping) return null
+  const secondMeasure = oneOf(MEASURES, chart.secondMeasure)
+  const secondGrouping = oneOf(GROUPINGS, chart.secondGrouping)
+  const parsed = { type, measure, grouping, secondMeasure, secondGrouping }
+  // withType drops a second measure or grouping that the type has no use for.
+  return unavailableReason(parsed) ? null : withType(parsed, type)
+}
+
+const oneOf = <T extends string>(
+  options: readonly T[],
+  value: unknown
+): T | undefined => options.find((option) => option === value)
+
+/** An id that none of the items has. */
+export function freshId(prefix: string, items: readonly { id: string }[]) {
+  const taken = new Set(items.map(({ id }) => id))
+  let number = 1
+  while (taken.has(`${prefix}-${number}`)) number += 1
+  return `${prefix}-${number}`
+}
