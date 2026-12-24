@@ -663,6 +663,49 @@ def test_docker_sandbox_keeps_exit_codes(tmp_path: Path):
     assert "SIFT_DOCKER_IMAGE is required" in res_no_img.stderr
 
 
+def test_docker_checker_mode_disables_network(tmp_path: Path):
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    args_log = tmp_path / "docker_args.log"
+    fake_docker = fake_bin / "docker"
+    fake_docker.write_text(
+        "#!/usr/bin/env bash\n"
+        "if [[ \"$1\" == \"run\" ]]; then\n"
+        f"  printf '%s\\n' \"$@\" > {str(args_log)!r}\n"
+        "fi\n"
+        "exit 0\n"
+    )
+    fake_docker.chmod(0o755)
+
+    env = dict(os.environ)
+    env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
+    env["SIFT_DOCKER_IMAGE"] = "my-agent-image:latest"
+
+    for mode, offline in (("checker", True), ("runner", False)):
+        res = subprocess.run(
+            [
+                sys.executable,
+                str(REPO_ROOT / "snippets" / "sandboxes" / "docker.py"),
+                "--mode",
+                mode,
+                "--workspace",
+                str(tmp_path),
+                "--run-dir",
+                str(tmp_path),
+                "--",
+                "true",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 0, res.stderr
+        logged = args_log.read_text(encoding="utf-8").splitlines()
+        # Docker reads options only before the image; later words go to the container.
+        options = logged[: logged.index("my-agent-image:latest")]
+        assert ("--network=none" in options) is offline, mode
+
+
 def test_init_names_an_eval_after_its_folder(tmp_path: Path):
     for folder in ("orders", "billing", "not a name"):
         assert main(["init", str(tmp_path / folder)]) == 0

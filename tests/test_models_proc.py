@@ -1,3 +1,4 @@
+import dataclasses
 import os
 import sys
 import time
@@ -21,8 +22,8 @@ def test_run_record_roundtrip():
         duration_ms=5000,
         status="ok",
         exit_code=0,
-        timed_out=False,
-        error=None,
+        timed_out=True,
+        error="boom",
         usage={"input_tokens": 100, "output_tokens": 50, "cost_usd": 0.01},
         workspace={
             "source": "../fx",
@@ -33,8 +34,23 @@ def test_run_record_roundtrip():
         },
         task_snapshot={"name": "t1"},
         config_snapshot={"name": "default"},
-        warnings=[],
+        warnings=["slow"],
+        sift_version="9.9.9",
+        agent={"program": "claude", "version": "2.0", "model": "m1"},
+        batch_id="20261221T120000Z-b1",
+        experiment="trim-prompt",
+        env_kept_out=["GIT_DIR"],
+        agent_env=["ANTHROPIC_MODEL"],
+        trace_written_by="runner",
     )
+    # A field added to RunRecord later has to be given a value here, so it is round-tripped too.
+    at_default = [
+        f.name
+        for f in dataclasses.fields(run)
+        if (f.default is not dataclasses.MISSING and getattr(run, f.name) == f.default)
+        or (f.default_factory is not dataclasses.MISSING and getattr(run, f.name) == f.default_factory())
+    ]
+    assert at_default == []
     restored = RunRecord.from_dict(run.to_dict())
     assert restored == run
 
