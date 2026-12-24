@@ -13,6 +13,7 @@ from typing import Any, cast
 
 from sift_eval.metrics import build_report
 from sift_eval.models import VALID_HUMAN_VERDICTS, RunRecord, SuiteSpec
+from sift_eval.patch import read_patch
 from sift_eval.store import (
     _validate_name,
     atomic_write_json,
@@ -59,6 +60,16 @@ def _validate_trial_segments(task: str, config_slug: str, trial_id: str) -> tupl
 def _query_value(query: dict[str, list[str]], name: str) -> str | None:
     """The first value of a query parameter, or None when it is absent or blank."""
     return (query.get(name) or [""])[0].strip() or None
+
+
+def _config_filters(query: dict[str, list[str]]) -> dict[str, list[str] | None]:
+    """`?config=` takes a config with its `name@model` variants, `?config_slug=` one slug."""
+    config = _query_value(query, "config")
+    config_slug = _query_value(query, "config_slug")
+    return {
+        "configs": [config] if config else None,
+        "config_slugs": [config_slug] if config_slug else None,
+    }
 
 
 def _read_text_if_exists(path: Path) -> str:
@@ -444,6 +455,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         report = build_report(
             suite,
             grader_name=grader_name,
+            **_config_filters(query),
             batch=_query_value(query, "batch"),
             experiment=_query_value(query, "experiment"),
             agent=_query_value(query, "agent"),
@@ -471,13 +483,12 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         with_verdicts: bool,
     ) -> None:
         task = _query_value(query, "task")
-        config = _query_value(query, "config")
         try:
             report = build_undecided(
                 suite,
                 grader_name,
                 tasks=[task] if task else None,
-                configs=[config] if config else None,
+                **_config_filters(query),
                 batch=_query_value(query, "batch"),
                 experiment=_query_value(query, "experiment"),
                 agent=_query_value(query, "agent"),
@@ -498,14 +509,13 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         raw_limit = _query_value(query, "limit") or str(_DEFAULT_EVIDENCE_TRIALS)
         if not raw_limit.isascii() or not raw_limit.isdigit() or len(raw_limit) > 9:
             raise _ApiError(400, "invalid_request", "?limit= is not a count of trials")
-        config = _query_value(query, "config")
         evidence = behaviour_evidence(
             suite,
             grader_name,
             task,
             behaviour,
             limit=min(int(raw_limit), _MAX_EVIDENCE_TRIALS),
-            configs=[config] if config else None,
+            **_config_filters(query),
             batch=_query_value(query, "batch"),
             experiment=_query_value(query, "experiment"),
             agent=_query_value(query, "agent"),
@@ -516,7 +526,6 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         self, suite: SuiteSpec, grader_name: str, query: dict[str, list[str]], *, wrapped: bool
     ) -> None:
         task_filter = _query_value(query, "task")
-        config_filter = _query_value(query, "config")
         verdict_filter = _query_value(query, "verdict")
         status_filter = _query_value(query, "status")
 
@@ -524,7 +533,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             suite.runs_dir,
             suite.name,
             tasks=[task_filter] if task_filter else None,
-            configs=[config_filter] if config_filter else None,
+            **_config_filters(query),
             batch=_query_value(query, "batch"),
             experiment=_query_value(query, "experiment"),
             agent=_query_value(query, "agent"),
@@ -608,10 +617,13 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         run = RunRecord.from_dict(json.loads(run_json.read_text(encoding="utf-8")))
         grade = read_grade(trial_dir, grader_name) if run.status != "infra_error" else None
 
+        patch_path = trial_dir / "diff.patch"
         payload = {
             "run": {**run.to_dict(), "agent_id": run.agent_id},
             "grade": grade.to_dict() if grade is not None else None,
-            "diff": _read_text_if_exists(trial_dir / "diff.patch"),
+            # read_patch keeps a carriage return inside a line from becoming a line break,
+            # which a diff viewer would show as lines the agent never changed.
+            "diff": read_patch(patch_path) if patch_path.is_file() else "",
             "output": _read_text_if_exists(trial_dir / "output.txt"),
             "stderr": _read_text_if_exists(trial_dir / "stderr.txt"),
             "trace": read_trace_jsonl(trial_dir / "trace.jsonl"),
