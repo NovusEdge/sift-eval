@@ -27,8 +27,19 @@ export function ExpandingTile({
   hasRange = true,
   className,
   chartOf,
+  keptRange = "all",
+  onExpand,
+  controlsOf,
   "data-block": block,
 }: {
+  /** The range the tile draws and the dialog opens on. */
+  keptRange?: TimeRangeId
+  onExpand?: () => void
+  /** Shown in the dialog's header, before the time range. */
+  controlsOf?: (
+    rangeId: TimeRangeId,
+    setRangeId: (rangeId: TimeRangeId) => void
+  ) => ReactNode
   /** The name the prune panel hides the tile by. */
   "data-block"?: string
   title: string
@@ -46,10 +57,17 @@ export function ExpandingTile({
   const tileRef = useRef<HTMLElement>(null)
   const [isOpen, setIsOpen] = useState(false)
   const [rangeId, setRangeId] = useState<TimeRangeId>("all")
-  const startDay = rangeStartDay(trials, rangeId, filters.from)
+  const chartIn = (range: TimeRangeId, isExpanded: boolean) => {
+    const startDay = rangeStartDay(trials, range, filters.from)
+    return chartOf(
+      itemsInRange(trials, range, (trial) => trial.started_at),
+      { isExpanded, rangeFilter: startDay ? { from: startDay } : {} }
+    )
+  }
   const expand = () => {
     // The dialog opens on what the tile shows, whatever range it was closed with.
-    setRangeId("all")
+    setRangeId(keptRange)
+    onExpand?.()
     setIsOpen(true)
   }
   return (
@@ -64,7 +82,7 @@ export function ExpandingTile({
       {nothingToDraw ? (
         <NothingToDraw>{nothingToDraw}</NothingToDraw>
       ) : (
-        chartOf(trials, { isExpanded: false, rangeFilter: {} })
+        chartIn(keptRange, false)
       )}
       <ChartDialog
         open={isOpen}
@@ -72,11 +90,9 @@ export function ExpandingTile({
         originRef={tileRef}
         title={title}
         range={hasRange ? { value: rangeId, onChange: setRangeId } : undefined}
+        controls={controlsOf?.(rangeId, setRangeId)}
       >
-        {chartOf(
-          itemsInRange(trials, rangeId, (trial) => trial.started_at),
-          { isExpanded: true, rangeFilter: startDay ? { from: startDay } : {} }
-        )}
+        {chartIn(rangeId, true)}
       </ChartDialog>
     </Tile>
   )

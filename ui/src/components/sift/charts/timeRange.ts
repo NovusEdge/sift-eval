@@ -48,6 +48,20 @@ export function rangeStartDay(
   return from && from > startDay ? from : startDay
 }
 
+/**
+ * The trials of a range over batch points: from the first point the range leaves. The range
+ * counts back from the newest batch, which can be older than the newest trial.
+ */
+export function trialsFromFirstPoint(
+  trials: TrialListItem[],
+  rangeId: TimeRangeId,
+  shownPoints: readonly { startedAt: string }[]
+): TrialListItem[] {
+  if (rangeId === "all") return trials
+  const start = Date.parse(shownPoints[0]?.startedAt)
+  return trials.filter((trial) => Date.parse(trial.started_at) >= start)
+}
+
 /** The items that start at `rangeStartTime` or later, in the order given. */
 export function itemsInRange<T>(
   items: T[],

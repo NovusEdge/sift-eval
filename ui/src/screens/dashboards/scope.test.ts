@@ -7,13 +7,38 @@ import {
   leaveOut,
   NO_SCOPE,
   putBack,
+  scopeNote,
   shownTiles,
+  toggle,
   withShownTiles,
 } from "./scope"
 import { fromTemplate, type TemplateChoice } from "./templates"
 
 const CONFIGS = ["Haiku", "codex-low", "haiku-no-login", "sonnet"]
 const haiku = { ...NO_SCOPE, match: "haiku" }
+
+describe("toggle", () => {
+  it("leaves out a match, then puts it back", () => {
+    const off = toggle(haiku, "Haiku", CONFIGS)
+    expect(scopeNote(off, "Haiku", CONFIGS)).toBe("left out")
+    expect(toggle(off, "Haiku", CONFIGS)).toEqual(haiku)
+  })
+
+  it("adds a config the text does not match", () => {
+    const on = toggle(haiku, "sonnet", CONFIGS)
+    expect(coveredConfigs(on, CONFIGS)).toContain("sonnet")
+    expect(scopeNote(on, "sonnet", CONFIGS)).toBe("added")
+  })
+
+  it("does not widen to every config when the last added one goes", () => {
+    const one = { ...NO_SCOPE, included: ["sonnet"] }
+    const none = toggle(one, "sonnet", CONFIGS)
+    expect(coveredConfigs(none, CONFIGS)).toEqual([])
+    expect(coveredConfigs(toggle(none, "sonnet", CONFIGS), CONFIGS)).toEqual([
+      "sonnet",
+    ])
+  })
+})
 
 describe("coveredConfigs", () => {
   it("matches a part of the name, whatever the case", () => {

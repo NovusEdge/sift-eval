@@ -37,6 +37,7 @@ export function GrowingDialog({
   title,
   controls,
   fitsContent = false,
+  initialFocus,
   children,
 }: {
   open: boolean
@@ -47,6 +48,8 @@ export function GrowingDialog({
   controls?: ReactNode
   /** As high as its content, up to most of the window, instead of one fixed height. */
   fitsContent?: boolean
+  /** Focused on opening, instead of the first control. */
+  initialFocus?: RefObject<HTMLElement | null>
   children: ReactNode
 }) {
   const popupRef = useRef<HTMLDivElement>(null)
@@ -84,6 +87,7 @@ export function GrowingDialog({
             />
             <Dialog.Popup
               ref={popupRef}
+              initialFocus={initialFocus}
               className="fixed inset-0 z-50 m-auto flex flex-col gap-5 rounded-sm border border-line bg-surface px-8 py-7 text-sm text-text outline-none"
               style={{
                 width: `min(${PANEL.width}px, calc(100% - ${2 * PANEL.screenMargin}px))`,

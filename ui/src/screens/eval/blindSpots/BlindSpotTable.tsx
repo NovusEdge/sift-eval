@@ -6,7 +6,6 @@ import {
   useEffect,
   useEffectEvent,
   useRef,
-  useState,
 } from "react"
 
 import { gradingErrors, withoutGrade } from "@/components/sift/format"
@@ -32,7 +31,6 @@ import type { FocusRequest } from "./focusRequest"
 const HEAD = "h-10 text-xs font-normal text-muted"
 const COUNT = "w-14 text-right"
 const DIMMED = "opacity-45"
-const SHOWN_AT_FIRST = 200
 const COLUMNS = 8
 const CHECKBOX = "size-4 cursor-pointer align-middle accent-accent"
 const COUNTED_APART = new Set([
@@ -87,10 +85,8 @@ export function BlindSpotTable({
   /** Called in place of that move when the checkbox is off. */
   onNothingToTick: () => void
 }) {
-  const [isShowingAll, setIsShowingAll] = useState(false)
-  const shown = isShowingAll ? lines : lines.slice(0, SHOWN_AT_FIRST)
   /** The shown lines still to decide, which are those with a checkbox. */
-  const tickable = shown
+  const tickable = lines
     .filter((line) => !onLine.get(line.behaviour))
     .map((line) => line.behaviour)
   const tickedCount = tickable.filter((each) => ticked.has(each)).length
@@ -159,7 +155,7 @@ export function BlindSpotTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {shown.map((line) => {
+          {lines.map((line) => {
             const isOpen = line.behaviour === openBehaviour
             const failure = failures.get(line.behaviour)
             const decision = onLine.get(line.behaviour) ?? null
@@ -209,15 +205,6 @@ export function BlindSpotTable({
           })}
         </TableBody>
       </Table>
-      {shown.length < lines.length && (
-        <button
-          type="button"
-          onClick={() => setIsShowingAll(true)}
-          className="w-full cursor-pointer rounded-sm border-t border-line py-3 text-sm outline-ring focus-visible:outline-2"
-        >
-          Show all {lines.length}
-        </button>
-      )}
     </div>
   )
 }

@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
+import { Pager } from "@/components/sift/Pager"
+import { usePaged } from "@/components/sift/paging"
 import { fetchTrials, type Summary, type TrialListItem } from "@/lib/api"
 import { startTimeRange } from "@/lib/data/dateRange"
 import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
@@ -57,7 +59,7 @@ function AgentList({
   summary,
   evalTrials,
   trials,
-  filters: { task, config },
+  filters,
 }: {
   summary: Summary
   /** Every trial of the eval, whatever the filters. */
@@ -68,6 +70,7 @@ function AgentList({
   const { regressionThreshold } = useSettings().settings
   const [query, setQuery] = useState("")
   const [view, setView] = useAgentsView()
+  const { task, config } = filters
   const rows = useMemo(() => {
     // A previous batch is comparable only over the same task and config.
     const baseline = evalTrials.filter(
@@ -83,6 +86,9 @@ function AgentList({
     )
   }, [trials.data, evalTrials, summary, task, config, regressionThreshold])
   const shown = rows.filter((row) => matchesQuery(row.agent, query))
+  const resetKey = JSON.stringify([query, filters])
+  const listPage = usePaged(shown, "agentsList", resetKey)
+  const gridPage = usePaged(shown, "agentsGrid", resetKey)
 
   const body = (
     <ScreenBody
@@ -97,9 +103,15 @@ function AgentList({
       }
     >
       {view === "list" ? (
-        <AgentTable rows={shown} />
+        <>
+          <AgentTable rows={listPage.rows} />
+          <Pager paged={listPage} className="border-t border-line px-6 py-3" />
+        </>
       ) : (
-        <AgentGrid rows={shown} />
+        <div className="flex flex-col gap-4">
+          <AgentGrid rows={gridPage.rows} />
+          <Pager paged={gridPage} sizeLabel="Cards per page" />
+        </div>
       )}
     </ScreenBody>
   )
