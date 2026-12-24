@@ -1,0 +1,211 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - src/sift_eval/install.py
+      - src/sift_eval/serve.py
+      - src/sift_eval/cli.py
+      - ui/**
+      - pyproject.toml
+      - scripts/**
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two publishes to the rolling release at once could leave latest.json naming the other
+# run's wheel.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The version counts every commit up to HEAD.
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v5
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: ui/package.json
+          cache: true
+          cache_dependency_path: ui/pnpm-lock.yaml
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Build the UI into the package
+        run: |
+          (cd ui && pnpm install --frozen-lockfile && pnpm build)
+          mkdir -p src/sift_eval/ui
+          cp -R ui/dist/. src/sift_eval/ui/
+      - name: Build the wheel
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            python3 scripts/stamp_version.py --tag "$GITHUB_REF_NAME"
+          else
+            python3 scripts/stamp_version.py --dev
+          fi
+          uv build --wheel --out-dir release/dist
+          wheel=$(echo release/dist/*.whl)
+          python3 -c 'import sys, zipfile; sys.exit(None if "sift_eval/ui/index.html" in zipfile.ZipFile(sys.argv[1]).namelist() else "the wheel has no UI")' "$wheel"
+          python3 scripts/write_latest_json.py "$wheel" --commit "$(git rev-parse HEAD)" --url "$(basename "$wheel")"
+      # Only for the update test in smoke; never published.
+      - name: Build a second wheel to update to
+        run: |
+          count=$(($(git rev-list --count HEAD) + 1))
+          python3 scripts/stamp_version.py --dev --count "$count" --sha 0000000
+          uv build --wheel --out-dir release/next
+          wheel=$(echo release/next/*.whl)
+          python3 scripts/write_latest_json.py "$wheel" --commit "$(printf '0%.0s' {1..40})" --url "$(basename "$wheel")"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels
+          path: |
+            release/dist/*.whl
+            release/dist/latest.json
+            release/next/*.whl
+            release/next/latest.json
+          if-no-files-found: error
+
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: python3
+          - os: macos-latest
+            python: python3
+          - os: windows-latest
+            python: python
+    runs-on: ${{ matrix.os }}
+    # No setup-uv or setup-python: the installer has to work on a stock runner, its
+    # install of uv included.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v8
+        with:
+          name: wheels
+          path: release
+      - name: Install with the piped installer
+        if: runner.os != 'Windows'
+        run: |
+          ${{ matrix.python }} -I - --json --from release/dist/latest.json < src/sift_eval/install.py > installed.json
+          sift=$(${{ matrix.python }} -c 'import json; print(json.load(open("installed.json"))["path"])')
+          echo "SIFT=$sift" >> "$GITHUB_ENV"
+      # Windows PowerShell 5.1, which a stock Windows has, not pwsh.
+      - name: Install with the piped installer (PowerShell)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $installed = Get-Content -Raw src/sift_eval/install.py | python -I - --json --from release\dist\latest.json
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $sift = ($installed | ConvertFrom-Json).path.Replace('\', '/')
+          # The default encoding of 5.1 is UTF-16, which the runner cannot read here.
+          Add-Content -Path $env:GITHUB_ENV -Value "SIFT=$sift" -Encoding ascii
+      # A native Windows program ends its lines with CR LF, hence the `tr`.
+      - name: sift --version
+        run: |
+          read_version='import json, sys; print(json.load(open(sys.argv[1]))["version"])'
+          version=$(${{ matrix.python }} -c "$read_version" release/dist/latest.json | tr -d '\r')
+          next=$(${{ matrix.python }} -c "$read_version" release/next/latest.json | tr -d '\r')
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "NEXT_VERSION=$next" >> "$GITHUB_ENV"
+          said=$("$SIFT" --version | tr -d '\r')
+          echo "$said"
+          [ "$said" = "sift $version" ]
+      - name: sift info
+        run: |
+          "$SIFT" info --json | tee info.json
+          ${{ matrix.python }} -c 'import json; s = json.load(open("info.json")); assert s["managed_by"] == "uv-tool" and s["has_ui"] is True, s'
+      - name: sift update --check
+        run: |
+          # A tagged version names no commit, so sift update treats any published wheel
+          # as a different build, its own included.
+          case "$VERSION" in
+            *+g*) expected=0 ;;
+            *) expected=1 ;;
+          esac
+          status=0
+          "$SIFT" update --check --from release/dist/latest.json || status=$?
+          [ "$status" -eq "$expected" ]
+          status=0
+          "$SIFT" update --check --from release/next/latest.json || status=$?
+          [ "$status" -eq 1 ]
+      # On Windows this replaces the sift.exe that is running.
+      - name: sift update
+        run: |
+          "$SIFT" update --from release/next/latest.json
+          said=$("$SIFT" --version | tr -d '\r')
+          echo "$said"
+          [ "$said" = "sift $NEXT_VERSION" ]
+      - name: sift serve shows the React UI
+        run: |
+          "$SIFT" init "$RUNNER_TEMP/smoke-eval"
+          "$SIFT" serve "$RUNNER_TEMP/smoke-eval" --port 8765 > serve.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; cat serve.log' EXIT
+          curl -sS --fail --retry 30 --retry-delay 1 --retry-connrefused -o page.html http://127.0.0.1:8765/
+          grep -F '<div id="root"></div>' page.html
+          asset=$(grep -o '/assets/[^"]*' page.html | sed -n 1p)
+          status=$(curl -sS -o asset.out -w '%{http_code}' "http://127.0.0.1:8765$asset")
+          echo "$asset $status"
+          [ "$status" = 200 ]
+
+  publish:
+    needs: smoke
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v8
+        with:
+          name: wheels
+          path: release
+      - name: Move the rolling tag and create its release
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git tag -f rolling "$GITHUB_SHA"
+          git push -f origin refs/tags/rolling
+          gh release view rolling > /dev/null 2>&1 ||
+            gh release create rolling --verify-tag --prerelease --title "Rolling build of main" \
+              --notes "The newest wheel built from main. latest.json names it; sift update reads that file."
+      - name: Create the tag's release
+        if: github.ref != 'refs/heads/main'
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+      # latest.json goes up after the wheel, so it never names a wheel that is not there.
+      - name: Upload the wheel and latest.json
+        run: |
+          if [ "$GITHUB_REF" = refs/heads/main ]; then tag=rolling; else tag=$GITHUB_REF_NAME; fi
+          wheel=$(echo release/dist/*.whl)
+          url="https://github.com/${{ github.repository }}/releases/download/$tag/$(basename "$wheel")"
+          python3 scripts/write_latest_json.py "$wheel" --commit "$GITHUB_SHA" --url "$url"
+          gh release upload "$tag" "$wheel" --clobber
+          gh release upload "$tag" release/dist/latest.json --clobber
+      - name: Keep the newest 20 rolling wheels
+        if: github.ref == 'refs/heads/main'
+        run: |
+          gh release view rolling --json assets \
+            --jq '[.assets[] | select(.name | endswith(".whl"))] | sort_by(.createdAt) | reverse | .[20:][].name' |
+            while read -r name; do
+              gh release delete-asset rolling "$name" --yes
+            done

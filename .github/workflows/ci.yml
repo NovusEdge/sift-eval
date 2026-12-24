@@ -20,7 +20,7 @@ jobs:
       - name: Ruff check
         run: >
           uv run --group dev ruff check
-          src tests snippets/runners snippets/sandboxes
+          src tests scripts snippets/runners snippets/sandboxes
       # The tests run from the checkout, where the runners are found beside the source.
       # Only an installed wheel shows whether it carries them.
       - name: sift init --agent from the built wheel
