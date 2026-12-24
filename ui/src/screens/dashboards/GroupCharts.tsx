@@ -235,7 +235,8 @@ export function OutcomeSplits({
           value: `${trials.length} ${trials.length === 1 ? "trial" : "trials"}`,
           details,
           plot: (
-            <div className="w-full">
+            // The row's own target says the same counts.
+            <div aria-hidden className="w-full">
               <SplitBar {...{ passed, undecided, failed }} />
             </div>
           ),
