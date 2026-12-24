@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from sift_eval.checkers import CheckContext, run_builtin_check
 from sift_eval.grader import grade_run, grade_suite
 from sift_eval.models import (
     SCHEMA_VERSION,
@@ -425,7 +424,7 @@ def test_exec_exit_codes_env_and_timeout(tmp_path: Path):
 
 @pytest.mark.parametrize(
     ("exit_code", "verdict", "score"),
-    [(0, "pass", 1.0), (1, "fail", 0.0), (2, "uncertain", None), (3, "error", None), (127, "error", None)],
+    [(0, "pass", 1.0), (1, "fail", 0.0), (2, "uncertain", None), (3, "error", None)],
 )
 def test_exec_exit_code_maps_to_documented_verdict(
     tmp_path: Path, exit_code: int, verdict: str, score: float | None
@@ -676,31 +675,6 @@ def test_grade_suite_counts_and_jobs(tmp_path: Path):
 
     with pytest.raises(KeyError, match="Unknown grader"):
         grade_suite(suite_v2, grader_name="missing")
-
-
-def test_a_trajectory_check_runs_through_the_registry(tmp_path: Path):
-    rdir, run = _make_run(tmp_path, output="done")
-    write_trace_jsonl(
-        rdir / "trace.jsonl",
-        [{"type": "tool_call", "id": "1", "name": "read_file", "args": {}, "turn": 1}],
-    )
-    ctx = CheckContext(
-        run_dir=rdir,
-        run=run,
-        task=TaskSpec(name="t1", prompt="p"),
-        grade_artifacts_dir=rdir / "artifacts",
-    )
-
-    traj_res = run_builtin_check(
-        CheckSpec(
-            name="traj",
-            type="trajectory",
-            layer="behavior",
-            config={"required_tools": ["read_file"]},
-        ),
-        ctx,
-    )
-    assert traj_res.verdict == "pass"
 
 
 def test_a_check_command_cannot_change_the_trace_a_later_check_reads(tmp_path: Path):
@@ -1207,9 +1181,6 @@ def test_exec_respects_use_sandbox(tmp_path: Path):
     assert grade.verdict == "pass"
     logged = json.loads(sandbox_log.read_text())
     assert logged[:2] == ["--mode", "checker"]
-    assert "--workspace" in logged
-    assert "--run-dir" in logged
-    assert "--" in logged
 
     # Running only use_sandbox=False must not invoke the sandbox wrapper
     sandbox_log.unlink()

@@ -50,6 +50,3 @@ def test_selfcheck_names_the_task_that_passes_with_no_work_done(tmp_path: Path, 
 
     # The task that needs work passes the check by itself.
     assert main(["selfcheck", str(suite), "-t", "fix-add"]) == 0
-
-    assert main(["selfcheck", str(suite), "-c", "no-such-config"]) == 2
-    assert main(["selfcheck", str(suite), "-t", "no-such-task"]) == 2

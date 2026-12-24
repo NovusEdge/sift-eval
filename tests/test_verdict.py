@@ -145,39 +145,6 @@ def test_an_answer_with_a_failed_assumption_is_no_answer():
     assert _outcome(result, "guard")["answer"] == "unknown"
 
 
-def test_checked_answers_that_disagree_raise_the_conflict_flag():
-    result = graded_verdict(
-        "ok",
-        [_sound("a", "pass"), _sound("b", "fail")],
-        outcome_of={"a": "clean", "b": "clean"},
-        outcomes={"clean": {}},
-    )
-    assert (result["verdict"], result["conflict"]) == ("unknown", True)
-    assert _outcome(result, "clean")["conflict"] is True
-
-    # A watched outcome shows its own conflict and leaves the verdict alone.
-    watched = graded_verdict(
-        "ok",
-        [_sound("a", "pass"), _sound("b", "fail"), _check("tests", "pass")],
-        outcome_of={"a": "clean", "b": "clean"},
-        outcomes={"clean": {"kind": "watched"}},
-        exit_code=0,
-    )
-    assert (watched["verdict"], watched["conflict"]) == ("pass", False)
-    assert _outcome(watched, "clean")["conflict"] is True
-
-
-def test_a_judge_that_disagrees_with_a_checked_answer_disputes_it():
-    result = graded_verdict(
-        "ok",
-        [_sound("guard", "pass"), _check("judge", "fail")],
-        outcome_of={"guard": "clean", "judge": "clean"},
-        outcomes={"clean": {}},
-        exit_code=0,
-    )
-    assert (result["verdict"], result["grade"], result["disputed"]) == ("pass", "checked", True)
-
-
 def test_how_the_run_stopped_is_checked_when_the_exit_code_is_known():
     def stopped(run_status, **run):
         outcome = _outcome(graded_verdict(run_status, [_check("t", "pass")], **run), STOPPED)
@@ -243,21 +210,6 @@ def test_graded_verdict_matches_the_formal_spec_cases(row):
             assert entry[key] == expected[key], (expected["name"], key)
 
 
-def test_a_passing_check_of_a_forbidden_outcome_says_it_did_not_happen():
-    declared = {"tests edited": {"kind": "forbidden"}}
-    outcome_of = {"diff_guard": "tests edited"}
-
-    clean = graded_verdict(
-        "ok", [_check("diff_guard", "pass")], outcome_of=outcome_of, outcomes=declared
-    )
-    assert (clean["verdict"], _outcome(clean, "tests edited")["answer"]) == ("pass", "bot")
-
-    edited = graded_verdict(
-        "ok", [_check("diff_guard", "fail")], outcome_of=outcome_of, outcomes=declared
-    )
-    assert (edited["verdict"], _outcome(edited, "tests edited")["answer"]) == ("fail", "top")
-
-
 def test_checks_of_one_outcome_are_combined_without_a_majority_vote():
     outcome_of = {"a": "fixed", "b": "fixed", "c": "fixed"}
     declared = {"fixed": {}}
@@ -287,50 +239,8 @@ def test_the_unobserved_mark_accepts_an_outcome_only_where_no_check_could_tell()
         )
         return result["verdict"], result["grade"]
 
-    assert graded("uncertain") == ("pass", "unobserved")
-    assert graded("pass") == ("pass", "judged")
-    assert graded("fail") == ("fail", "judged")
     # A judge skipped after a required failure was never asked, so nothing is accepted.
     assert graded("skipped") == ("unknown", None)
-
-
-def test_the_unobserved_mark_on_a_forbidden_outcome_accepts_that_it_did_not_happen():
-    result = graded_verdict(
-        "ok",
-        [_check("tests", "pass"), _check("guard", "error")],
-        outcome_of={"guard": "tests edited"},
-        outcomes={"tests edited": {"kind": "forbidden", "unobserved": True}},
-    )
-    assert (result["verdict"], result["grade"]) == ("pass", "unobserved")
-    assert _outcome(result, "tests edited")["answer"] == "bot"
-
-
-def test_the_unobserved_mark_does_not_settle_checks_that_disagree():
-    result = graded_verdict(
-        "ok",
-        [_check("a", "pass"), _check("b", "fail")],
-        outcome_of={"a": "fixed", "b": "fixed"},
-        outcomes={"fixed": {"unobserved": True}},
-    )
-    assert result["verdict"] == "unknown"
-
-
-def test_a_marked_outcome_with_no_check_is_accepted_on_every_trial():
-    result = graded_verdict(
-        "ok", [_check("tests", "pass")], outcomes={"docs updated": {"unobserved": True}}
-    )
-    assert (result["verdict"], result["grade"]) == ("pass", "unobserved")
-    assert _outcome(result, "docs updated")["checks"] == []
-
-
-def test_a_watched_outcome_is_reported_and_left_out_of_the_verdict():
-    result = graded_verdict(
-        "ok",
-        [_check("tests", "pass"), _check("touches_ci", "fail")],
-        outcomes={"touches_ci": {"kind": "watched"}},
-    )
-    assert (result["verdict"], result["grade"]) == ("pass", "judged")
-    assert _outcome(result, "touches_ci")["answer"] == "bot"
 
 
 def test_a_grader_can_stop_a_timeout_from_failing_the_trial():

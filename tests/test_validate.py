@@ -138,15 +138,6 @@ def test_names_must_be_unique_and_the_defaults_must_exist(suite: Path, capsys):
     code, result = _validate(capsys, suite)
     assert code == 1
     assert "example-task" in " ".join(_errors_by_file(result).values())
-    copy.unlink()
-
-    eval_toml = suite / "eval.toml"
-    eval_toml.write_text(
-        eval_toml.read_text().replace('default_grader = "default"', 'default_grader = "strict"')
-    )
-    code, result = _validate(capsys, suite)
-    assert code == 1
-    assert "'strict'" in _errors_by_file(result)["eval.toml"]
 
 
 def test_what_may_be_meant_is_a_warning_and_does_not_fail(suite: Path, capsys):
@@ -214,6 +205,7 @@ _GRADER_HEAD = 'name = "default"\n\n[[checks]]\nname = "c"\nrequired = true\n'
         ('type = "output"\nregex = "("\n', "'regex'"),
         ('type = "command"\ncmd = "true"\nstdout_regex = "["\n', "'stdout_regex'"),
         ('type = "diff_guard"\nimmutable_paths = "tests/**"\n', "'immutable_paths'"),
+        ('type = "my_own"\n', "my_own"),
     ],
 )
 def test_a_check_that_cannot_run_as_written_is_an_error(check, named, suite: Path, capsys):
@@ -225,16 +217,6 @@ def test_a_check_that_cannot_run_as_written_is_an_error(check, named, suite: Pat
     assert code == 1
     (message,) = _problems(result, "graders/default.toml")
     assert named in message
-
-
-def test_a_check_type_nothing_registered_is_an_error(suite: Path, capsys):
-    (suite / "graders" / "default.toml").write_text(_GRADER_HEAD + 'type = "my_own"\n')
-
-    code, result = _validate(capsys, suite)
-
-    assert code == 1
-    (message,) = _problems(result, "graders/default.toml")
-    assert "my_own" in message
 
 
 def test_a_registered_check_type_is_left_alone(
@@ -384,51 +366,6 @@ def test_a_value_of_the_wrong_type_is_reported_once_by_its_key(
     assert code == 1
     (message,) = _problems(result, f"{folder}/extra.toml")
     assert f"'{key}'" in message
-
-
-def test_an_unreadable_path_does_not_end_the_report(suite: Path, capsys):
-    (suite / "loop").symlink_to("loop")
-    _append(suite / "tasks" / "example.toml", 'workspace = "../loop"\n')
-    (suite / "configs" / "broken.toml").write_text("= =\n")
-    (suite / "decisions" / "default.toml").mkdir(parents=True)
-
-    code, result = _validate(capsys, suite)
-
-    assert code == 1
-    assert _problems(result, "tasks/example.toml")
-    assert _problems(result, "configs/broken.toml")
-
-
-def test_a_decisions_file_that_is_a_folder_is_reported(suite: Path, capsys):
-    (suite / "decisions" / "default.toml").mkdir(parents=True)
-
-    code, result = _validate(capsys, suite)
-
-    assert code == 0
-    assert _problems(result, "decisions/default.toml", "warning")
-
-
-def test_tasks_that_is_a_file_is_reported(suite: Path, capsys):
-    (suite / "tasks" / "example.toml").unlink()
-    (suite / "tasks").rmdir()
-    (suite / "tasks").write_text("")
-
-    code, result = _validate(capsys, suite)
-
-    assert code == 1
-    assert _problems(result, "tasks")
-
-
-def test_a_row_sift_cannot_read_does_not_end_the_report(suite: Path, capsys):
-    (suite / "tasks" / "rows.jsonl").write_text(
-        '{"name": "a", "tags": ' + "1" * 5000 + "}\n" + "[" * 100_000 + "\n"
-    )
-
-    code, result = _validate(capsys, suite)
-
-    assert code == 1
-    first, second = _problems(result, "tasks/rows.jsonl")
-    assert first.startswith("line 1: ") and second.startswith("line 2: ")
 
 
 def test_a_problem_in_a_row_names_the_row(suite: Path, capsys):

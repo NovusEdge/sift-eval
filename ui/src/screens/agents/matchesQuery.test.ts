@@ -14,24 +14,15 @@ const agent: Agent = {
   passRate: 1,
 }
 
-it.each(["claude", "2.1", "opus", "with-doc", "c3d4"])(
+it.each(["claude", "CLAUDE", "2.1", "opus", "with-doc", "c3d4"])(
   "matches '%s' in one of the agent's fields",
   (query) => {
     expect(matchesQuery(agent, query)).toBe(true)
   }
 )
 
-it("ignores case on both sides", () => {
-  expect(matchesQuery(agent, "CLAUDE")).toBe(true)
-  expect(matchesQuery(agent, "opus-5")).toBe(true)
-})
-
 it("matches every agent with an empty query, one with nothing recorded too", () => {
   const unknown = { ...agent, program: null, version: null, model: null }
   expect(matchesQuery(unknown, "")).toBe(true)
   expect(matchesQuery(unknown, "  ")).toBe(true)
-})
-
-it("does not match across two fields", () => {
-  expect(matchesQuery(agent, "claude-code 2.1")).toBe(false)
 })

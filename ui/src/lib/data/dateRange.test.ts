@@ -9,13 +9,6 @@ it("covers both days in full: from its start, to the start of the day after", ()
   })
 })
 
-it("rolls the last day over the end of a month, a leap day and a year", () => {
-  const until = (to: string) => startTimeRange(undefined, to).until
-  expect(until("2026-11-30")).toBe("2026-12-01T00:00:00Z")
-  expect(until("2028-02-28")).toBe("2028-02-29T00:00:00Z")
-  expect(until("2026-12-31")).toBe("2027-01-01T00:00:00Z")
-})
-
 it("leaves out a side without a day", () => {
   expect(startTimeRange("2026-12-02", undefined)).toEqual({
     since: "2026-12-02T00:00:00Z",

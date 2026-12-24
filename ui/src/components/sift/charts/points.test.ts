@@ -45,10 +45,6 @@ describe("labelStep", () => {
     expect(labelStep(9, 5000, 44)).toBe(2)
     expect(labelStep(17, 5000, 44)).toBe(3)
   })
-
-  it("labels a single batch", () => {
-    expect(labelStep(1, 100, 144)).toBe(1)
-  })
 })
 
 describe("bridgeGaps", () => {

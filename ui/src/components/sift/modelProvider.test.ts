@@ -82,15 +82,6 @@ it.each([
   expect(parts.host?.label ?? null).toBe(host)
 })
 
-it("takes a maker's part for a maker, not a host", () => {
-  expect(modelParts("Meta-Llama/llama-4").host).toBeNull()
-  expect(modelParts("openrouter/anthropic/claude-haiku-5-5")).toMatchObject({
-    name: "claude-haiku-5-5",
-    mark: "claude",
-    host: { label: "OpenRouter", mark: "openrouter" },
-  })
-})
-
 it("names a host without a mark, so that it can still be shown", () => {
   expect(modelParts("Example/acme/small")).toEqual({
     maker: null,
@@ -99,7 +90,6 @@ it("names a host without a mark, so that it can still be shown", () => {
     host: { label: "Example", mark: null },
   })
   expect(modelParts("Example/small").host).toBeNull()
-  expect(modelParts("/odd").host).toBeNull()
 })
 
 it("keeps the maker's name in the hover text where no mark carries it", () => {

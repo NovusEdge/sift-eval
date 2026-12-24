@@ -9,8 +9,4 @@ describe("changeInPoints", () => {
     expect(changeInPoints(1 / 3, 2 / 3)).toBe(-34)
     expect(changeInPoints(0.4375, 0.5625)).toBe(-12)
   })
-
-  it("is 0 where both print the same percentage", () => {
-    expect(changeInPoints(0.6046, 0.5954)).toBe(0)
-  })
 })

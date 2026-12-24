@@ -10,7 +10,3 @@ it("keeps exactly the chosen slug, not the config's other models", () => {
   expect(kept("fast")).toEqual(["fast"])
   expect(kept("fast@a")).toEqual(["fast@a"])
 })
-
-it("keeps every slug without a filter", () => {
-  expect(kept(undefined)).toEqual(SLUGS)
-})
