@@ -40,11 +40,7 @@ export function FindingsTile({
   const more = findings.length - shown.length
 
   return (
-    <Tile
-      data-block="failures.findings"
-      title="Findings"
-      actions={<Totals trials={trials} />}
-    >
+    <Tile title="Findings" actions={<Totals trials={trials} />}>
       <div>
         {findings.length > 0 && (
           <ul className="border-t border-line">

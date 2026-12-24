@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Merge main into each open pull request that conflicts with it only in the docket
-# ledger, and push the result.
+# Merge main into each open pull request that is set to auto-merge and conflicts with
+# main only in the docket ledger, and push the result.
 #
 # GitHub does not run the ledger's merge driver (.gitattributes), so two branches that
 # each add a record show as conflicting there, CI does not start, and someone has to
@@ -18,8 +18,13 @@ git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 git fetch -q origin main
 
-gh pr list --state open --limit 100 --json number,headRefName,isCrossRepository \
-  --jq '.[] | select(.isCrossRepository | not) | "\(.number) \(.headRefName)"' |
+# Only pull requests set to merge by themselves (`gh pr merge N --auto`): their author
+# has said they are ready. Each merge to main puts every other branch with a ledger
+# record in conflict again, so updating them all restarted CI for all of them each time.
+gh pr list --state open --limit 100 \
+  --json number,headRefName,isCrossRepository,autoMergeRequest \
+  --jq '.[] | select((.isCrossRepository | not) and .autoMergeRequest != null)
+        | "\(.number) \(.headRefName)"' |
 while read -r number branch; do
   git fetch -q origin "$branch"
   # Without the driver, as GitHub merges: clean here means GitHub can merge it too.

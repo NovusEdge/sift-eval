@@ -31,13 +31,7 @@ export function ByCheckTile({ summary }: { summary: Summary }) {
     )
 
   return (
-    <Tile
-      data-block="failures.by-check"
-      expandBlock="bycheck.expand"
-      ref={tileRef}
-      title="By check"
-      onExpand={() => setIsOpen(true)}
-    >
+    <Tile ref={tileRef} title="By check" onExpand={() => setIsOpen(true)}>
       {/* The tile is as high as its lines, so a cap on the list would make them scroll. */}
       <div className="h-full *:h-full *:max-h-none *:justify-between">
         {bars}
@@ -89,7 +83,6 @@ export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
 
   return (
     <Tile
-      data-block="failures.consistency"
       ref={tileRef}
       title="Consistency"
       onExpand={() => {

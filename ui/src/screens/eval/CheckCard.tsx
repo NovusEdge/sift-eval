@@ -42,9 +42,7 @@ export function CheckCard({
         <Tag>{layer}</Tag>
       </div>
       {isLoading && <Skeleton shape="block" height={RESULTS_HEIGHT} />}
-      {results && (
-        <Results results={results} barsBlock="eval.lifecycle.check-bars" />
-      )}
+      {results && <Results results={results} />}
       {hasNoResults && <p className="text-muted">No results</p>}
     </div>
   )
@@ -66,10 +64,7 @@ const RAN_ON =
 export function Results({
   results: { ran, passed, undecided, failed, errors },
   ranMeaning = RAN_ON,
-  barsBlock,
 }: {
-  /** The name the prune panel hides the bars by. */
-  barsBlock?: string
   results: CheckResults
   /** What `ran` counts, as the hover text of "of N". */
   ranMeaning?: string
@@ -92,9 +87,7 @@ export function Results({
           of {ran}
         </span>
       </p>
-      <div data-block={barsBlock}>
-        <SplitBar passed={passed} undecided={undecided} failed={failed} />
-      </div>
+      <SplitBar passed={passed} undecided={undecided} failed={failed} />
       <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs text-muted">
         <Count label="passed" count={passed}>
           <Check aria-hidden className="size-3 text-pass" />

@@ -2,7 +2,6 @@ import { type ReactNode, type RefObject, useMemo, useState } from "react"
 
 import type { TrialListItem } from "@/lib/api"
 import type { SeriesPoint } from "@/lib/data/series"
-import { useIsHidden } from "@/lib/prune"
 
 import { trialsFromFirstPoint } from "./charts/timeRange"
 
@@ -50,9 +49,6 @@ export function LineChartDialog({
   const hasForms = (options.measure ?? PASS_RATE).name === PASS_RATE.name
   // The lanes are what the tile shows, so the dialog opens on them.
   const [form, setForm] = useState<ChartForm>("lines")
-  // With its button pruned, the form could not be left or recognised.
-  const isFailuresHidden = useIsHidden("passrate.form.failures")
-  const shownForm = isFailuresHidden && form === "failures" ? "trials" : form
 
   // On opening, since on closing the chart would change while the dialog shrinks away.
   const [wasOpen, setWasOpen] = useState(open)
@@ -80,12 +76,12 @@ export function LineChartDialog({
             <SegmentedControl
               name="Chart form"
               items={CHART_FORMS}
-              value={shownForm}
+              value={form}
               onChange={setForm}
             />
           )}
           {/* The lanes are every series, so there is nothing to pick for them. */}
-          {shownForm !== "lines" && (
+          {form !== "lines" && (
             <SeriesPicker
               series={options.series}
               {...selection}
@@ -97,13 +93,13 @@ export function LineChartDialog({
       legend={
         <>
           {/* A trial strip and a lane are named at the start of their rows. */}
-          {shownForm === "failures" && (
+          {form === "failures" && (
             <LineLegend series={selection.picked} limit={Infinity} />
           )}
-          {shownForm === "trials" ? (
+          {form === "trials" ? (
             <p className="font-mono text-xs text-muted">{TRIALS_HINT}</p>
           ) : (
-            shownForm === "failures" &&
+            form === "failures" &&
             onPointClick && (
               <p className="ml-auto font-mono text-xs text-muted">
                 share not passed; click a bar or shape to open its trials
@@ -113,11 +109,11 @@ export function LineChartDialog({
         </>
       }
     >
-      {shownForm === "lines" ? (
+      {form === "lines" ? (
         lanes(shownPoints, trialsInRange)
       ) : hasNoPick ? (
         <NothingToDraw>No config picked</NothingToDraw>
-      ) : shownForm === "failures" ? (
+      ) : form === "failures" ? (
         <FailureBars
           points={shownPoints}
           series={selection.picked}
