@@ -22,7 +22,9 @@ describe("formatCost", () => {
   it("keeps two significant digits under one unit, and two decimals from there", () => {
     const inDollars = (usd: number) => formatCost(usd, { symbol: "$", rate: 1 })
     expect(
-      [0, 0.0031, 0.01303, 0.0138, 0.2, 0.254, 0.996, 1, 12.345].map(inDollars)
+      [0, 0.0031, 0.01303, 0.0138, 0.2, 0.254, 0.994, 0.995, 1, 12.345].map(
+        inDollars
+      )
     ).toEqual([
       "$0.00",
       "$0.0031",
@@ -30,6 +32,7 @@ describe("formatCost", () => {
       "$0.014",
       "$0.20",
       "$0.25",
+      "$0.99",
       "$1.00",
       "$1.00",
       "$12.35",

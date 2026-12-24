@@ -15,10 +15,19 @@ export function averageCost(trials: readonly TrialListItem[]): number | null {
 
 export function formatCost(usd: number, { symbol, rate }: Currency): string {
   const amount = usd * rate
-  // Compared as rounded: 0.996 to two significant digits is "1.0", not "1.00".
-  const isUnderOneUnit = amount > 0 && Number(amount.toPrecision(2)) < 1
-  const digits: Intl.NumberFormatOptions = isUnderOneUnit
-    ? { minimumSignificantDigits: 2, maximumSignificantDigits: 2 }
-    : { minimumFractionDigits: 2, maximumFractionDigits: 2 }
-  return symbol + amount.toLocaleString("en-US", digits)
+  if (amount > 0 && amount < 1) {
+    const text = amount.toLocaleString("en-US", {
+      minimumSignificantDigits: 2,
+      maximumSignificantDigits: 2,
+    })
+    // An amount such as 0.995 rounds up to a whole unit, which has two decimals.
+    if (text !== "1.0") return symbol + text
+  }
+  return (
+    symbol +
+    amount.toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })
+  )
 }
