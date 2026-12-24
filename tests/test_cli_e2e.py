@@ -205,6 +205,17 @@ def test_docker_sandbox_keeps_exit_codes(tmp_path: Path):
     assert "SIFT_DOCKER_IMAGE is required" in res_no_img.stderr
 
 
+def test_init_names_an_eval_after_its_folder(tmp_path: Path):
+    for folder in ("orders", "billing", "not a name"):
+        assert main(["init", str(tmp_path / folder)]) == 0
+
+    # Two evals scaffolded side by side must differ: `sift serve` refuses a shared name.
+    assert load_suite(tmp_path / "orders").name == "orders"
+    assert load_suite(tmp_path / "billing").name == "billing"
+    # A folder name that is no valid eval name keeps the template's.
+    assert load_suite(tmp_path / "not a name").name == "my-coding-eval"
+
+
 def test_bundled_templates_load_cleanly_via_load_suite():
     for template_name in ("coding-agent", "python-agent"):
         tdir = REPO_ROOT / "snippets" / "templates" / template_name
