@@ -11,6 +11,7 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift grade <suite> [-g GRADER] [-c CONFIG] [-t TASK] [--regrade] [--all-checks] [-j JOBS] [--json]` | Grade saved trials; `--regrade` replaces existing grades; `--all-checks` also runs judge checks on trials a required check already failed |
 | `sift report <suite> [-g GRADER] [--by-task] [--k K] [--uncertain] [--disagreements] [--undecided] [--batch ID] [--experiment NAME] [--agent ID] [--compare per-task\|pooled\|none] [--json\|--md]` | Pass rates with a 95% interval, whether each pair of configs can be [told apart](design.md#intervals-and-comparisons), `pass@k` and `pass^k`, cost per successful task, p50/p95 duration, agreement with human reviews |
 | `sift selfcheck <suite> [-c CONFIG] [-g GRADER] [-t TASK] [--json]` | Grade, for each task, a trial in which the agent did nothing, and exit 1 unless every task fails it. A task that passes has checks that hold before any work is done, so it measures nothing. No agent is started, no trial is saved, and judge checks are skipped as in `sift grade`. The checks run in `CONFIG`'s sandbox, and a warning on stderr (`warnings` with `--json`) names each check that sets `use_sandbox = false` and so runs outside it |
+| `sift validate <suite> [--json]` | Report every problem in the eval's files without starting a trial, and exit 1 if any is an error. Each file is loaded on its own, so one bad file does not hide the next |
 | `sift gate <suite> [--min-pass-rate R] [--min-trials N] [--baseline FILE] [--max-regression R] [--json] ...` | Exit 1 if a CI threshold is not met |
 | `sift inspect <trial_dir> [--grader GRADER] [--json]` | Print one trial and its grades |
 | `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders, by a judge model over saved trials; no agent runs. The judge is served by Ollama on this machine unless `--provider` says otherwise. Exits 1 when no pair was judged |
@@ -20,7 +21,7 @@ With `rich` and `rich-argparse` installed, as they are by default, the plain `re
 
 ## JSON output
 
-`run`, `grade`, `report`, `selfcheck`, `gate`, `inspect` and `compare` take `--json` and print one JSON object on stdout. Exit codes are the same as without it. Warnings stay on stderr. When the command cannot run, stdout holds one object, `{"error": {"kind": "...", "message": "..."}}`, and stderr one line, `sift <command>: <message>`.
+`run`, `grade`, `report`, `selfcheck`, `gate`, `inspect`, `compare` and `validate` take `--json` and print one JSON object on stdout. Exit codes are the same as without it. Warnings stay on stderr. When the command cannot run, stdout holds one object, `{"error": {"kind": "...", "message": "..."}}`, and stderr one line, `sift <command>: <message>`.
 
 | Command | Keys |
 |---|---|
@@ -30,6 +31,7 @@ With `rich` and `rich-argparse` installed, as they are by default, the plain `re
 | `gate --json` | `passed`, `config`, `reasons`. Printed on stdout for a failure too; without `--json` a failure goes to stderr |
 | `report --json` | Per config, next to the rates: `agent_env` (a list of `names` and `trials`: how many trials started with each set of agent-program variables), `cost_runs` (`reported` and `total`: how many of the trials that ran reported a cost, so a missing `cpst_usd` can be told from a free run), `agents` (agent id to `program`, `version`, `model`, `trials`), `batches` and `experiments` (id or name to a trial count), and `agent_settings` (`user` or `isolated` to a trial count, see [Agent settings](design.md#agent-settings)). Trials with no batch, no experiment or no reported settings are counted under `untracked`. `checks` maps each check to its `layer`, `ran`, `fail`, `uncertain` and `error` trial counts, `failed_trials`, and to `tasks` with the same five counts per task. `fail` counts every trial the check failed, and `failed_trials` those of them that were graded fail: a trial graded error can hold a failed check, so only `failed_trials` gives the check's share of the failed trials. A check that ran after a required check had already failed the trial is left out of `checks`; the pass shares under `layers` include it. `pass_interval` (`low`, `high`, `level`) is the exact interval for `pooled_pass_rate`, or `null` with no graded trial. At the top level, `all_passed` is true when at least one trial passed and none was graded fail, uncertain or error, and `comparisons` has one item per pair of configs: `a`, `b`, `method` (the `--compare` mode), `p_value`, `separated` (p below 0.05), `better` (a config, or `null` when not separated), and the counts used, `tasks_compared`, `a_higher` and `b_higher` for `per-task` or `a_pass`, `a_not_pass`, `b_pass` and `b_not_pass` for `pooled`. It is empty with one config or `--compare none` |
 | `inspect --json` | `run` (the contents of `run.json` plus `agent_id`), `trace` (every event, where the text form shows the first 30), `grades` keyed by grader |
+| `validate --json` | `ok` (false when any problem is an error) and `problems`: a list of `severity` (`error` or `warning`), `file` (relative to the eval folder) and `message` |
 
 A `dir` from `run --json` is the argument `inspect` takes:
 
@@ -42,7 +44,7 @@ sift run evals -n 3 -g --json | jq -r '.trials[] | select(.status != "ok") | .di
 | Code | Meaning |
 |---|---|
 | 0 | The command ran. Where it answers a question, the answer is yes |
-| 1 | The command ran and the answer is no: `sift gate` missed a threshold, `sift selfcheck` found a task that does not fail a run that changes nothing, `sift run` had a trial with an infra error, `sift compare` found no trials to pair or the judge answered for no pair |
+| 1 | The command ran and the answer is no: `sift gate` missed a threshold, `sift validate` found an error, `sift selfcheck` found a task that does not fail a run that changes nothing, `sift run` had a trial with an infra error, `sift compare` found no trials to pair or the judge answered for no pair |
 | 2 | The command could not run because of what it was given |
 | 3 | sift itself failed. The traceback is on stderr |
 
@@ -58,6 +60,36 @@ The `kind` of a JSON error says which, and a caller can branch on it:
 A wrong command line, such as a flag that does not exist, is reported by the argument parser: usage on stderr, exit 2, and no JSON. `SIFT_DEBUG=1` adds the traceback to an exit 2.
 
 A reader that closes the pipe early, as `head` does, ends the command with exit code 141 and no message.
+
+## Checking an eval's files
+
+`sift validate <suite>` reads the eval's files and runs nothing: no check's command, no runner, and no saved trial is read. Run it after writing or changing an eval and before the first `sift run`.
+
+| Severity | Problem |
+|---|---|
+| error | A file that does not parse |
+| error | A key in `eval.toml` or a config file that sift does not read, with the nearest key it does read. Loading ignores such a key, so a misspelt `sandbox` would run the agent with no sandbox |
+| error | A key a check does not read, a key at the top of a grader that sift does not read, an outcome no check observes, and whatever else stops a grader loading |
+| error | A check type sift does not have, with the nearest one it has |
+| error | A check that cannot run as written: `cmd` or `framework` missing, a regex that does not compile, or a grader with no checks |
+| error | A key of the wrong type, such as a string where a list belongs, or a `trace_parser` sift does not have |
+| error | An eval with no task |
+| error | Two tasks, configs or graders with one name |
+| error | `default_config` or `default_grader` that names nothing |
+| error | A task's workspace folder, workspace ref or overlay folder that is not there |
+| error | A config's runner or sandbox, or an `exec` check's script, that is given as a path and is not there, not a file or not executable. A bare program name is looked up when it runs and is not checked |
+| warning | A task with no workspace under a check of the default grader that needs one |
+| warning | A task key that looks like a misspelt `overlay`, `workspace`, `immutable_paths` or `prompt` |
+| warning | A decision that names a check or task the eval does not have |
+| warning | A decisions file for a grader the eval does not have |
+| warning | A task with an overlay, a config with no sandbox, and a default grader with no `overlay_guard` check |
+| warning | The eval folder lies inside a task's workspace folder, so every copy of the workspace holds the eval's files |
+
+A clean result means the files are consistent, not that the eval measures anything. It does not start the runner, so a config with no `runner` and a script passed as an argument (`python3 ../check.py`) are not looked at. `sift selfcheck` is the next step: it runs the checks on a trial in which the agent did nothing.
+
+Other keys in a task file that sift does not read are kept for the runner and are not reported. What needs the whole eval (the defaults, decisions, the warnings about hidden tests and workspaces) is checked whenever the eval loads. A file that does not load hides those, so fix it and run the command again.
+
+Exit code 0 means no error; warnings do not change it. 1 means at least one error. 2 means the folder has no `eval.toml`.
 
 ## Comparing grades with human reviews
 
