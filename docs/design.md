@@ -126,6 +126,8 @@ Of 250 real trials of the four programs on one eval, three were flagged, all for
 
 When a check needs files on disk, sift rebuilds them: copy the fixture again, check that its tree hash matches the one in `run.json`, apply the patch, then copy in the task's `overlay` files. `sift run -g` and `sift grade --regrade` a month later go through this same routine, so a live grade and a regrade see the same workspace.
 
+The rebuild happens once for each grading, and every check of that grader that needs a workspace runs in the same folder, in the order the grader lists them. A later check sees the files an earlier one wrote, so one check can build and the next can test what it built. The folder is removed when the grading ends.
+
 If the fixture has changed since the trial ran, the hashes differ and the check returns `error` with both hashes. Grading against a different starting state would give a confident answer about the wrong code.
 
 The `overlay` directory is how hidden tests work: its files enter the workspace only after the agent has exited, so the agent cannot edit them and does not come across them.
