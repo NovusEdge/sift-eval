@@ -102,6 +102,8 @@ Each trial saves these values, except the values under `[env]`, of which it save
 
 One file `graders/<name>.toml` per grader. `name` defaults to the file's name. Each `[[checks]]` table is one check, and the checks run in the order they are written.
 
+A key that a check's type does not read stops the file from loading, and the error names the key and the keys the type reads: a misspelled option would otherwise leave the check on its default without a word. `allow_unknown_keys = true` at the top of the file loads it anyway, with a warning each time. An `exec` check takes any key, since its options belong to its script.
+
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `type` | string | required | The kind of check; see the table below |
