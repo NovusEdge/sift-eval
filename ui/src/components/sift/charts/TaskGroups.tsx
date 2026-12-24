@@ -2,7 +2,7 @@ import { useState } from "react"
 
 import { cn } from "@/lib/utils"
 
-/** A group this much over the cut shows whole, so that no control hides a single name. */
+/** Names shown of a long group. One name over still shows whole, so that no control hides a single name. */
 const NAMES_SHOWN = 4
 
 /** One config's tasks by name, a column for each group. Long groups open together. */

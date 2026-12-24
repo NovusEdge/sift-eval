@@ -16,17 +16,24 @@ const detail = { grade: { checks: [check("tests", "fail")] } } as Awaited<
   ReturnType<typeof fetchTrial>
 >
 
-test("a trial is asked for once, and again after a failure", async () => {
+test("a trial is asked for once, again after a failure, and again once the list is read again", async () => {
   vi.mocked(fetchTrial)
     .mockRejectedValueOnce(new Error("down"))
     .mockResolvedValue(detail)
+  const listed = trial("a")
 
-  await expect(loadChecks(trial("a"))).rejects.toThrow("down")
-  await Promise.all([loadChecks(trial("a")), loadChecks(trial("a"))])
-  await loadChecks(trial("a"))
+  await expect(loadChecks(listed)).rejects.toThrow("down")
+  await Promise.all([loadChecks(listed), loadChecks(listed)])
+  await loadChecks(listed)
 
   expect(fetchTrial).toHaveBeenCalledTimes(2)
-  expect(heldChecks(trial("a"))).toHaveLength(1)
+  expect(heldChecks(listed)).toHaveLength(1)
+
+  // The same trial from a list read again, as after a regrade.
+  const listedAgain = trial("a")
+  expect(heldChecks(listedAgain)).toBeUndefined()
+  await loadChecks(listedAgain)
+  expect(fetchTrial).toHaveBeenCalledTimes(3)
 })
 
 test("failed and undecided checks come first", () => {

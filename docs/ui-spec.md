@@ -194,7 +194,7 @@ Each named experiment and its batches, newest first: when, trials, pass rate, ch
 
 ### Dashboards
 
-A tile grid the person arranges. A custom chart is a measure, a grouping and a chart type, with a second measure for scatter and a second grouping for grid. Chart types: line, bar, dot with range, scatter, strip, split, grid. Dashboards are saved in the browser, separately for each eval name. A tile moves by its header or its grip, and a mouse click on the grip does nothing else. A right click on the tile opens edit, move, resize and remove; so do Enter or Space on the grip and a tap on it, since the keyboard and touch have no right click. A grid cell draws its newest 20 trials and counts the rest. Scatter dots at the same position are drawn as one dot with a count, and its readout lists each item.
+A tile grid the person arranges. A custom chart is a measure, a grouping and a chart type, with a second measure for scatter and a second grouping for grid. Chart types: line, bar, dot with range, scatter, strip, split, grid. Dashboards are saved in the browser, separately for each eval name. A tile moves by its header or its grip, and a mouse click on the grip does nothing else. A right click on the tile opens edit, move, resize and remove; so do Enter or Space on the grip and a tap on it, since the keyboard and touch have no right click. A grid cell draws its newest 20 trials and counts the rest, and its marks show the same hover card as the Failures grid. A chart of failures by check counts what By check on Failures counts. Scatter dots at the same position are drawn as one dot with a count, and its readout lists each item.
 
 ### Settings
 

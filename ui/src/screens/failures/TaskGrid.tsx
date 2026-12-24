@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useMemo, useState } from "react"
+import { type KeyboardEvent, memo, useMemo, useState } from "react"
 
 import { newestMarks, NotDrawnCount } from "@/components/sift/newestMarks"
 import { useTrialHoverCard } from "@/components/sift/useTrialHoverCard"
@@ -164,7 +164,9 @@ function FailedCount({
   )
 }
 
-function Cell({
+// Memoised because the hover card's state is the grid's: each mark the pointer crosses would
+// otherwise render every cell again, 5,000 marks in an eval of 100 tasks and 10 configs.
+const Cell = memo(function Cell({
   task,
   cell: { config, trials, passed, notDrawn },
   openTrialId,
@@ -212,4 +214,4 @@ function Cell({
       </span>
     </div>
   )
-}
+})

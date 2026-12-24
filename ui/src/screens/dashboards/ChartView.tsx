@@ -1,6 +1,10 @@
 import type { ReactNode } from "react"
 
-import { BY_CHECK_NOTE, CheckBars } from "@/components/sift/charts/CheckBars"
+import {
+  BY_CHECK_NOTE,
+  CheckBars,
+  failedOf,
+} from "@/components/sift/charts/CheckBars"
 import {
   averageCostIn,
   type Measure,
@@ -236,7 +240,7 @@ function CheckChart({
   }
   const measure = measureIn(measureId, currency)
   const valueOf = (check: (typeof checks)[number], id: MeasureId) =>
-    id === "failures" ? check.fail : check.ran
+    id === "failures" ? failedOf(check) : check.ran
 
   if (type === "scatter") {
     return (

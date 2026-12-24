@@ -1,30 +1,27 @@
 import { type CheckResult, type CheckVerdict, fetchTrial } from "@/lib/api"
 import type { TrialListItem } from "@/lib/api"
 
-const requests = new Map<string, Promise<CheckResult[]>>()
-const answers = new Map<string, CheckResult[]>()
-
-// The verdict is in the key so that a regraded trial is asked for again.
-const keyOf = ({ task, config_slug, trial_id, verdict }: TrialListItem) =>
-  JSON.stringify([task, config_slug, trial_id, verdict])
+// Held by the list's own trial object. A refetch of the list makes new objects, so a
+// regrade is asked for again even where it leaves the verdict as it was.
+const requests = new WeakMap<TrialListItem, Promise<CheckResult[]>>()
+const answers = new WeakMap<TrialListItem, CheckResult[]>()
 
 /** The checks already held, so that a card opened again shows them at once. */
-export const heldChecks = (trial: TrialListItem) => answers.get(keyOf(trial))
+export const heldChecks = (trial: TrialListItem) => answers.get(trial)
 
-/** One request for each trial in a session. A request that failed is made again. */
+/** One request for each trial of a loaded list. A request that failed is made again. */
 export function loadChecks(trial: TrialListItem): Promise<CheckResult[]> {
-  const key = keyOf(trial)
-  let request = requests.get(key)
+  let request = requests.get(trial)
   if (!request) {
     request = fetchTrial(trial.task, trial.config_slug, trial.trial_id).then(
       ({ grade }) => {
         const checks = grade?.checks ?? []
-        answers.set(key, checks)
+        answers.set(trial, checks)
         return checks
       }
     )
-    requests.set(key, request)
-    request.catch(() => requests.delete(key))
+    requests.set(trial, request)
+    request.catch(() => requests.delete(trial))
   }
   return request
 }

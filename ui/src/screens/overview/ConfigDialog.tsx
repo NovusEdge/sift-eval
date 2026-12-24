@@ -3,6 +3,7 @@ import { type ReactNode, type RefObject, useMemo } from "react"
 import { AgentAvatar } from "@/components/sift/AgentAvatar"
 import { ChangeArrow } from "@/components/sift/ChangeArrow"
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
+import { useMarkNavigation } from "@/components/sift/charts/useMarkNavigation"
 import {
   batchLabel,
   formatDayTime,
@@ -30,6 +31,7 @@ import { isGraded } from "@/lib/data/passRate"
 import { passRateSeries, type SeriesPoint } from "@/lib/data/series"
 import { Link, navigate, trialPath } from "@/lib/route"
 import { cn } from "@/lib/utils"
+import { nextMark } from "@/screens/failures/nextMark"
 
 import type { ConfigFigures, LastBatch } from "./figures"
 
@@ -107,7 +109,7 @@ function ConfigDetails({
   )
   return (
     <div className="@container min-h-0 overflow-y-auto pr-1">
-      <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3@min-[720px]:grid-cols-2 @min-[960px]:grid-cols-4">
+      <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 @min-[720px]:grid-cols-2 @min-[960px]:grid-cols-4">
         <Section title="Pass rate">
           <PassRateFigure figures={figures} />
         </Section>
@@ -364,10 +366,25 @@ function CostAndRuns({
 function Tasks({ own }: { own: TrialListItem[] }) {
   // One config's trials give each row one cell.
   const { rows } = useMemo(() => failuresGrid(own), [own])
+  const drawnRows = rows.map((row) => ({
+    ...row,
+    cells: row.cells.map((cell) => {
+      const { drawn, notDrawn } = newestMarks(cell.trials)
+      return { ...cell, all: cell.trials, trials: drawn, notDrawn }
+    }),
+  }))
+  // One tab stop for all the marks, as in the Failures grid: 100 tasks of 5 repeats would
+  // otherwise put 500 stops before the dialog's links.
+  const { tabIndexOf, navigationProps } = useMarkNavigation(
+    drawnRows.flatMap(({ cells }) =>
+      cells.flatMap((cell) => cell.trials.map(({ trial_id }) => trial_id))
+    ),
+    (id, key) => nextMark(drawnRows, id, key)?.trial_id ?? null
+  )
   return (
-    <ul className="flex flex-col gap-1">
-      {rows.map(({ task, cells: [{ config, trials, passed }] }) => {
-        const { drawn, notDrawn } = newestMarks(trials)
+    <ul className="flex flex-col gap-1" {...navigationProps}>
+      {drawnRows.map(({ task, cells: [cell] }) => {
+        const { config, all: trials, trials: drawn, notDrawn, passed } = cell
         const graded = trials.filter(isGraded).length
         return (
           <li key={task} className="flex items-center gap-3">
@@ -377,14 +394,20 @@ function Tasks({ own }: { own: TrialListItem[] }) {
             <NotDrawnCount count={notDrawn} />
             <span className="flex flex-wrap justify-end gap-[5px]">
               {drawn.map((trial, index) => (
-                <VerdictMark
+                <span
                   key={trial.trial_id}
-                  verdict={trial.verdict}
-                  subject={`${task}, repeat ${notDrawn + index + 1}`}
-                  onClick={() =>
-                    navigate(trialPath(task, config, trial.trial_id))
-                  }
-                />
+                  data-mark-id={trial.trial_id}
+                  className="flex"
+                >
+                  <VerdictMark
+                    verdict={trial.verdict}
+                    subject={`${task}, repeat ${notDrawn + index + 1}`}
+                    tabIndex={tabIndexOf(trial.trial_id)}
+                    onClick={() =>
+                      navigate(trialPath(task, config, trial.trial_id))
+                    }
+                  />
+                </span>
               ))}
             </span>
             <span

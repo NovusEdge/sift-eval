@@ -13,6 +13,10 @@ export type CheckCount = { name: string } & Pick<
     failedTrials?: number | null
   }
 
+/** The failures to print for a check: the server's count of failed trials where it gives one. */
+export const failedOf = ({ fail, failedTrials }: CheckCount) =>
+  failedTrials ?? fail
+
 /** The `note` for bars by check, whose counts can add up to more than the failed trials. */
 export const BY_CHECK_NOTE = "a trial counts under each check it failed"
 
@@ -35,7 +39,7 @@ export function CheckBars({
 }) {
   const longest = Math.max(
     1,
-    ...checks.map(({ fail, uncertain }) => fail + uncertain)
+    ...checks.map((check) => failedOf(check) + check.uncertain)
   )
 
   return (
@@ -43,8 +47,8 @@ export function CheckBars({
       {/* The padding keeps a focused bar's outline inside the scrolling box. */}
       <ul className="-m-1 flex min-h-0 flex-col gap-4 overflow-y-auto p-1 text-sm">
         {checks.map((check) => {
-          const { name, fail, uncertain, error } = check
-          const counts = [`${fail} failed`, `${uncertain} undecided`]
+          const { name, uncertain, error } = check
+          const counts = [`${failedOf(check)} failed`, `${uncertain} undecided`]
           if (error) counts.push(gradingErrors(error))
           const summary = counts.join(", ")
           if (!onBarClick) {
@@ -76,13 +80,15 @@ export function CheckBars({
 }
 
 function CheckBar({
-  check: { name, fail, uncertain, error },
+  check,
   longest,
 }: {
   check: CheckCount
   /** The count that fills the whole width. */
   longest: number
 }) {
+  const { name, uncertain, error } = check
+  const fail = failedOf(check)
   return (
     <span className="flex flex-col gap-2">
       <span className="flex items-baseline gap-4">

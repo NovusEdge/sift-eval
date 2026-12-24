@@ -18,6 +18,29 @@ it("takes the server's count of failed trials over every trial the check failed"
   expect(checkShare({ fail: 3, failedTrials: 0 }, 2)).toBeNull()
 })
 
+it("ranks checks by the failed trials the server counts, not by every trial they failed", () => {
+  const tally = (fail: number, failed_trials: number) => ({
+    layer: "outcome",
+    ran: 9,
+    fail,
+    uncertain: 0,
+    error: 0,
+    failed_trials,
+    tasks: {},
+  })
+  const configs = {
+    only: {
+      ...summary.configs.fast,
+      // `loud` failed five trials, four of them graded error by another check.
+      checks: { loud: tally(5, 1), quiet: tally(3, 3) },
+    },
+  }
+  expect(checkCounts({ configs }).map(({ name }) => name)).toEqual([
+    "quiet",
+    "loud",
+  ])
+})
+
 it("counts the failed trials of the chosen config and task", () => {
   const filters = { config: "fast", task: "migrate-orm-models" }
   expect(failedTrialCount(summary, filters)).toBe(

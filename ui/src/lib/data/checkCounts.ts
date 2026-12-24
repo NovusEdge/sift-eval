@@ -71,7 +71,9 @@ export function checkCounts(
       counts.set(name, count)
     }
   }
+  // By the count the lists print, which is not `fail` where the server gives its own.
+  const failed = ({ fail, failedTrials }: CheckCounts) => failedTrials ?? fail
   return [...counts.values()].sort(
-    (a, b) => b.fail - a.fail || b.uncertain - a.uncertain
+    (a, b) => failed(b) - failed(a) || b.uncertain - a.uncertain
   )
 }

@@ -116,6 +116,8 @@ export function TileGrip({
     <SymbolButton
       size="small"
       label={`Drag to move ${title}. Right click the tile for its options`}
+      // What Enter does here. The label above is for the pointer, as hover text.
+      aria-label={`Options for ${title}`}
       data-grip
       aria-haspopup="menu"
       aria-expanded={isMenuOpen}

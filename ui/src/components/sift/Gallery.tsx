@@ -128,7 +128,6 @@ const taskDots: ScatterDot[] = (
       : undefined,
 }))
 
-/** Every shared unit on one page, from the fixtures. Open it at /gallery.html. */
 /** Consistency bars at 0, 1 and all tasks, and rows that ran different numbers of them. */
 const edgeConsistency = consistencyByConfig(
   [
@@ -148,6 +147,7 @@ const edgeConsistency = consistencyByConfig(
   )
 )
 
+/** Every shared unit on one page, from the fixtures. Open it at /gallery.html. */
 export function Gallery() {
   return (
     <main className="mx-auto flex max-w-[1160px] flex-col gap-10 p-10 text-sm">
