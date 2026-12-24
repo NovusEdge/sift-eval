@@ -4,10 +4,6 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 
 ## [Unreleased]
 
-### Changed
-
-- The README installs sift with one command that pipes `install.py` into Python, on Linux, macOS and Windows, and keeps the git install as the route with no script. `sift guide` has a section on `sift info` and `sift update`.
-
 ### Added
 - `sift serve` started on one eval serves the web UI when the installed package carries it (`sift_eval/ui/`), at `/` and at each screen's path, and the built-in page otherwise. See [api.md](docs/api.md).
 - `sift update` moves a uv tool install to the published wheel of `main`, after checking its SHA-256, and keeps its extras; `--check` only says whether a different build is published. `sift info` shows what is installed and how. `src/sift_eval/install.py`, which `sift update` uses, can also be piped into Python to install sift. See [docs/cli.md](docs/cli.md#the-installed-sift).
