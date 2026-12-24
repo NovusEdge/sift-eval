@@ -1,5 +1,10 @@
 import { useMarkNavigation } from "@/components/sift/charts/useMarkNavigation"
 import { formatDay } from "@/components/sift/format"
+import {
+  MOST_MARKS,
+  newestMarks,
+  NotDrawnCount,
+} from "@/components/sift/newestMarks"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { TrialListItem, TrialVerdict } from "@/lib/api"
 import { type Currency, formatCost } from "@/lib/data/cost"
@@ -36,10 +41,20 @@ export function MarksGrid({
   onTrialOpen: (trial: TrialListItem) => void
 }) {
   const trials = rows.flatMap(({ cells }) => cells.flatMap((c) => c.trials))
+  // The figure of a cell covers all of its trials, the marks and arrow keys only the drawn.
+  const drawnRows = rows.map((row) => ({
+    ...row,
+    cells: row.cells.map((cell) => ({
+      ...cell,
+      trials: newestMarks(cell.trials).drawn,
+    })),
+  }))
   // Not by position: the marks of a cell wrap onto several lines in a narrow tile.
   const { tabIndexOf, navigationProps } = useMarkNavigation(
-    trials.map(({ trial_id }) => trial_id),
-    (id, key) => nextMark(rows, id, key)?.trial_id ?? null
+    drawnRows.flatMap(({ cells }) =>
+      cells.flatMap((c) => c.trials.map(({ trial_id }) => trial_id))
+    ),
+    (id, key) => nextMark(drawnRows, id, key)?.trial_id ?? null
   )
   const legend = LEGEND.filter(({ verdicts }) =>
     trials.some(({ verdict }) => verdicts.includes(verdict))
@@ -79,33 +94,37 @@ export function MarksGrid({
                 >
                   {label}
                 </th>
-                {cells.map(({ config: columnKey, trials: own }) => (
-                  <td key={columnKey} className="px-2 py-1">
-                    {own.length > 0 && (
-                      <div className="flex items-center gap-3">
-                        <ul className="flex flex-wrap gap-1">
-                          {own.map((trial) => (
-                            <li
-                              key={trial.trial_id}
-                              data-mark-id={trial.trial_id}
-                              className="flex"
-                            >
-                              <VerdictMark
-                                verdict={trial.verdict}
-                                subject={`Open ${trial.task} with ${trial.config_slug}, ${formatDay(trial.started_at)}`}
-                                tabIndex={tabIndexOf(trial.trial_id)}
-                                onClick={() => onTrialOpen(trial)}
-                              />
-                            </li>
-                          ))}
-                        </ul>
-                        <span className="text-xs text-muted">
-                          {cellFigure(own, measure, currency)}
-                        </span>
-                      </div>
-                    )}
-                  </td>
-                ))}
+                {cells.map(({ config: columnKey, trials: own }) => {
+                  const { drawn, notDrawn } = newestMarks(own)
+                  return (
+                    <td key={columnKey} className="px-2 py-1">
+                      {own.length > 0 && (
+                        <div className="flex items-center gap-3">
+                          <NotDrawnCount count={notDrawn} />
+                          <ul className="flex flex-wrap gap-1">
+                            {drawn.map((trial) => (
+                              <li
+                                key={trial.trial_id}
+                                data-mark-id={trial.trial_id}
+                                className="flex"
+                              >
+                                <VerdictMark
+                                  verdict={trial.verdict}
+                                  subject={`Open ${trial.task} with ${trial.config_slug}, ${formatDay(trial.started_at)}`}
+                                  tabIndex={tabIndexOf(trial.trial_id)}
+                                  onClick={() => onTrialOpen(trial)}
+                                />
+                              </li>
+                            ))}
+                          </ul>
+                          <span className="text-xs text-muted">
+                            {cellFigure(own, measure, currency)}
+                          </span>
+                        </div>
+                      )}
+                    </td>
+                  )
+                })}
               </tr>
             ))}
           </tbody>
@@ -123,7 +142,8 @@ export function MarksGrid({
           ))}
         </ul>
         <span>
-          one mark per trial · {FIGURE_MEANING[measure]} · arrow keys move
+          one mark per trial, newest {MOST_MARKS} · {FIGURE_MEANING[measure]} ·
+          arrow keys move
         </span>
       </div>
     </div>

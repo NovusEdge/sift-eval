@@ -29,12 +29,15 @@ export function ConsistencyBars({
   rows,
   show,
   leadConfig,
+  pickedConfig,
   onSegmentClick,
 }: {
   rows: Consistency[]
   show: "passes" | "failures"
   /** Drawn in the accent when `show` is "passes". */
   leadConfig?: string
+  /** The config a filter shows alone. The other rows stay, greyed. */
+  pickedConfig?: string
   onSegmentClick?: (config: string, segment: ConsistencySegment) => void
 }) {
   if (rows.length === 0) return null
@@ -51,11 +54,15 @@ export function ConsistencyBars({
           const label = segments
             .map((segment) => `${segment.tasks} ${segment.label}`)
             .join(", ")
+          const isPicked = config === pickedConfig
           return (
             <li
               key={config}
               title={`${config}, ${tasks} tasks: ${label}`}
-              className="col-span-full grid grid-cols-subgrid items-center"
+              className={cn(
+                "col-span-full grid grid-cols-subgrid items-center transition-[opacity,filter] motion-reduce:transition-none",
+                pickedConfig && !isPicked && "opacity-40 grayscale"
+              )}
             >
               <span className="wrap-anywhere">{config}</span>
               <span
@@ -82,8 +89,9 @@ export function ConsistencyBars({
                       <button
                         key={segment.key}
                         type="button"
-                        title={action}
+                        title={isPicked ? "Show every config again" : action}
                         aria-label={action}
+                        aria-pressed={isPicked}
                         onClick={() => onSegmentClick(config, segment.key)}
                         className={cn(
                           // The pseudo-element makes the 14px bar a 24px target.

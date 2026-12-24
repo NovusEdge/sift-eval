@@ -71,7 +71,7 @@ A tile grid.
 
 - By task: a grid of tasks against configs, worst task first. Each cell shows one mark per trial and passed over trials. A click on a mark opens that trial. A cell with more than 20 trials draws the newest 20 and counts the earlier ones as `+N`; a batch or date filter brings them into view.
 - By check: one bar per check, counting the trials it failed, with undecided as a hollow amber bar. Only checks that counted toward the verdict are tallied, so a check that ran after a required check had already failed the trial adds nothing. A trial with two counted failures adds to two bars. The bars do not open trials in v1: no route lists the trials a check failed.
-- Consistency: per config, tasks that always fail against tasks that sometimes fail.
+- Consistency: per config, tasks that always fail against tasks that sometimes fail. A click on a config's bar sets the config filter. The other configs stay in the tile, greyed, and a second click clears the filter.
 
 ### Trial panel
 
@@ -88,13 +88,22 @@ A 560px panel over the Failures screen, with its own URL. In order:
 
 ### Eval
 
-- The grader's checks as a chain in run order: a symbol for the check's type, a mark on required ones, and how many trials it failed.
-- The task list: name, tags, whether it has hidden tests; the prompt opens on a click.
-- Read only. The data comes from `/api/evals/<name>/definition`.
+- A canvas of what a trial goes through, left to right: the tasks and configs, the agent's run, the default grader's checks in run order, and the verdict. It pans on a drag and zooms on a scroll. A stage moves on a drag; where the stages are put is kept in the browser per eval, and one button puts them back. The connections are the eval's and cannot be changed, but their lines follow the stages: a line joins the sides of two stages that face each other, and the lines from the required checks to the verdict share one run above every stage between them.
+- A check shows a symbol for its type, a mark if it is required, and how many trials it failed. A required check has a second, dashed line to the verdict, because its fail settles the verdict.
+- The run shows the trial count and the runs that ended in an agent or infra error. The verdict shows the graded trials by verdict, and the ungraded ones apart. Both follow the filters.
+- The task list is in a drawer that opens from the tasks stage or the header: name, tags, whether it has hidden tests; the prompt opens on a click.
+- Read only. The definition comes from `/api/evals/<name>/definition`, the counts from the summary and the trial list.
 
 ### Agents
 
-Each agent that ran trials on this eval: program, version, model, config, the 12-character id, pass rate with change, trial count.
+Each agent that ran trials on this eval: program, version, model, config, the 12-character id, pass rate with change, trial count. A row or card opens Overview filtered to that agent.
+
+- Two modes, list (the default) and grid. The browser remembers the choice.
+- List is a table with one row per agent. Grid is one card per agent, with the pass rate as the large figure.
+- One toolbar holds the search, the filters and the list or grid switch. The header has no filters on this screen. In list mode the toolbar is the top row of the table's card; in grid mode it sits above the cards.
+- Search keeps the agents whose program, version, model, config name or id contains the text, ignoring case. It is not part of the URL.
+- Each agent has dither-kit's avatar, drawn from its id, so the same agent always looks the same. The kit picks the hue from the id too.
+- A model whose provider has a mark shows the mark in place of the provider's name, with the full text on hover; other models print in full. The trial panel does the same.
 
 ### Experiments
 
@@ -102,7 +111,7 @@ Each named experiment and its batches, newest first: when, trials, pass rate, ch
 
 ### Dashboards
 
-A tile grid the person arranges. A custom chart is a measure, a grouping and a chart type, with a second measure for scatter and a second grouping for grid. Chart types: line, bar, dot with range, scatter, strip, split, grid. Dashboards are saved in the browser, separately for each eval name. Scatter dots at the same position are drawn as one dot with a count, and its readout lists each item.
+A tile grid the person arranges. A custom chart is a measure, a grouping and a chart type, with a second measure for scatter and a second grouping for grid. Chart types: line, bar, dot with range, scatter, strip, split, grid. Dashboards are saved in the browser, separately for each eval name. A tile moves by its header or its grip; a right click on it, or a press on the grip, opens edit, move, resize and remove. A grid cell draws its newest 20 trials and counts the rest. Scatter dots at the same position are drawn as one dot with a count, and its readout lists each item.
 
 ### Settings
 

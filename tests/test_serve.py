@@ -298,6 +298,38 @@ def test_a_folder_of_evals_is_listed_and_each_is_served_by_name(tmp_path: Path) 
             assert _get_json(addr, path)[0] == 404, path
 
 
+def test_the_eval_list_gives_each_configs_pass_rate_as_the_trials_stand_now(
+    tmp_path: Path,
+) -> None:
+    _make_eval(tmp_path / "orders", "orders", ["20261221T000001Z-aaa111"])
+    runs_dir = load_suite(tmp_path / "orders").runs_dir
+
+    def pass_rates() -> dict[str, Any]:
+        _, listing = _get_json(addr, "/api/evals")
+        (entry,) = listing["evals"]
+        assert entry["grader"] == "default"
+        return entry["pass_rates"]
+
+    with _running_server(tmp_path) as addr:
+        assert pass_rates() == {
+            "base": {"suite_pass_rate": 1.0, "pooled_pass_rate": 1.0, "graded": 1, "trials": 1}
+        }
+
+        # The figures are kept between requests, and must not outlive what they were read from.
+        _seed_trial(runs_dir, "orders", "t1", "base", "base", "later-fail", verdict="fail")
+        _seed_trial(runs_dir, "orders", "t1", "cand", "cand", "ungraded", verdict=None)
+        assert pass_rates() == {
+            "base": {"suite_pass_rate": 0.5, "pooled_pass_rate": 0.5, "graded": 2, "trials": 2},
+            "cand": {"suite_pass_rate": None, "pooled_pass_rate": None, "graded": 0, "trials": 1},
+        }
+
+        # A regrade rewrites a grade in place: same trial folders, same file size.
+        _seed_trial(
+            runs_dir, "orders", "t1", "base", "base", "20261221T000001Z-aaa111", verdict="fail"
+        )
+        assert pass_rates()["base"]["pooled_pass_rate"] == 0.0
+
+
 def test_several_paths_are_served_and_an_eval_reached_twice_is_one_eval(tmp_path: Path) -> None:
     _make_eval(tmp_path / "group" / "inner", "inner", [])
     _make_eval(tmp_path / "alone", "alone", [])
