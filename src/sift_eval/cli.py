@@ -476,6 +476,9 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         print(format_pairwise_text(report))
     summary = report["summary"]
     # Exit 0 would read as a finished comparison when the judge answered for no pair.
+    if summary["total_pairs"] == 0:
+        print("sift compare: the two configs have no trials of one task to pair", file=sys.stderr)
+        return 1
     if summary["errors"] == summary["total_pairs"]:
         print(
             f"sift compare: no pair was judged (provider {report['provider']}); see --provider",
@@ -501,10 +504,12 @@ def _version_line() -> str:
     # commit in direct_url.json (PEP 610); other installs record none.
     try:
         recorded = importlib.metadata.distribution("sift-eval").read_text("direct_url.json")
-    except importlib.metadata.PackageNotFoundError:
+        commit = json.loads(recorded or "{}")["vcs_info"]["commit_id"]
+    # The parser is built on every start, so a file that is absent or not as expected
+    # must cost the commit and nothing else.
+    except (importlib.metadata.PackageNotFoundError, ValueError, KeyError, TypeError):
         return line
-    commit = json.loads(recorded).get("vcs_info", {}).get("commit_id") if recorded else None
-    return f"{line} (commit {commit})" if commit else line
+    return f"{line} (commit {commit})"
 
 
 def build_parser() -> argparse.ArgumentParser:
