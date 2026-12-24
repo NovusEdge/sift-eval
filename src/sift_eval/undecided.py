@@ -16,6 +16,7 @@ import tomllib
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -472,6 +473,8 @@ def behaviour_evidence(
     batch: str | None = None,
     experiment: str | None = None,
     agent: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
 ) -> dict[str, Any]:
     """The newest trials of a task that show a behaviour, with what each shows of it.
 
@@ -487,6 +490,8 @@ def behaviour_evidence(
         batch=batch,
         experiment=experiment,
         agent=agent,
+        since=since,
+        until=until,
     )
     showing = [
         (trial_dir, run)
@@ -529,6 +534,8 @@ def build_undecided(
     batch: str | None = None,
     experiment: str | None = None,
     agent: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
     with_verdicts: bool = False,
 ) -> dict[str, Any]:
     """The undecided list per task.
@@ -547,6 +554,11 @@ def build_undecided(
         batch=batch,
         experiment=experiment,
         agent=agent,
+        since=since,
+        until=until,
+    )
+    is_filtered = bool(
+        tasks or configs or config_slugs or batch or experiment or agent or since or until
     )
 
     # Per task, the verdict of each trial, and of each trial that shows an undecided behaviour.
@@ -598,11 +610,9 @@ def build_undecided(
             for task in sorted(task_verdicts)
         },
         "incomplete_dirs": incomplete_dirs,
-        # Under a task or config filter an entry can look unused while other trials use it.
+        # Under any filter an entry can look unused while other trials use it.
         "unused_decisions": (
-            None
-            if tasks or configs or config_slugs or batch or experiment or agent
-            else [d.behaviour for d in decisions if d not in used_decisions]
+            None if is_filtered else [d.behaviour for d in decisions if d not in used_decisions]
         ),
         "stale_decisions": [
             {

@@ -508,6 +508,18 @@ def test_trials_and_summary_filter_by_start_time(tmp_path: Path) -> None:
         status, body = _get_json(addr, "/api/evals/demo_suite/trials?since=yesterday")
         assert (status, body["code"]) == (400, "invalid_request")
 
+        # The undecided list counts the same trials as the list beside it.
+        def undecided_trials(query: str) -> dict[str, int]:
+            _, body = _get_json(addr, f"/api/evals/demo_suite/undecided/grades?{query}")
+            return {task: entry["trials"] for task, entry in body["tasks"].items()}
+
+        everything = undecided_trials("")
+        assert sum(everything.values()) == 3
+        assert sum(undecided_trials("since=2026-12-21T00:00:02Z").values()) == 2
+        assert undecided_trials("since=2030-01-01T00:00:00Z") == {}
+        status, body = _get_json(addr, "/api/evals/demo_suite/undecided?until=yesterday")
+        assert (status, body["code"]) == (400, "invalid_request")
+
 
 def test_a_config_is_served_alone_or_with_its_model_variants(tmp_path: Path) -> None:
     eval_dir = tmp_path / "orders"
