@@ -31,13 +31,30 @@ def test_a_check_cannot_take_the_name_of_the_built_in_outcome(tmp_path: Path):
 
 
 def _load_grader(tmp_path: Path, grader_toml: str):
+    (tmp_path / "graders").mkdir(parents=True)
     (tmp_path / "eval.toml").write_text('name = "s"\n')
-    (tmp_path / "graders").mkdir()
     (tmp_path / "graders" / "default.toml").write_text(grader_toml)
     return load_suite(tmp_path).graders["default"]
 
 
 _TESTS_CHECK = '[[checks]]\nname = "tests"\ntype = "output"\ncontains = "x"\n'
+
+
+def test_a_misspelled_option_stops_the_grader_from_loading(tmp_path: Path, capsys):
+    # `fields` for `state_fields`: the judge would have read its default fields, silently.
+    judge = '[[checks]]\nname = "judge"\ntype = "decision_model"\nfields = ["diff"]\n'
+    with pytest.raises(ValueError) as refused:
+        _load_grader(tmp_path / "strict", judge)
+    assert "'fields'" in str(refused.value) and "state_fields" in str(refused.value)
+
+    # The person can let it through; they are still told on every load.
+    grader = _load_grader(tmp_path / "allowed", "allow_unknown_keys = true\n" + judge)
+    assert grader.checks[0].config == {"fields": ["diff"]}
+    assert "'fields'" in capsys.readouterr().err
+
+    # An exec checker's options are its script's own.
+    script = '[[checks]]\nname = "mine"\ntype = "exec"\ncmd = "true"\nanything = 1\n'
+    assert _load_grader(tmp_path / "exec", script).checks[0].config["anything"] == 1
 
 
 def test_a_grader_declares_outcomes_and_points_checks_at_them(tmp_path: Path):
