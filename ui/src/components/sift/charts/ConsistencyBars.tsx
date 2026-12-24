@@ -3,14 +3,12 @@ import { Progress } from "@/components/fabricui/progress"
 import type { Consistency } from "@/lib/data/consistency"
 import { cn } from "@/lib/utils"
 
+import { TaskGroups } from "./TaskGroups"
+import { TaskScale } from "./TaskScale"
+
 /** Bar thickness of the first and second segment, in the bar and in the legend. */
 const BAR_SIZE = ["lg", "sm"] as const
 const SWATCH_HEIGHT = ["h-2", "h-1"]
-
-const LEGEND = {
-  passes: ["every repeat", "at least once"],
-  failures: ["always fails", "sometimes"],
-}
 
 /** Which of a config's tasks a segment stands for. No task is in both segments of a bar. */
 export type ConsistencySegment =
@@ -18,9 +16,11 @@ export type ConsistencySegment =
 
 type Segment = {
   key: ConsistencySegment
+  /** The short name on the bar, in the legend and over the task names. */
+  name: string
   /** Reads after "3 of 8 tasks". */
   label: string
-  tasks: number
+  tasks: string[]
   /** Must stay a hex or rgb() token: the bar's canvas misreads color-mix() and relative colours. */
   color: string
   /** Drawn at part opacity, to stand apart from a first segment of the same colour. */
@@ -34,12 +34,15 @@ type Segment = {
 export function ConsistencyBars({
   rows,
   show,
+  isExpanded,
   leadConfig,
   pickedConfig,
   onSegmentClick,
 }: {
   rows: Consistency[]
   show: "passes" | "failures"
+  /** Room for figures on the bars, a scale of tasks and the tasks' names. */
+  isExpanded?: boolean
   /** Drawn in the accent when `show` is "passes". */
   leadConfig?: string
   /** The config a filter shows alone. The other rows stay, greyed. */
@@ -51,20 +54,40 @@ export function ConsistencyBars({
     ...row,
     segments: segmentsOf(row, show, row.config === leadConfig),
   }))
+  // The scale's end. Compact bars are each out of their own row's tasks.
+  const mostTasks = Math.max(...rows.map((row) => row.tasks))
+  // Room past a full bar for its figure and name.
+  const gutter = "block pr-[19ch] text-xs"
 
   return (
     <div className="@container flex h-full flex-col justify-between gap-4 font-mono">
       {/* The padding keeps a focused segment's outline inside the scrolling box. */}
       <ul
         className={cn(
-          "-m-1 grid min-h-0 grid-cols-[minmax(0,auto)_minmax(50%,1fr)] gap-x-3 overflow-y-auto p-1 text-sm @min-[400px]:grid-cols-[minmax(0,auto)_minmax(50%,1fr)_auto] @min-[800px]:grid-cols-[minmax(0,auto)_minmax(20%,1fr)_auto]",
+          "-m-1 grid min-h-0 gap-x-3 overflow-y-auto p-1 text-sm",
+          isExpanded
+            ? "grid-cols-[minmax(0,auto)_minmax(70%,1fr)] content-start gap-y-5"
+            : "grid-cols-[minmax(0,auto)_minmax(50%,1fr)] @min-[400px]:grid-cols-[minmax(0,auto)_minmax(50%,1fr)_auto]",
           // The 24px targets already space the clickable rows.
-          !onSegmentClick && "gap-y-3.5"
+          !isExpanded && !onSegmentClick && "gap-y-3.5"
         )}
       >
-        {bars.map(({ config, tasks, segments }) => {
+        {isExpanded && (
+          <li
+            aria-hidden
+            className="sticky -top-1 z-10 col-span-full grid grid-cols-subgrid bg-surface"
+          >
+            <span className="self-end text-xs text-muted">tasks</span>
+            <span className={gutter}>
+              <TaskScale most={mostTasks} />
+            </span>
+          </li>
+        )}
+        {bars.map((row) => {
+          const { config, tasks, segments } = row
+          const count = `${tasks} ${tasks === 1 ? "task" : "tasks"}`
           const label = segments
-            .map((segment) => `${segment.tasks} ${segment.label}`)
+            .map((segment) => `${segment.tasks.length} ${segment.label}`)
             .join(", ")
           const isPicked = config === pickedConfig
           const isGreyed = pickedConfig !== undefined && !isPicked
@@ -75,14 +98,21 @@ export function ConsistencyBars({
           return (
             <li
               key={config}
-              title={`${config}, ${tasks} tasks: ${label}`}
+              title={isExpanded ? undefined : `${config}, ${count}: ${label}`}
               className="col-span-full grid grid-cols-subgrid items-center"
             >
-              <span className={cn("wrap-anywhere", dimmed)}>{config}</span>
+              <span className={cn("wrap-anywhere", dimmed)}>
+                {config}
+                {isExpanded && (
+                  <span aria-hidden className="block text-xs text-muted">
+                    {count}
+                  </span>
+                )}
+              </span>
               <span
                 // An image hides its content from a screen reader, buttons included.
                 role={onSegmentClick ? "group" : "img"}
-                aria-label={`${config}, ${tasks} tasks: ${label}`}
+                aria-label={`${config}, ${count}: ${label}`}
                 className={cn("flex flex-col", !onSegmentClick && "gap-0.5")}
               >
                 {segments.map((segment, position) => {
@@ -92,26 +122,58 @@ export function ConsistencyBars({
                       key={segment.color}
                       segment={segment}
                       size={BAR_SIZE[position]}
-                      share={(segment.tasks / tasks) * 100}
+                      share={(segment.tasks.length / tasks) * 100}
                       isGreyed={isGreyed}
                     />
                   )
-                  if (!onSegmentClick) {
-                    return <span key={segment.key}>{bar}</span>
-                  }
-                  // Two 24px targets, with the bars at the edges where they meet.
-                  const target = cn(
-                    "flex h-6",
-                    position === 0 ? "items-end pb-px" : "items-start pt-px"
+                  const drawn = isExpanded ? (
+                    <span className={gutter}>
+                      <span className="relative flex h-4 items-center">
+                        {/* The track ends at this row's tasks, on the shared scale. */}
+                        <span
+                          className="block"
+                          style={{ width: `${(tasks / mostTasks) * 100}%` }}
+                        >
+                          {bar}
+                        </span>
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "absolute ml-1.5 bg-surface px-1 leading-4 whitespace-nowrap",
+                            dimmed
+                          )}
+                          style={{
+                            left: `${(segment.tasks.length / mostTasks) * 100}%`,
+                          }}
+                        >
+                          {segment.tasks.length}{" "}
+                          <span className="text-muted">{segment.name}</span>
+                        </span>
+                      </span>
+                    </span>
+                  ) : (
+                    bar
                   )
-                  if (segment.tasks === 0) {
+                  if (!onSegmentClick) {
                     return (
-                      <span key={segment.key} className={target}>
-                        {bar}
+                      <span key={segment.key} className="block">
+                        {drawn}
                       </span>
                     )
                   }
-                  const action = `Show only ${config}: ${segment.tasks} of ${tasks} tasks ${segment.label}`
+                  // Two 24px targets, with the bars at the edges where they meet.
+                  const target = cn(
+                    "flex h-6 flex-col",
+                    position === 0 ? "justify-end pb-px" : "justify-start pt-px"
+                  )
+                  if (segment.tasks.length === 0) {
+                    return (
+                      <span key={segment.key} className={target}>
+                        {drawn}
+                      </span>
+                    )
+                  }
+                  const action = `Show only ${config}: ${segment.tasks.length} of ${count} ${segment.label}`
                   return (
                     <button
                       key={segment.key}
@@ -121,64 +183,72 @@ export function ConsistencyBars({
                       aria-pressed={isPicked}
                       onClick={() => onSegmentClick(config, segment.key)}
                       className={cn(
-                        "group cursor-pointer outline-none",
+                        "group cursor-pointer text-left outline-none",
                         target
                       )}
                     >
-                      {bar}
+                      {drawn}
                     </button>
                   )
                 })}
               </span>
-              {/* The bar's label says the same. A tile under 400px has no room for it. */}
-              <span
-                aria-hidden
-                className={cn(
-                  "hidden text-right text-xs whitespace-nowrap text-muted @min-[400px]:block",
-                  dimmed
-                )}
-              >
-                <span className="@min-[800px]:hidden">
-                  {segments.map((segment) => segment.tasks).join(" + ")} of{" "}
-                  {tasks}
+              {isExpanded ? (
+                <TaskGroups
+                  config={config}
+                  groups={[...segments, restOf(row, show)]}
+                  className={cn("col-start-2 mt-2", dimmed)}
+                />
+              ) : (
+                // The bar's label says the same. A tile under 400px has no room for it.
+                <span
+                  aria-hidden
+                  className={cn(
+                    "hidden text-right text-xs whitespace-nowrap text-muted @min-[400px]:block",
+                    dimmed
+                  )}
+                >
+                  {segments.map((segment) => segment.tasks.length).join(" + ")}{" "}
+                  of {tasks}
                 </span>
-                <span className="hidden @min-[800px]:inline">
-                  {label}, of {tasks} {tasks === 1 ? "task" : "tasks"}
-                </span>
-              </span>
+              )}
             </li>
           )
         })}
       </ul>
-      <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
-        {LEGEND[show].map((label, position) => {
-          // The lead's first segment has its own colour, so a key can need two swatches.
-          const swatches = new Map(
-            bars.map(({ segments }) => [
-              segments[position].color,
-              segments[position],
-            ])
-          )
-          return (
-            <li key={label} className="flex items-center gap-2">
-              <span className="flex">
-                {[...swatches.values()].map(({ color, isFaint }) => (
-                  <span
-                    key={color}
-                    className={cn("w-3 bg-line", SWATCH_HEIGHT[position])}
-                  >
+      {!isExpanded && (
+        <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
+          {bars[0].segments.map(({ key, name }, position) => {
+            // The lead's first segment has its own colour, so a key can need two swatches.
+            const swatches = new Map(
+              bars.map(({ segments }) => [
+                segments[position].color,
+                segments[position],
+              ])
+            )
+            return (
+              <li key={key} className="flex items-center gap-2">
+                <span className="flex">
+                  {[...swatches.values()].map(({ color, isFaint }) => (
                     <span
-                      className={cn("block size-full", isFaint && "opacity-70")}
-                      style={{ backgroundColor: color }}
-                    />
-                  </span>
-                ))}
-              </span>
-              {label}
-            </li>
-          )
-        })}
-      </ul>
+                      key={color}
+                      className={cn("w-3 bg-line", SWATCH_HEIGHT[position])}
+                    >
+                      <span
+                        className={cn(
+                          "block size-full",
+                          isFaint && "opacity-70"
+                        )}
+                        style={{ backgroundColor: color }}
+                      />
+                    </span>
+                  ))}
+                </span>
+                {name}
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </div>
   )
 }
@@ -220,7 +290,7 @@ function SegmentBar({
   )
 }
 
-/** Two segments, in the order of the legend. */
+/** Two segments, thick bar first. */
 function segmentsOf(
   row: Consistency,
   show: "passes" | "failures",
@@ -230,12 +300,14 @@ function segmentsOf(
     return [
       {
         key: "alwaysFail",
+        name: "always fail",
         label: "always fail",
         tasks: row.alwaysFail,
         color: "var(--color-fail)",
       },
       {
         key: "sometimesFail",
+        name: "sometimes fail",
         label: "sometimes fail",
         tasks: row.sometimesFail,
         color: "var(--color-fail)",
@@ -246,16 +318,24 @@ function segmentsOf(
   return [
     {
       key: "passEvery",
+      name: "every repeat",
       label: "pass every repeat",
       tasks: row.passEvery,
       color: isLead ? "var(--color-accent)" : "var(--color-text)",
     },
     {
       key: "passSometimes",
+      name: "only sometimes",
       label: "pass only sometimes",
-      // `passAtLeastOnce` includes the tasks of the first segment.
-      tasks: row.passAtLeastOnce - row.passEvery,
+      tasks: row.passSometimes,
       color: "var(--color-muted)",
     },
   ]
+}
+
+/** The tasks under neither bar. */
+function restOf(row: Consistency, show: "passes" | "failures") {
+  return show === "failures"
+    ? { name: "never fail", tasks: row.neverFailed }
+    : { name: "never pass", tasks: row.neverPassed }
 }

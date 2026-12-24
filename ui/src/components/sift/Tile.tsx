@@ -10,6 +10,7 @@ export function Tile({
   titleMark,
   isName = false,
   onExpand,
+  expandRef,
   actions,
   className,
   ref,
@@ -21,6 +22,8 @@ export function Tile({
   /** The title is a config's or a task's name, not a label. */
   isName?: boolean
   onExpand?: () => void
+  /** The expand button, for a tile that opens from elsewhere and returns focus to it. */
+  expandRef?: Ref<HTMLButtonElement>
   /** Shown at the right of the header, before the expand control. */
   actions?: ReactNode
   className?: string
@@ -49,6 +52,7 @@ export function Tile({
         {actions}
         {onExpand && (
           <SymbolButton
+            ref={expandRef}
             size="small"
             label={`Expand ${title}`}
             onClick={onExpand}

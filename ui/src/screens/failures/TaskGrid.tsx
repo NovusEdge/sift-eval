@@ -1,10 +1,7 @@
-import { type KeyboardEvent, useMemo, useState } from "react"
+import { type KeyboardEvent, memo, useMemo, useState } from "react"
 
-import {
-  MOST_MARKS,
-  newestMarks,
-  NotDrawnCount,
-} from "@/components/sift/newestMarks"
+import { newestMarks, NotDrawnCount } from "@/components/sift/newestMarks"
+import { useTrialHoverCard } from "@/components/sift/useTrialHoverCard"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { TrialListItem, TrialVerdict } from "@/lib/api"
 import { failuresGrid, type GridCell } from "@/lib/data/grid"
@@ -48,6 +45,7 @@ export function TaskGrid({ trials }: { trials: TrialListItem[] }) {
   const openTrialId = route.screen === "trial" ? route.trialId : null
   const legend = trials.every(isGraded) ? LEGEND : [...LEGEND, NO_VERDICT]
 
+  const { hoverProps, card } = useTrialHoverCard(trials)
   const [focusedTrialId, setFocusedTrialId] = useState<string | null>(null)
   const inOrder = rows.flatMap((row) => row.cells.flatMap((c) => c.trials))
   // A refetch can drop the focused trial, and without this the grid would have no tab stop.
@@ -73,6 +71,7 @@ export function TaskGrid({ trials }: { trials: TrialListItem[] }) {
       {/* The scroll padding keeps a mark that gets the focus clear of the sticky header. */}
       <div className="min-h-0 flex-1 scroll-pt-16 [scrollbar-width:thin] overflow-auto px-3">
         <table
+          {...hoverProps}
           onFocus={({ target }) => setFocusedTrialId(trialIdOf(target))}
           onKeyDown={moveFocus}
           className="w-full border-separate border-spacing-0"
@@ -123,7 +122,7 @@ export function TaskGrid({ trials }: { trials: TrialListItem[] }) {
           </tbody>
         </table>
       </div>
-      <footer className="mx-3 flex flex-wrap justify-between gap-x-6 gap-y-2 border-t border-line pt-4 font-mono text-xs text-muted">
+      <footer className="mx-3 border-t border-line pt-4 font-mono text-xs text-muted">
         <ul className="flex flex-wrap gap-x-6 gap-y-2">
           {legend.map(({ verdict, label }) => (
             <li key={verdict} className="flex items-center gap-2">
@@ -134,11 +133,8 @@ export function TaskGrid({ trials }: { trials: TrialListItem[] }) {
             </li>
           ))}
         </ul>
-        <span>
-          a mark is one trial, the newest {MOST_MARKS} shown · 2/5 reads 2
-          passed of 5 · arrow keys move between marks
-        </span>
       </footer>
+      {card}
     </section>
   )
 }
@@ -168,7 +164,9 @@ function FailedCount({
   )
 }
 
-function Cell({
+// Memoised because the hover card's state is the grid's: each mark the pointer crosses would
+// otherwise render every cell again, 5,000 marks in an eval of 100 tasks and 10 configs.
+const Cell = memo(function Cell({
   task,
   cell: { config, trials, passed, notDrawn },
   openTrialId,
@@ -202,6 +200,7 @@ function Cell({
               verdict={trial.verdict}
               subject={`${task}, ${config}, repeat ${notDrawn + index + 1}`}
               tabIndex={trial.trial_id === tabStopId ? 0 : -1}
+              hasHoverCard
               onClick={() => navigate(trialPath(task, config, trial.trial_id))}
             />
           </li>
@@ -215,4 +214,4 @@ function Cell({
       </span>
     </div>
   )
-}
+})

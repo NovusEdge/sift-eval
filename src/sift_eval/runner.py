@@ -93,6 +93,49 @@ _GIT_REPOSITORY_ENV = frozenset(
 )
 
 
+# What a Claude Code session exports to the commands it runs and what ties a `claude`
+# process to that session: its ids, its task list, its effort level, and the socket and
+# token of its message channel. `sift run` is often started from such a shell; a trial
+# that inherited these wrote its tasks into the calling session's task list. Variables a
+# person sets for a login or for configuration are not among them. The names are those
+# on code.claude.com/docs/en/env-vars that Claude Code sets for its subprocesses, the
+# shared task list, and three more seen in a session's shell (2.1.355) and in no doc:
+# ENTRYPOINT, EXECPATH and SESSION_ATTENDED.
+_CALLER_SESSION_ENV = frozenset(
+    {
+        "CLAUDECODE",
+        "CLAUDE_CODE_BRIDGE_SESSION_ID",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_TASK_LIST_ID",
+        "CLAUDE_EFFORT",
+        "CLAUDE_JOB_DIR",
+        "CLAUDE_PID",
+    }
+)
+_CALLER_SESSION_ENV_PREFIXES = ("CLAUDE_CODE_CHILD_", "CLAUDE_CODE_MESSAGING_")
+
+
+def _is_kept_out_of_a_trial(name: str) -> bool:
+    return (
+        name in _GIT_REPOSITORY_ENV
+        or name in _CALLER_SESSION_ENV
+        or name.startswith(_CALLER_SESSION_ENV_PREFIXES)
+    )
+
+
+def _inherited_env_kept_out(cfg: ConfigSpec) -> list[str]:
+    """The names, never the values, of what `sift run` had and the runner did not get."""
+    if not cfg.inherit_env:
+        return []
+    # A name the config sets itself reaches the runner with the config's value.
+    return sorted(
+        name for name in os.environ if _is_kept_out_of_a_trial(name) and name not in cfg.env
+    )
+
+
 def _build_runner_env(
     suite: SuiteSpec,
     task: TaskSpec,
@@ -104,7 +147,9 @@ def _build_runner_env(
     workspace: Path | None,
 ) -> dict[str, str]:
     if cfg.inherit_env:
-        env = {key: value for key, value in os.environ.items() if key not in _GIT_REPOSITORY_ENV}
+        env = {
+            key: value for key, value in os.environ.items() if not _is_kept_out_of_a_trial(key)
+        }
     else:
         env = {}
         if "PATH" in os.environ:
@@ -367,6 +412,7 @@ def _finalize_trial(
     ws_meta: dict[str, Any] | None,
     warnings: list[str] | None = None,
     agent: dict[str, Any] | None = None,
+    env_kept_out: list[str] | None = None,
 ) -> tuple[Path, RunRecord]:
     suite, task, cfg, run_dir = start.suite, start.task, start.cfg, start.run_dir
     rec = RunRecord(
@@ -393,6 +439,7 @@ def _finalize_trial(
         agent=agent,
         batch_id=start.batch.batch_id,
         experiment=start.batch.experiment,
+        env_kept_out=env_kept_out or [],
     )
     atomic_write_json(run_dir / "run.json", rec.to_dict())
     return run_dir, rec
@@ -581,6 +628,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             ws_meta=ws_meta,
             warnings=warnings,
             agent=agent,
+            env_kept_out=_inherited_env_kept_out(cfg),
         )
     finally:
         if ws is not None:

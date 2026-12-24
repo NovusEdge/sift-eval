@@ -1,7 +1,7 @@
 import { Check } from "lucide-react"
 import { type ReactNode, useId, useState } from "react"
 
-import type { ThemeName } from "@/components/theme-provider"
+import type { ThemeMode, ThemeName } from "@/components/theme-provider"
 import { Input } from "@/components/ui/input"
 import { formatCost } from "@/lib/data/cost"
 import { isThreshold, useSettings } from "@/lib/settings"
@@ -13,9 +13,14 @@ const THEMES: { name: ThemeName; label: string }[] = [
   { name: "lavender", label: "Lavender" },
 ]
 
+const MODES: { name: ThemeMode; label: string }[] = [
+  { name: "dark", label: "Dark" },
+  { name: "light", label: "Light" },
+]
+
 export function Settings() {
   const { settings, isSaved, updateSettings } = useSettings()
-  const { theme, regressionThreshold, currency } = settings
+  const { theme, mode, regressionThreshold, currency } = settings
 
   return (
     <ScreenFrame title="Settings" showFilters={false}>
@@ -30,6 +35,27 @@ export function Settings() {
                 isSelected={name === theme}
                 onSelect={() => updateSettings({ theme: name })}
               />
+            ))}
+          </div>
+        </SettingRow>
+
+        <SettingRow title="Mode" role="radiogroup">
+          <div className="flex flex-wrap gap-6">
+            {MODES.map(({ name, label }) => (
+              <label
+                key={name}
+                className="flex cursor-pointer items-center gap-2 text-sm"
+              >
+                <input
+                  type="radio"
+                  name="mode"
+                  value={name}
+                  checked={name === mode}
+                  onChange={() => updateSettings({ mode: name })}
+                  className="size-4 accent-accent"
+                />
+                {label}
+              </label>
             ))}
           </div>
         </SettingRow>

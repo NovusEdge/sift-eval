@@ -850,6 +850,7 @@ function checkTallies(details: TrialDetail[]): ConfigReport["checks"] {
     fail: 0,
     uncertain: 0,
     error: 0,
+    failed_trials: 0,
   })
   const tallies: ConfigReport["checks"] = {}
   for (const { run, grade } of details) {
@@ -864,6 +865,9 @@ function checkTallies(details: TrialDetail[]): ConfigReport["checks"] {
       for (const tally of [byCheck, byTask]) {
         tally.ran += 1
         if (check.verdict !== "pass") tally[check.verdict] += 1
+        if (check.verdict === "fail" && grade?.verdict === "fail") {
+          tally.failed_trials = (tally.failed_trials ?? 0) + 1
+        }
       }
     }
   }

@@ -779,6 +779,8 @@ def test_runner_scripts_flags_and_exit_75(tmp_path: Path):
     assert opencode_args[:3] == ["run", "--format", "json"]
     assert "--auto" in opencode_args
     assert opencode_args[opencode_args.index("--model") + 1] == "provider/model-x"
+    # opencode takes its folder from PWD, which a caller can leave pointing elsewhere.
+    assert opencode_args[opencode_args.index("--dir") + 1] == os.getcwd()
     assert run_opencode(SIFT_OPENCODE_AUTO="0").returncode == 0
     assert "--auto" not in args_log.read_text(encoding="utf-8").splitlines()
 
@@ -793,6 +795,10 @@ def test_runner_scripts_flags_and_exit_75(tmp_path: Path):
         event = {"type": "error", "sessionID": "ses_1", "error": {"name": "APIError", "data": data}}
         res = run_opencode(FAKE_RC="1", FAKE_STDOUT=json.dumps(event))
         assert res.returncode == 75, data
+    # A saved login that cannot be renewed, also real output: no model was called.
+    bad_login = {"name": "UnknownError", "data": {"message": "Token refresh failed: 401"}}
+    event = {"type": "error", "sessionID": "ses_1", "error": bad_login}
+    assert run_opencode(FAKE_RC="1", FAKE_STDOUT=json.dumps(event)).returncode == 75
 
     # What the agent itself ran into is the agent's failure, not a reason to retry.
     failed_tool = {

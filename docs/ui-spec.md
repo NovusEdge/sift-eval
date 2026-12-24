@@ -11,7 +11,7 @@ Version 1 covers the single eval that `sift serve` loads.
 | Overview, Failures, Trial panel, Eval with Blind spots, Agents, Experiments, Settings, Dashboards | Evals home, first-run folder, cross-eval views: the server serves one suite and lists none |
 | Expanded chart dialog, trust marks, step strip | Running batches: sift writes no batch record at start |
 | Loading and empty state for every screen | Decisions by pattern or for single tasks: made in the hand-edited file |
-| | Search, sounds, light theme, step graph with subagents, saving human reviews |
+| | Search, sounds, step graph with subagents, saving human reviews |
 
 ## Stack
 
@@ -25,18 +25,27 @@ Version 1 covers the single eval that `sift serve` loads.
 
 ## Look
 
-Dark only. Values are CSS custom properties; components never hold a hex value.
+Two modes, dark and light, and in each two presets. Dark is the default, and the system setting is not followed. The mode is `data-mode` and the preset `data-theme` on the root element; `index.html` sets both from the saved settings before the first paint. Values are CSS custom properties; components never hold a hex value.
 
-| Token | Periwinkle (default) | Lavender |
+| Token | Periwinkle dark (default) | Lavender dark | Periwinkle light | Lavender light |
+|---|---|---|---|---|
+| `--color-surface` | `#0F1115` | `#0A0A0A` | `#FFFFFF` | `#FFFFFF` |
+| `--color-raised` | `#1A1D26` | `#1A1A1A` | `#F0F2F7` | `#F2F2F2` |
+| `--color-line` | `#232733` | `#2A2A2A` | `#D9DDE8` | `#DEDEDE` |
+| `--color-muted` | `#8A90A0` | `#8A8A8A` | `#555C6E` | `#5C5C5C` |
+| `--color-text` | `#EEF0F6` | `#F2F2F2` | `#161922` | `#141414` |
+| `--color-accent` | `#8FA8FF` | `#D2A8FF` | `#3F57C9` | `#7A3DBD` |
+
+The verdict and series colours are fixed within a mode, the same in both presets. Light uses darker shades, because the dark mode's are too pale as text on a light surface.
+
+| Token | Dark | Light |
 |---|---|---|
-| `--color-surface` | `#0F1115` | `#0A0A0A` |
-| `--color-raised` | `#1A1D26` | `#1A1A1A` |
-| `--color-line` | `#232733` | `#2A2A2A` |
-| `--color-muted` | `#8A90A0` | `#8A8A8A` |
-| `--color-text` | `#EEF0F6` | `#F2F2F2` |
-| `--color-accent` | `#8FA8FF` | `#D2A8FF` |
-
-Fixed in every preset: `--color-pass` `#3DDC84`, `--color-fail` `#FF5A4F`, `--color-undecided` `#FFB020`.
+| `--color-pass` | `#3DDC84` | `#0F7340` |
+| `--color-fail` | `#FF5A4F` | `#C4261C` |
+| `--color-undecided` | `#FFB020` | `#875800` |
+| `--color-series-silver` | `#C9CEDC` | `#3F4759` |
+| `--color-series-cyan` | `#4FB9DB` | `#0B6E8A` |
+| `--color-series-pink` | `#DB7FBC` | `#A52E7C` |
 
 - Type: Geist for labels, Geist Mono for names and figures. Sizes 12, 14, 16, 24, 64. Radius 4px. Spacing in steps of 8.
 - Green, red and amber mean pass, fail and undecided, plus the change arrows and warning marks. Nothing else uses them, and the accent is never one of them. The one exception is a diff, where added lines are green and removed lines red beside their `+` and `-`.
@@ -50,7 +59,9 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 
 ## Shell
 
-- A left sidebar, 232px expanded and 72px collapsed, with a control at the bottom that switches. Top: the sift logo (mark alone when collapsed). Then the eval's name, then Overview, Failures, Eval, Agents, Experiments, Dashboards, with Settings above the collapse control.
+- A left sidebar, 232px expanded and 72px collapsed. Top: the sift logo (mark alone when collapsed), which links to Overview. Then the eval's name beside a 28px moon, then Overview, Failures, Eval, Agents, Experiments, Dashboards.
+- At the bottom, in this order: "Star on GitHub", a link to the repository that opens in a new tab; the mode switch, named after the mode a click changes to; Settings; the collapse control. Each shows its icon alone when collapsed.
+- The star beside the GitHub mark fills and twinkles once shortly after the page loads, and again on hover and focus. It never loops, and does not move under reduced motion. No star count is fetched: the UI calls no outside service.
 - A filter bar in the header of every screen but Settings: experiment, batch, agent, config, task, dates. It has a row of its own under the screen's title, aligned with the content's left edge, and wraps on a narrow window. A screen's own controls sit at the right end of the title's row. It lives in the URL query, so a link carries it. The config filter means exactly one config: it is sent as `config_slug`, so `fast` does not include `fast@model`. A batch is listed by its start time (UTC) and short id.
 - Dates go to the server as `since` and `until` on the summary, the trial list and the undecided routes, so every figure follows the date filter.
 
@@ -65,14 +76,26 @@ A tile grid.
 - The lead config is the one with the highest pass rate among configs with at least 3 graded trials. It is chosen from all of the eval's trials, not the filtered ones, so a config keeps its colour when a filter changes.
 - The previous batch is the last earlier batch that has a graded trial of the config. It is looked up under the task filter only, so a filter on batch or dates cannot remove the batch a change compares with. The Agents screen also stays within one agent: an agent's change compares it with its own earlier batch.
 - Pass rate against cost: one dot per config.
+- A click on a config tile, or its expand button, opens a dialog that grows from the tile. A click on a control inside the tile, such as a warning mark, does that control's job only. The dialog is titled with the config's name and shows, under the current filters:
+  - the pass rate, and for a shaky one its range and the reasons in words
+  - the outcome split with its counts, and the trials with a grading error or no grade
+  - the last batch and the one before it, each with rate, time and batch id
+  - average and total cost, trials and batches
+  - pass rate by batch, as a line with a time range, the previous batch as a dashed line, and a click on a point that opens its trials
+  - one line per task, worst first: a mark per trial (the newest 20) that opens the trial, and passed over trials
+  - each agent that ran the config: program, version, model and trial count
+  - links to Failures, Experiments and Agents that set the config filter and keep the others
+
+  The dialog is as high as its content, up to 88% of the window, and its body scrolls past that. A config tile on a dashboard opens the same dialog from its expand button.
 - A trial whose grading errored is in no pass rate. A config tile says how many there are ("5 grading errors") in muted text, and the Failures by-check bars say the same per check.
-- Consistency: per config, the share of tasks passing every repeat and at least once, as two bars.
+- Consistency: per config, two bars out of the config's tasks: a thick one for the tasks passing every repeat and a thin one for those passing only sometimes. The tile gives the two counts and the task count ("5 + 3 of 8") with a legend below.
+- The expanded Consistency chart has no sentence and no legend. Each bar carries its count and name just past its fill ("5 every repeat", "3 only sometimes"). A scale of tasks from 0 to the largest task count runs above the rows, all bars are drawn against it, and a row's track ends at that config's own task count. Under each row the tasks are named in three groups: every repeat, only sometimes, never pass. A group longer than five shows four names and "+N more", with the full list on hover, and a button opens all of the row's names.
 
 ### Failures
 
-- By task: a grid of tasks against configs, worst task first. Each cell shows one mark per trial and passed over trials. A click on a mark opens that trial. A cell with more than 20 trials draws the newest 20 and counts the earlier ones as `+N`; a batch or date filter brings them into view.
-- By check: a ranked list, one line per check, the most failed first, with a rule between lines. The name is at the left, then the count of trials it failed and that count's share of the failed trials under the filters. A trial counts under each check it failed, so the shares can add up to more than 100%. A check with no failed trial shows a dash for its share. Undecided trials follow the count in amber ("2 + 11"). The lines start at the top of the tile and the footnote sits at the bottom. Only checks that counted toward the verdict are tallied, so a check that ran after a required check had already failed the trial adds nothing. The lines do not open trials in v1: no route lists the trials a check failed.
-- Consistency: per config, tasks that always fail against tasks that sometimes fail, as two bars. A click on either of a config's bars sets the config filter. The other configs stay in the tile, greyed, and a second click clears the filter.
+- By task: a grid of tasks against configs, worst task first. Each cell shows one mark per trial and passed over trials. A click on a mark opens that trial. A cell with more than 20 trials draws the newest 20 and counts the earlier ones as `+N`; a batch or date filter brings them into view. Hovering a mark, or moving keyboard focus to it, shows a card with the trial's verdict, run status, task, config, repeat, start, batch, duration, cost, agent and record gaps, then its checks, failed and undecided first. The checks are fetched once per trial, only after the card has been open for a moment; there is no card on touch.
+- By check: a ranked list, one line per check, the most failed first, with a rule between lines. The name is at the left, then the count of trials it failed and its share of the failed trials under the filters. Both figures count the trials the check failed that were graded as failed (`failed_trials` in the summary). A trial it failed that an error in grading left without a verdict is named in the line's hover text and is in neither figure. A trial counts under each check it failed, so the shares can add up to more than 100%. A check with no failed trial shows a dash for its share. Undecided trials follow the count in amber ("2 + 11"). The lines start at the top of the tile and the footnote sits at the bottom. Only checks that counted toward the verdict are tallied, so a check that ran after a required check had already failed the trial adds nothing. The lines do not open trials in v1: no route lists the trials a check failed.
+- Consistency: per config, tasks that always fail against tasks that sometimes fail, as two bars, expanded as on Overview with the groups always fail, sometimes fail and never fail. A click on either of a config's bars sets the config filter. The other configs stay in the tile, greyed, and a second click clears the filter.
 
 ### Trial panel
 
@@ -171,11 +194,12 @@ Each named experiment and its batches, newest first: when, trials, pass rate, ch
 
 ### Dashboards
 
-A tile grid the person arranges. A custom chart is a measure, a grouping and a chart type, with a second measure for scatter and a second grouping for grid. Chart types: line, bar, dot with range, scatter, strip, split, grid. Dashboards are saved in the browser, separately for each eval name. A tile moves by its header or its grip; a right click on it, or a press on the grip, opens edit, move, resize and remove. A grid cell draws its newest 20 trials and counts the rest. Scatter dots at the same position are drawn as one dot with a count, and its readout lists each item.
+A tile grid the person arranges. A custom chart is a measure, a grouping and a chart type, with a second measure for scatter and a second grouping for grid. Chart types: line, bar, dot with range, scatter, strip, split, grid. Dashboards are saved in the browser, separately for each eval name. A tile moves by its header or its grip, and a mouse click on the grip does nothing else. A right click on the tile opens edit, move, resize and remove; so do Enter or Space on the grip and a tap on it, since the keyboard and touch have no right click. A grid cell draws its newest 20 trials and counts the rest, and its marks show the same hover card as the Failures grid. A chart of failures by check counts what By check on Failures counts. Scatter dots at the same position are drawn as one dot with a count, and its readout lists each item.
 
 ### Settings
 
 - Theme: accent presets, periwinkle and lavender to start.
+- Mode: dark or light. It is the same saved value as the sidebar's switch.
 - Regression threshold, default 5 points. It sets the UI's warning marks only.
 - Currency: a symbol and a rate, default `$` and 1. sift records dollars.
 

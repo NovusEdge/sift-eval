@@ -4,7 +4,10 @@ import { matchesConfig } from "./matchesConfig"
 type CheckCounts = { name: string } & Pick<
   CheckTally,
   "ran" | "fail" | "uncertain" | "error"
->
+> & {
+    /** The trials it failed that were graded `fail`; null from a server that does not say. */
+    failedTrials: number | null
+  }
 
 /** The trials with a fail verdict, picked by `config` and `task` as `checkCounts` picks. */
 export function failedTrialCount(
@@ -20,13 +23,17 @@ export function failedTrialCount(
 }
 
 /**
- * A check's share of the failed trials, or null where no figure is right. `fail` also counts
- * a trial whose verdict is `error` because another check errored, so it can exceed
- * `failedTrials`.
+ * A check's share of the trials graded `fail`, or null where no figure is right. Without
+ * the server's own count it falls back to `fail`, which also counts a trial graded `error`
+ * because another check errored: that can exceed all failed trials, and it can overstate.
  */
-export function checkShare(fail: number, failedTrials: number): number | null {
-  if (fail === 0 || fail > failedTrials) return null
-  return fail / failedTrials
+export function checkShare(
+  { fail, failedTrials }: Pick<CheckCounts, "fail" | "failedTrials">,
+  allFailedTrials: number
+): number | null {
+  const failed = failedTrials ?? fail
+  if (failed === 0 || failed > allFailedTrials) return null
+  return failed / allFailedTrials
 }
 
 /**
@@ -50,15 +57,23 @@ export function checkCounts(
         fail: 0,
         uncertain: 0,
         error: 0,
+        failedTrials: 0,
       }
       count.ran += tally.ran
       count.fail += tally.fail
       count.uncertain += tally.uncertain
       count.error += tally.error
+      // One tally without the count leaves the sum unknown.
+      count.failedTrials =
+        count.failedTrials === null || tally.failed_trials === undefined
+          ? null
+          : count.failedTrials + tally.failed_trials
       counts.set(name, count)
     }
   }
+  // By the count the lists print, which is not `fail` where the server gives its own.
+  const failed = ({ fail, failedTrials }: CheckCounts) => failedTrials ?? fail
   return [...counts.values()].sort(
-    (a, b) => b.fail - a.fail || b.uncertain - a.uncertain
+    (a, b) => failed(b) - failed(a) || b.uncertain - a.uncertain
   )
 }

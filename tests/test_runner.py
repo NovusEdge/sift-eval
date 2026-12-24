@@ -287,6 +287,83 @@ def test_an_agent_given_the_users_environment_commits_to_its_workspace(
     assert rec.workspace["changed_files"]["added"] == ["made.txt"]
 
 
+def test_a_trial_is_told_it_works_in_its_workspace_not_where_sift_was_started(
+    tmp_path: Path, monkeypatch
+):
+    """Some agent programs take their working folder from PWD, not from where they start."""
+    started_from = tmp_path / "the-persons-project"
+    started_from.mkdir()
+    monkeypatch.chdir(started_from)
+    monkeypatch.setenv("PWD", str(started_from))
+    monkeypatch.setenv("OLDPWD", str(tmp_path))
+    code = (
+        "import json, os\n"
+        "print(json.dumps({'pwd': os.environ.get('PWD'), 'cwd': os.getcwd(),"
+        " 'oldpwd': os.environ.get('OLDPWD')}))\n"
+    )
+    suite = _make_suite(tmp_path, code)
+    (suite / "configs" / "default.toml").write_text(
+        'name = "default"\nrunner = "../run.py"\ninherit_env = true\n'
+    )
+
+    (trial_dir, _), = run_suite(suite, tasks=["t1"], n=1).runs
+
+    seen = json.loads((trial_dir / "output.txt").read_text())
+    # The workspace is gone by now, so the two are compared as paths.
+    assert os.path.realpath(seen["pwd"]) == os.path.realpath(seen["cwd"])
+    assert os.path.realpath(seen["pwd"]) != os.path.realpath(started_from)
+    assert seen["oldpwd"] is None
+
+
+def test_a_trial_started_from_an_agent_session_does_not_get_that_sessions_variables(
+    tmp_path: Path, monkeypatch
+):
+    """A Claude Code session exports its ids, task list and message channel to its shell."""
+    for name in [name for name in os.environ if name.startswith(("CLAUDE", "GIT_"))]:
+        monkeypatch.delenv(name)
+    of_the_session = {
+        "CLAUDECODE": "1",
+        "CLAUDE_CODE_SESSION_ID": "caller",
+        "CLAUDE_CODE_TASK_LIST_ID": "callers-list",
+        "CLAUDE_CODE_MESSAGING_SOCKET": "/run/caller.sock",
+        "CLAUDE_CODE_MESSAGING_TOKEN": "secret",
+        "CLAUDE_CODE_CHILD_SESSION": "1",
+        "CLAUDE_EFFORT": "max",
+    }
+    set_by_the_person = {
+        "CLAUDE_CODE_OAUTH_TOKEN": "login",
+        "CLAUDE_CODE_USE_BEDROCK": "1",
+        "CLAUDE_CONFIG_DIR": str(tmp_path / "config"),
+        "ANTHROPIC_API_KEY": "key",
+    }
+    for name, value in {**of_the_session, **set_by_the_person}.items():
+        monkeypatch.setenv(name, value)
+    code = (
+        "import json, os\n"
+        "print(json.dumps({n: v for n, v in os.environ.items()"
+        " if n.startswith(('CLAUDE', 'ANTHROPIC'))}))\n"
+    )
+    suite = _make_suite(tmp_path, code)
+    config_file = suite / "configs" / "default.toml"
+    config_file.write_text('name = "default"\nrunner = "../run.py"\ninherit_env = true\n')
+
+    (trial_dir, rec), = run_suite(suite, tasks=["t1"], n=1).runs
+
+    assert json.loads((trial_dir / "output.txt").read_text()) == set_by_the_person
+    # The record names what was kept out and holds none of the values.
+    assert rec.env_kept_out == sorted(of_the_session)
+    assert "secret" not in (trial_dir / "run.json").read_text()
+
+    # A name the config sets itself is the config's, and nothing was kept out for it.
+    config_file.write_text(
+        config_file.read_text() + '[env]\nCLAUDE_CODE_TASK_LIST_ID = "the-evals-own"\n'
+    )
+    (trial_dir, rec), = run_suite(suite, tasks=["t2"], n=1).runs
+    seen = json.loads((trial_dir / "output.txt").read_text())
+    assert seen["CLAUDE_CODE_TASK_LIST_ID"] == "the-evals-own"
+    assert "CLAUDE_CODE_TASK_LIST_ID" not in rec.env_kept_out
+
+
 def test_a_trial_leaves_nothing_in_the_temp_folder(tmp_path: Path, monkeypatch):
     temp_folder = tmp_path / "temp"
     temp_folder.mkdir()
