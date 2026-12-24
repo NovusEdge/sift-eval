@@ -952,6 +952,21 @@ def test_api_trial_detail(tmp_path: Path) -> None:
         assert cand_detail["grade"] is None
 
 
+def test_a_trial_says_when_its_grade_is_older_than_the_grader(tmp_path: Path) -> None:
+    trial_id = "20261221T000001Z-aaa111"
+    _make_eval(tmp_path / "orders", "orders", [trial_id])
+    detail_path = f"/api/evals/orders/trial/t1/base/{trial_id}"
+
+    with _running_server(tmp_path) as addr:
+        assert _get_json(addr, detail_path)[1]["stale"] is False
+
+        (tmp_path / "orders" / "graders" / "default.toml").write_text(
+            'name = "default"\n[[checks]]\nname = "out"\ntype = "output"\ncontains = "done"\n',
+            encoding="utf-8",
+        )
+        assert _get_json(addr, detail_path)[1]["stale"] is True
+
+
 def test_a_request_addressed_to_another_host_name_is_refused(tmp_path: Path) -> None:
     sdir = _make_suite(tmp_path)
 
