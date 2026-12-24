@@ -7,7 +7,7 @@ import {
 
 export type ApiState<T> = {
   data: T | null
-  /** An `ApiError` when the server answered, a `TypeError` when nothing did. */
+  /** An `ApiError` when the server or a proxy answered, a plain `Error` when nothing did. */
   error: Error | null
   loading: boolean
 }

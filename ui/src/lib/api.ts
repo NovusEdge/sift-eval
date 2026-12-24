@@ -415,16 +415,26 @@ function queryString(filters: TrialFilters): string {
   return query && `?${query}`
 }
 
+const NOT_ANSWERING =
+  "The sift server is not answering. Start it with: sift serve <eval>"
+
+/** sift sends none of these; a proxy does when it cannot reach sift. */
+const PROXY_STATUSES = [502, 503, 504]
+
 async function getJson<T>(url: string): Promise<T> {
-  const response = await fetch(url)
+  const response = await fetch(url).catch((cause: unknown) => {
+    throw new Error(NOT_ANSWERING, { cause })
+  })
   if (!response.ok) throw await errorFrom(response)
   return response.json()
 }
 
 async function errorFrom(response: Response): Promise<ApiError> {
-  // The dev proxy answers without JSON when `sift serve` is not running.
-  const body = await response.json().catch(() => null)
   const { status } = response
+  if (PROXY_STATUSES.includes(status)) {
+    return new ApiError(status, NOT_ANSWERING)
+  }
+  const body = await response.json().catch(() => null)
   const message = body?.error ?? `The server answered ${status}`
   return new ApiError(status, message, body?.code)
 }

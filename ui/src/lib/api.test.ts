@@ -48,6 +48,21 @@ describe("requests to the server", () => {
     })
   })
 
+  it("says how to start sift when a proxy or nothing answers", async () => {
+    const howToStart = expect.stringContaining("sift serve <eval>")
+    for (const status of [502, 503, 504]) {
+      serverAnswers(new Response("", { status }))
+      await expect(fetchSummary()).rejects.toMatchObject({
+        status,
+        message: howToStart,
+      })
+    }
+    serverAnswers(new Response()).mockRejectedValue(
+      new TypeError("Failed to fetch")
+    )
+    await expect(fetchSummary()).rejects.toThrow("sift serve <eval>")
+  })
+
   it("sends only the filters that are set", async () => {
     const fetchMock = serverAnswers(Response.json([]))
     await fetchTrials({ config: "default@gpt x", task: "", verdict: "fail" })
