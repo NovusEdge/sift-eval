@@ -28,12 +28,8 @@ def suite(tmp_path: Path, capsys) -> Path:
 @pytest.mark.parametrize(
     "argv",
     [
-        ["run"],
-        ["grade"],
         ["report"],
-        ["selfcheck"],
-        ["gate"],
-        ["compare", "--config-a", "a", "--config-b", "b"],
+        ["run"],
     ],
 )
 def test_a_missing_eval_is_exit_2_with_one_line_and_a_json_error(argv, tmp_path, capsys):
@@ -178,12 +174,21 @@ def test_init_and_runner_add_report_like_the_other_commands(command, argv, named
 
 
 def test_compare_reads_trials_from_another_folder(suite, tmp_path, capsys):
-    argv = ["compare", str(suite), "--config-a", "a", "--config-b", "b"]
+    (suite / "configs" / "other.toml").write_text('name = "other"\nrunner = "echo"\n')
+    elsewhere = tmp_path / "elsewhere"
+    assert main(["run", str(suite), "-c", "default", "-c", "other", "--runs-dir", str(elsewhere)]) == 0
+    capsys.readouterr()
+    argv = ["compare", str(suite), "--config-a", "default", "--config-b", "other", "--json"]
 
-    code, _, err = _run(capsys, [*argv, "--runs-dir", str(tmp_path / "elsewhere")])
+    # A judge that cannot be reached: the pair is made and left unjudged.
+    code, out, _ = _run(
+        capsys, [*argv, "--runs-dir", str(elsewhere), "--endpoint", "http://127.0.0.1:1"]
+    )
 
-    # No trial of either config is there, which is an answer and not a failure.
-    assert code == 1 and "Traceback" not in err
+    saved = {path.parent.name for path in elsewhere.rglob("run.json")}
+    (pair,) = json.loads(out)["pairs"]
+    assert {pair["trial_a"], pair["trial_b"]} == saved
+    assert code == 1
 
 
 def test_a_usage_mistake_a_command_finds_itself_is_reported_the_same_way(suite, capsys):

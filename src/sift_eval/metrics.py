@@ -8,6 +8,7 @@ from datetime import datetime
 from itertools import combinations
 from typing import Any
 
+from sift_eval.adapters.trace_parsers import PARSER_REVISION
 from sift_eval.models import (
     ISOLATED_SETTINGS,
     USER_SETTINGS,
@@ -177,6 +178,7 @@ def build_report(
         durations: list[int] = []
         costs: list[float] = []
         passes_with_cost = 0
+        read_by_an_earlier_parser = 0
         layer_checks: dict[str, dict[str, dict[str, int]]] = {}
         by_task_raw: dict[str, dict[str, int]] = {}
         check_counts: dict[str, dict[str, Any]] = {}
@@ -255,6 +257,13 @@ def build_report(
                 counts["agent_error"] += 1
             if not (rdir / "trace.jsonl").is_file():
                 counts["no_steps"] += 1
+            # stdout.txt is there only for a trial whose output sift parsed.
+            if (
+                run.trace_written_by != "runner"
+                and (run.trace_from or {}).get("parser_revision") != PARSER_REVISION
+                and (rdir / "stdout.txt").is_file()
+            ):
+                read_by_an_earlier_parser += 1
             durations.append(run.duration_ms)
             cost_val = (run.usage or {}).get("cost_usd")
             has_cost = isinstance(cost_val, (int, float))
@@ -393,6 +402,10 @@ def build_report(
                 {"names": list(names), "trials": trials}
                 for names, trials in sorted(agent_env_sets.items())
             ],
+            # Trials whose trace another revision of the parser wrote, or one from
+            # before the revision was saved. Their counts of calls and turns can
+            # differ from a newer trial's for the same output.
+            "read_by_an_earlier_parser": read_by_an_earlier_parser,
             "layers": {
                 layer: {
                     cname: (st["pass"] / st["total"]) if st["total"] else None
@@ -686,6 +699,12 @@ def report_tables(
             lines.append(
                 f"Note: {slug} has a cost for {cost_runs['reported']} of "
                 f"{cost_runs['total']} run(s), so {consequence}"
+            )
+        if c.get("read_by_an_earlier_parser"):
+            lines.append(
+                f"Note: {slug} has {c['read_by_an_earlier_parser']} trial(s) whose trace an "
+                "earlier parser wrote, so their tool calls and turns may be counted "
+                "differently; `sift reparse` reads them again"
             )
     if report.get("all_passed"):
         lines.append("Note: every graded trial passed, so these tasks separate nothing")

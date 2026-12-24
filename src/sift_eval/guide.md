@@ -4,7 +4,7 @@ sift runs an agent on tasks, saves what it did, and grades the saved trials. Thi
 
 ## Whose files are whose
 
-The eval folder (`eval.toml`, `tasks/`, `configs/`, `graders/`, `decisions/`, `runs/`) belongs to whoever runs the eval. sift gives the agent under test the prompt and, for a task with a workspace, a copy of it. It does not hand over the grader, the hidden tests or earlier trials, but without a sandbox the agent can still read any file you can. The runner also gets the task file in `SIFT_TASK_JSON`, without the overlay's path or what `expected` holds, and the bundled runners start the agent with no `SIFT_*` variable. A runner of your own must do the same, or your own task keys are in the agent's reach.
+The eval folder (`eval.toml`, `tasks/`, `configs/`, `graders/`, `decisions/`, `runs/`) belongs to whoever runs the eval. sift gives the agent under test the prompt and, for a task with a workspace, a copy of it. It does not hand over the grader, the hidden tests or earlier trials, but without a sandbox the agent can still read any file you can. The runner also gets the task file in `SIFT_TASK_JSON`, without the overlay's path or what `expected` holds, and the bundled runners start the agent with no `SIFT_*` variable. A runner of your own must do the same. Never put an answer in a key of your own: on Linux the agent can still read the runner's environment. Keep it in `expected` or the overlay.
 
 - Keep the eval folder outside every task's workspace.
 - Give every task that `sift run <folder>` runs a `workspace`. Without one the agent runs in its trial folder, inside the eval folder, and an agent program that loads `AGENTS.md` from the folders above it can read this file.
@@ -20,7 +20,7 @@ The eval folder (`eval.toml`, `tasks/`, `configs/`, `graders/`, `decisions/`, `r
 5. `sift run <folder> -g -n 3` runs each task until it has three trials, and grades the new ones. One trial per task says little, because an agent that passes one time in three can look the same as one that always passes. `-n` counts trials already saved and the report pools them, so after changing a task or config give `run`, `grade`, `report` and `gate` the same new folder for trials with `--runs-dir`. A relative path there starts from the folder you are in.
 6. `sift report <folder> --json` gives the results. `sift gate <folder> --min-pass-rate 0.8` turns them into an exit code.
 
-`run`, `grade`, `report`, `selfcheck`, `gate`, `inspect`, `compare` and `validate` take `--json` and print one JSON object on stdout.
+`run`, `grade`, `report`, `selfcheck`, `gate`, `inspect`, `compare`, `reparse` and `validate` take `--json` and print one JSON object on stdout.
 
 ## Exit codes
 

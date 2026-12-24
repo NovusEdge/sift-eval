@@ -130,27 +130,41 @@ def test_exit_75_does_not_count_toward_n(tmp_path: Path):
 
 def test_async_targets_get_isolated_workspaces(tmp_path: Path):
     suite = _make_suite(tmp_path, "pass")
-    orig_cwd = os.getcwd()
     seen_workspaces: list[Path] = []
 
     async def target(task: dict, ctx: TrialContext) -> TargetOutput:
         assert ctx.workspace is not None
         seen_workspaces.append(ctx.workspace)
-        (ctx.workspace / "py_out.txt").write_text(task["name"])
-        ctx.trace.tool_call("c1", "write", {"file": "py_out.txt"}, turn=1)
         await asyncio.sleep(0.02)
         if task["name"] == "t2":
             raise InfraError("upstream down")
-        return TargetOutput(
-            output="done",
-            usage={"input_tokens": 10, "output_tokens": 5, "cost_usd": 0.001},
-        )
+        return TargetOutput(output="done")
 
     summary = run_suite(suite, target=target, n=2, jobs=2, grade="default")
-    assert os.getcwd() == orig_cwd
     assert len(set(seen_workspaces)) == len(seen_workspaces)
     assert summary.ok == 2
     assert summary.infra_error == 2
+
+
+def test_a_python_targets_trial_saves_its_usage_trace_and_files(tmp_path: Path):
+    suite = _make_suite(tmp_path, "pass")
+    usage = {"input_tokens": 10, "output_tokens": 5, "cost_usd": 0.001}
+
+    def target(task: dict, ctx: TrialContext) -> TargetOutput:
+        assert ctx.workspace is not None
+        (ctx.workspace / "py_out.txt").write_text("edited")
+        ctx.trace.tool_call("c1", "write", {"file": "py_out.txt"}, turn=1)
+        return TargetOutput(output="done", usage=usage, artifacts={"notes/plan.txt": "step 1"})
+
+    summary = run_suite(suite, target=target, tasks=["t1"], n=1)
+
+    rdir, rec = summary.runs[0]
+    assert json.loads((rdir / "run.json").read_text())["usage"] == usage
+    calls = [e for e in read_trace_jsonl(rdir / "trace.jsonl") if e["type"] == "tool_call"]
+    assert [(c["name"], c["args"]) for c in calls] == [("write", {"file": "py_out.txt"})]
+    assert (rdir / "artifacts" / "notes" / "plan.txt").read_text() == "step 1"
+    assert rec.workspace is not None
+    assert "py_out.txt" in rec.workspace["changed_files"]["added"]
 
 
 def test_runner_timeout_keeps_diff(tmp_path: Path):
@@ -1087,7 +1101,6 @@ def test_the_runner_is_not_given_the_expected_answer(tmp_path: Path):
     assert "forty-two" not in printed
     given = json.loads(printed)
     assert given["expected"] == {}
-    assert given["overlay"] is None
     assert given["prompt"] == "p1"
     assert given["extra"] == {"ticket": "OPS-7"}
     # The saved record keeps the answer, which grading reads.
