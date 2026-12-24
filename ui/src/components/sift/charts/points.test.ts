@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { bridgeGaps, pointAfterKey, startLabels } from "./points"
+import { bridgeGaps, labelStep, pointAfterKey, startLabels } from "./points"
 
 describe("startLabels", () => {
   const labelsOf = (...starts: string[]) =>
@@ -28,6 +28,26 @@ describe("startLabels", () => {
       "Dec 24, 02:17:24 UTC",
       "Dec 24, 02:18 UTC",
     ])
+  })
+})
+
+describe("labelStep", () => {
+  it("labels every batch while the labels fit, and skips evenly when they do not", () => {
+    // Six batches over 750px stand 150px apart, and labels keep 12px between them.
+    expect(labelStep(6, 750, 138)).toBe(1)
+    expect(labelStep(6, 750, 139)).toBe(2)
+    expect(labelStep(6, 500, 144)).toBe(2)
+    expect(labelStep(6, 250, 144)).toBe(4)
+  })
+
+  it("draws no more than eight labels, however wide the chart", () => {
+    expect(labelStep(8, 5000, 44)).toBe(1)
+    expect(labelStep(9, 5000, 44)).toBe(2)
+    expect(labelStep(17, 5000, 44)).toBe(3)
+  })
+
+  it("labels a single batch", () => {
+    expect(labelStep(1, 100, 144)).toBe(1)
   })
 })
 

@@ -1,6 +1,24 @@
 import type { SeriesPoint } from "@/lib/data/series"
 
-import { formatDay } from "../format"
+import { formatDay, formatDayTime } from "../format"
+
+const MOST_LABELS = 8
+const LABEL_GAP = 12
+
+/**
+ * Every how many batches the axis has a label, so that no two labels touch. The batches are
+ * spread evenly over `plotWidth`, and each label is centred on its batch.
+ */
+export function labelStep(
+  batchCount: number,
+  plotWidth: number,
+  labelWidth: number
+): number {
+  const spacing = plotWidth / Math.max(batchCount - 1, 1)
+  const stepThatFits =
+    batchCount > 1 ? Math.ceil((labelWidth + LABEL_GAP) / spacing) : 1
+  return Math.max(stepThatFits, Math.ceil(batchCount / MOST_LABELS))
+}
 
 /**
  * When each batch started, no longer than it takes to tell them apart: "Dec 24", with the
@@ -14,11 +32,9 @@ export function startLabels(
       point.startedAt.startsWith(startedAt.slice(0, length))
     ).length > 1
   return points.map(({ startedAt }) => {
-    const day = formatDay(startedAt)
-    if (!sharedUpTo(startedAt, "YYYY-MM-DD".length)) return day
-    const minute = "YYYY-MM-DDTHH:MM".length
-    const end = sharedUpTo(startedAt, minute) ? minute + ":SS".length : minute
-    return `${day}, ${startedAt.slice("YYYY-MM-DDT".length, end)} UTC`
+    if (!sharedUpTo(startedAt, "YYYY-MM-DD".length)) return formatDay(startedAt)
+    const hasSeconds = sharedUpTo(startedAt, "YYYY-MM-DDTHH:MM".length)
+    return formatDayTime(startedAt, { hasSeconds })
   })
 }
 

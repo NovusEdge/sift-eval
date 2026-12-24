@@ -18,6 +18,7 @@ import { batchLabel, formatDay } from "../format"
 import { type Measure, PASS_RATE } from "./measure"
 import {
   bridgeGaps,
+  labelStep,
   nearestPoint,
   pointAfterKey,
   type PointPosition,
@@ -83,10 +84,10 @@ export function PassRateLine({
   const leadLast = series.toSorted(byLeadLast)
   const lead = series.find(isLead)
   const labels = startLabels(points)
-  const longestLabel = Math.max(0, ...labels.map(({ length }) => length))
+  const labelWidth =
+    Math.max(0, ...labels.map(({ length }) => length)) * LABEL_CHARACTER_WIDTH
   // The first and last axis labels are centred on the plot's edges.
-  const labelOverhang =
-    Math.ceil((longestLabel * LABEL_CHARACTER_WIDTH) / 2) + 2
+  const labelOverhang = Math.ceil(labelWidth / 2) + 2
 
   // Apart from dither-kit's hover index, which the pointer clears when it leaves the chart.
   const [focused, setFocused] = useState<PointPosition | null>(null)
@@ -121,13 +122,7 @@ export function PassRateLine({
         <Grid strokeDasharray="none" />
         {lead && <Area dataKey={lead.config} variant="dotted" />}
         {hasAxes && <YAxis tickFormatter={measure.format} />}
-        {hasAxes && (
-          <XAxis
-            tickFormatter={(_, i) => labels[i]}
-            // Labels with a time are up to three times as wide as a day.
-            maxTicks={longestLabel > "Dec 24".length ? 6 : 8}
-          />
-        )}
+        {hasAxes && <BatchAxis labels={labels} labelWidth={labelWidth} />}
         {reference && <ReferenceRateLine rate={reference.rate} />}
         <Lines
           points={points}
@@ -213,6 +208,25 @@ function LeadFill() {
         <CartesianCanvas />
       </ChartContext>
     </div>
+  )
+}
+
+function BatchAxis({
+  labels,
+  labelWidth,
+}: {
+  labels: string[]
+  /** Of the longest one. */
+  labelWidth: number
+}) {
+  const { plot } = useChart()
+  const step = labelStep(labels.length, plot.width, labelWidth)
+  return (
+    <XAxis
+      // dither-kit's own limit is a count, which cannot ask for every step.
+      maxTicks={Math.max(labels.length, 1)}
+      tickFormatter={(_, i) => (i % step === 0 ? labels[i] : "")}
+    />
   )
 }
 
