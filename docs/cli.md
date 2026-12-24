@@ -167,4 +167,4 @@ The list shows only what the record holds:
 - No grade is `error`.
 - Infra errors, uncertain grades, ungraded trials and stale grades are each within `--max-infra-errors`, `--allow-uncertain`, `--allow-ungraded` and `--allow-stale` (all default 0).
 - The suite pass rate is at least `--min-pass-rate`, and `pass^k` at least `--min-pass-all-k`, when set.
-- With `--baseline` (another config's name, or a saved `sift report --json` file), the pass rate has not dropped by more than `--max-regression` (default 0.05).
+- With `--baseline` (another config's name, or a saved `sift report --json` file), the pass rate has not dropped by more than `--max-regression` (default 0.05), and no task that passed every trial in the baseline fails every trial now. The task rule applies only where both sides have at least `--min-regression-trials` graded trials (default 3).
