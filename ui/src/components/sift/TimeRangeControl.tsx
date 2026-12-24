@@ -1,3 +1,5 @@
+import type { LucideIcon } from "lucide-react"
+
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 
 import { TIME_RANGES, type TimeRangeId } from "./charts/timeRange"
@@ -36,8 +38,16 @@ export function SegmentedControl<Id extends string>({
   "data-block"?: string
   /** For screen readers. */
   name: string
-  /** `label` is the full name of a choice, where its id is short for it. */
-  items: readonly { id: Id; label?: string; block?: string }[]
+  /**
+   * `label` is the full name of a choice, where its id is short for it. With an `icon` the
+   * choice is drawn as the icon alone, and the label names it.
+   */
+  items: readonly {
+    id: Id
+    label?: string
+    icon?: LucideIcon
+    block?: string
+  }[]
   value: Id
   onChange: (value: Id) => void
 }) {
@@ -52,7 +62,7 @@ export function SegmentedControl<Id extends string>({
       // Pressing the chosen one again would clear it; one is always chosen.
       onValueChange={([chosen]) => chosen && onChange(chosen as Id)}
     >
-      {items.map(({ id, label, block }) => (
+      {items.map(({ id, label, icon: Icon, block }) => (
         <ToggleGroupItem
           key={id}
           data-block={block}
@@ -61,7 +71,7 @@ export function SegmentedControl<Id extends string>({
           aria-label={label}
           className="px-3.5! font-mono font-normal text-muted aria-pressed:bg-raised aria-pressed:text-text"
         >
-          {id}
+          {Icon ? <Icon aria-hidden /> : id}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
