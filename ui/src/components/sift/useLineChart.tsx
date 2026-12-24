@@ -5,11 +5,12 @@ import type { SeriesPoint } from "@/lib/data/series"
 import type { Measure } from "./charts/measure"
 import {
   type ChartSeries,
+  MOST_NAMED_LINES,
   PassRateLine,
   type ReferenceRate,
 } from "./charts/PassRateLine"
 import { itemsInRange, type TimeRangeId } from "./charts/timeRange"
-import { SeriesKey } from "./SeriesKey"
+import { NothingToDraw } from "./NothingToDraw"
 
 export type LineChartOptions = {
   /** What the chart is called, for screen readers. */
@@ -24,8 +25,9 @@ export type LineChartOptions = {
 }
 
 /**
- * A full-size line chart in parts, for a caller to lay out: its time range, the keys that
- * hide and show its series, and the chart. `reset` goes back to every date and series.
+ * A full-size line chart in parts, for a caller to lay out: its time range, the choice of the
+ * series it draws, and the chart. It draws the first few until another choice is picked, and
+ * `reset` goes back to them and to every date.
  */
 export function useLineChart({
   name,
@@ -37,53 +39,47 @@ export function useLineChart({
 }: LineChartOptions) {
   // The tile shows every point, so opening the chart must not drop any.
   const [rangeId, setRangeId] = useState<TimeRangeId>("all")
-  const [hiddenConfigs, setHiddenConfigs] = useState<string[]>([])
+  const [pickedConfigs, setPickedConfigs] = useState<string[] | null>(null)
 
   const shownPoints = useMemo(
     () => itemsInRange(points, rangeId, ({ startedAt }) => startedAt),
     [points, rangeId]
   )
+  // In the order of `series`, whatever order they were picked in.
   const shownSeries = useMemo(
-    () => series.filter(({ config }) => !hiddenConfigs.includes(config)),
-    [series, hiddenConfigs]
+    () =>
+      pickedConfigs
+        ? series.filter(({ config }) => pickedConfigs.includes(config))
+        : series.slice(0, MOST_NAMED_LINES),
+    [series, pickedConfigs]
   )
   // The points are oldest first, so a range only drops some from the start.
   const firstShown = points.length - shownPoints.length
 
-  const toggleSeries = (config: string) =>
-    setHiddenConfigs((hidden) =>
-      hidden.includes(config)
-        ? hidden.filter((other) => other !== config)
-        : [...hidden, config]
-    )
-
   return {
     range: { value: rangeId, onChange: setRangeId },
-    keys: series.map((entry) => (
-      <SeriesKey
-        key={entry.config}
-        series={entry}
-        isShown={!hiddenConfigs.includes(entry.config)}
-        onToggle={() => toggleSeries(entry.config)}
-      />
-    )),
-    chart: (
-      <PassRateLine
-        name={name}
-        points={shownPoints}
-        series={shownSeries}
-        measure={measure}
-        reference={reference}
-        hasAxes
-        onPointClick={
-          onPointClick &&
-          ((config, index) => onPointClick(config, firstShown + index))
-        }
-      />
-    ),
+    selection: { picked: shownSeries, onPick: setPickedConfigs },
+    chart:
+      series.length > 0 && shownSeries.length === 0 ? (
+        <NothingToDraw>No config picked</NothingToDraw>
+      ) : (
+        <PassRateLine
+          name={name}
+          points={shownPoints}
+          series={shownSeries}
+          configCount={series.length}
+          measure={measure}
+          reference={reference}
+          hasAxes
+          onPointClick={
+            onPointClick &&
+            ((config, index) => onPointClick(config, firstShown + index))
+          }
+        />
+      ),
     reset: () => {
       setRangeId("all")
-      setHiddenConfigs([])
+      setPickedConfigs(null)
     },
   }
 }

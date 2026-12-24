@@ -157,28 +157,44 @@ describe("seriesStyles", () => {
       color,
     ])
 
-  it("leads with the best config that has enough trials", () => {
+  it("puts the best config with enough trials first, then ranks by pass rate", () => {
     expect(
       colors([...good, ...lucky, ...poor], ["good", "lucky", "poor"])
     ).toEqual([
       ["good", "accent"],
-      ["lucky", "silver"],
-      ["poor", "grey"],
+      ["lucky", "pink"],
+      ["poor", "cyan"],
+    ])
+  })
+
+  it("ranks configs with the same pass rate by trial count, then by name", () => {
+    const tied = [
+      ...trialsWith(["fail"], { config_slug: "zed" }),
+      ...trialsWith(["fail"], { config_slug: "abe" }),
+      ...trialsWith(["fail", "fail"], { config_slug: "more" }),
+    ]
+    expect(colors([...good, ...tied], ["good", "zed", "abe", "more"])).toEqual([
+      ["good", "accent"],
+      ["more", "pink"],
+      ["abe", "cyan"],
+      ["zed", "silver"],
     ])
   })
 
   it("leads with the best of all when none has enough trials", () => {
     expect(colors([...good.slice(3), ...lucky], ["good", "lucky"])).toEqual([
-      ["good", "silver"],
       ["lucky", "accent"],
+      ["good", "pink"],
     ])
   })
 
   it("gives the accent to the best shown config when a filter hides the lead", () => {
     const trials = [...good, ...lucky, ...poor]
+    // By pass rate over every trial, `poor` ranks below `lucky`; only `poor` has enough
+    // trials to lead, so it takes the accent, and `lucky` keeps the colour of its rank.
     expect(colors(trials, ["lucky", "poor"])).toEqual([
-      ["lucky", "silver"],
       ["poor", "accent"],
+      ["lucky", "pink"],
     ])
   })
 })
@@ -215,8 +231,11 @@ describe("costDots", () => {
     const warned = (threshold: number) => {
       const dots = costDots(trials, series, summary, threshold)
       const tiles = figuresByConfig(trials, trials, summary, threshold)
-      expect(dots.map(({ warning }) => warning)).toEqual(
-        tiles.map(({ warning }) => warning)
+      // Dots are in rank order and tiles by name.
+      expect(
+        Object.fromEntries(dots.map((dot) => [dot.config, dot.warning]))
+      ).toEqual(
+        Object.fromEntries(tiles.map((tile) => [tile.config, tile.warning]))
       )
       return dots.filter(({ warning }) => warning).map(({ config }) => config)
     }

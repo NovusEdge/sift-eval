@@ -74,6 +74,7 @@ export function PassRateTile({
         title="Pass rate"
         points={points}
         series={series}
+        trials={trials}
         previousRate={leadLastBatch?.previousRate ?? null}
         previousTrials={leadLastBatch?.previous.trials.filter(isGraded).length}
       />

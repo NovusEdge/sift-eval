@@ -196,7 +196,7 @@ function LineTile({
   )
 }
 
-/** Overview's tile for one config, with the same dialog. */
+/** One config's figures, with the dialog a row of the Overview table opens. */
 function ConfigFiguresTile({
   config,
   data,
@@ -276,6 +276,7 @@ function MeasureDialog({
       title={title}
       points={points}
       series={series}
+      trials={trials}
       measure={measureIn(measureId, currency)}
       previousRate={
         measureId === "pass-rate" ? (lastBatch?.previousRate ?? null) : null
