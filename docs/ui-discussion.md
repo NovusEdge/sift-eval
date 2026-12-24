@@ -299,6 +299,32 @@ Settled. No screen of its own.
 
 - Interface sounds, using https://cuelume.dev/. Not looked into yet.
 
+### A canvas to sketch a new eval
+
+The user's idea, 2026-12-24, in their words: "some kinda screen, like a thing to CREATE new evals but not in the literal sense, it'll be a canvas where the user can add in more blocks and connect them and add like rough text descriptions into each or smth. Then this gets passed onto an agent via a MCP so that it can work on the formal and solid stuff."
+
+What is fixed by that:
+
+- The screen is a canvas. A person adds blocks, connects them, and writes a rough description in each.
+- The sketch is a brief, not an eval. It creates no eval files by itself.
+- An agent receives the sketch through an MCP server and writes the formal eval from it.
+
+A first reading, not yet discussed with the user:
+
+- It is the Eval canvas in a second, editable mode. The Eval screen already draws tasks, configs, the run, the checks and the verdict as connected stages, with React Flow.
+- The blocks are the same kinds as those stages: a task, a config, a check, a rule for the verdict. A block's description is free text, for example "fails if the agent edits the tests".
+- The MCP server belongs to sift. Its smallest form gives an agent one read: the sketch as blocks, connections and descriptions.
+
+Open questions, to settle before any drawing:
+
+- What the MCP server offers beyond reading the sketch: writing eval files, running `sift init` or `sift run`, reporting back what it made.
+- Where a sketch is saved: in the browser, like the canvas layout, or as a file in the eval's folder, where an agent and git can see it.
+- Whether the canvas shows the agent's work coming back, for example a block turning from a sketch into a real check once its file exists.
+- How a sketch starts: empty, from an existing eval, or from a template.
+- Which blocks a person may add. A fixed set keeps the sketch readable for the agent. Free blocks keep it open.
+
+When this is picked up, it follows the same order as the rest of the UI: the questions first, then the views, then mockups in Doop.
+
 ## Left out
 
 - Reviewing single trials by hand.
