@@ -2,6 +2,8 @@
 
 December 2026. These notes split the eval model behind [north-star.md](north-star.md) into parts that can each be worked out on its own, in abstract terms, before anything is specified or built. Each part lists the objects it introduces and the answer agreed for it. Parts 1 to 7 were reviewed as a whole once and revised. Part 8 was added after that review, and parts 6 and 7 were then rewritten so that nobody labels single trials. The rewrite was reviewed once and revised. None of it is built. Part 9 lists what the model does not cover.
 
+Parts 2, 3 and 7 are also written in Lean, with their claims proved, in [formal/](../formal/README.md).
+
 The vocabulary of outcomes, intent and side effects comes from docket's outcome formalism. The idea of a verdict that lists what it rests on comes from Rattle, whose threat model separates what is proved, what is tested and what is assumed.
 
 ## 1. States, trajectories and the agent
