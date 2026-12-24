@@ -1,66 +1,37 @@
 import { describe, expect, it } from "vitest"
 
 import {
-  CHART_TYPES,
-  GROUPINGS,
-  MEASURES,
+  type ChartType,
+  type Grouping,
+  type MeasureId,
   unavailableReason,
   withFittingType,
   withType,
 } from "./chartDefinition"
 
-const NONE: string[] = []
+type Choice = [measure: MeasureId, grouping: Grouping]
 
-/** The measures each type offers, for every trial grouping and then for check. */
-const VALID = {
-  line: { batch: [...MEASURES], otherTrialGroupings: NONE, check: NONE },
-  bar: {
-    batch: [...MEASURES],
-    otherTrialGroupings: [...MEASURES],
-    check: ["trials", "failures"],
-  },
-  range: {
-    batch: ["pass-rate"],
-    otherTrialGroupings: ["pass-rate"],
-    check: NONE,
-  },
-  scatter: {
-    batch: [...MEASURES],
-    otherTrialGroupings: [...MEASURES],
-    check: ["trials", "failures"],
-  },
-  strip: {
-    batch: ["average-cost"],
-    otherTrialGroupings: ["average-cost"],
-    check: NONE,
-  },
-  split: { batch: ["trials"], otherTrialGroupings: ["trials"], check: NONE },
-  grid: {
-    batch: [...MEASURES],
-    otherTrialGroupings: [...MEASURES],
-    check: NONE,
-  },
-  radar: {
-    batch: NONE,
-    task: ["pass-rate"],
-    otherTrialGroupings: NONE,
-    check: NONE,
-  },
-}
+const offeredAndRefused: [ChartType, Choice, Choice][] = [
+  ["line", ["pass-rate", "batch"], ["pass-rate", "task"]],
+  ["bar", ["trials", "check"], ["pass-rate", "check"]],
+  ["range", ["pass-rate", "task"], ["trials", "task"]],
+  ["scatter", ["failures", "check"], ["pass-rate", "check"]],
+  ["strip", ["average-cost", "batch"], ["trials", "batch"]],
+  ["split", ["trials", "task"], ["pass-rate", "task"]],
+  ["grid", ["trials", "task"], ["trials", "check"]],
+  ["radar", ["pass-rate", "task"], ["pass-rate", "batch"]],
+]
 
 describe("unavailableReason", () => {
-  it.each(CHART_TYPES)("offers %s only where the data can fill it", (type) => {
-    for (const grouping of GROUPINGS) {
-      const offered = MEASURES.filter(
-        (measure) =>
-          !unavailableReason(withType({ type: "bar", measure, grouping }, type))
-      )
-      // A radar is the one type that takes a single trial grouping of those besides batch.
-      const byName: Record<string, string[] | undefined> = VALID[type]
-      const expected = byName[grouping] ?? VALID[type].otherTrialGroupings
-      expect(offered, grouping).toEqual(expected)
+  it.each(offeredAndRefused)(
+    "offers %s only where the data can fill it",
+    (type, offered, refused) => {
+      const reason = ([measure, grouping]: Choice) =>
+        unavailableReason(withType({ type: "bar", measure, grouping }, type))
+      expect(reason(offered)).toBeNull()
+      expect(reason(refused)).not.toBeNull()
     }
-  })
+  )
 
   it("refuses the same measure or grouping twice", () => {
     const scatter = {

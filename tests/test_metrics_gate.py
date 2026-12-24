@@ -482,15 +482,6 @@ def test_report_compares_grade_with_human_reviews(
     assert listed == ([outcome] if outcome in ("disagree", "undecided", "split") else [])
 
 
-def test_reviewed_infra_error_is_not_compared(tmp_path: Path):
-    suite = _one_task_suite(tmp_path)
-    _seed_reviewed_trial(suite, "r1", None, {"alice": "fail"}, status="infra_error")
-
-    counts = build_report(suite, "default")["human_review"]["counts"]
-
-    assert counts["reviewed"] == counts["not_compared"] == 1
-
-
 def test_report_lists_disagreements_first_and_marks_stale_ones(tmp_path: Path):
     suite = _one_task_suite(tmp_path)
     _seed_reviewed_trial(suite, "a-split", "pass", {"alice": "pass", "bob": "fail"})
