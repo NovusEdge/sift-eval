@@ -84,6 +84,12 @@ export function PassRateLine({
   const leadLast = series.toSorted(byLeadLast)
   const lead = series.find(isLead)
 
+  // Apart from dither-kit's hover index, which the pointer clears when it leaves the chart.
+  const [focused, setFocused] = useState<PointPosition | null>(null)
+  // React reports no blur for a focused button that new data removes.
+  const focusedIndex =
+    focused && isDrawn(points, series, focused) ? focused.index : null
+
   return (
     <div
       role="group"
@@ -116,14 +122,25 @@ export function PassRateLine({
             strokeDasharray="6 6"
           />
         )}
-        <Lines points={points} series={leadLast} hasDots={hasAxes} />
-        <CrosshairTooltip points={points} series={series} measure={measure} />
+        <Lines
+          points={points}
+          series={leadLast}
+          hasDots={hasAxes}
+          focusedIndex={focusedIndex}
+        />
+        <CrosshairTooltip
+          points={points}
+          series={series}
+          measure={measure}
+          focusedIndex={focusedIndex}
+        />
         {onPointClick && (
           <PointButtons
             points={points}
             series={series}
             measure={measure}
             onPointClick={onPointClick}
+            onFocusChange={setFocused}
           />
         )}
       </CartesianRoot>
@@ -198,22 +215,25 @@ function Lines({
   points,
   series,
   hasDots,
+  focusedIndex,
 }: {
   points: SeriesPoint[]
   series: ChartSeries[]
   hasDots: boolean
+  focusedIndex: number | null
 }) {
   const { xCenter, y, plot, hoverIndex, seedOf } = useChart()
+  const activeIndex = hoverIndex ?? focusedIndex
   const pathOf = line<KnownPoint>()
     .x(({ index }) => xCenter(index))
     .y(({ rate }) => y(rate))
 
   return (
     <g fill="none">
-      {hoverIndex !== null && (
+      {activeIndex !== null && (
         <line
-          x1={xCenter(hoverIndex)}
-          x2={xCenter(hoverIndex)}
+          x1={xCenter(activeIndex)}
+          x2={xCenter(activeIndex)}
           y1={0}
           y2={plot.height}
           className="stroke-text/40"
@@ -224,7 +244,7 @@ function Lines({
         const known = knownPoints(points, config)
         const color = rgb(seedOf(config).fill)
         const isLeadLine = isLead(entry)
-        const hovered = known.find(({ index }) => index === hoverIndex)
+        const active = known.find(({ index }) => index === activeIndex)
         return (
           <g key={config} stroke={color}>
             <path
@@ -244,10 +264,10 @@ function Lines({
                   stroke="none"
                 />
               ))}
-            {hovered && (
+            {active && (
               <circle
-                cx={xCenter(hovered.index)}
-                cy={y(hovered.rate)}
+                cx={xCenter(active.index)}
+                cy={y(active.rate)}
                 r={isLeadLine ? 6 : 5}
                 strokeWidth={isLeadLine ? 2.5 : 2}
                 className="fill-surface"
@@ -264,18 +284,21 @@ function CrosshairTooltip({
   points,
   series,
   measure,
+  focusedIndex,
 }: {
   points: SeriesPoint[]
   series: ChartSeries[]
   measure: Measure
+  focusedIndex: number | null
 }) {
   const { hoverIndex, xCenter, plot, margins, seedOf, ready } = useChart()
-  if (hoverIndex === null || !ready || !points[hoverIndex]) return null
-  const { startedAt, batchId, configs } = points[hoverIndex]
+  const activeIndex = hoverIndex ?? focusedIndex
+  if (activeIndex === null || !ready || !points[activeIndex]) return null
+  const { startedAt, batchId, configs } = points[activeIndex]
 
   return (
     <Readout
-      x={margins.left + xCenter(hoverIndex)}
+      x={margins.left + xCenter(activeIndex)}
       width={margins.left + plot.width + margins.right}
       vertical={{ top: margins.top }}
       className="grid-cols-[1fr_auto_auto]"
@@ -317,19 +340,22 @@ function PointButtons({
   series,
   measure,
   onPointClick,
+  onFocusChange,
 }: {
   points: SeriesPoint[]
   series: ChartSeries[]
   measure: Measure
   onPointClick: (config: string, index: number) => void
+  /** Called with null when focus leaves a point. */
+  onFocusChange: (focused: PointPosition | null) => void
 }) {
-  const { xCenter, y, plot, margins, ready, setHoverIndex } = useChart()
+  const { xCenter, y, plot, margins, ready } = useChart()
   const buttons = useRef(new Map<string, HTMLButtonElement>())
   const [lastFocused, setLastFocused] = useState<PointPosition | null>(null)
   if (!ready) return null
 
   const configs = series.map(({ config }) => config)
-  const tabStop = tabStopOf(points, configs, lastFocused)
+  const tabStop = tabStopOf(points, series, lastFocused)
   const spacing = plot.width / Math.max(points.length - 1, 1)
 
   const moveFocus = (event: KeyboardEvent, from: PointPosition) => {
@@ -361,9 +387,9 @@ function PointButtons({
           onKeyDown={(event) => moveFocus(event, position)}
           onFocus={() => {
             setLastFocused(position)
-            setHoverIndex(index)
+            onFocusChange(position)
           }}
-          onBlur={() => setHoverIndex(null)}
+          onBlur={() => onFocusChange(null)}
           className="absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full outline-ring focus-visible:outline-2"
           style={{
             left: margins.left + xCenter(index),
@@ -379,20 +405,25 @@ function PointButtons({
 
 const keyOf = ({ config, index }: PointPosition) => `${config} ${index}`
 
+function isDrawn(
+  points: SeriesPoint[],
+  series: ChartSeries[],
+  { config, index }: PointPosition
+): boolean {
+  return (
+    series.some((entry) => entry.config === config) &&
+    points[index]?.configs[config] !== undefined
+  )
+}
+
 /** The last focused point while it is still drawn, else the newest point of a series. */
 function tabStopOf(
   points: SeriesPoint[],
-  configs: string[],
+  series: ChartSeries[],
   lastFocused: PointPosition | null
 ): PointPosition | null {
-  if (
-    lastFocused &&
-    configs.includes(lastFocused.config) &&
-    points[lastFocused.index]?.configs[lastFocused.config]
-  ) {
-    return lastFocused
-  }
-  for (const config of configs) {
+  if (lastFocused && isDrawn(points, series, lastFocused)) return lastFocused
+  for (const { config } of series) {
     const newest = nearestPoint(points, config, points.length - 1)
     if (newest) return newest
   }

@@ -87,7 +87,7 @@ export function ConsistencyBars({
                         onClick={() => onSegmentClick(config, segment.key)}
                         className={cn(
                           // The pseudo-element makes the 14px bar a 24px target.
-                          "outline-ringbefore:absolute relative cursor-pointer outline-offset-2 before:inset-x-0 before:-inset-y-[5px] focus-visible:z-10 focus-visible:outline-2",
+                          "relative cursor-pointer outline-offset-2 outline-ring before:absolute before:inset-x-0 before:-inset-y-[5px] focus-visible:z-10 focus-visible:outline-2",
                           segment.fill
                         )}
                         style={style}
