@@ -395,6 +395,7 @@ def discover_runs(
     *,
     tasks: Sequence[str] | None = None,
     configs: Sequence[str] | None = None,
+    config_slugs: Sequence[str] | None = None,
     batch: str | None = None,
     experiment: str | None = None,
     agent: str | None = None,
@@ -403,6 +404,8 @@ def discover_runs(
 ) -> tuple[list[tuple[Path, RunRecord]], int]:
     """The saved trials of a suite, and the number of trial folders without a `run.json`.
 
+    A name in `configs` also takes that config's `name@model` variants; `config_slugs`
+    takes only the slugs it lists, so `base` leaves `base@some_model` out.
     `since` and `until` keep the trials started at or after `since` and before `until`.
     """
     suite_root = runs_dir / suite
@@ -410,6 +413,7 @@ def discover_runs(
         return [], 0
     task_filter = set(tasks) if tasks is not None else None
     config_filter = set(configs) if configs is not None else None
+    slug_filter = set(config_slugs) if config_slugs is not None else None
 
     found: list[tuple[Path, RunRecord]] = []
     incomplete = 0
@@ -420,6 +424,8 @@ def discover_runs(
             continue
         for cfg_dir in sorted(task_dir.iterdir()):
             if not cfg_dir.is_dir():
+                continue
+            if slug_filter is not None and cfg_dir.name not in slug_filter:
                 continue
             if config_filter is not None and cfg_dir.name not in config_filter:
                 # Also match base config name before '@'

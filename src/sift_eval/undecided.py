@@ -227,6 +227,7 @@ def behaviour_evidence(
     *,
     limit: int,
     configs: Sequence[str] | None = None,
+    config_slugs: Sequence[str] | None = None,
     batch: str | None = None,
     experiment: str | None = None,
     agent: str | None = None,
@@ -241,6 +242,7 @@ def behaviour_evidence(
         suite.name,
         tasks=[task],
         configs=configs,
+        config_slugs=config_slugs,
         batch=batch,
         experiment=experiment,
         agent=agent,
@@ -282,6 +284,7 @@ def build_undecided(
     *,
     tasks: Sequence[str] | None = None,
     configs: Sequence[str] | None = None,
+    config_slugs: Sequence[str] | None = None,
     batch: str | None = None,
     experiment: str | None = None,
     agent: str | None = None,
@@ -299,6 +302,7 @@ def build_undecided(
         suite.name,
         tasks=tasks,
         configs=configs,
+        config_slugs=config_slugs,
         batch=batch,
         experiment=experiment,
         agent=agent,
@@ -356,7 +360,7 @@ def build_undecided(
         # Under a task or config filter an entry can look unused while other trials use it.
         "unused_decisions": (
             None
-            if tasks or configs or batch or experiment or agent
+            if tasks or configs or config_slugs or batch or experiment or agent
             else [d.behaviour for d in decisions if d not in used_decisions]
         ),
         "stale_decisions": [

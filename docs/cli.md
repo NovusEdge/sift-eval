@@ -130,13 +130,15 @@ An entry's `error` names a problem with that eval, and the other entries are lis
 | Route | Returns |
 |---|---|
 | `GET /api/evals/<name>/definition` | What the eval's files define: its tasks with `prompt`, `tags` and `has_hidden_tests`, its config names, and each grader's checks in the order they run, with `type`, `layer` and `required` |
-| `GET /api/evals/<name>/summary` | The report for the eval, as `sift report --json` plus `suite`, `grader` and `tasks`. Filters: `batch`, `experiment`, `agent`, `since`, `until` |
-| `GET /api/evals/<name>/trials` | `{"trials": [...]}`, newest first. Filters: `task`, `config`, `verdict`, `status`, `batch`, `experiment`, `agent`, `since`, `until` |
+| `GET /api/evals/<name>/summary` | The report for the eval, as `sift report --json` plus `suite`, `grader` and `tasks`. Filters: `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
+| `GET /api/evals/<name>/trials` | `{"trials": [...]}`, newest first. Filters: `task`, `config`, `config_slug`, `verdict`, `status`, `batch`, `experiment`, `agent`, `since`, `until` |
 | `GET /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>` | One trial with its diff, output, trace, grade and reviews |
 | `POST /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>/annotate` | Saves a review |
-| `GET /api/evals/<name>/undecided` | The undecided list, as `sift report --undecided --json`. Filters: `task`, `config`, `batch`, `experiment`, `agent` |
+| `GET /api/evals/<name>/undecided` | The undecided list, as `sift report --undecided --json`. Filters: `task`, `config`, `config_slug`, `batch`, `experiment`, `agent` |
 | `GET /api/evals/<name>/undecided/grades` | The same list with `verdicts` on each task and each line. Same filters |
-| `GET /api/evals/<name>/undecided/evidence?task=<task>&behaviour=<behaviour>` | The newest trials of the task that show the behaviour, with what each shows of it. `limit` sets how many, 5 by default and at most 50. Filters: `config`, `batch`, `experiment`, `agent` |
+| `GET /api/evals/<name>/undecided/evidence?task=<task>&behaviour=<behaviour>` | The newest trials of the task that show the behaviour, with what each shows of it. `limit` sets how many, 5 by default and at most 50. Filters: `config`, `config_slug`, `batch`, `experiment`, `agent` |
+
+`config` takes a config's name and keeps its `name@model` variants too, as `--config` does on the command line: `config=base` keeps the trials of `base` and of `base@gpt-4o`. `config_slug` takes one slug, as trials carry it in `config_slug`, and keeps only that one: `config_slug=base` leaves `base@gpt-4o` out.
 
 `since` and `until` take an ISO 8601 time such as `2026-12-21T09:30:00Z`, with or without fractions of a second, and UTC when it has no offset. They keep the trials started at or after `since` and before `until`, so `until` of one request can be `since` of the next.
 
