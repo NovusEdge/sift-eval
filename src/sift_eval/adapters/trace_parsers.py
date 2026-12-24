@@ -206,14 +206,15 @@ def _read_codex_items(rows: list[dict[str, Any]], rec: TraceRecorder) -> str:
         output = next(
             (item[key] for key in _CODEX_OUTPUT_FIELDS if item.get(key) is not None), None
         )
-        if output is not None or failed:
-            rec.tool_result(
-                cid,
-                name,
-                "" if output is None else output,
-                is_error=failed,
-                turn=call["turn"],
-            )
+        # A finished call always gets a result, even an empty one: a completed file change
+        # prints no output, and without a result it would read as a call that was cut off.
+        rec.tool_result(
+            cid,
+            name,
+            "" if output is None else output,
+            is_error=failed,
+            turn=call["turn"],
+        )
         if not open_wrapper:
             result_arrived = True
     return last_text

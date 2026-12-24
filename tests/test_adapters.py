@@ -258,8 +258,11 @@ def test_trace_parsers_survive_bad_shapes():
     ]
     # A type the parser has no case for is kept whole, and is not a tool call.
     assert [e["item"] for e in item_events if e["type"] == "unknown_item"] == [codex_items[4]]
+    # Every finished call has a result, so a call without one is a call that was cut off.
     assert [(e["name"], e["is_error"]) for e in item_events if e["type"] == "tool_result"] == [
-        ("mcp__linear__list_issues", True)
+        ("apply_patch", False),
+        ("mcp__linear__list_issues", True),
+        ("file_change", False),
     ]
 
     codex_bad = "\n".join(
