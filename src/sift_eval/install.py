@@ -26,8 +26,9 @@ DEFAULT_SOURCE = "https://github.com/NovusEdge/sift-eval/releases/download/rolli
 _SCRIPT_URL = "https://raw.githubusercontent.com/NovusEdge/sift-eval/main/src/sift_eval/install.py"
 _NETWORK_TIMEOUT_SECS = 30
 # Windows process creation flags, which `subprocess` names only on Windows.
-_DETACHED_PROCESS = 0x00000008
 _CREATE_NEW_PROCESS_GROUP = 0x00000200
+_CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+_CREATE_NO_WINDOW = 0x08000000
 
 
 class InstallError(ValueError):
@@ -275,14 +276,26 @@ def start_update_after_exit(command: list[str], environment: dict, folder: Path)
     pids = [os.getpid(), os.getppid()]
     # PowerShell 5.1 reads a file without a BOM in the ANSI code page.
     script.write_text(update_script(pids, command, environment, folder), encoding="utf-8-sig")
-    subprocess.Popen(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
-        creationflags=_DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        close_fds=True,
-    )
+    command_line = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)]
+    # PowerShell exits at once when it has no console at all (DETACHED_PROCESS), so it gets
+    # a hidden one. Leaving the launcher's job keeps the script alive when sift.exe ends.
+    flags = _CREATE_NO_WINDOW | _CREATE_NEW_PROCESS_GROUP
+    for creationflags in (flags | _CREATE_BREAKAWAY_FROM_JOB, flags):
+        try:
+            subprocess.Popen(
+                command_line,
+                creationflags=creationflags,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+            )
+        except PermissionError:
+            # A job that forbids leaving it refuses the first set of flags.
+            continue
+        break
+    else:
+        raise InstallError("Windows refused to start the process that finishes the update")
     return folder / "update.log"
 
 

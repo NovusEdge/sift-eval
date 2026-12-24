@@ -339,8 +339,9 @@ def test_on_windows_update_leaves_uv_to_a_detached_script(tmp_path: Path, monkey
     assert calls == []
     ((command, kwargs),) = started
     assert command[0] == "powershell"
-    # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-    assert kwargs["creationflags"] == 0x00000008 | 0x00000200
+    # CREATE_NO_WINDOW, and not DETACHED_PROCESS (0x8): with no console PowerShell exits at once.
+    assert kwargs["creationflags"] & 0x08000000
+    assert not kwargs["creationflags"] & 0x00000008
     script = Path(command[-1])
     assert script.read_bytes().startswith(b"\xef\xbb\xbf")
     # sift is gone before uv reads the wheel, so the wheel has to outlive the command.

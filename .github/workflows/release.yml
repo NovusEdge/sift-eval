@@ -85,9 +85,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # No macOS leg: GitHub's macOS runners stay queued for hours, and a queued leg
+          # holds back publish. Issue 171 keeps macOS on the list of what is not yet run.
           - os: ubuntu-latest
-            python: python3
-          - os: macos-latest
             python: python3
           - os: windows-latest
             python: python

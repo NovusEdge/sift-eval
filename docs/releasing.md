@@ -1,6 +1,6 @@
 # Releasing
 
-`.github/workflows/release.yml` turns a commit into an installable wheel. It builds the React UI, copies it into `src/sift_eval/ui/`, builds the wheel, installs it on Linux, macOS and Windows runners, and only then publishes it with a `latest.json`. `install.py` and `sift update` find a wheel through that file.
+`.github/workflows/release.yml` turns a commit into an installable wheel. It builds the React UI, copies it into `src/sift_eval/ui/`, builds the wheel, installs it on Linux and Windows runners (macOS is left out, because GitHub's macOS runners stay queued and would hold back every publish), and only then publishes it with a `latest.json`. `install.py` and `sift update` find a wheel through that file.
 
 ## Rolling builds
 
