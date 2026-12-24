@@ -22,7 +22,7 @@ This installs `rich` and `rich-argparse` for coloured tables and a progress bar 
 uv pip install --no-deps "git+https://github.com/NovusEdge/sift-eval"
 ```
 
-The `trajectory` extra, on Python 3.12 or later, also saves each Claude Code, Codex or pi trial as an [ATIF](https://github.com/harbor-framework/atif) trajectory file: the session id, the model, token counts, every step, and each subagent on its own. Install it with `uv tool install "sift-eval[trajectory] @ git+https://github.com/NovusEdge/sift-eval"`.
+The `trajectory` extra, on Python 3.12 or later, also saves each Claude Code, Codex, pi or opencode trial as an [ATIF](https://github.com/harbor-framework/atif) trajectory file: the session id, the model, token counts, every step, and each subagent on its own. Install it with `uv tool install "sift-eval[trajectory] @ git+https://github.com/NovusEdge/sift-eval"`.
 
 ## Quickstart
 
@@ -120,7 +120,7 @@ A grader is an ordered list of checks. A failed check marked `required` skips th
 
 ## Agents and sandboxes
 
-- **Agents:** `pi`, `claude`, `codex`, any executable, or a Python function called in-process (a Pydantic AI adapter is included).
+- **Agents:** `pi`, `claude`, `codex`, `opencode` (run only against a stand-in model provider so far), any executable, or a Python function called in-process (a Pydantic AI adapter is included).
 - **Sandboxes:** a local copy of the workspace, Docker, Incus, Daytona or Nix.
 
 Runners and sandboxes are single scripts in `snippets/`. Copy one into your repo and edit it.

@@ -1,5 +1,6 @@
 import json
 from dataclasses import dataclass
+from pathlib import Path
 
 from sift_eval.adapters.pydantic_ai import from_pydantic_result
 from sift_eval.adapters.trace_parsers import parse_agent_output, reported_model
@@ -308,3 +309,42 @@ def test_reported_model_uses_first_reply():
     assert reported_model("pi", pi) == "model-c"
     assert reported_model("codex", codex) is None
     assert reported_model("claude", "not json at all") is None
+
+
+# The opencode fixtures are real output of opencode 1.18.33, run against a stand-in provider.
+OPENCODE_FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_opencode_output_becomes_trace_events():
+    raw = (OPENCODE_FIXTURES / "opencode_stream.jsonl").read_text(encoding="utf-8")
+
+    text, events, usage, warnings = parse_agent_output("opencode", raw)
+
+    # The answer holds U+2028, which opencode prints raw and which must not cut the line.
+    assert (text, warnings) == ("all\u2028done", [])
+    # Two model calls of 60 input, 20 output and 50 reasoning tokens: reasoning is output.
+    assert usage == {"input_tokens": 120, "output_tokens": 140, "cost_usd": 0.0}
+    (call,) = [e for e in events if e["type"] == "tool_call"]
+    (result,) = [e for e in events if e["type"] == "tool_result"]
+    assert (call["name"], call["args"]["command"]) == ("bash", "echo rate-limit; echo hi")
+    assert (result["output"], result["is_error"]) == ("rate-limit\nhi\n", False)
+    answers = [e for e in events if e["type"] == "message"]
+    assert (call["turn"], answers[-1]["turn"]) == (1, 2)
+
+
+def test_opencode_s_own_prompt_after_compaction_is_not_the_agents_answer():
+    lines = (OPENCODE_FIXTURES / "opencode_compaction.jsonl").read_text("utf-8").split("\n")
+    # Cut off right after opencode's "Continue if you have next steps" part.
+    text, _, _, _ = parse_agent_output("opencode", "\n".join(lines[:7]))
+
+    assert not text.startswith("Continue")
+
+
+def test_a_tool_call_opencode_rejected_is_an_error_result():
+    raw = (OPENCODE_FIXTURES / "opencode_rejected.jsonl").read_text(encoding="utf-8")
+
+    _, events, _, _ = parse_agent_output("opencode", raw)
+
+    (result,) = [e for e in events if e["type"] == "tool_result"]
+    assert result["is_error"] is True
+    assert "rejected permission" in result["output"]
