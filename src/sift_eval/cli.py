@@ -714,41 +714,63 @@ def _version_line() -> str:
     return f"{line} (commit {commit})"
 
 
+def _install_update(state: dict[str, Any], latest: dict[str, Any]) -> Path | None:
+    """Install the published build over this one. Where that has to wait until sift has
+    ended, only start it, and return the file it logs to."""
+    if state["managed_by"] != "uv-tool":
+        raise install.InstallError(
+            "this sift is not a uv tool install, so sift does not change it. To install the "
+            f"newest build: {install.manual_install_command()}"
+        )
+    if state["uv"] is None:
+        raise install.InstallError(
+            "uv was not found; see https://docs.astral.sh/uv/getting-started/installation/"
+        )
+    receipt = install.read_receipt()
+    if receipt["sift"] is None:
+        raise install.InstallError(
+            "uv's receipt lists no sift program; reinstall with: "
+            f"{install.manual_install_command()}"
+        )
+    added = install.with_packages(receipt["others"])
+    if install.update_runs_after_exit():
+        # Not removed here: uv reads the wheel after this process has ended.
+        folder = Path(tempfile.mkdtemp())
+        wheel = install.download_wheel(latest, folder)
+        command = install.uv_command(state["uv"], wheel, state["extras"], added)
+        folders = install.tool_folders(receipt["sift"])
+        return install.start_update_after_exit(command, folders, folder)
+    environment = install.tool_environment(receipt["sift"])
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        wheel = install.download_wheel(latest, Path(folder))
+        install.run_uv_install(state["uv"], wheel, state["extras"], added, environment)
+    install.check_sift_version(receipt["sift"], latest["version"])
+    return None
+
+
 def _cmd_update(args: argparse.Namespace) -> int:
     state = install.installed_state()
     latest = install.read_latest(args.source)
     update_available = install.is_update_available(state["version"], latest["commit"])
-    updated = update_available and not args.check
-    if updated:
-        if state["managed_by"] != "uv-tool":
-            raise install.InstallError(
-                "this sift is not a uv tool install, so sift does not change it. To install the "
-                f"newest build: {install.manual_install_command()}"
-            )
-        if state["uv"] is None:
-            raise install.InstallError(
-                "uv was not found; see https://docs.astral.sh/uv/getting-started/installation/"
-            )
-        receipt = install.read_receipt()
-        if receipt["sift"] is None:
-            raise install.InstallError(
-                "uv's receipt lists no sift program; reinstall with: "
-                f"{install.manual_install_command()}"
-            )
-        added = install.with_packages(receipt["others"])
-        environment = install.tool_environment(receipt["sift"])
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-            wheel = install.download_wheel(latest, Path(folder))
-            install.run_uv_install(state["uv"], wheel, state["extras"], added, environment)
-        install.check_sift_version(receipt["sift"], latest["version"])
+    wanted = update_available and not args.check
+    log = _install_update(state, latest) if wanted else None
+    scheduled = log is not None
+    updated = wanted and not scheduled
     if args.json:
-        _print_json(
-            {
-                "installed": {"version": state["version"], "commit": state["commit"]},
-                "latest": {"version": latest["version"], "commit": latest["commit"]},
-                "update_available": update_available,
-                "updated": updated,
-            }
+        result = {
+            "installed": {"version": state["version"], "commit": state["commit"]},
+            "latest": {"version": latest["version"], "commit": latest["commit"]},
+            "update_available": update_available,
+            "updated": updated,
+            "scheduled": scheduled,
+        }
+        if scheduled:
+            result["log"] = str(log)
+        _print_json(result)
+    elif scheduled:
+        _print_encodable(
+            f"The update to sift {latest['version']} starts when this command ends. "
+            f"Log: {log}. Run `sift --version` to confirm it.\n"
         )
     elif updated:
         print(f"Updated sift {state['version']} to {latest['version']}")

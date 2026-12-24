@@ -145,13 +145,27 @@ jobs:
           status=0
           "$SIFT" update --check --from release/next/latest.json || status=$?
           [ "$status" -eq 1 ]
-      # On Windows this replaces the sift.exe that is running.
       - name: sift update
+        if: runner.os != 'Windows'
         run: |
           "$SIFT" update --from release/next/latest.json
           said=$("$SIFT" --version | tr -d '\r')
           echo "$said"
           [ "$said" = "sift $NEXT_VERSION" ]
+      - name: sift update, finished after sift ends (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          "$SIFT" update --json --from release/next/latest.json | tee update.json
+          log=$(python -c 'import json; print(json.load(open("update.json"))["log"].replace(chr(92), "/"))' | tr -d '\r')
+          # Running sift while uv replaces it would lock the files uv has to remove, so
+          # the log says when to look.
+          timeout 90 bash -c 'until grep -q "uv exit code:" "$1" 2>/dev/null; do sleep 2; done' _ "$log" || true
+          said=$("$SIFT" --version | tr -d '\r') || said=
+          echo "$said"
+          if [ "$said" != "sift $NEXT_VERSION" ]; then
+            cat "$log"
+            exit 1
+          fi
       - name: sift serve shows the React UI
         run: |
           "$SIFT" init "$RUNNER_TEMP/smoke-eval"

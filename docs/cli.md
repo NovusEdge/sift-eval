@@ -87,11 +87,13 @@ irm https://raw.githubusercontent.com/NovusEdge/sift-eval/main/src/sift_eval/ins
 | Command | Exit 0 | Exit 1 | Exit 2 |
 |---|---|---|---|
 | `sift update --check` | The installed build is the published one | A different build is published | `latest.json` could not be read |
-| `sift update` | Updated, or already current | | No network, a hash that differs, `uv` not found or failed, or an install that is not a uv tool |
+| `sift update` | Updated, already current, or on Windows the update was started | | No network, a hash that differs, `uv` not found or failed, or an install that is not a uv tool |
 
 `--check` changes nothing and works for every install. An install that is not a uv tool, such as an editable checkout, is never changed: the message gives the command that installs the newest build.
 
-`sift update --json` prints `installed` and `latest` (each with `version` and `commit`), `update_available` and `updated`.
+On Windows, uv cannot replace a sift that is running. `sift update` downloads and checks the wheel, starts a PowerShell process that runs uv after sift has ended, and exits 0. The line it prints names the log file, `update.log`, whose last line is uv's exit code. Nothing is verified at that point, because a running sift cannot see its replacement: run `sift --version` to confirm, and do not start other sift commands until the log has the exit code.
+
+`sift update --json` prints `installed` and `latest` (each with `version` and `commit`), `update_available`, `updated` and `scheduled`. `scheduled` is true when the install was left to the process above; `updated` is then false, and the object also has `log`, the path of the log file. In every other case `scheduled` is false and there is no `log`.
 
 `sift info` reads no network. `--json` prints:
 
