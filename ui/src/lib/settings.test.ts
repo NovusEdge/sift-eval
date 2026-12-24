@@ -7,6 +7,7 @@ const DEFAULTS = {
   mode: "dark",
   regressionThreshold: 5,
   currency: { symbol: "$", rate: 1 },
+  showProvider: false,
 }
 const parse = (saved: unknown) => parseSettings(JSON.stringify(saved))
 
@@ -16,6 +17,7 @@ it("keeps every value that can be used, the limits of the threshold included", (
     mode: "light",
     regressionThreshold: 100,
     currency: { symbol: "kr ", rate: 10.92 },
+    showProvider: true,
   }
   expect(parse(saved)).toEqual(saved)
   expect(parse({ ...saved, regressionThreshold: 0 }).regressionThreshold).toBe(

@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react"
 import { Progress } from "@/components/fabricui/progress"
+import { ConfigLogo } from "@/components/sift/ModelName"
 import type { Consistency } from "@/lib/data/consistency"
 import type { Filters } from "@/lib/filters"
 import { Link } from "@/lib/route"
@@ -111,6 +112,10 @@ export function ConsistencyBars({
               className="col-span-full grid grid-cols-subgrid items-center"
             >
               <span className={cn("wrap-anywhere", dimmed)}>
+                <ConfigLogo
+                  config={config}
+                  className="mr-2 inline-block align-middle"
+                />
                 {!isExpanded ? (
                   config
                 ) : onNameClick ? (

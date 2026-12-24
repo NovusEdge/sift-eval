@@ -23,6 +23,7 @@ import {
   type MeasureId,
 } from "./chartDefinition"
 import { ChartView, type DashboardData, measureIn } from "./ChartView"
+import { RadarTile } from "./RadarTile"
 import type { TileContent } from "./savedDashboards"
 
 type TileProps = {
@@ -44,6 +45,9 @@ export function DashboardTile({
     return <ConfigFiguresTile config={content.config} {...props} />
   }
   if (content.kind === "consistency") return <ConsistencyTile {...props} />
+  if (content.chart.type === "radar") {
+    return <RadarTile title={chartTitle(content.chart)} {...props} />
+  }
   return content.chart.type === "line" ? (
     <LineTile chart={content.chart} {...props} />
   ) : (

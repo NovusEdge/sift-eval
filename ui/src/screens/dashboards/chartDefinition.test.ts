@@ -40,6 +40,12 @@ const VALID = {
     otherTrialGroupings: [...MEASURES],
     check: NONE,
   },
+  radar: {
+    batch: NONE,
+    task: ["pass-rate"],
+    otherTrialGroupings: NONE,
+    check: NONE,
+  },
 }
 
 describe("unavailableReason", () => {
@@ -49,11 +55,10 @@ describe("unavailableReason", () => {
         (measure) =>
           !unavailableReason(withType({ type: "bar", measure, grouping }, type))
       )
-      const row =
-        grouping === "batch" || grouping === "check"
-          ? grouping
-          : "otherTrialGroupings"
-      expect(offered, grouping).toEqual(VALID[type][row])
+      // A radar is the one type that takes a single trial grouping of those besides batch.
+      const byName: Record<string, string[] | undefined> = VALID[type]
+      const expected = byName[grouping] ?? VALID[type].otherTrialGroupings
+      expect(offered, grouping).toEqual(expected)
     }
   })
 

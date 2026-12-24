@@ -44,10 +44,13 @@ const NO_TRIALS: TrialListItem[] = []
 export function TrialStrips({
   series,
   trials,
+  isDense = false,
 }: {
   series: ChartSeries[]
   /** Those in the chart's time range. */
   trials: TrialListItem[]
+  /** Shorter rows, so that five and their heading fit in a tile. */
+  isDense?: boolean
 }) {
   const { ref: stripColumnRef, size } = useChartDimensions<HTMLSpanElement>()
   const { hoverProps, card } = useTrialHoverCard(trials)
@@ -75,7 +78,10 @@ export function TrialStrips({
     >
       {/* The padding keeps a focus outline inside the scrolling box. */}
       <ul
-        className="-m-1 grid max-h-full [scrollbar-width:thin] auto-rows-[2.25rem] grid-cols-[fit-content(35%)_minmax(0,1fr)_auto_auto] gap-x-4 overflow-y-auto p-1"
+        className={cn(
+          "-m-1 grid max-h-full [scrollbar-width:thin] grid-cols-[fit-content(35%)_minmax(0,1fr)_auto_auto] gap-x-4 overflow-y-auto p-1",
+          isDense ? "auto-rows-[2rem]" : "auto-rows-[2.25rem]"
+        )}
         {...hoverProps}
       >
         <li

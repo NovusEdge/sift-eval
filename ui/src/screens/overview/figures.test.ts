@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest"
 import type { TrialListItem, TrialVerdict } from "../../lib/api"
 import { testTrial } from "../../lib/data/testTrial"
 import { fixtureSummary, fixtureTrials } from "../../lib/fixtures"
-import { costDots, figuresByConfig, seriesStyles } from "./figures"
+import {
+  costDots,
+  figuresByConfig,
+  lastBatchSentence,
+  seriesStyles,
+} from "./figures"
 
 const THRESHOLD = 0.05
 const NOTHING_SHAKY = { stale_trials: [], uncertain_trials: [] }
@@ -197,6 +202,17 @@ describe("seriesStyles", () => {
       { config: "poor", color: "accent", shape: "triangle" },
       { config: "lucky", color: "pink", shape: "square" },
     ])
+  })
+})
+
+describe("lastBatchSentence", () => {
+  it.each([
+    [1, 1, "100%, the same as the batch before"],
+    [0.38, 0.51, "38%, down 13 from 51%"],
+    [0.38, 0.29, "38%, up 9 from 29%"],
+    [1, null, "First batch: 100%"],
+  ])("says %s after %s", (rate, previousRate, sentence) => {
+    expect(lastBatchSentence(rate, previousRate)).toBe(sentence)
   })
 })
 

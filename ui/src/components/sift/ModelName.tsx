@@ -1,59 +1,186 @@
+import { type ReactNode, useContext } from "react"
+
+import { useSettings } from "@/lib/settings"
 import { cn } from "@/lib/utils"
+import { EvalDataContext } from "@/shell/evalData"
 
-import { modelParts, programMark } from "./modelProvider"
+import { modelParts, modelTitle, programMark } from "./modelProvider"
 
-// As addresses, so that a mark can be a mask and take the text's colour.
 const MARK_ADDRESSES = import.meta.glob<string>("./providers/*.svg", {
   eager: true,
   query: "?url",
   import: "default",
 })
 
-const addressOf = (mark: string | null) =>
-  mark ? MARK_ADDRESSES[`./providers/${mark}.svg`] : undefined
+// Kimi's brand mark is the text's black with a blue dot in the top right corner. Its colour file
+// says so with `currentColor`, which an image cannot take from the page.
+const TINTS: Record<string, string> = {
+  kimi: "linear-gradient(225deg, #1783FF 17%, currentColor 17%)",
+}
 
+/**
+ * A `-color` file holds the maker's colours and is drawn as it is. Any other is a one-colour mark,
+ * used as a mask so that it takes the text's colour in both modes.
+ */
 function Mark({
-  address,
+  mark,
   label,
-  className,
+  className = "size-4",
 }: {
-  address: string
+  mark: string
   label: string
-  className: string
+  className?: string
 }) {
+  const colored = MARK_ADDRESSES[`./providers/${mark}-color.svg`]
+  if (colored) {
+    return (
+      <img
+        src={colored}
+        alt={label}
+        title={label}
+        className={cn("shrink-0", className)}
+      />
+    )
+  }
   return (
     <span
       role="img"
       aria-label={label}
-      style={{ maskImage: `url("${address}")` }}
+      title={label}
+      style={{
+        maskImage: `url("${MARK_ADDRESSES[`./providers/${mark}.svg`]}")`,
+        background: TINTS[mark] ?? "currentColor",
+      }}
       className={cn(
-        "shrink-0 bg-current mask-contain mask-center mask-no-repeat",
+        "shrink-0 mask-contain mask-center mask-no-repeat",
         className
       )}
     />
   )
 }
 
-/** A model's name, with its provider's mark in place of the provider's name. */
-export function ModelName({ model }: { model: string }) {
-  const { provider, mark, name } = modelParts(model)
-  const address = addressOf(mark)
-  if (!address || !provider) return <span>{model}</span>
+/**
+ * A model's own name, then the service it was run through when the settings ask for it: its mark,
+ * or its name when it has none. The whole id is read out and shown on hover.
+ */
+export function ModelText({
+  model,
+  nameClassName = "wrap-anywhere",
+}: {
+  model: string
+  nameClassName?: string
+}) {
+  const { settings } = useSettings()
+  const { name, host } = modelParts(model)
+  const provider = settings.showProvider ? host : null
   return (
-    <span title={model} className="inline-flex items-center gap-2">
-      <Mark address={address} label={provider} className="size-4" />
-      {name}
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1.5">
+      <span title={modelTitle(model)} className={cn("min-w-0", nameClassName)}>
+        {name === model ? (
+          model
+        ) : (
+          <>
+            <span aria-hidden>{name}</span>
+            <span className="sr-only">{modelTitle(model)}</span>
+          </>
+        )}
+      </span>
+      {provider &&
+        (provider.mark ? (
+          // Raised over an agent card's link, so that the mark's own hover text shows.
+          <span className="relative z-10 flex text-muted">
+            <Mark
+              mark={provider.mark}
+              label={provider.label}
+              className="size-3.5"
+            />
+          </span>
+        ) : (
+          <span className="shrink-0 text-muted">· {provider.label}</span>
+        ))}
     </span>
   )
 }
 
-/** An agent program: its maker's mark in place of its name, or the name when it has none. */
-export function ProgramName({ program }: { program: string }) {
-  const address = addressOf(programMark(program))
-  if (!address) return <span>{program}</span>
+/** A model's name, with its maker's mark in front of it. */
+export function ModelName({ model }: { model: string }) {
+  const { maker, mark } = modelParts(model)
   return (
-    <span title={program} className="inline-flex align-middle">
-      <Mark address={address} label={program} className="size-5" />
+    <span className="inline-flex max-w-full items-center gap-2">
+      {mark && maker && <Mark mark={mark} label={maker} />}
+      <ModelText model={model} />
+    </span>
+  )
+}
+
+/**
+ * The one mark that stands for an agent: its program's own, or else its model's maker's. Draws
+ * `fallback` when neither has one.
+ */
+export function AgentLogo({
+  program,
+  model,
+  fallback = null,
+  className,
+}: {
+  program: string | null
+  model?: string | null
+  fallback?: ReactNode
+  className?: string
+}) {
+  const own = program ? programMark(program) : null
+  const { maker, mark } = modelParts(model ?? "")
+  const drawn = program && own ? own : mark
+  const label = program && own ? program : maker
+  if (!drawn || !label) return fallback
+  return <Mark mark={drawn} label={label} className={cn("size-4", className)} />
+}
+
+/**
+ * The mark of the agent a config ran, taken from the eval's summary. Draws nothing for a name
+ * that is not a config's, as a chart's dot can be.
+ */
+export function ConfigLogo({
+  config,
+  className,
+}: {
+  config: string
+  className?: string
+}) {
+  const summary = useContext(EvalDataContext)?.summary.data
+  const agent = Object.values(summary?.configs[config]?.agents ?? {})[0]
+  if (!agent) return null
+  return (
+    <AgentLogo
+      program={agent.program}
+      model={agent.model}
+      className={className}
+    />
+  )
+}
+
+/**
+ * An agent program: its own mark in place of its name. A program without one, or one that was not
+ * recorded, is printed behind the mark of its model's maker.
+ */
+export function ProgramName({
+  program,
+  model,
+}: {
+  program: string | null
+  model?: string | null
+}) {
+  if (program && programMark(program)) {
+    return (
+      <span title={program} className="inline-flex align-middle">
+        <AgentLogo program={program} />
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-2 align-middle">
+      <AgentLogo program={program} model={model} />
+      {program ?? "not recorded"}
     </span>
   )
 }

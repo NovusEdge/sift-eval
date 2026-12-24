@@ -14,6 +14,7 @@ import { XAxis } from "@/components/dither-kit/x-axis"
 import { YAxis } from "@/components/dither-kit/y-axis"
 import type { TrialListItem } from "@/lib/api"
 import type { SeriesPoint } from "@/lib/data/series"
+import { cn } from "@/lib/utils"
 
 import { batchLabel, formatDay, formatPercent } from "../format"
 import { BatchAxis, type ChartSeries } from "./PassRateLine"
@@ -309,7 +310,10 @@ function BarButtons({
                 chart.setHoverIndex(null)
               }}
               onBlur={() => onFocusChange(null)}
-              className="absolute cursor-pointer rounded-sm outline-ring focus-visible:outline-2"
+              className={cn(
+                "absolute rounded-sm outline-ring focus-visible:outline-2",
+                onOpen && "cursor-pointer"
+              )}
               style={{
                 left: chart.margins.left + x - width * 0.08,
                 width: width / 0.84,

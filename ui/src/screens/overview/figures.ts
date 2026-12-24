@@ -1,5 +1,7 @@
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import type { ScatterDot } from "@/components/sift/charts/ScatterDots"
+import { changeInPoints } from "@/components/sift/changeInPoints"
+import { formatPercent } from "@/components/sift/format"
 import type { TrialListItem } from "@/lib/api"
 import {
   type Batch,
@@ -55,6 +57,20 @@ export type LastBatch = {
   rateWarning: TrustWarning | null
   /** About the change between the two rates. */
   changeWarning: TrustWarning | null
+}
+
+/** The last graded batch's rate in words, against the one before it where there is one. */
+export function lastBatchSentence(
+  rate: number,
+  previousRate: number | null
+): string {
+  if (previousRate === null) return `First batch: ${formatPercent(rate)}`
+  const points = changeInPoints(rate, previousRate)
+  if (points === 0) {
+    return `${formatPercent(rate)}, the same as the batch before`
+  }
+  const direction = points > 0 ? "up" : "down"
+  return `${formatPercent(rate)}, ${direction} ${Math.abs(points)} from ${formatPercent(previousRate)}`
 }
 
 /**

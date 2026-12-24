@@ -17,6 +17,8 @@ export type RadarChartProps<TData extends Row> = {
   config: ChartConfig
   children: ReactNode
   nameKey: string // axis-label field
+  max?: number // the outer ring; by default the largest value
+  labels?: boolean // false when the caller draws its own axis labels
   margins?: Partial<Margins>
   className?: string
   animate?: boolean
@@ -29,12 +31,15 @@ export type RadarChartProps<TData extends Row> = {
 }
 
 /** Composable dither **radar** chart. Compose `<Radar>` series, `<Legend>`, … inside. */
-export function RadarChart<TData extends Row>(props: RadarChartProps<TData>) {
+export function RadarChart<TData extends Row>({
+  labels = true,
+  ...props
+}: RadarChartProps<TData>) {
   return (
     <PolarRoot
       chartType="radar"
       Canvas={RadarCanvas}
-      backDecoration={<RadarFrame />}
+      backDecoration={<RadarFrame labels={labels} />}
       dataKey=""
       {...props}
     />

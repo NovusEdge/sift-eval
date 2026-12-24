@@ -1,47 +1,137 @@
-/** A provider prefix, as an agent or OpenRouter writes it, to its file in `providers/`. */
-const MARK_OF: Record<string, string> = {
-  anthropic: "anthropic",
-  openai: "openai",
-  google: "google",
-  xai: "xai",
-  "x-ai": "xai",
-  deepseek: "deepseek",
-  mistral: "mistral",
-  mistralai: "mistral",
-  meta: "meta",
-  "meta-llama": "meta",
-  qwen: "qwen",
-  moonshot: "moonshot",
-  moonshotai: "moonshot",
-  zhipu: "zhipu",
-  zhipuai: "zhipu",
+type Maker = {
+  name: string
+  /** Its file name in `providers/` without the extension. Null when there is no file for it. */
+  mark: string | null
+  /** The parts of a model id that name the company, lower case. */
+  segments: string[]
+  /** How the company's own model names start, lower case. */
+  families: string[]
+  /** A mark for those models in place of the company's. */
+  familyMark?: string
 }
 
-/** An agent program, as sift records it, to the mark of the company that makes it. */
-const MAKER_MARK_OF: Record<string, string> = {
-  claude: "anthropic",
+const MAKERS: Maker[] = [
+  {
+    name: "Anthropic",
+    mark: "anthropic",
+    segments: ["anthropic"],
+    families: ["claude"],
+    familyMark: "claude",
+  },
+  {
+    name: "Google",
+    mark: "google",
+    segments: ["google"],
+    families: ["gemini"],
+    familyMark: "gemini",
+  },
+  { name: "OpenAI", mark: "openai", segments: ["openai"], families: ["gpt-"] },
+  { name: "xAI", mark: "xai", segments: ["xai", "x-ai"], families: ["grok"] },
+  {
+    name: "DeepSeek",
+    mark: "deepseek",
+    segments: ["deepseek", "deepseek-ai"],
+    families: ["deepseek"],
+  },
+  {
+    name: "Mistral",
+    mark: "mistral",
+    segments: ["mistral", "mistralai"],
+    families: ["mistral"],
+  },
+  {
+    name: "Meta",
+    mark: "meta",
+    segments: ["meta", "meta-llama", "meta-models"],
+    families: ["llama", "muse-"],
+  },
+  { name: "Qwen", mark: "qwen", segments: ["qwen"], families: ["qwen"] },
+  {
+    name: "Moonshot AI",
+    mark: "kimi",
+    segments: ["moonshot", "moonshotai"],
+    families: ["kimi"],
+  },
+  {
+    name: "Z.ai",
+    mark: "zai",
+    segments: ["zai-org", "zhipu", "zhipuai"],
+    families: ["glm-"],
+  },
+  {
+    name: "NVIDIA",
+    mark: "nvidia",
+    segments: ["nvidia"],
+    families: ["nemotron"],
+  },
+  {
+    name: "Thinking Machines",
+    mark: null,
+    segments: ["thinkingmachines"],
+    families: [],
+  },
+]
+
+/** An agent program, as sift records it, to the mark it is shown with. */
+const PROGRAM_MARK_OF: Record<string, string> = {
+  claude: "claude",
   codex: "openai",
-  gemini: "google",
+  gemini: "gemini",
 }
 
-/** The file name, without the extension, of the mark for a program's maker, when there is one. */
+/** The file name, without the extension, of a program's own mark, when there is one. */
 export const programMark = (program: string): string | null =>
-  MAKER_MARK_OF[program.toLowerCase()] ?? null
+  PROGRAM_MARK_OF[program.toLowerCase()] ?? null
+
+/** The services a model is run through that have a mark, by the first part of a model id. */
+const HOSTS: Record<string, { label: string; mark: string }> = {
+  nebius: { label: "Nebius", mark: "nebius" },
+  opencode: { label: "opencode", mark: "opencode" },
+  openrouter: { label: "OpenRouter", mark: "openrouter" },
+}
 
 export type ModelParts = {
-  /** The provider as written, when there is a mark for it. */
-  provider: string | null
+  /** The company that made the model, when the id tells. */
+  maker: string | null
   /** Its mark's file name without the extension. */
   mark: string | null
-  /** What is left to print: the whole text when the provider has no mark. */
+  /** What is printed: the id's last part. */
   name: string
+  /** The service it was run through, when the id starts with one. */
+  host: { label: string; mark: string | null } | null
 }
 
-/** Splits `provider/name`. A provider without a mark stays in the name. */
+/** The parts of a model written as `name`, `maker/name`, `host/name` or `host/maker/name`. */
 export function modelParts(model: string): ModelParts {
-  const slash = model.indexOf("/")
-  const provider = model.slice(0, Math.max(slash, 0))
-  const mark = MARK_OF[provider.toLowerCase()]
-  if (!mark) return { provider: null, mark: null, name: model }
-  return { provider, mark, name: model.slice(slash + 1) }
+  const segments = model.toLowerCase().split("/")
+  const own = segments[segments.length - 1]
+  const byName = MAKERS.find(({ families }) =>
+    families.some((family) => own.startsWith(family))
+  )
+  const bySegment = MAKERS.find((maker) =>
+    segments.slice(0, -1).some((segment) => maker.segments.includes(segment))
+  )
+  // Claude and Gemini have their own marks whoever's name is in front of them.
+  const maker = byName?.familyMark ? byName : (bySegment ?? byName)
+  const mark = (maker === byName && maker?.familyMark) || maker?.mark || null
+
+  const written = model.split("/")
+  const isHosted =
+    segments.length > 1 &&
+    segments[0] !== "" &&
+    !MAKERS.some((row) => row.segments.includes(segments[0]))
+  return {
+    maker: maker?.name ?? null,
+    mark,
+    name: written[written.length - 1],
+    host: isHosted
+      ? (HOSTS[segments[0]] ?? { label: written[0], mark: null })
+      : null,
+  }
+}
+
+/** The hover text of a printed model: the id as recorded, and a maker that no mark names. */
+export function modelTitle(model: string): string {
+  const { maker, mark } = modelParts(model)
+  return maker && !mark ? `${model} (${maker})` : model
 }

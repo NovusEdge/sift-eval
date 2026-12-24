@@ -71,6 +71,11 @@ export function SplitBar({
       {OUTCOMES.map(({ outcome, color }) => (
         <div
           key={outcome}
+          data-block={
+            outcome === "undecided" && undecided === 0
+              ? "split.undecided-zero"
+              : undefined
+          }
           // The hover text of one bar; the split's own says all three.
           title={
             outcome === "passed" && low !== high

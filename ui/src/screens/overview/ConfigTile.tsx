@@ -7,6 +7,7 @@ import {
   gradingErrors,
   withoutGrade,
 } from "@/components/sift/format"
+import { ConfigLogo } from "@/components/sift/ModelName"
 import { SplitBar } from "@/components/sift/SplitBar"
 import { Tile } from "@/components/sift/Tile"
 import { TrustMark } from "@/components/sift/TrustMark"
@@ -34,6 +35,15 @@ export function ConfigTile({
   return (
     <Tile
       title={config}
+      titleMark={
+        <>
+          <ConfigLogo
+            config={config}
+            className="mr-2 inline-block align-middle"
+          />
+          {config}
+        </>
+      }
       isName
       actions={<Cost usd={averageCostUsd} {...currency} />}
       className={className}

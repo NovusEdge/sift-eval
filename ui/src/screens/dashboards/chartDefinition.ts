@@ -13,6 +13,7 @@ export const CHART_TYPES = [
   "strip",
   "split",
   "grid",
+  "radar",
 ] as const
 
 export type MeasureId = (typeof MEASURES)[number]
@@ -54,6 +55,7 @@ export const CHART_TYPE_NAMES: Record<ChartType, string> = {
   strip: "strip",
   split: "split",
   grid: "grid",
+  radar: "radar",
 }
 
 const CHECK_MEASURES_ONLY =
@@ -99,6 +101,10 @@ export function unavailableReason(chart: ChartDefinition): string | null {
       return secondGrouping === "check"
         ? "A grid by check is not offered"
         : null
+    case "radar":
+      return measure === "pass-rate" && grouping === "task"
+        ? null
+        : "A radar compares configs task by task, so it needs the measure pass rate and the grouping task"
     case "bar":
       return null
   }
@@ -153,6 +159,7 @@ export function chartTitle({
     strip: `cost of each trial by ${grouping}`,
     split: `outcomes by ${grouping}`,
     grid: `${name} by ${grouping} and ${secondGrouping}`,
+    radar: `${name} by ${grouping} for each config`,
   }[type]
   return sentence[0].toUpperCase() + sentence.slice(1)
 }

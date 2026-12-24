@@ -1,5 +1,6 @@
 import {
   CircleQuestionMark,
+  EyeOff,
   FileDiff,
   FlaskConical,
   type LucideIcon,
@@ -17,6 +18,7 @@ const CHECK_TYPES = new Map<string, { Icon: LucideIcon; label: string }>([
   ["command", { Icon: Terminal, label: "command" }],
   ["test_truth", { Icon: FlaskConical, label: "tests" }],
   ["diff_guard", { Icon: FileDiff, label: "diff guard" }],
+  ["overlay_guard", { Icon: EyeOff, label: "overlay guard" }],
   ["output", { Icon: TextQuote, label: "output" }],
   ["trajectory", { Icon: Route, label: "trajectory" }],
   ["decision_model", { Icon: Scale, label: "decision model" }],

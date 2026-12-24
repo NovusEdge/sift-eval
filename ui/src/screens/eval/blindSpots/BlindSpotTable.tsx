@@ -349,7 +349,10 @@ export function GradedSplit({
   const { pass, uncertain, fail } = line.verdicts
   return (
     <div className="min-w-32">
-      <div style={{ width: `${(line.trials / trialCount) * 100}%` }}>
+      <div
+        data-block="blind.row.split-bars"
+        style={{ width: `${(line.trials / trialCount) * 100}%` }}
+      >
         <SplitBar
           passed={pass}
           undecided={uncertain}

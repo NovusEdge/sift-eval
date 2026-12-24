@@ -29,7 +29,7 @@ function Card({ row }: { row: AgentRow }) {
   return (
     <Tile
       title={agent.program ?? "not recorded"}
-      titleMark={agent.program && <ProgramName program={agent.program} />}
+      titleMark={<ProgramName program={agent.program} model={agent.model} />}
       isName
       actions={
         <span className="font-mono text-xs text-muted">{agent.version}</span>
@@ -51,7 +51,9 @@ function Card({ row }: { row: AgentRow }) {
         />
       </Link>
       <div className="mb-4 flex items-center gap-4 font-mono">
-        <AgentAvatar agentId={agent.agentId} size={48} />
+        <span data-block="agents.avatar" className="contents">
+          <AgentAvatar agentId={agent.agentId} size={48} />
+        </span>
         <div className="min-w-0">
           <p>{agent.model ? <ModelName model={agent.model} /> : "–"}</p>
           <p className="text-xs text-muted">{agent.configs.join(", ")}</p>
@@ -83,7 +85,7 @@ function Card({ row }: { row: AgentRow }) {
         )}
       </div>
       <div className="flex items-center justify-between gap-4 font-mono text-xs text-muted">
-        <span className="flex items-center gap-2">
+        <span data-block="agents.id" className="flex items-center gap-2">
           {agent.agentId}
           <CopyIdButton id={agent.agentId} />
         </span>

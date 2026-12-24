@@ -6,6 +6,7 @@ import {
   Grid3x3,
   GripHorizontal,
   type LucideIcon,
+  Radar,
   SquareSplitHorizontal,
 } from "lucide-react"
 import { type ReactNode, type RefObject, useId, useState } from "react"
@@ -47,6 +48,7 @@ const TYPE_ICONS: Record<ChartType, LucideIcon> = {
   strip: GripHorizontal,
   split: SquareSplitHorizontal,
   grid: Grid3x3,
+  radar: Radar,
 }
 
 /** The dialog that makes a tile, or changes the chart of one. */

@@ -1,45 +1,51 @@
 import { type ReactNode, type RefObject, useMemo } from "react"
 
 import { AgentAvatar } from "@/components/sift/AgentAvatar"
-import { ChangeArrow } from "@/components/sift/ChangeArrow"
+import { changeInPoints } from "@/components/sift/changeInPoints"
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
-import { useMarkNavigation } from "@/components/sift/charts/useMarkNavigation"
+import { leadSeries } from "@/components/sift/charts/leadSeries"
+import { radarConfigs } from "@/components/sift/charts/radarData"
+import { RadarView } from "@/components/sift/charts/RadarView"
 import {
-  batchLabel,
   formatDayTime,
   formatPercent,
   gradingErrors,
+  shortBatchId,
   withoutGrade,
 } from "@/components/sift/format"
 import { GrowingDialog } from "@/components/sift/GrowingDialog"
 import { ModelName, ProgramName } from "@/components/sift/ModelName"
-import { newestMarks, NotDrawnCount } from "@/components/sift/newestMarks"
 import { reasonText } from "@/components/sift/reasonText"
-import { SplitBar } from "@/components/sift/SplitBar"
 import { TimeRangeControl } from "@/components/sift/TimeRangeControl"
 import { TrustMark } from "@/components/sift/TrustMark"
 import { useBatchesChart } from "@/components/sift/useBatchesChart"
 import { useLineChart } from "@/components/sift/useLineChart"
-import { VerdictMark } from "@/components/sift/VerdictMark"
 import { buttonVariants } from "@/components/ui/button"
 import type { Summary, TrialListItem } from "@/lib/api"
 import { distinctAgents } from "@/lib/data/agents"
 import { type Batch, groupByBatch, UNTRACKED } from "@/lib/data/batches"
 import { type Currency, formatCost, totalCost } from "@/lib/data/cost"
 import { failuresGrid } from "@/lib/data/grid"
-import { isGraded } from "@/lib/data/passRate"
+import { isGraded, suitePassRate } from "@/lib/data/passRate"
 import { passRateSeries, type SeriesPoint } from "@/lib/data/series"
-import { Link, navigate, trialPath } from "@/lib/route"
+import { Link, navigate } from "@/lib/route"
 import { cn } from "@/lib/utils"
-import { nextMark } from "@/screens/failures/nextMark"
 
-import type { ConfigFigures, LastBatch } from "./figures"
+import {
+  type ConfigFigures,
+  type LastBatch,
+  lastBatchSentence,
+} from "./figures"
 
 /** The screens that honour the config filter and show the filters they are under. */
 const FULL_VIEWS = [
   { to: "/failures", label: "Open in Failures" },
-  { to: "/experiments", label: "Open in Experiments" },
-  { to: "/agents", label: "Open in Agents" },
+  {
+    to: "/experiments",
+    label: "Open in Experiments",
+    block: "config.open-in-experiments",
+  },
+  { to: "/agents", label: "Open in Agents", block: "config.open-in-agents" },
 ]
 
 export type ConfigDialogData = {
@@ -75,9 +81,10 @@ export function ConfigDialog({
     >
       <ConfigDetails {...data} />
       <nav aria-label="Full views" className="flex flex-wrap gap-3">
-        {FULL_VIEWS.map(({ to, label }) => (
+        {FULL_VIEWS.map(({ to, label, block }) => (
           <Link
             key={to}
+            data-block={block}
             to={to}
             filters={{ config }}
             className={buttonVariants({ variant: "secondary" })}
@@ -117,13 +124,7 @@ function ConfigDetails({
           <Outcomes figures={figures} />
         </Section>
         <Section title="Last batch">
-          {figures.lastBatch ? (
-            <LastBatchComparison lastBatch={figures.lastBatch} />
-          ) : (
-            <p className="text-muted">
-              No graded batch with an earlier one to compare.
-            </p>
-          )}
+          <LastBatchSummary own={own} lastBatch={figures.lastBatch} />
         </Section>
         <Section title="Cost and runs">
           <CostAndRuns own={own} figures={figures} currency={currency} />
@@ -131,10 +132,11 @@ function ConfigDetails({
         {points.length > 0 && (
           <PassRateByBatch points={points} series={series} figures={figures} />
         )}
-        <Section title="Tasks, worst first" span="half">
+        <ByTask config={config} trials={trials} series={series} />
+        <Section data-block="config.tasks" title="Trials per task" span="half">
           <Tasks own={own} />
         </Section>
-        <Section title="Agents" span="half">
+        <Section data-block="config.agents" title="Agents" span="half">
           <Agents own={own} summary={summary} />
         </Section>
       </div>
@@ -154,7 +156,10 @@ function Section({
   span = "quarter",
   controls,
   children,
+  "data-block": block,
 }: {
+  /** The name the prune panel hides the section by. */
+  "data-block"?: string
   title: string
   span?: keyof typeof SPAN
   /** At the right of the heading. */
@@ -162,7 +167,10 @@ function Section({
   children: ReactNode
 }) {
   return (
-    <section className={cn("flex min-w-0 flex-col gap-2", SPAN[span])}>
+    <section
+      data-block={block}
+      className={cn("flex min-w-0 flex-col gap-2", SPAN[span])}
+    >
       <header className="flex items-end justify-between gap-4 border-b border-line pb-1">
         <h3 className="text-muted">{title}</h3>
         {controls}
@@ -196,18 +204,47 @@ function PassRateByBatch({
   const { range, chart } = useLineChart({ points, series: own, ...batches })
   return (
     <Section
+      data-block="config.trend"
       title="Pass rate by batch"
       span="full"
-      controls={
-        <div className="flex flex-wrap items-center justify-end gap-3">
-          <p className="font-mono text-xs text-muted">
-            click a point to open its trials
-          </p>
-          <TimeRangeControl {...range} />
-        </div>
-      }
+      controls={<TimeRangeControl {...range} />}
     >
       <div className="h-36">{chart}</div>
+    </Section>
+  )
+}
+
+/** The config's radar over the lead's, left out where it would have too few spokes. */
+function ByTask({
+  config,
+  trials,
+  series,
+}: {
+  config: string
+  trials: TrialListItem[]
+  series: ChartSeries[]
+}) {
+  const lead = leadSeries(series)?.config ?? config
+  // This config first, so that where the two share too few tasks it is the lead that goes.
+  const { drawn, skipped } = radarConfigs(
+    trials,
+    [...new Set([config, lead])],
+    2
+  )
+  if (!drawn.includes(config)) return null
+  return (
+    <Section data-block="config.radar" title="By task" span="half">
+      <div className="h-80">
+        <RadarView
+          trials={trials}
+          drawable={series.filter((entry) => drawn.includes(entry.config))}
+          drawn={drawn}
+          skipped={skipped}
+          onTaskOpen={(task) =>
+            navigate("/failures", { filters: { task, config } })
+          }
+        />
+      </div>
     </Section>
   )
 }
@@ -246,77 +283,82 @@ function PassRateFigure({ figures }: { figures: ConfigFigures }) {
 
 function Outcomes({ figures }: { figures: ConfigFigures }) {
   const { passed, undecided, failed, errored, ungraded } = figures
+  const counts = [
+    `${passed} passed`,
+    `${failed} failed`,
+    undecided > 0 && `${undecided} undecided`,
+    errored > 0 && gradingErrors(errored),
+    ungraded > 0 && withoutGrade(ungraded),
+  ]
+  const split = [
+    { outcome: "passed", count: passed, color: "bg-pass" },
+    { outcome: "undecided", count: undecided, color: "bg-undecided" },
+    { outcome: "failed", count: failed, color: "bg-fail" },
+  ]
   return (
     <>
-      <SplitBar
-        passed={passed}
-        undecided={undecided}
-        failed={failed}
-        range={figures.passRate ?? undefined}
-        isLabelled
-      />
-      <p className="font-mono text-xs">
-        {passed} passed, {undecided} undecided, {failed} failed
-      </p>
-      {(errored > 0 || ungraded > 0) && (
-        <p className="font-mono text-xs text-muted">
-          {[
-            errored > 0 && gradingErrors(errored),
-            ungraded > 0 && withoutGrade(ungraded),
-          ]
-            .filter(Boolean)
-            .join(", ")}
-        </p>
-      )}
+      <p className="font-mono text-xs">{counts.filter(Boolean).join(" · ")}</p>
+      {/* Empty when nothing was graded. */}
+      <SplitLine data-block="config.outcome-bars" parts={split} />
     </>
   )
 }
 
-function LastBatchComparison({ lastBatch }: { lastBatch: LastBatch }) {
+/** The last graded batch as a sentence, with the times and ids of the two it speaks of. */
+function LastBatchSummary({
+  own,
+  lastBatch,
+}: {
+  own: TrialListItem[]
+  lastBatch: LastBatch | null
+}) {
+  if (!lastBatch) {
+    // Without a comparison, the config's only graded batch is its first.
+    const first = groupByBatch(own.filter(isGraded)).findLast(
+      ({ id }) => id !== UNTRACKED
+    )
+    if (!first) return <p className="text-muted">No graded batch yet.</p>
+    return (
+      <>
+        <p>{lastBatchSentence(suitePassRate(first.trials)!, null)}</p>
+        <p className="font-mono text-xs text-muted">{stamp(first)}</p>
+      </>
+    )
+  }
   const { rate, previousRate, batch, previous } = lastBatch
   const { rateWarning, changeWarning } = lastBatch
+  const points = changeInPoints(rate, previousRate)
+  const sentence = lastBatchSentence(rate, previousRate)
+  // The marks wrap with the last word, so that they never stand on a line alone.
+  const lastSpace = sentence.lastIndexOf(" ")
   return (
     <>
-      <dl className="flex flex-col gap-2">
-        <BatchRow term="Last" batch={batch} rate={rate}>
-          {rateWarning && <TrustMark {...rateWarning} label="last batch" />}
-          <span className="ml-auto flex items-center gap-1">
-            <ChangeArrow rate={rate} previousRate={previousRate} />
-            {changeWarning && <TrustMark {...changeWarning} label="change" />}
+      <p>
+        {points !== 0 && (
+          <span
+            aria-hidden
+            className={cn("mr-1", points > 0 ? "text-pass" : "text-fail")}
+          >
+            {points > 0 ? "▲" : "▼"}
           </span>
-        </BatchRow>
-        <BatchRow term="Before" batch={previous} rate={previousRate} />
-      </dl>
+        )}
+        {sentence.slice(0, lastSpace + 1)}
+        <span className="inline-flex items-center gap-x-1 align-bottom whitespace-nowrap">
+          {sentence.slice(lastSpace + 1)}
+          {rateWarning && <TrustMark {...rateWarning} label="last batch" />}
+          {changeWarning && <TrustMark {...changeWarning} label="change" />}
+        </span>
+      </p>
+      <div className="font-mono text-xs tracking-tight whitespace-nowrap text-muted">
+        <p>{stamp(batch)}</p>
+        <p>before: {stamp(previous)}</p>
+      </div>
     </>
   )
 }
 
-function BatchRow({
-  term,
-  batch,
-  rate,
-  children,
-}: {
-  term: string
-  batch: Batch
-  rate: number
-  children?: ReactNode
-}) {
-  return (
-    <div>
-      <dt className="float-left mr-3 text-muted">{term}</dt>
-      <dd>
-        <span className="flex min-h-6 items-center gap-1 font-mono">
-          {formatPercent(rate)}
-          {children}
-        </span>
-        <span className="block font-mono text-xs text-muted">
-          {formatDayTime(batch.startedAt)}, {batchLabel(batch.id)}
-        </span>
-      </dd>
-    </div>
-  )
-}
+const stamp = ({ startedAt, id }: Batch) =>
+  `${formatDayTime(startedAt)} · ${shortBatchId(id)}`
 
 function CostAndRuns({
   own,
@@ -366,60 +408,63 @@ function CostAndRuns({
 function Tasks({ own }: { own: TrialListItem[] }) {
   // One config's trials give each row one cell.
   const { rows } = useMemo(() => failuresGrid(own), [own])
-  const drawnRows = rows.map((row) => ({
-    ...row,
-    cells: row.cells.map((cell) => {
-      const { drawn, notDrawn } = newestMarks(cell.trials)
-      return { ...cell, all: cell.trials, trials: drawn, notDrawn }
-    }),
-  }))
-  // One tab stop for all the marks: 100 tasks of 5 repeats would otherwise put 500 stops
-  // before the dialog's links.
-  const { tabIndexOf, navigationProps } = useMarkNavigation(
-    drawnRows.flatMap(({ cells }) =>
-      cells.flatMap((cell) => cell.trials.map(({ trial_id }) => trial_id))
-    ),
-    (id, key) => nextMark(drawnRows, id, key)?.trial_id ?? null
-  )
   return (
-    <ul className="flex flex-col gap-1" {...navigationProps}>
-      {drawnRows.map(({ task, cells: [cell] }) => {
-        const { config, all: trials, trials: drawn, notDrawn, passed } = cell
-        const graded = trials.filter(isGraded).length
+    <ul className="flex flex-col">
+      {rows.map(({ task, cells: [{ config, trials, passed }] }) => {
+        const failed = trials.filter(({ verdict }) => verdict === "fail").length
         return (
-          <li key={task} className="flex items-center gap-3">
-            <span title={task} className="min-w-0 flex-1 truncate font-mono">
-              {task}
-            </span>
-            <NotDrawnCount count={notDrawn} />
-            <span className="flex flex-wrap justify-end gap-[5px]">
-              {drawn.map((trial, index) => (
-                <span
-                  key={trial.trial_id}
-                  data-mark-id={trial.trial_id}
-                  className="flex"
-                >
-                  <VerdictMark
-                    verdict={trial.verdict}
-                    subject={`${task}, repeat ${notDrawn + index + 1}`}
-                    tabIndex={tabIndexOf(trial.trial_id)}
-                    onClick={() =>
-                      navigate(trialPath(task, config, trial.trial_id))
-                    }
-                  />
-                </span>
-              ))}
-            </span>
-            <span
-              title={`${passed} of ${trials.length} passed, ${graded} graded`}
-              className="w-12 text-right font-mono text-xs text-muted"
+          <li key={task}>
+            <Link
+              to="/failures"
+              filters={{ config, task }}
+              className="flex items-center gap-3 rounded-sm py-1 hover:bg-raised"
             >
-              {passed}/{trials.length}
-            </span>
+              <span title={task} className="min-w-0 flex-1 truncate font-mono">
+                {task}
+              </span>
+              <SplitLine
+                className="w-32 shrink-0"
+                parts={[
+                  { outcome: "passed", count: passed, color: "bg-pass" },
+                  { outcome: "failed", count: failed, color: "bg-fail" },
+                  // Undecided, errored and ungraded trials leave the track empty.
+                  { outcome: "other", count: trials.length - passed - failed },
+                ]}
+              />
+              <span className="w-28 shrink-0 text-right font-mono text-xs text-muted">
+                {passed} of {trials.length} passed
+              </span>
+            </Link>
           </li>
         )
       })}
     </ul>
+  )
+}
+
+/** One bar split by count. Decoration: the words beside it carry the numbers. */
+function SplitLine({
+  parts,
+  className,
+  ...props
+}: {
+  parts: { outcome: string; count: number; color?: string }[]
+  className?: string
+  "data-block"?: string
+}) {
+  return (
+    <span
+      aria-hidden
+      className={cn("flex h-2 gap-px bg-line", className)}
+      {...props}
+    >
+      {parts.map(
+        ({ outcome, count, color }) =>
+          count > 0 && (
+            <span key={outcome} className={color} style={{ flexGrow: count }} />
+          )
+      )}
+    </span>
   )
 }
 
@@ -430,11 +475,7 @@ function Agents({ own, summary }: { own: TrialListItem[]; summary: Summary }) {
         <li key={agent.agentId} className="flex items-center gap-3">
           <AgentAvatar agentId={agent.agentId} size={32} />
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3">
-            {agent.program ? (
-              <ProgramName program={agent.program} />
-            ) : (
-              "program not recorded"
-            )}
+            <ProgramName program={agent.program} model={agent.model} />
             <span className="text-xs text-muted">{agent.version}</span>
             {agent.model ? <ModelName model={agent.model} /> : "no model"}
           </span>

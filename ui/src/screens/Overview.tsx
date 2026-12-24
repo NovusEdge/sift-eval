@@ -10,7 +10,12 @@ import { useEvalData } from "@/shell/evalData"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
 import { CostTile, PassRateTile } from "./overview/ChartTiles"
-import { DEFAULT_SORT, type Sort } from "./overview/configRows"
+import {
+  CUT_ROWS,
+  DEFAULT_SORT,
+  type OpenedRows,
+  type Sort,
+} from "./overview/configRows"
 import { ConfigTable } from "./overview/ConfigTable"
 import { useConfigFigures } from "./overview/useConfigFigures"
 
@@ -30,6 +35,7 @@ export function Overview() {
   })
   const { data, error, loading } = combineAnswers(summary, evalTrials, trials)
   const [sort, setSort] = useState(DEFAULT_SORT)
+  const [openedRows, setOpenedRows] = useState(CUT_ROWS)
 
   return (
     <ScreenFrame
@@ -46,6 +52,8 @@ export function Overview() {
           trials={data[2]}
           sort={sort}
           onSort={setSort}
+          openedRows={openedRows}
+          onOpenedRowsChange={setOpenedRows}
         />
       )}
     </ScreenFrame>
@@ -58,6 +66,8 @@ function OverviewTiles({
   trials,
   sort,
   onSort,
+  openedRows,
+  onOpenedRowsChange,
 }: {
   summary: Summary
   /** Every trial of the eval, whatever the filters. */
@@ -65,6 +75,8 @@ function OverviewTiles({
   trials: TrialListItem[]
   sort: Sort
   onSort: (sort: Sort) => void
+  openedRows: OpenedRows
+  onOpenedRowsChange: (opened: OpenedRows) => void
 }) {
   const { figures, series, threshold, currency } = useConfigFigures({
     summary,
@@ -90,6 +102,8 @@ function OverviewTiles({
         currency={currency}
         sort={sort}
         onSort={onSort}
+        openedRows={openedRows}
+        onOpenedRowsChange={onOpenedRowsChange}
       />
       <div className={LOWER_ROW}>
         <CostTile
