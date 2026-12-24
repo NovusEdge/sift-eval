@@ -10,13 +10,31 @@ Sift evaluates coding agents. It saves each trial to disk and grades it from the
 
 ## Install
 
-Python 3.11 or newer.
+You need Python. Any Python 3.8 or newer starts the installer, which gets [uv](https://docs.astral.sh/uv/) if the machine has none and lets uv pick a Python 3.11 or newer for sift itself.
+
+Linux and macOS:
+
+```bash
+curl -LsSf https://raw.githubusercontent.com/NovusEdge/sift-eval/main/src/sift_eval/install.py | python3 -I -
+```
+
+Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/NovusEdge/sift-eval/main/src/sift_eval/install.py | python -I -
+```
+
+This installs the newest build of `main`, with the web UI that `sift serve` shows. The installer asks nothing, and the last line it prints is the path of `sift`. Add `--trajectory` after the `-` for the extra described below, or `--json` for the result as one object. It has been run on Linux and Windows, and not yet on macOS.
+
+`sift update` moves an install to the newest build, `sift update --check` only says whether there is one, and `sift info` shows what is installed. `uv tool uninstall sift-eval` removes it.
+
+To install from source with no script:
 
 ```bash
 uv tool install "git+https://github.com/NovusEdge/sift-eval"
 ```
 
-This installs `rich` and `rich-argparse` for coloured tables and a progress bar in the terminal. Sift itself needs only the standard library, so a minimal install can leave them out and print plain text:
+That build has no web UI, so `sift serve` shows its plain built-in page. It installs `rich` and `rich-argparse` for coloured tables and a progress bar in the terminal. Sift itself needs only the standard library, so a minimal install can leave them out and print plain text:
 
 ```bash
 uv pip install --no-deps "git+https://github.com/NovusEdge/sift-eval"

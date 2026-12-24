@@ -22,6 +22,10 @@ The eval folder (`eval.toml`, `tasks/`, `configs/`, `graders/`, `decisions/`, `r
 
 `run`, `grade`, `report`, `selfcheck`, `gate`, `inspect`, `compare`, `reparse` and `validate` take `--json` and print one JSON object on stdout.
 
+## The installed sift
+
+`sift info --json` says which sift is installed: its version and commit, how it is managed, and whether it carries the web UI. `sift update --check` exits 1 when a different build is published and changes nothing. `sift update` installs that build; run it only when you were asked to, because results from two builds are not from the same sift. On Windows the update finishes after the command has ended, so read `scheduled` and `log` in its `--json` answer and confirm afterwards with `sift info --json`. No other command checks for a new build.
+
 ## Exit codes
 
 | Code | Meaning | What to do |
