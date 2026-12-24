@@ -121,16 +121,19 @@ def overlay_reads(
 
     Any tool counts: the file path of a read tool, or a path in the text of a shell
     command. A path argument is normalised first, and a relative one is read from
-    ``workspace``, the folder the agent worked in, when that is known. A relative path or
-    one with ``..`` inside a command's text, and a path a command builds itself, leave
-    nothing here.
+    ``workspace``, the folder the agent worked in, when that is known. A path a command
+    builds itself leaves nothing here, and neither does a relative path in a command's text
+    unless it climbs to the root and names the whole folder.
     """
     roots = {os.path.normpath(str(overlay)), os.path.realpath(overlay)}
-    # Not after a character that could belong to a longer path, nor before one that could
-    # continue the folder's name: /x/overlays/t is neither /backup/x/overlays/t nor
-    # /x/overlays/t-2. Then the rest of the path, up to what ends one in a shell command.
+    # The folder's path anywhere in the text, so that -C/x/overlays/t, file:///x/overlays/t
+    # and ../../x/overlays/t are found. A path that only ends like it, such as a copy under
+    # another root, is found too. Not before a character that continues the folder's name:
+    # /x/overlays/t is neither /x/overlays/t-2 nor /x/overlays/t.bak, while the full stop
+    # that ends a sentence does not hide it. Then the rest of the path, up to what ends one
+    # in a shell command.
     named = [
-        re.compile(r"(?<![\w./-])" + re.escape(root) + r"(?![\w.-])(?:/[^\s\"'`;|&()<>\\]*)?")
+        re.compile(re.escape(root) + r"(?![\w-]|\.[\w-])(?:/[^\s\"'`;|&()<>\\]*)?")
         for root in roots
     ]
 
@@ -143,7 +146,7 @@ def overlay_reads(
         if event.get("type") != "tool_call" or not isinstance(tool_input, dict):
             continue
         paths = {
-            match.group(0)
+            match.group(0).rstrip(".,:")
             for text in _strings(tool_input)
             for pattern in named
             for match in pattern.finditer(text)

@@ -97,10 +97,12 @@ def test_nothing_to_guard_passes(tmp_path: Path):
     assert run_builtin_check(CHECK, in_sandbox).verdict == "pass"
 
 
-def test_a_trace_that_is_not_whole_is_an_error_unless_it_already_shows_a_call(tmp_path: Path):
+def test_a_trace_that_is_not_whole_cannot_pass_unless_it_already_shows_a_call(tmp_path: Path):
     assert run_builtin_check(CHECK, _ctx(tmp_path / "a", [EDIT, CUT_OFF])).verdict == "error"
     assert run_builtin_check(CHECK, _ctx(tmp_path / "b", [READ, CUT_OFF])).verdict == "fail"
     assert run_builtin_check(CHECK, _ctx(tmp_path / "c", None)).verdict == "error"
+    # A runner that recorded no steps: nothing shows that the agent stayed out.
+    assert run_builtin_check(CHECK, _ctx(tmp_path / "d", [])).verdict == "uncertain"
 
 
 def test_a_grader_declares_the_check_and_it_takes_no_options(tmp_path: Path):
