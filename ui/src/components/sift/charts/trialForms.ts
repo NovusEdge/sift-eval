@@ -1,5 +1,6 @@
 import type { TrialListItem } from "@/lib/api"
 import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
+import { runOrder } from "@/lib/data/grid"
 import { isGraded, suitePassRate } from "@/lib/data/passRate"
 import type { SeriesPoint } from "@/lib/data/series"
 
@@ -92,9 +93,7 @@ export function trialStrip(
   const marks: StripMark[] = []
   let end = -CELL_GAP
   for (const [batch, { trials: own }] of batches.entries()) {
-    const inOrder = own.toSorted((a, b) =>
-      a.started_at.localeCompare(b.started_at)
-    )
+    const inOrder = own.toSorted((a, b) => (runOrder(a) < runOrder(b) ? -1 : 1))
     for (const [i, trial] of inOrder.entries()) {
       const x = end + (i === 0 && batch > 0 ? BATCH_GAP : CELL_GAP)
       marks.push({ trial, x })

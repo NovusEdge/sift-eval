@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef } from "react"
+import { memo, useEffect, useMemo, useRef } from "react"
 
 import { CELL, paintColumn } from "@/components/dither-kit/dither-paint"
 import { rgb, type Seed, usePalette } from "@/components/dither-kit/palette"
 import { useChartDimensions } from "@/components/dither-kit/use-chart-dimensions"
 import type { TrialListItem, TrialVerdict } from "@/lib/api"
 import { failuresGrid } from "@/lib/data/grid"
+import { groupBy } from "@/lib/data/groupBy"
 import { isGraded, suitePassRate } from "@/lib/data/passRate"
 import { navigate, trialPath } from "@/lib/route"
 import { cn } from "@/lib/utils"
@@ -36,6 +37,9 @@ const SHAPE: Record<TrialVerdict, string> = {
 const RATE_MEANING =
   "The mean of each task's pass rate. The count beside it is of trials, so the two can differ."
 
+/** One array for every config without a trial, so that its row is not rendered again. */
+const NO_TRIALS: TrialListItem[] = []
+
 /** A row for each config, in the order of `series`, with a mark for each of its trials. */
 export function TrialStrips({
   series,
@@ -47,6 +51,10 @@ export function TrialStrips({
 }) {
   const { ref: stripColumnRef, size } = useChartDimensions<HTMLSpanElement>()
   const { hoverProps, card } = useTrialHoverCard(trials)
+  const trialsOf = useMemo(
+    () => groupBy(trials, (trial) => trial.config_slug),
+    [trials]
+  )
   const repeatOf = useMemo(() => {
     const places = new Map<string, string>()
     for (const { cells } of failuresGrid(trials).rows) {
@@ -83,7 +91,7 @@ export function TrialStrips({
           <StripRow
             key={entry.config}
             entry={entry}
-            trials={trials.filter((t) => t.config_slug === entry.config)}
+            trials={trialsOf.get(entry.config) ?? NO_TRIALS}
             width={size.width}
             repeatOf={repeatOf}
           />
@@ -94,7 +102,9 @@ export function TrialStrips({
   )
 }
 
-function StripRow({
+// Memoised because the hover card's state is the chart's: each mark the pointer crosses would
+// otherwise render and repaint every strip again.
+const StripRow = memo(function StripRow({
   entry: { config, color, shape, isDotted },
   trials,
   width,
@@ -171,7 +181,7 @@ function StripRow({
       </span>
     </li>
   )
-}
+})
 
 /** The passed trials of a row, on one canvas with the dither of the other charts. */
 function PassCells({ strip, seed }: { strip: Strip; seed: Seed }) {

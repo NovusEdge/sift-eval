@@ -100,6 +100,16 @@ describe("trialStrip", () => {
     expect(notDrawn).toBe(0)
   })
 
+  it("orders trials of the same second as their repeats are numbered", () => {
+    // Listed newest first, as the server does.
+    const [third, second, first] = [3, 2, 1].map((n) => ({
+      ...trial("a", "one"),
+      trial_id: `same-${n}`,
+    }))
+    const { marks } = trialStrip([third, second, first], 500)
+    expect(marks.map((mark) => mark.trial)).toEqual([first, second, third])
+  })
+
   it("keeps the newest trials that fit and counts the rest", () => {
     const many = Array.from({ length: 100 }, (_, i) =>
       trial("a", "one", "pass", i % 60)

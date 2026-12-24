@@ -15,6 +15,7 @@ import {
 import { passRateSeries, type SeriesPoint } from "@/lib/data/series"
 import { trustReasons } from "@/lib/data/trust"
 import { fixtureSummary, fixtureTrials } from "@/lib/fixtures"
+import { EvalDataContext } from "@/shell/evalData"
 
 import { ChangeArrow } from "./ChangeArrow"
 import { ChartDialog } from "./ChartDialog"
@@ -50,6 +51,11 @@ const summary = fixtureSummary()
 const trials = fixtureTrials()
 const batches = groupByBatch(trials)
 const fixturePoints = passRateSeries(trials)
+/** What a trial's hover card reads, which in the app comes from App. */
+const evalData = {
+  summary: { data: summary, error: null, loading: false },
+  trials: { data: trials, error: null, loading: false },
+}
 
 /**
  * Batches five days apart. The fixtures hold three, too few for the time ranges, and no
@@ -400,20 +406,22 @@ function ExpandableChart({
       className="h-80 w-[528px]"
     >
       <PassRateLine points={points} series={SERIES} measure={measure} />
-      <LineChartDialog
-        open={isOpen}
-        onOpenChange={setIsOpen}
-        originRef={tileRef}
-        title={title}
-        points={points}
-        series={SERIES}
-        trials={trials}
-        measure={measure}
-        reference={reference}
-        onPointClick={(config, index) =>
-          setClicked(`${config}, ${points[index].batchId}`)
-        }
-      />
+      <EvalDataContext value={evalData}>
+        <LineChartDialog
+          open={isOpen}
+          onOpenChange={setIsOpen}
+          originRef={tileRef}
+          title={title}
+          points={points}
+          series={SERIES}
+          trials={trials}
+          measure={measure}
+          reference={reference}
+          onPointClick={(config, index) =>
+            setClicked(`${config}, ${points[index].batchId}`)
+          }
+        />
+      </EvalDataContext>
     </Tile>
   )
 }
