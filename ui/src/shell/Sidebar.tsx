@@ -6,9 +6,11 @@ import {
   Grid2x2X,
   LayoutDashboard,
   type LucideIcon,
+  Moon as MoonIcon,
   PanelLeftClose,
   PanelLeftOpen,
   Settings2,
+  Sun,
   Workflow,
 } from "lucide-react"
 
@@ -16,12 +18,13 @@ import { Moon } from "@/components/fabricui/moon"
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { usesFixtures } from "@/lib/api"
 import { Link, matchRoute, type ScreenPath, useRoute } from "@/lib/route"
-import { textStore } from "@/lib/settings"
+import { textStore, useSettings } from "@/lib/settings"
 import { useIsAnyRequestLoading } from "@/lib/useApi"
 import { cn } from "@/lib/utils"
 
 import { useEvalData } from "./evalData"
 import { Logo } from "./Logo"
+import { StarLink } from "./StarLink"
 
 const collapsedStore = textStore("sift.sidebarCollapsed", () => localStorage)
 
@@ -71,9 +74,15 @@ export function Sidebar() {
       )}
     >
       <div>
-        <div className="mb-6 pl-2">
+        {/* Clipped by its own box, so that the focus ring of a collapsed sidebar is not. */}
+        <Link
+          to="/"
+          aria-label="sift: go to Overview"
+          title="Overview"
+          className="mb-6 flex overflow-hidden rounded pl-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           <Logo markOnly={isCollapsed} />
-        </div>
+        </Link>
         <EvalName isHidden={isCollapsed} />
         <nav aria-label="Screens" className={cn("mt-6", listGap)}>
           {SCREENS.map((item) => (
@@ -87,6 +96,10 @@ export function Sidebar() {
         </nav>
       </div>
       <div className={listGap}>
+        <StarLink className={cn(ROW, QUIET_ROW, rowHeight)}>
+          <FadingText isHidden={isCollapsed}>Star on GitHub</FadingText>
+        </StarLink>
+        <ModeSwitch isCollapsed={isCollapsed} className={rowHeight} />
         <NavLink
           item={SETTINGS}
           isCollapsed={isCollapsed}
@@ -106,7 +119,34 @@ export function Sidebar() {
   )
 }
 
+/** Named after the mode a click switches to. */
+function ModeSwitch({
+  isCollapsed,
+  className,
+}: {
+  isCollapsed: boolean
+  className: string
+}) {
+  const { settings, updateSettings } = useSettings()
+  const next = settings.mode === "dark" ? "light" : "dark"
+  const Icon = next === "light" ? Sun : MoonIcon
+  const label = next === "light" ? "Light mode" : "Dark mode"
+
+  return (
+    <button
+      type="button"
+      onClick={() => updateSettings({ mode: next })}
+      title={label}
+      className={cn(ROW, QUIET_ROW, "cursor-pointer", className)}
+    >
+      <Icon aria-hidden className="size-5 shrink-0" />
+      <FadingText isHidden={isCollapsed}>{label}</FadingText>
+    </button>
+  )
+}
+
 function EvalName({ isHidden }: { isHidden: boolean }) {
+  const { settings } = useSettings()
   const { summary, trials } = useEvalData()
   const isLoading = useIsAnyRequestLoading()
   const failedRefetch = [summary, trials].find(
@@ -120,9 +160,13 @@ function EvalName({ isHidden }: { isHidden: boolean }) {
     activity = `Could not refresh: ${failedRefetch.error?.message}`
 
   return (
-    <div className="flex min-h-6 items-center gap-3 overflow-hidden px-2.5">
+    // Padding and gap put the 28px moon on the centre line of the rows' 20px icons, and
+    // the name where their labels start.
+    <div className="flex min-h-7 items-center gap-2 overflow-hidden px-1.5">
       <Moon
-        size={20}
+        // It caches its colours by the name of the preset, which a change of mode keeps.
+        key={settings.mode}
+        size={28}
         state={isLoading ? "thinking" : "idle"}
         label={activity}
         title={isHidden && name ? `${name}: ${activity}` : activity}

@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react"
 
-import type { ThemeName } from "@/components/theme-provider"
+import type { ThemeMode, ThemeName } from "@/components/theme-provider"
 
 import type { Currency } from "./data/cost"
 
@@ -8,6 +8,7 @@ const STORAGE_KEY = "sift.settings"
 
 export type Settings = {
   theme: ThemeName
+  mode: ThemeMode
   /** In points: 5 is 5%. `trustMark` takes a share, so divide by 100 there. */
   regressionThreshold: number
   currency: Currency
@@ -15,6 +16,7 @@ export type Settings = {
 
 const DEFAULTS: Settings = {
   theme: "periwinkle",
+  mode: "dark",
   regressionThreshold: 5,
   currency: { symbol: "$", rate: 1 },
 }
@@ -89,17 +91,19 @@ export function parseSettings(stored: string | null): Settings {
 /** The shape of `Settings` as far as anyone knows: the storage can hold anything. */
 type SavedSettings = {
   theme?: unknown
+  mode?: unknown
   regressionThreshold?: unknown
   currency?: { symbol?: unknown; rate?: unknown } | null
 } | null
 
 /** Any value that is missing or unusable falls back to its default. */
 function withDefaults(saved: SavedSettings): Settings {
-  const { theme, regressionThreshold: threshold, currency } = saved ?? {}
+  const { theme, mode, regressionThreshold: threshold, currency } = saved ?? {}
   const { symbol, rate } = currency ?? {}
   return {
     theme:
       theme === "periwinkle" || theme === "lavender" ? theme : DEFAULTS.theme,
+    mode: mode === "light" ? "light" : DEFAULTS.mode,
     regressionThreshold: isThreshold(threshold)
       ? threshold
       : DEFAULTS.regressionThreshold,

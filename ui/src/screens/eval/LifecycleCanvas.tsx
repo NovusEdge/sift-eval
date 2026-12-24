@@ -315,7 +315,6 @@ export function LifecycleCanvas({
   return (
     <ReactFlow
       aria-label="What a trial goes through, from the tasks to the verdict"
-      className="dark"
       nodes={nodes}
       edges={edges}
       nodeTypes={NODE_TYPES}

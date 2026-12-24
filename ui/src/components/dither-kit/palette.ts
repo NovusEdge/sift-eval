@@ -30,30 +30,34 @@ function cssColorToRgb(pixel: CanvasRenderingContext2D, color: string): Rgb {
   return [r, g, b]
 }
 
-const lighten = (color: Rgb, amount: number) =>
-  color.map((channel) => channel + (255 - channel) * amount) as Rgb
+const mix = (color: Rgb, toward: number, amount: number) =>
+  color.map((channel) => channel + (toward - channel) * amount) as Rgb
 
 function resolvePalette(): Palette {
   const styles = getComputedStyle(document.documentElement)
   const pixel = document
     .createElement("canvas")
     .getContext("2d", { willReadFrequently: true })!
+  // A dot's rim and core stand out from the surface: toward white on dark, black on light.
+  const toward = document.documentElement.dataset.mode === "light" ? 0 : 255
   const seeds = Object.entries(TOKEN_OF).map(([name, token]) => {
     const color = styles.getPropertyValue(token)
     // The canvas ignores an empty fillStyle and would repeat the previous colour.
     if (!color) throw new Error(`Chart colour token ${token} is not defined`)
     const fill = cssColorToRgb(pixel, color)
-    return [name, { fill, line: lighten(fill, 0.5), star: lighten(fill, 0.75) }]
+    const line = mix(fill, toward, 0.5)
+    return [name, { fill, line, star: mix(fill, toward, 0.75) }]
   })
   return Object.fromEntries(seeds) as Palette
 }
 
-let cached: { theme: string | undefined; palette: Palette } | undefined
+let cached: { theme: string; palette: Palette } | undefined
 
 // Returns the same object until the theme changes, which useSyncExternalStore
 // requires and which lets the paint loops detect a change by identity.
 function currentPalette(): Palette {
-  const { theme } = document.documentElement.dataset
+  const { dataset } = document.documentElement
+  const theme = `${dataset.theme} ${dataset.mode}`
   if (!cached || cached.theme !== theme) {
     cached = { theme, palette: resolvePalette() }
   }
@@ -64,12 +68,12 @@ function subscribeToTheme(onChange: () => void) {
   const observer = new MutationObserver(onChange)
   observer.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ["data-theme"],
+    attributeFilter: ["data-theme", "data-mode"],
   })
   return () => observer.disconnect()
 }
 
-/** The chart colours of the active theme; re-renders when `data-theme` changes. */
+/** The chart colours of the active theme and mode; re-renders when either changes. */
 export const usePalette = () =>
   useSyncExternalStore(subscribeToTheme, currentPalette)
 

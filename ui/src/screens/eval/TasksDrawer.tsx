@@ -26,7 +26,7 @@ export function TasksDrawer({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop
-          className={`fixed inset-0 z-40 bg-surface/60 ${FADE}`}
+          className={`fixed inset-0 z-40 bg-scrim${FADE}`}
         />
         <Dialog.Popup
           className={`fixed inset-y-0 right-0 z-40 flex w-[640px] max-w-full [scrollbar-width:thin] flex-col overflow-y-auto border-l border-line bg-surface px-8 pb-10 text-text outline-none ${SLIDE}`}

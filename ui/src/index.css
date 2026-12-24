@@ -6,8 +6,8 @@
 /* In the base layer, or its own layer would come after Tailwind's and beat the utilities. */
 @import "@xyflow/react/style.css" layer(base);
 
-/* Dark is the only mode, so the dark: utilities in stock components always apply. */
-@custom-variant dark (&);
+/* Dark is the default: it applies wherever index.html or ThemeProvider has not asked for light. */
+@custom-variant dark (&:where(:root:not([data-mode="light"]) *));
 
 :root, [data-theme="periwinkle"] {
   color-scheme: dark;
@@ -27,6 +27,9 @@
   --color-series-silver: #C9CEDC;
   --color-series-cyan: #4FB9DB;
   --color-series-pink: #DB7FBC;
+
+  /* Over the page behind a dialog or drawer. */
+  --color-scrim: rgb(10 11 14 / 0.65);
 
   --radius: 4px;
 
@@ -93,6 +96,64 @@
   --color-accent: #D2A8FF;
 }
 
+/* Light. The second selector of each rule is a preset's swatch on Settings, which has its
+   own data-theme under the root's data-mode. */
+[data-mode="light"],
+[data-mode="light"] [data-theme="periwinkle"] {
+  color-scheme: light;
+
+  --color-surface: #FFFFFF;
+  --color-raised: #F0F2F7;
+  --color-line: #D9DDE8;
+  --color-muted: #555C6E;
+  --color-text: #161922;
+  --color-accent: #3F57C9;
+
+  --color-pass: #0F7340;
+  --color-fail: #C4261C;
+  --color-undecided: #875800;
+
+  --color-series-silver: #3F4759;
+  --color-series-cyan: #0B6E8A;
+  --color-series-pink: #A52E7C;
+
+  /* Dark on light too: a pale scrim washes the page out and does not set a dialog apart. */
+  --color-scrim: rgb(22 25 34 / 0.35);
+
+  --fabric-shimmer: rgb(0 0 0 / 0.14);
+}
+
+[data-mode="light"][data-theme="lavender"],
+[data-mode="light"] [data-theme="lavender"] {
+  /* Said again for the swatch, which would otherwise keep the dark preset's surface. */
+  --color-surface: #FFFFFF;
+  --color-raised: #F2F2F2;
+  --color-line: #DEDEDE;
+  --color-muted: #5C5C5C;
+  --color-text: #141414;
+  --color-accent: #7A3DBD;
+}
+
+/* The sidebar's star fills once after the page loads, and twinkles again on hover and focus.
+   Two names for one motion: adding the second does not restart the first. */
+@keyframes star-load {
+  40% { transform: scale(1.6) rotate(36deg); fill-opacity: 1; }
+  70% { transform: scale(0.85) rotate(72deg); }
+  to { transform: scale(1) rotate(72deg); fill-opacity: 1; }
+}
+@keyframes star-again {
+  40% { transform: scale(1.6) rotate(36deg); }
+  70% { transform: scale(0.85) rotate(72deg); }
+  to { transform: scale(1) rotate(72deg); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .star-link .star { animation: star-load 900ms ease-out 800ms forwards; }
+  .star-link:hover .star,
+  .star-link:focus-visible .star {
+    animation: star-load 900ms ease-out 800ms forwards, star-again 900ms ease-out;
+  }
+}
+
 @theme inline {
   --font-sans: "Geist Variable", sans-serif;
   --font-mono: "Geist Mono Variable", monospace;
@@ -107,6 +168,7 @@
   --color-pass: var(--color-pass);
   --color-fail: var(--color-fail);
   --color-undecided: var(--color-undecided);
+  --color-scrim: var(--color-scrim);
 
   /* Stock components use bg-muted and bg-accent as quiet fills. A solid accent
      fill is bg-primary. */
@@ -165,7 +227,9 @@
 }
 
 /* React Flow's colours, on sift's tokens. */
-.react-flow.dark {
+.react-flow {
+  /* Its own is `light dark`, which follows the system and not the mode chosen here. */
+  color-scheme: inherit;
   --xy-background-color: transparent;
   --xy-background-pattern-color: var(--color-line);
   --xy-edge-stroke: var(--color-muted);
