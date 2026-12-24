@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import os
 import shlex
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+import tempfile
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -95,22 +97,39 @@ def sandbox_argv(ctx: CheckContext, raw_cmd: list[str]) -> list[str]:
     )
 
 
-def prepare_command(
+@contextmanager
+def prepared_command(
     check: CheckSpec, ctx: CheckContext, label: str
-) -> tuple[list[str], Path] | CheckResult:
+) -> Iterator[tuple[list[str], Path] | CheckResult]:
+    """The argv and working folder of a check's command, to be run inside the ``with``.
+
+    A sandbox wrapper is always given a workspace. For a check that sift rebuilt none
+    for, it is an empty folder of the check's own, removed when the ``with`` ends.
+    """
     if check.needs_workspace and ctx.workspace is None:
-        return error_result(
+        yield error_result(
             check, f"{label} check has needs_workspace=true but no workspace is available"
         )
+        return
     raw_cmd = split_command(check, label)
     if isinstance(raw_cmd, CheckResult):
-        return raw_cmd
-    if ctx.sandbox is not None and check.needs_workspace and check.use_sandbox:
-        argv = sandbox_argv(ctx, raw_cmd)
-    else:
-        argv = raw_cmd
+        yield raw_cmd
+        return
     cwd = ctx.workspace if (check.needs_workspace and ctx.workspace is not None) else ctx.run_dir
-    return argv, cwd
+    if not runs_in_sandbox(check, ctx):
+        yield raw_cmd, cwd
+    elif ctx.workspace is not None:
+        yield sandbox_argv(ctx, raw_cmd), cwd
+    else:
+        # A check's command may leave files it made unremovable; that is no grading error.
+        with tempfile.TemporaryDirectory(
+            prefix="sift-no-workspace-", ignore_cleanup_errors=True
+        ) as empty:
+            yield sandbox_argv(replace(ctx, workspace=Path(empty)), raw_cmd), cwd
+
+
+def runs_in_sandbox(check: CheckSpec, ctx: CheckContext) -> bool:
+    return ctx.sandbox is not None and check.use_sandbox
 
 
 def register_checker(name: str, fn: CheckerFn) -> None:

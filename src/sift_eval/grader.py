@@ -15,14 +15,16 @@ from sift_eval.checkers import (
     CheckContext,
     build_checker_env,
     error_result,
-    prepare_command,
+    prepared_command,
     run_builtin_check,
+    runs_in_sandbox,
 )
 from sift_eval.models import (
     DEFAULT_IGNORE_GLOBS,
     SCHEMA_VERSION,
     CheckResult,
     CheckSpec,
+    ConfigSpec,
     GradeRecord,
     GraderSpec,
     RunRecord,
@@ -48,6 +50,8 @@ _EXEC_EXIT_OUTCOMES: dict[int, tuple[str, float | None]] = {
     1: ("fail", 0.0),
     2: ("uncertain", None),
 }
+# What a shell, docker run and incus exec return for a command that cannot be run or found.
+_EXIT_CODES_OF_A_COMMAND_NOT_STARTED = (126, 127)
 
 
 @dataclass
@@ -60,20 +64,19 @@ class GradeSummary:
 
 
 def _run_exec_check(check: CheckSpec, ctx: CheckContext) -> CheckResult:
-    prepared = prepare_command(check, ctx, "exec")
-    if isinstance(prepared, CheckResult):
-        return prepared
-    argv, cwd = prepared
-
     env = build_checker_env(ctx)
     env["SIFT_GRADE_DIR"] = str(ctx.grade_artifacts_dir.parent)
     env["SIFT_TASK_JSON"] = json.dumps(ctx.task.to_dict(), sort_keys=True)
     env["SIFT_CHECK_JSON"] = json.dumps(check.to_dict(), sort_keys=True)
 
-    try:
-        proc = run_process(argv, cwd=cwd, env=env, timeout_secs=check.timeout_secs)
-    except OSError as exc:
-        return error_result(check, f"Failed to execute exec checker: {exc}")
+    with prepared_command(check, ctx, "exec") as prepared:
+        if isinstance(prepared, CheckResult):
+            return prepared
+        argv, cwd = prepared
+        try:
+            proc = run_process(argv, cwd=cwd, env=env, timeout_secs=check.timeout_secs)
+        except OSError as exc:
+            return error_result(check, f"Failed to execute exec checker: {exc}")
     if proc.timed_out:
         return error_result(check, f"exec checker timed out after {check.timeout_secs}s")
 
@@ -111,6 +114,13 @@ def _run_exec_check(check: CheckSpec, ctx: CheckContext) -> CheckResult:
 
     verdict, score = _EXEC_EXIT_OUTCOMES.get(proc.exit_code, ("error", None))
     notes = stdout or proc.stderr.strip() or f"exit_code={proc.exit_code}"
+    if proc.exit_code in _EXIT_CODES_OF_A_COMMAND_NOT_STARTED and runs_in_sandbox(check, ctx):
+        # Put first: notes are cut at 1000 characters.
+        notes = (
+            f"exit code {proc.exit_code} from the sandbox: it may not hold the checker's "
+            "script, which is a file of the eval. Make the script reachable in the "
+            f"sandbox, or set use_sandbox = false on this check. {notes}"
+        )
     return CheckResult(
         name=check.name,
         type=check.type,
@@ -138,6 +148,24 @@ _CHECK_TYPES_THAT_RUN_NO_COMMAND = frozenset(
     {"diff_guard", "trajectory", "output", "decision_model"}
 )
 _NOT_A_READABLE_FILE = object()
+
+
+def checks_outside_sandbox_warning(grader: GraderSpec, cfgs: Sequence[ConfigSpec]) -> str | None:
+    """A check's command can run what the agent wrote: its tests, or a file an ``exec``
+    script takes from the diff. With ``use_sandbox = false`` that happens on the person's
+    machine, though the agent itself was kept in a sandbox."""
+    opted_out = [
+        check.name
+        for check in grader.checks
+        if not check.use_sandbox and check.type not in _CHECK_TYPES_THAT_RUN_NO_COMMAND
+    ]
+    sandboxed = sorted(cfg.name for cfg in cfgs if cfg.sandbox is not None)
+    if not opted_out or not sandboxed:
+        return None
+    return (
+        f"{', '.join(opted_out)} of grader {grader.name} set use_sandbox = false, so their "
+        f"commands run on this machine and not in the sandbox of {', '.join(sandboxed)}"
+    )
 
 
 def _record_file_state(path: Path) -> object:

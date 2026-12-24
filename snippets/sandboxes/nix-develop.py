@@ -3,6 +3,10 @@
 
 Usage:
   nix-develop.py --mode <runner|checker> --workspace <ws> --run-dir <dir> -- <cmd...>
+
+The flake is the workspace unless SIFT_NIX_FLAKE names one. A check with
+needs_workspace = false gets an empty folder as its workspace, so it needs
+SIFT_NIX_FLAKE or use_sandbox = false.
 """
 
 from __future__ import annotations

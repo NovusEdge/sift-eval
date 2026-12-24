@@ -1066,6 +1066,72 @@ def test_exec_respects_use_sandbox(tmp_path: Path):
     assert not sandbox_log.exists()
 
 
+def _sandbox_that_logs_its_workspace(tmp_path: Path) -> tuple[Path, Path]:
+    log = tmp_path / "sandbox_workspace.json"
+    wrapper = tmp_path / "logging_sandbox.py"
+    wrapper.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, subprocess, sys\n"
+        "args = sys.argv[1:]\n"
+        "workspace = args[args.index('--workspace') + 1]\n"
+        f"with open({str(log)!r}, 'a') as f:\n"
+        "    f.write(json.dumps({'workspace': workspace, 'holds': os.listdir(workspace)}) + '\\n')\n"
+        "raise SystemExit(subprocess.call(args[args.index('--') + 1:]))\n"
+    )
+    wrapper.chmod(wrapper.stat().st_mode | stat.S_IEXEC)
+    return wrapper, log
+
+
+@pytest.mark.parametrize("check_type", ["exec", "command"])
+def test_a_check_that_needs_no_workspace_still_runs_in_the_sandbox(
+    tmp_path: Path, check_type: str
+):
+    # No workspace is recorded, so nothing could be rebuilt for the sandbox.
+    rdir, run = _make_run(tmp_path)
+    wrapper, log = _sandbox_that_logs_its_workspace(tmp_path)
+    leaves_a_file = f"{sys.executable} -c \"open('left-behind', 'w').close()\""
+    grader = GraderSpec(
+        name="g",
+        checks=tuple(
+            CheckSpec(
+                name=name,
+                type=check_type,
+                layer="outcome",
+                needs_workspace=False,
+                config={"cmd": leaves_a_file},
+            )
+            for name in ("first", "second")
+        ),
+    )
+
+    grade, _ = grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader, sandbox=wrapper)
+
+    assert grade.verdict == "pass", [check.notes for check in grade.checks]
+    first, second = (json.loads(line) for line in log.read_text().splitlines())
+    # The second check does not get the folder the first one wrote in.
+    assert first["holds"] == [] and second["holds"] == []
+    assert not Path(first["workspace"]).exists() and not Path(second["workspace"]).exists()
+
+
+def test_a_sandbox_that_cannot_start_the_checker_says_what_to_change(tmp_path: Path):
+    rdir, run = _make_run(tmp_path)
+    wrapper = tmp_path / "sandbox_without_the_script.py"
+    wrapper.write_text(f"#!{sys.executable}\nraise SystemExit(127)\n")
+    wrapper.chmod(wrapper.stat().st_mode | stat.S_IEXEC)
+    grader = GraderSpec(
+        name="g",
+        checks=(
+            CheckSpec(name="mine", type="exec", layer="outcome", config={"cmd": "checker.py"}),
+        ),
+    )
+
+    grade, _ = grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader, sandbox=wrapper)
+
+    (check,) = grade.checks
+    assert check.verdict == "error"
+    assert "use_sandbox = false" in check.notes
+
+
 def test_exec_error_handling_and_ambient_env_scrubbing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

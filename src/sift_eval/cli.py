@@ -359,6 +359,8 @@ def _cmd_selfcheck(args: argparse.Namespace) -> int:
     except KeyError as exc:
         print(f"Error: {exc.args[0]}", file=sys.stderr)
         return 2
+    for warning in result["warnings"]:
+        print(f"Warning: {warning}", file=sys.stderr)
     if args.json:
         _print_json(result)
         return 0 if result["ok"] else 1

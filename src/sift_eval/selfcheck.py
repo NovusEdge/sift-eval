@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from sift_eval.grader import grade_suite
+from sift_eval.grader import checks_outside_sandbox_warning, grade_suite
 from sift_eval.runner import run_suite
 from sift_eval.store import load_suite
 
@@ -65,9 +65,11 @@ def grade_unchanged_runs(
         if grade is None:
             row["error"] = run.error or f"the trial ended as {run.status}"
         rows.append(row)
+    warning = checks_outside_sandbox_warning(suite.graders[grader], [suite.configs[config]])
     return {
         "config": config,
         "grader": grader,
+        "warnings": [warning] if warning else [],
         "tasks": rows,
         "ok": all(row["verdict"] == "fail" for row in rows),
     }

@@ -73,7 +73,7 @@ One file `configs/<name>.toml` per agent setup.
 | `runner` | command | none | The command that runs the agent, such as a bundled `run-claude.py`. A first word with a `/` is a path. Not needed when the agent is a Python function passed to `run_suite` |
 | `model` | string | none | Passed to the runner as `SIFT_MODEL` |
 | `reasoning_effort` | string | none | Passed to the runner as `SIFT_REASONING_EFFORT`. The bundled runners hand it to the program under that program's own flag |
-| `sandbox` | path | none | A wrapper script that runs the runner, and the checks that need the workspace, inside a sandbox |
+| `sandbox` | path | none | A wrapper script that runs the runner, and the command of every check that does not set `use_sandbox = false`, inside a sandbox |
 | `timeout_secs` | number | `300` | The trial's time limit. A trial that reaches it counts as failed |
 | `trace_parser` | string | `"auto"` | How the agent's steps are read from its output: `claude`, `codex`, `pi`, `opencode`, `none`, or `auto` for the program the runner reports. A runner that writes `trace.jsonl` and `usage.json` itself needs `none`: under any other value those files are set aside and not used |
 | `agent_settings` | `"user"` or `"isolated"` | `"user"` | With `"isolated"`, `run-claude.py` and `run-codex.py` start the agent without the plugins, skills, hooks, MCP servers and instruction files of whoever runs sift; the other bundled runners refuse it. See [Agent settings](design.md#agent-settings) |
@@ -111,7 +111,7 @@ A key that a check's type does not read stops the file from loading, and the err
 | `required` | boolean | `false` | A required check that fails settles the trial's verdict as fail |
 | `layer` | string | by type | `outcome`, `behavior` or `runtime`: the group the report counts the check under |
 | `needs_workspace` | boolean | by type | Whether sift rebuilds the trial's workspace for this check and runs it there |
-| `use_sandbox` | boolean | `true` | Whether the check's command may run through the config's `sandbox`. `test_truth` and `ael` then run in it whenever the config has one. `command` and `exec` run in it only when `needs_workspace` is also `true`: an `exec` check, whose `needs_workspace` is `false` unless set, runs on the host |
+| `use_sandbox` | boolean | `true` | Whether the check's command runs through the config's `sandbox` when there is one. A `command` or `exec` check with `needs_workspace = false` gets an empty folder as the sandbox's workspace, its own and removed after the check. With `false` the command runs on your machine, and `sift run` and `sift selfcheck` warn about it once. An `exec` checker script lies in the eval folder, which the Docker, Incus and Daytona wrappers do not give the sandbox: put the script in the image, or set `false` |
 | `timeout_secs` | number | `120` | The check's time limit |
 | `outcome` | string | the check's name | The outcome this check observes, which `[outcomes]` must declare. Several checks may name one outcome |
 | any other key | | | An option of the check type, listed in [checkers.md](checkers.md) |
