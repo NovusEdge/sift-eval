@@ -1,5 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react"
 
+import { textStore } from "@/lib/settings"
+
 import { GRID_COLUMNS, MAX_TILE_ROWS, type Placed } from "./arrange"
 import {
   CHART_TYPES,
@@ -84,7 +86,7 @@ export function defaultTiles(configs: readonly string[]): DashboardTile[] {
 
 /** What is saved in this browser, or the default dashboard while nothing readable is. */
 export function useDashboards(defaults: DashboardTile[]) {
-  const stored = useSyncExternalStore(subscribe, readStored)
+  const stored = useSyncExternalStore(subscribe, store.read)
   const saved = useMemo(
     (): Dashboards =>
       parseDashboards(stored) ?? {
@@ -98,47 +100,13 @@ export function useDashboards(defaults: DashboardTile[]) {
 
 /** False when the browser refused; the change then lasts until the page is reloaded. */
 function save(dashboards: Dashboards): boolean {
-  const isStored = store.write(
-    JSON.stringify({ version: VERSION, ...dashboards })
-  )
+  store.write(JSON.stringify({ version: VERSION, ...dashboards }))
   // The browser sends this event to other tabs only.
   window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }))
-  return isStored
+  return store.isStored()
 }
 
-const store = textStore(() => localStorage)
-const readStored = () => store.read()
-
-/**
- * The saved text. One that the browser refuses to store is kept here instead, and read until
- * a later one is stored. `getStorage` can throw too: `localStorage` does where it is blocked.
- */
-export function textStore(
-  getStorage: () => Pick<Storage, "getItem" | "setItem">
-) {
-  let refused: string | null = null
-  return {
-    read(): string | null {
-      if (refused !== null) return refused
-      try {
-        return getStorage().getItem(STORAGE_KEY)
-      } catch {
-        return null
-      }
-    },
-    /** Whether the text was stored. */
-    write(text: string): boolean {
-      try {
-        getStorage().setItem(STORAGE_KEY, text)
-        refused = null
-        return true
-      } catch {
-        refused = text
-        return false
-      }
-    },
-  }
-}
+const store = textStore(STORAGE_KEY, () => localStorage)
 
 function subscribe(onChange: () => void) {
   window.addEventListener("storage", onChange)
