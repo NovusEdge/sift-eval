@@ -5,6 +5,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `sift serve`: three read-only routes for the undecided list. `undecided` returns what `sift report --undecided --json` prints, `undecided/grades` adds how the trials on each line and in each task were graded, and `undecided/evidence` returns, for one behaviour, the newest trials that show it with a sample of the tool's calls or the start of the file's diff. See [Serving several evals](docs/cli.md#serving-several-evals).
 - `sift serve`: `GET /api/evals/<name>/definition` returns the eval's tasks, config names and each grader's checks in run order. `summary` and `trials` accept `since` and `until`, and each item of `trials` lists its `record_gaps`. See [Serving several evals](docs/cli.md#serving-several-evals).
 - `sift report --undecided` lists, per task, each tool the agent called and each file it changed that no decision covers, with the number of trials that show it. Decisions are written by hand in `<suite>/decisions/<grader>.toml`: a behaviour or pattern is read by a named check or ignored. A trial with an incomplete record gets a line no decision can cover. See [docs/cli.md](docs/cli.md#listing-what-no-decision-covers).
 - `run.json` records `batch_id`, the same for every trial one `sift run` call starts, and `experiment`, the name given with the new `sift run --experiment <name>`. With an experiment, `-n` counts only that experiment's trials. `sift report` takes `--batch` and `--experiment` to read only those trials. Trials saved earlier have neither and are counted as `untracked`.
@@ -29,6 +30,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - `sift serve` refuses requests another website's page could send. Bound to a loopback address, it answers only a request whose `Host` header is `localhost` or a loopback IP; before, a page on a domain pointed at `127.0.0.1` could read every saved prompt, diff and trace. Saving a review now needs an `Origin` header that matches `Host`; before, any open website could post a review. A script that posts reviews must add the header. See [Requests `sift serve` refuses](docs/cli.md#requests-sift-serve-refuses).
 
 ### Fixed
+- A `decision_model` check with `trace_summary` in `state_fields` sent the judge an empty summary when a trial had no `trace.jsonl`, and the judge's answer counted as a pass or fail. The check now returns `error` without calling the judge when the trace is missing or has an unreadable line, as the `trajectory` check does. A grader with such a check gives `error` for every trial of a runner that records no steps.
 - On a terminal, the line `sift run` ends on left out `batch=<id>`, which the piped line prints and `sift report --batch` needs.
 - A trial whose diff could not be captured is `agent_error` in `run.json`, but its trajectory file said `completed`. The trajectory now says `failed`.
 - Writing the trajectory file takes 10 to 30% less time. The steps no longer go through a temporary file.

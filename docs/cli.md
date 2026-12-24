@@ -125,7 +125,7 @@ An entry's `error` names a problem with that eval, and the other entries are lis
 - Its `eval.toml` cannot be read. `name` is then `null` and the eval has no address.
 - Another eval under the served paths has the same name. Neither can be addressed.
 - Its tasks, configs or graders do not load. Its routes answer `eval_invalid`.
-- A saved trial cannot be read. Its `summary` and `trials` fail, and a trial that can be read is still served by its own route.
+- A saved trial cannot be read. Its `summary`, `trials` and `undecided` routes fail, and a trial that can be read is still served by its own route.
 
 | Route | Returns |
 |---|---|
@@ -134,14 +134,41 @@ An entry's `error` names a problem with that eval, and the other entries are lis
 | `GET /api/evals/<name>/trials` | `{"trials": [...]}`, newest first. Filters: `task`, `config`, `verdict`, `status`, `batch`, `experiment`, `agent`, `since`, `until` |
 | `GET /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>` | One trial with its diff, output, trace, grade and reviews |
 | `POST /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>/annotate` | Saves a review |
+| `GET /api/evals/<name>/undecided` | The undecided list, as `sift report --undecided --json`. Filters: `task`, `config`, `batch`, `experiment`, `agent` |
+| `GET /api/evals/<name>/undecided/grades` | The same list with `verdicts` on each task and each line. Same filters |
+| `GET /api/evals/<name>/undecided/evidence?task=<task>&behaviour=<behaviour>` | The newest trials of the task that show the behaviour, with what each shows of it. `limit` sets how many, 5 by default and at most 50. Filters: `config`, `batch`, `experiment`, `agent` |
 
 `since` and `until` take an ISO 8601 time such as `2026-12-21T09:30:00Z`, with or without fractions of a second, and UTC when it has no offset. They keep the trials started at or after `since` and before `until`, so `until` of one request can be `since` of the next.
 
 Each item of `trials` has `record_gaps`, a list of the ways its record is incomplete: `no steps recorded`, `run stopped at its timeout`, `diff truncated`, `diff capture failed`. These are the gaps that show without reading the trial's trace. `sift report --undecided` reads the trace and also reports an unreadable line in it and a tool call without a name.
 
-`summary`, `trials` and `trial/...` read grades and accept `?grader=<name>`, which must be a grader the eval defines. Without it the server uses `-g`, then the eval's `default_grader`. `-g` is not checked against each eval: an eval without that grader shows every trial as `ungraded`.
+`verdicts` in `undecided/grades` counts how the trials were graded: `pass`, `fail`, `uncertain`, `error` and `ungraded`, plus any other verdict a grade file holds, under its own name. The counts add up to `trials`. A task's `verdicts` cover all its trials and a line's cover the trials that show that behaviour, so the two can be compared: three of the four trials that call a tool failing says little when the task fails three times in four anyway.
 
-Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
+```json
+{
+  "trials": 20,
+  "verdicts": {"pass": 14, "fail": 5, "uncertain": 0, "error": 0, "ungraded": 1},
+  "undecided": [
+    {
+      "behaviour": "tool:delete_order",
+      "trials": 4,
+      "verdicts": {"pass": 1, "fail": 3, "uncertain": 0, "error": 0, "ungraded": 0}
+    }
+  ]
+}
+```
+
+`undecided/evidence` answers with `trial_count`, the number of trials that show the behaviour, and `trials`, the newest of them. Each has `config_slug`, `trial_id`, `started_at`, `verdict` and `record_gaps`. A decision plays no part, so a behaviour that is already decided can be looked at again. `behaviour` is matched exactly, spaces at either end included.
+
+- For `tool:<name>`, a trial has `call_count` and `calls`, its first three calls of that tool. A call has `name`, `turn`, and `args_json`: the arguments as JSON text, cut at 2000 characters, with `truncated` saying whether it was cut.
+- For `file:<path>`, a trial has `diff`: the first 20 lines of the file's change in `lines`, each cut at 400 characters, `truncated`, the `added` and `removed` line counts, `binary`, and `renamed_from`. A file whose type changed, such as one replaced by a symlink, is two changes in the patch, and `lines` holds one after the other. `diff` is `null` when the saved patch does not hold the file. That happens when the patch was cut off at `max_diff_bytes`: the trial's `record_gaps` then says `diff truncated`, and the counts of a file that is held cover only the part that was saved.
+- For an `incomplete record: ...` line, a trial has neither.
+
+A trial whose `grade.json` cannot be read fails `undecided/grades` and `undecided/evidence` for its eval, as it fails `trials`.
+
+`summary`, `trials`, `trial/...` and the `undecided` routes read grades and accept `?grader=<name>`, which must be a grader the eval defines. Without it the server uses `-g`, then the eval's `default_grader`. `-g` is not checked against each eval: an eval without that grader shows every trial as `ungraded`.
+
+Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`, `/api/definition`, `/api/undecided` and the two routes under it. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
 
 An error from a `GET` or `POST` is a JSON body with a message and a `code` that does not change between versions. Any other method gets the Python standard library's 501 page.
 
@@ -154,6 +181,7 @@ An error from a `GET` or `POST` is a JSON body with a message and a `code` that 
 | `eval_not_found` | 404 | No eval with that name under the served paths |
 | `eval_name_shared` | 409 | Several evals have that name |
 | `eval_invalid` | 500 | The eval's tasks, configs or graders do not load |
+| `decisions_invalid` | 500 | The grader's decisions file cannot be used as written; the message names the file and the entry |
 | `trial_not_found` | 404 | No saved trial at that task, config and id |
 | `unknown_grader` | 400 | `?grader=` names a grader the eval does not define |
 | `invalid_request` | 400 | A malformed name, body or field |

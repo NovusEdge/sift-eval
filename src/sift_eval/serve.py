@@ -26,7 +26,15 @@ from sift_eval.store import (
     run_dir_for,
     utc_now_iso,
 )
-from sift_eval.undecided import record_gaps
+from sift_eval.undecided import (
+    DecisionsFileError,
+    behaviour_evidence,
+    build_undecided,
+    record_gaps,
+)
+
+_DEFAULT_EVIDENCE_TRIALS = 5
+_MAX_EVIDENCE_TRIALS = 50
 
 _MAX_ANNOTATE_BODY_BYTES = 64 * 1024
 
@@ -410,6 +418,15 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
                 self._handle_trials(
                     suite, self._grader_name(suite, query), query, wrapped=eval_name is not None
                 )
+            case ("GET", ["undecided"] | ["undecided", "grades"]):
+                suite = self._load_eval(eval_name)
+                grader_name = self._grader_name(suite, query)
+                self._handle_undecided(
+                    suite, grader_name, query, with_verdicts=route[-1] == "grades"
+                )
+            case ("GET", ["undecided", "evidence"]):
+                suite = self._load_eval(eval_name)
+                self._handle_evidence(suite, self._grader_name(suite, query), query)
             case ("GET", ["trial", task, config_slug, trial_id]):
                 suite = self._load_eval(eval_name)
                 grader_name = self._grader_name(suite, query)
@@ -444,6 +461,56 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             "configs": report["configs"],
         }
         self._send_json(200, payload)
+
+    def _handle_undecided(
+        self,
+        suite: SuiteSpec,
+        grader_name: str,
+        query: dict[str, list[str]],
+        *,
+        with_verdicts: bool,
+    ) -> None:
+        task = _query_value(query, "task")
+        config = _query_value(query, "config")
+        try:
+            report = build_undecided(
+                suite,
+                grader_name,
+                tasks=[task] if task else None,
+                configs=[config] if config else None,
+                batch=_query_value(query, "batch"),
+                experiment=_query_value(query, "experiment"),
+                agent=_query_value(query, "agent"),
+                with_verdicts=with_verdicts,
+            )
+        except DecisionsFileError as exc:
+            raise _ApiError(500, "decisions_invalid", str(exc)) from exc
+        self._send_json(200, report)
+
+    def _handle_evidence(
+        self, suite: SuiteSpec, grader_name: str, query: dict[str, list[str]]
+    ) -> None:
+        task = _query_value(query, "task")
+        # Not trimmed: `src/b.py ` with a space after it is another file than `src/b.py`.
+        behaviour = (query.get("behaviour") or [""])[0]
+        if task is None or not behaviour:
+            raise _ApiError(400, "invalid_request", "Evidence needs ?task= and ?behaviour=")
+        raw_limit = _query_value(query, "limit") or str(_DEFAULT_EVIDENCE_TRIALS)
+        if not raw_limit.isascii() or not raw_limit.isdigit() or len(raw_limit) > 9:
+            raise _ApiError(400, "invalid_request", "?limit= is not a count of trials")
+        config = _query_value(query, "config")
+        evidence = behaviour_evidence(
+            suite,
+            grader_name,
+            task,
+            behaviour,
+            limit=min(int(raw_limit), _MAX_EVIDENCE_TRIALS),
+            configs=[config] if config else None,
+            batch=_query_value(query, "batch"),
+            experiment=_query_value(query, "experiment"),
+            agent=_query_value(query, "agent"),
+        )
+        self._send_json(200, evidence)
 
     def _handle_trials(
         self, suite: SuiteSpec, grader_name: str, query: dict[str, list[str]], *, wrapped: bool
