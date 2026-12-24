@@ -28,6 +28,17 @@ describe("itemsInRange", () => {
 })
 
 describe("rangeStartTime", () => {
+  it("starts at midnight UTC, so a link that holds only the day covers the same items", () => {
+    const starts = [
+      "2024-02-27T10:40:00Z",
+      "2024-02-20T09:00:00Z",
+      "2024-02-19T23:59:00Z",
+    ]
+    const startOf = (start: string) => start
+    expect(rangeStartTime(starts, "7d", startOf)).toBe(Date.UTC(2024, 1, 20))
+    expect(itemsInRange(starts, "7d", startOf)).toEqual(starts.slice(0, 2))
+  })
+
   it("has no start when there is nothing to count back from", () => {
     expect(rangeStartTime([], "7d", (start: string) => start)).toBeNull()
   })

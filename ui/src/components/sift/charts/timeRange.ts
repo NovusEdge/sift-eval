@@ -13,7 +13,8 @@ export type TimeRangeId = (typeof TIME_RANGES)[number]["id"]
 /**
  * When a range over these items starts, in epoch milliseconds, or null when it has no limit
  * or there are no items. The days count back from the newest item and not from today, so an
- * eval last run a month ago still has something to show.
+ * eval last run a month ago still has something to show. The start is a UTC midnight,
+ * because a link's `from` filter holds only a day and must cover the same trials.
  */
 export function rangeStartTime<T>(
   items: readonly T[],
@@ -27,7 +28,7 @@ export function rangeStartTime<T>(
     (latest, item) => Math.max(latest, Date.parse(startOf(item))),
     -Infinity
   )
-  return newest - days * DAY_MS
+  return (Math.floor(newest / DAY_MS) - days) * DAY_MS
 }
 
 /** The items that start at `rangeStartTime` or later, in the order given. */

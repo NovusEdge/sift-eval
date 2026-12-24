@@ -143,7 +143,7 @@ export function ScatterDots({
             // In a tight cluster a label can be nearer to another config's dot.
             fill={rgb(palette[color].fill)}
           >
-            {config}
+            {shortenTo(labels[i].width, config)}
           </text>
         ))}
       </svg>
@@ -174,6 +174,7 @@ export function ScatterDots({
               key={config}
               role="img"
               tabIndex={0}
+              title={config}
               aria-label={`${config}: ${values}`}
               {...target}
             />
@@ -183,7 +184,7 @@ export function ScatterDots({
           <button
             key={config}
             type="button"
-            title="Open these trials"
+            title={`Open the ${config} trials`}
             aria-label={`Open the ${config} trials: ${values}`}
             onClick={() => onDotClick(config)}
             {...target}
@@ -201,7 +202,9 @@ export function ScatterDots({
               ? { bottom: size.height - yScale(active.y) + TARGET_SIZE / 2 }
               : { top: yScale(active.y) + TARGET_SIZE / 2 }
           }
-          className="grid-cols-[1fr_auto]"
+          // Not 1fr: the config's name spans both columns, and a span over a flexible one
+          // does not widen the panel.
+          className="grid-cols-[auto_auto]"
         >
           <span
             className="col-span-2"
@@ -219,6 +222,14 @@ export function ScatterDots({
       )}
     </div>
   )
+}
+
+/** SVG text has no ellipsis of its own. */
+function shortenTo(width: number, label: string): string {
+  // Rounded, since subtracting pixel positions can leave a label a hair short of its width.
+  const room = Math.floor(width / LABEL_CHARACTER_WIDTH + 0.01)
+  if (label.length <= room) return label
+  return `${label.slice(0, Math.max(room - 1, 0))}…`
 }
 
 /** Zero to one for a share, else zero to a round number above the largest value. */

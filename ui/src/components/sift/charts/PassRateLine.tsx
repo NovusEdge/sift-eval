@@ -110,18 +110,20 @@ export function PassRateLine({
         {hasAxes && (
           <XAxis tickFormatter={(_, i) => formatDay(points[i].startedAt)} />
         )}
-        {reference && (
-          <ReferenceRateLine
-            reference={reference}
-            leadRate={lead && knownPoints(points, lead.config).at(-1)?.rate}
-          />
-        )}
+        {reference && <ReferenceRateLine rate={reference.rate} />}
         <Lines
           points={points}
           series={leadLast}
           hasDots={hasAxes}
           focusedIndex={focusedIndex}
         />
+        {/* After the lines, so that none runs through its text. */}
+        {reference && (
+          <ReferenceRateLabel
+            reference={reference}
+            leadRate={lead && knownPoints(points, lead.config).at(-1)?.rate}
+          />
+        )}
         <CrosshairTooltip
           points={points}
           series={series}
@@ -209,7 +211,23 @@ function knownPoints(points: SeriesPoint[], config: string): KnownPoint[] {
  * In place of dither-kit's ReferenceLine, whose label has no outline and cannot be read
  * over the fill.
  */
-function ReferenceRateLine({
+function ReferenceRateLine({ rate }: { rate: number }) {
+  const { y, plot } = useChart()
+  // Half a pixel, so that the 1px stroke does not blur over two rows.
+  const lineY = Math.round(y(rate)) + 0.5
+  return (
+    <line
+      x1={0}
+      x2={plot.width}
+      y1={lineY}
+      y2={lineY}
+      strokeDasharray="6 6"
+      className="stroke-muted-foreground"
+    />
+  )
+}
+
+function ReferenceRateLabel({
   reference: { rate, label },
   leadRate,
 }: {
@@ -218,28 +236,19 @@ function ReferenceRateLine({
   leadRate: number | undefined
 }) {
   const { y, plot } = useChart()
-  // Half a pixel, so that the 1px stroke does not blur over two rows.
-  const lineY = Math.round(y(rate)) + 0.5
   const isLeadAbove = leadRate !== undefined && leadRate >= rate
   return (
-    <g>
-      <line
-        x1={0}
-        x2={plot.width}
-        y1={lineY}
-        y2={lineY}
-        strokeDasharray="6 6"
-        className="stroke-muted-foreground"
-      />
-      <text
-        x={plot.width - 2}
-        y={lineY + (isLeadAbove ? 16 : -7)}
-        textAnchor="end"
-        className="fill-text stroke-surface stroke-[4px] font-mono [paint-order:stroke] [stroke-linejoin:round]"
-      >
-        {label}
-      </text>
-    </g>
+    <text
+      // Clear of the newest batch's points, which are on the right edge.
+      x={plot.width - 12}
+      y={Math.round(y(rate)) + (isLeadAbove ? 17 : -9)}
+      textAnchor="end"
+      // The outline is wide enough to close the gaps between letters and words, which
+      // makes it a solid backing without measuring the text.
+      className="fill-text stroke-surface stroke-[10px] font-mono [paint-order:stroke] [stroke-linejoin:round]"
+    >
+      {label}
+    </text>
   )
 }
 

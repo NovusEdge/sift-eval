@@ -15,9 +15,17 @@ describe("placeLabels", () => {
 
   it("points labels to the middle and leaves them level when nothing is close", () => {
     expect(place([100, 50], [300, 50])).toEqual([
-      { x: 114, y: 50, isLeftOfDot: false },
-      { x: 286, y: 50, isLeftOfDot: true },
+      { x: 114, y: 50, width: 50, isLeftOfDot: false },
+      { x: 286, y: 50, width: 50, isLeftOfDot: true },
     ])
+  })
+
+  it("goes left of its dot at the right edge, and narrows a label that fits on neither side", () => {
+    const longLabelAt = (x: number) =>
+      placeLabels([{ x, y: 50, labelWidth: 300 }], plot)[0]
+    expect(longLabelAt(380)).toMatchObject({ width: 300, isLeftOfDot: true })
+    expect(longLabelAt(250)).toMatchObject({ width: 236, isLeftOfDot: true })
+    expect(longLabelAt(150)).toMatchObject({ width: 236, isLeftOfDot: false })
   })
 
   it("moves the lower of two overlapping labels, in whichever order they come", () => {

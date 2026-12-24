@@ -59,7 +59,10 @@ const longHistory: SeriesPoint[] = Array.from({ length: 24 }, (_, i) => {
   const configs: SeriesPoint["configs"] = {}
   const wave = Math.sin(i * 1.7) * 0.04
   if (i >= 3) configs.careful = { rate: 0.5 + i * 0.012 + wave, trials: 24 }
-  if (i % 5 !== 2) configs.default = { rate: 0.58 + wave / 2, trials: 24 }
+  // Ends on the reference line's label, which has to stay readable there.
+  if (i % 5 !== 2) {
+    configs.default = { rate: 0.5 + i * 0.006 + wave / 2, trials: 24 }
+  }
   if (i <= 20) configs.fast = { rate: 0.52 - i * 0.006 - wave, trials: 24 }
   return {
     batchId: `sample-${i}`,
@@ -83,6 +86,25 @@ const closeDots: ScatterDot[] = [
   { config: "patient", color: "cyan", x: 0.38, y: 0.7, trials: 24 },
   { config: "fast", color: "grey", x: 0.06, y: 0, trials: 24 },
   { config: "hasty", color: "pink", x: 0.09, y: 0.02, trials: 24 },
+]
+
+/** Names too long for a narrow tile, on either side of their dots. */
+const longNames: ScatterDot[] = [
+  {
+    config: "careful-with-extended-thinking",
+    color: "accent",
+    x: 0.42,
+    y: 0.8,
+    trials: 24,
+  },
+  {
+    config: "default-with-repository-map",
+    color: "silver",
+    x: 0.2,
+    y: 0.6,
+    trials: 24,
+  },
+  { config: "fast", color: "grey", x: 0.06, y: 0.3, trials: 24 },
 ]
 
 /** Every shared unit on one page, from the fixtures. Open it at /gallery.html. */
@@ -170,7 +192,7 @@ export function Gallery() {
         <ExpandableChart
           title="Pass rate, long history"
           points={longHistory}
-          reference={{ rate: 0.67, label: "previous batch 67%" }}
+          reference={{ rate: 0.67, label: "careful, previous batch 67%" }}
         />
         <ExpandableChart
           title="Average cost"
@@ -193,6 +215,9 @@ export function Gallery() {
         />
         <Tile title="Close values" className="h-72 w-[348px]">
           <ScatterDots dots={closeDots} xMeasure={averageCostIn(DOLLARS)} />
+        </Tile>
+        <Tile title="Long names" className="h-72 w-56">
+          <ScatterDots dots={longNames} xMeasure={averageCostIn(DOLLARS)} />
         </Tile>
         <ExpandableTrialsChart
           title="Consistency"

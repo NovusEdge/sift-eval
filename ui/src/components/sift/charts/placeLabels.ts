@@ -1,8 +1,16 @@
 /** All in px, with y counted down from the top. */
 export type LabelledDot = { x: number; y: number; labelWidth: number }
 
-/** `x` is the end of the label that faces the dot, `y` its vertical centre. */
-export type LabelPlace = { x: number; y: number; isLeftOfDot: boolean }
+/**
+ * `x` is the end of the label that faces the dot, `y` its vertical centre. `width` is less
+ * than the label's own where that would cross the edge of the plot.
+ */
+export type LabelPlace = {
+  x: number
+  y: number
+  width: number
+  isLeftOfDot: boolean
+}
 
 const GAP = 14
 const LINE_HEIGHT = 14
@@ -14,6 +22,9 @@ type Box = { left: number; right: number; y: number }
  * A place beside its dot for each label, in the order given. A label points to the middle
  * of the plot unless another dot is in the way there and not on the other side. Labels
  * that would cover each other are moved apart vertically.
+ *
+ * The side towards the middle always has the most room, so a label that crosses the edge
+ * there fits on neither side and is narrowed.
  */
 export function placeLabels(
   dots: LabelledDot[],
@@ -30,7 +41,13 @@ export function placeLabels(
       coversDot(boxBeside(dot, towardsMiddle), dot, dots) && canSwap
         ? !towardsMiddle
         : towardsMiddle
-    return { ...boxBeside(dot, isLeftOfDot), isLeftOfDot }
+    const box = boxBeside(dot, isLeftOfDot)
+    return {
+      left: Math.max(box.left, plot.left),
+      right: Math.min(box.right, plot.right),
+      y: box.y,
+      isLeftOfDot,
+    }
   })
 
   const lowest = plot.bottom - LINE_HEIGHT / 2
@@ -45,6 +62,7 @@ export function placeLabels(
   return boxes.map(({ left, right, isLeftOfDot }, i) => ({
     x: isLeftOfDot ? right : left,
     y: centres[i],
+    width: right - left,
     isLeftOfDot,
   }))
 }
