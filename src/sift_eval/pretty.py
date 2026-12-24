@@ -68,10 +68,11 @@ def print_report(
     console: Console,
     preamble: list[str],
     tables: list[tuple[str | None, list[str], list[list[str]]]],
+    comparison_lines: list[str] | None = None,
 ) -> None:
     for line in preamble:
         console.print(Text(line, style="yellow" if line.startswith("Warning:") else ""))
-    for title, headers, rows in tables:
+    for index, (title, headers, rows) in enumerate(tables):
         if title is not None:
             console.print()
             console.print(Text(title, style="bold"))
@@ -81,6 +82,9 @@ def print_report(
         if Measurement.get(console, unclamped, table).maximum > console.width:
             table = _report_table(headers, rows, bordered=False)
         console.print(table)
+        if index == 0:
+            for line in comparison_lines or []:
+                console.print(Text(line))
 
 
 def _report_table(headers: list[str], rows: list[list[str]], *, bordered: bool) -> Table:
