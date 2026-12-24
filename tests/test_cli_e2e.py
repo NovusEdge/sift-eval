@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -131,6 +132,39 @@ def _fake_agent_program(fake_bin: Path, name: str, body: str) -> None:
         f"cat > /dev/null\n{body}\n"
     )
     script.chmod(0o755)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="stops a process group")
+def test_a_runner_passes_on_what_the_agent_prints_while_it_still_runs(tmp_path: Path):
+    """sift stops a runner at the time limit, and what the agent printed until then is the
+    trial's trace. A real opencode trial whose model call stalled once kept none of it."""
+    fake_bin = tmp_path / "bin"
+    still_working = 'echo \'{"type":"first step"}\'; echo "a note" >&2; sleep 30'
+    env = dict(
+        os.environ,
+        PATH=f"{fake_bin}:{os.environ.get('PATH', '')}",
+        ANTHROPIC_API_KEY="dummy",
+        OPENAI_API_KEY="dummy",
+        SIFT_PROMPT="fix it",
+        SIFT_RUN_DIR=str(tmp_path),
+    )
+    for name in ("claude", "codex", "pi", "opencode"):
+        _fake_agent_program(fake_bin, name, still_working)
+        runner = subprocess.Popen(
+            [sys.executable, str(REPO_ROOT / "snippets" / "runners" / f"run-{name}.py")],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+        try:
+            assert runner.stdout.readline() == '{"type":"first step"}\n', name
+            assert runner.stderr.readline() == "a note\n", name
+            assert runner.poll() is None, f"{name}: the output came only after the agent ended"
+        finally:
+            os.killpg(runner.pid, signal.SIGKILL)
+            runner.wait()
 
 
 def test_isolated_agent_settings_reach_claude_code_and_the_record(tmp_path: Path, monkeypatch, capsys):

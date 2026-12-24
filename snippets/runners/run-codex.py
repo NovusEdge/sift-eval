@@ -23,6 +23,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -274,6 +275,51 @@ def main() -> int:
             shutil.rmtree(isolated_home, ignore_errors=True)
 
 
+def _run_passing_output_on(
+    args: list[str], prompt: str, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run the agent with the prompt on stdin, and pass on what it prints as it prints it.
+
+    sift stops a runner at the time limit. Output held back until the agent exited was
+    lost then, and the trial had no trace.
+    """
+    # The prompt goes on stdin: on Windows the CLI is an npm .cmd shim, and cmd.exe
+    # re-parses argv, so quotes, % or & in a prompt would be mangled or executed.
+    proc = subprocess.Popen(
+        args,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+    )
+    printed: dict[str, list[str]] = {"stdout": [], "stderr": []}
+
+    def pass_on(name: str) -> None:
+        ours = getattr(sys, name)
+        for line in getattr(proc, name):
+            printed[name].append(line)
+            ours.write(line)
+            ours.flush()
+
+    # Daemon threads, so a stop signal ends the runner while the agent still holds a pipe.
+    readers = [threading.Thread(target=pass_on, args=(name,), daemon=True) for name in printed]
+    for reader in readers:
+        reader.start()
+    try:
+        proc.stdin.write(prompt)
+        proc.stdin.close()
+    except OSError:
+        pass  # The agent exited without reading its prompt; its exit code says why.
+    for reader in readers:
+        reader.join()
+    return subprocess.CompletedProcess(
+        args, proc.wait(), "".join(printed["stdout"]), "".join(printed["stderr"])
+    )
+
+
 def _run_codex(codex_bin: str, prompt: str, env: dict[str, str]) -> int:
     args = [
         codex_bin,
@@ -290,25 +336,8 @@ def _run_codex(codex_bin: str, prompt: str, env: dict[str, str]) -> int:
     if effort:
         args.extend(["-c", f"model_reasoning_effort={effort}"])
 
-    # With no prompt argument, codex exec reads the prompt from stdin. On Windows the
-    # CLI is an npm .cmd shim, and cmd.exe would mangle or execute quotes, % or & in argv.
-    res = subprocess.run(
-        args,
-        input=prompt,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-        env=env,
-    )
-    if res.stdout:
-        sys.stdout.write(res.stdout)
-        sys.stdout.flush()
-    if res.stderr:
-        sys.stderr.write(res.stderr)
-        sys.stderr.flush()
+    # With no prompt argument, codex exec reads the prompt from stdin.
+    res = _run_passing_output_on(args, prompt, env)
 
     if res.returncode != 0:
         if TRANSIENT_RE.search(res.stderr):

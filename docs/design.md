@@ -259,6 +259,8 @@ A run ends in one of three states:
 
 An agent that loops until the timeout has failed the task. If timeouts dropped out of the denominator, an agent that gave up on hard tasks would score higher than one that tried. Checks still run on `agent_error` trials so `diff_guard` can flag what the agent changed before it died.
 
+A timed-out trial keeps its trace up to the stop, because the bundled runners pass on each line the agent prints as it arrives. A runner of your own should do the same: sift reads only what the runner had printed when it was stopped. A timeout is not always the agent's doing: in two real opencode runs the model provider stopped answering after the first tool results. The trace of such a trial ends on a tool result with nothing after it, which is how to tell it from an agent that kept working until the limit.
+
 The bundled runners exit 75 for problems that are not the agent's fault: a missing API key, HTTP 401, 403 or 429, a DNS failure. Those trials are not graded and do not count toward `-n`, and `sift gate` fails if there are more than `--max-infra-errors` (default 0).
 
 A runner recognises such a problem by its wording, and a new wording gets past it: eight opencode trials whose saved login could not be renewed exited 1 and were graded as failures. So sift also reads the trial itself. A non-zero exit is saved as `infra_error`, with "failed before any model call" in its error, when all of these hold:
