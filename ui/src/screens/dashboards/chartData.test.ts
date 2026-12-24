@@ -143,9 +143,10 @@ describe("checkTotals", () => {
     ])
   })
 
-  it("keeps the filtered task, and every model of a bare config name", () => {
-    expect(checkTotals(summary, { config: "fast", task: "task-a" })).toEqual([
-      { name: "lint", ran: 7, fail: 4, uncertain: 0 },
+  it("keeps only the filtered config and task", () => {
+    const filters = { config: "fast@m1", task: "task-a" }
+    expect(checkTotals(summary, filters)).toEqual([
+      { name: "lint", ran: 5, fail: 3, uncertain: 0 },
     ])
   })
 })
