@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest"
 
-import type { TrialListItem } from "../../lib/api"
-import { fixtureSummary, fixtureTrials } from "../../lib/fixtures"
+import type { TrialListItem, TrialVerdict } from "../../lib/api"
 import { testTrial } from "../../lib/data/testTrial"
-import { figuresByConfig, seriesStyles } from "./figures"
+import { fixtureSummary, fixtureTrials } from "../../lib/fixtures"
+import {
+  costDots,
+  figuresByConfig,
+  rangeStartDay,
+  seriesStyles,
+} from "./figures"
 
 const THRESHOLD = 0.05
 const NOTHING_SHAKY = { stale_trials: [], uncertain_trials: [] }
@@ -14,14 +19,18 @@ const DAYS: Record<string, string> = {
   b3: "2026-12-03T00:00:00Z",
 }
 
+function trialsWith(
+  verdicts: TrialVerdict[],
+  fields: Partial<TrialListItem> = {}
+): TrialListItem[] {
+  return verdicts.map((verdict) => testTrial({ ...fields, verdict }))
+}
+
 /** Four trials of one task in a batch, the first `passes` of them passing. */
 function batchOf(batchId: string | null, passes: number): TrialListItem[] {
-  return [0, 1, 2, 3].map((i) =>
-    testTrial({
-      batch_id: batchId,
-      started_at: DAYS[batchId ?? "b3"],
-      verdict: i < passes ? "pass" : "fail",
-    })
+  return trialsWith(
+    [0, 1, 2, 3].map((i) => (i < passes ? "pass" : "fail")),
+    { batch_id: batchId, started_at: DAYS[batchId ?? "b3"] }
   )
 }
 
@@ -41,7 +50,7 @@ describe("figuresByConfig", () => {
     ])
   })
 
-  it("compares the newest tracked batch with the one before it", () => {
+  it("compares the last tracked batch with the one before it", () => {
     const trials = [
       ...batchOf("b1", 1),
       ...batchOf("b2", 3),
@@ -49,57 +58,148 @@ describe("figuresByConfig", () => {
     ]
     const [figures] = figuresByConfig(trials, trials, NOTHING_SHAKY, THRESHOLD)
     expect(figures.passRate?.rate).toBeCloseTo(8 / 12)
-    expect(figures.change).toMatchObject({
+    expect(figures.lastBatch).toMatchObject({
       rate: 0.75,
       previousRate: 0.25,
       batch: { id: "b2" },
       previous: { id: "b1" },
-      isWholeFigure: false,
+      warning: null,
     })
+  })
+
+  it("passes over a newer batch that holds only errors", () => {
+    const errored = trialsWith(["error", "error"], {
+      batch_id: "b3",
+      started_at: DAYS.b3,
+    })
+    const trials = [...batchOf("b1", 1), ...batchOf("b2", 3), ...errored]
+    const [figures] = figuresByConfig(trials, trials, NOTHING_SHAKY, THRESHOLD)
+    expect(figures.lastBatch?.batch.id).toBe("b2")
   })
 
   it("finds the previous batch when a filter hides it", () => {
     const shown = batchOf("b2", 3)
     const baseline = [...batchOf("b1", 1), ...shown, ...batchOf("b3", 0)]
     const [figures] = figuresByConfig(shown, baseline, NOTHING_SHAKY, THRESHOLD)
-    expect(figures.change).toMatchObject({
-      previousRate: 0.25,
-      isWholeFigure: true,
-    })
+    expect(figures.lastBatch?.previousRate).toBe(0.25)
   })
 
-  it("puts the warning on the change when shaky trials could reverse it", () => {
+  it("marks the rate and the change each over its own trials", () => {
+    const earlier = batchOf("b1", 2)
     const latest = batchOf("b2", 3)
-    const trials = [...batchOf("b1", 2), ...latest]
-    const summary = { ...NOTHING_SHAKY, stale_trials: latest.slice(0, 2) }
+    const trials = [...earlier, ...latest]
+    const summary = {
+      ...NOTHING_SHAKY,
+      stale_trials: [earlier[0], latest[0], latest[1]],
+    }
     const [figures] = figuresByConfig(trials, trials, summary, THRESHOLD)
     expect(figures.warning).toEqual({
-      about: "change",
+      reasons: [{ reason: "stale", count: 3 }],
+      shakyTrials: 3,
+    })
+    expect(figures.lastBatch?.warning).toEqual({
       reasons: [{ reason: "stale", count: 2 }],
       shakyTrials: 2,
     })
   })
 
-  it("keeps the warning on the rate when the change holds either way", () => {
+  it("marks only the rate when the change holds either way", () => {
     const earlier = batchOf("b1", 1)
     const trials = [...earlier, ...batchOf("b2", 3)]
-    const summary = { ...NOTHING_SHAKY, stale_trials: earlier.slice(0, 1) }
+    const summary = { ...NOTHING_SHAKY, stale_trials: [earlier[0]] }
     const [figures] = figuresByConfig(trials, trials, summary, THRESHOLD)
-    expect(figures.warning?.about).toBe("rate")
+    expect(figures.warning).not.toBeNull()
+    expect(figures.lastBatch?.warning).toBeNull()
+  })
+
+  it("marks a change when either batch has too few graded trials", () => {
+    const warningOf = (previous: TrialListItem[], last: TrialListItem[]) => {
+      const trials = [...previous, ...last]
+      const [figures] = figuresByConfig(
+        trials,
+        trials,
+        NOTHING_SHAKY,
+        THRESHOLD
+      )
+      return figures.lastBatch?.warning
+    }
+    expect(warningOf(batchOf("b1", 0).slice(0, 1), batchOf("b2", 3))).toEqual({
+      reasons: [
+        { reason: "graded in the batch before, too few to rely on", count: 1 },
+      ],
+      shakyTrials: 0,
+    })
+    expect(warningOf(batchOf("b1", 0), batchOf("b2", 3).slice(0, 2))).toEqual({
+      reasons: [{ reason: "few-trials", count: 2 }],
+      shakyTrials: 0,
+    })
   })
 })
 
 describe("seriesStyles", () => {
-  it("gives the accent to the config with the highest pass rate only", () => {
-    const styles = seriesStyles([
-      testTrial({ config_slug: "a", verdict: "fail" }),
-      testTrial({ config_slug: "b", verdict: "pass" }),
-      testTrial({ config_slug: "c", verdict: "pass" }),
+  const good = trialsWith(["pass", "pass", "pass", "fail"], {
+    config_slug: "good",
+  })
+  const lucky = trialsWith(["pass"], { config_slug: "lucky" })
+  const poor = trialsWith(["fail", "fail", "fail"], { config_slug: "poor" })
+
+  const colors = (trials: TrialListItem[], shown: string[]) =>
+    seriesStyles(trials, new Set(shown)).map(({ config, color }) => [
+      config,
+      color,
     ])
-    expect(styles.map(({ config, color }) => [config, color])).toEqual([
-      ["a", "silver"],
-      ["b", "accent"],
-      ["c", "grey"],
+
+  it("leads with the best config that has enough trials", () => {
+    expect(
+      colors([...good, ...lucky, ...poor], ["good", "lucky", "poor"])
+    ).toEqual([
+      ["good", "accent"],
+      ["lucky", "silver"],
+      ["poor", "grey"],
     ])
+  })
+
+  it("leads with the best of all when none has enough trials", () => {
+    expect(colors([...good.slice(3), ...lucky], ["good", "lucky"])).toEqual([
+      ["good", "silver"],
+      ["lucky", "accent"],
+    ])
+  })
+
+  it("gives the accent to the best shown config when a filter hides the lead", () => {
+    const trials = [...good, ...lucky, ...poor]
+    expect(colors(trials, ["lucky", "poor"])).toEqual([
+      ["lucky", "silver"],
+      ["poor", "accent"],
+    ])
+  })
+})
+
+describe("costDots", () => {
+  it("draws no dot for a config without a cost or without a rate", () => {
+    const trials = [
+      testTrial({ config_slug: "both", cost_usd: 0.2 }),
+      testTrial({ config_slug: "no-cost", cost_usd: null }),
+      testTrial({ config_slug: "no-rate", verdict: "error" }),
+    ]
+    const shown = new Set(["both", "no-cost", "no-rate"])
+    const dots = costDots(trials, seriesStyles(trials, shown))
+    expect(dots).toMatchObject([{ config: "both", x: 0.2, y: 1, trials: 1 }])
+  })
+})
+
+describe("rangeStartDay", () => {
+  const trials = ["2026-12-01T08:00:00Z", "2026-12-21T10:40:00Z"].map(
+    (started_at) => testTrial({ started_at })
+  )
+
+  it("counts back from the newest trial", () => {
+    expect(rangeStartDay(trials, "7d", undefined)).toBe("2026-12-14")
+    expect(rangeStartDay(trials, "all", "2026-12-01")).toBeUndefined()
+  })
+
+  it("does not reach behind a from date that is already set", () => {
+    expect(rangeStartDay(trials, "7d", "2026-12-18")).toBe("2026-12-18")
+    expect(rangeStartDay(trials, "7d", "2026-12-02")).toBe("2026-12-14")
   })
 })

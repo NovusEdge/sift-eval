@@ -1,5 +1,9 @@
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import type { ScatterDot } from "@/components/sift/charts/ScatterDots"
+import {
+  TIME_RANGES,
+  type TimeRangeId,
+} from "@/components/sift/charts/timeRange"
 import type { TrialListItem } from "@/lib/api"
 import {
   type Batch,
@@ -28,24 +32,26 @@ export type ConfigFigures = {
   passed: number
   undecided: number
   failed: number
-  /** Null without a graded batch and a graded one before it. */
-  change: LatestChange | null
+  /** About `passRate`, over every trial given. */
   warning: Warning | null
+  /** Null without a graded batch and a graded one before it. */
+  lastBatch: LastBatch | null
 }
 
-/** The config's newest batch among the trials given, against the batch before it. */
-export type LatestChange = {
+/**
+ * The config's last graded batch among the trials given, against the batch before it. A
+ * newer batch whose trials all errored has no pass rate and is passed over.
+ */
+export type LastBatch = {
   rate: number
   previousRate: number
   batch: Batch
   previous: Batch
-  /** Whether `passRate` is this batch's rate too, with no other trial in it. */
-  isWholeFigure: boolean
+  /** About the change between the two rates. */
+  warning: Warning | null
 }
 
-type Warning = {
-  /** The number the warning is about; the counts cover the trials behind that number. */
-  about: "rate" | "change"
+export type Warning = {
   reasons: TrustReason[]
   shakyTrials: number
 }
@@ -62,20 +68,29 @@ export function figuresByConfig(
   threshold: number
 ): ConfigFigures[] {
   const baselineBatches = groupByBatch(baseline)
+  const shakyIds = shakyTrialIds(summary)
   return [...groupBy(trials, (trial) => trial.config_slug)]
     .map(([config, own]) => {
-      const change = latestChange(config, own, baselineBatches)
+      const passRate = passRateRange(own, shakyIds)
+      const mark =
+        passRate &&
+        trustMark({
+          range: passRate,
+          trials: own,
+          threshold,
+          comparedWith: null,
+        })
       const count = (verdict: TrialListItem["verdict"]) =>
         own.filter((trial) => trial.verdict === verdict).length
       return {
         config,
         averageCostUsd: averageCost(own),
-        passRate: passRateRange(own, shakyTrialIds(summary)),
+        passRate,
         passed: count("pass"),
         undecided: count("uncertain"),
         failed: count("fail"),
-        change,
-        warning: warningFor(own, change, summary, threshold),
+        warning: mark && warningOver(own, summary),
+        lastBatch: lastBatchOf(config, own, baselineBatches, summary),
       }
     })
     .sort(byConfig)
@@ -84,60 +99,74 @@ export function figuresByConfig(
 const byConfig = (a: { config: string }, b: { config: string }) =>
   a.config < b.config ? -1 : 1
 
-function latestChange(
+function lastBatchOf(
   config: string,
   own: readonly TrialListItem[],
-  baselineBatches: readonly Batch[]
-): LatestChange | null {
-  const graded = own.filter(isGraded)
-  const batch = groupByBatch(graded).findLast(({ id }) => id !== UNTRACKED)
+  baselineBatches: readonly Batch[],
+  summary: ShakyTrials
+): LastBatch | null {
+  const batch = groupByBatch(own.filter(isGraded)).findLast(
+    ({ id }) => id !== UNTRACKED
+  )
   const before = batch && previousBatch(baselineBatches, batch.id, config)
   if (!batch || !before) return null
   const previous = {
     ...before,
     trials: before.trials.filter((trial) => trial.config_slug === config),
   }
-  const rate = suitePassRate(batch.trials)
+  const range = passRateRange(batch.trials, shakyTrialIds(summary))
   const previousRate = suitePassRate(previous.trials)
-  if (rate === null || previousRate === null) return null
-  const isWholeFigure = batch.trials.length === graded.length
-  return { rate, previousRate, batch, previous, isWholeFigure }
+  if (range === null || previousRate === null) return null
+  return {
+    rate: range.rate,
+    previousRate,
+    batch,
+    previous,
+    warning: changeWarning(batch, range, previous, previousRate, summary),
+  }
 }
 
-/** One warning at most, and the change's wins: that is the conclusion a reader acts on. */
-function warningFor(
-  own: readonly TrialListItem[],
-  change: LatestChange | null,
-  summary: ShakyTrials,
-  threshold: number
+function changeWarning(
+  batch: Batch,
+  range: PassRateRange,
+  previous: Batch,
+  previousRate: number,
+  summary: ShakyTrials
 ): Warning | null {
-  const shakyIds = shakyTrialIds(summary)
-  const markOn = (
-    trials: readonly TrialListItem[],
-    comparedWith: number | null
-  ) => {
-    const range = passRateRange(trials, shakyIds)
-    return range && trustMark({ range, trials, threshold, comparedWith })
+  const mark = trustMark({
+    range,
+    trials: batch.trials,
+    // A wide range alone does not change which way the arrow points.
+    threshold: Infinity,
+    comparedWith: previousRate,
+  })
+  const hasThinPrevious = hasTooFewTrials(previous.trials)
+  if (!mark && !hasThinPrevious) return null
+  const warning = warningOver(batch.trials, summary)
+  if (!hasThinPrevious) return warning
+  const thinPrevious = {
+    reason: "graded in the batch before, too few to rely on",
+    count: previous.trials.filter(isGraded).length,
   }
-  const warning = (
-    about: Warning["about"],
-    trials: readonly TrialListItem[]
-  ): Warning => ({
-    about,
+  return { ...warning, reasons: [...warning.reasons, thinPrevious] }
+}
+
+function warningOver(
+  trials: readonly TrialListItem[],
+  summary: ShakyTrials
+): Warning {
+  const shakyIds = shakyTrialIds(summary)
+  return {
     reasons: trustReasons(trials, summary),
     shakyTrials: trials.filter((trial) => isShaky(trial, shakyIds)).length,
-  })
-
-  const rateMark = markOn(own, null)
-  if (rateMark === "few-trials") return warning("rate", own)
-  if (change) {
-    const changeMark = markOn(change.batch.trials, change.previousRate)
-    // "rate" would be about the batch's own rate, a number the tile does not show.
-    if (changeMark === "change" || changeMark === "few-trials") {
-      return warning("change", change.batch.trials)
-    }
   }
-  return rateMark ? warning("rate", own) : null
+}
+
+/** Asks `trustMark`, so that the number of trials that is enough is stated once. */
+function hasTooFewTrials(trials: readonly TrialListItem[]): boolean {
+  const range = { rate: 0, low: 0, high: 0 }
+  const mark = trustMark({ range, trials, threshold: 0, comparedWith: null })
+  return mark === "few-trials"
 }
 
 const OTHER_STYLES: Omit<ChartSeries, "config">[] = [
@@ -152,23 +181,41 @@ const OTHER_STYLES: Omit<ChartSeries, "config">[] = [
 ]
 
 /**
- * A chart style for each config, by name. The lead, in the accent, is the config with the
- * highest pass rate. Pass every trial of the eval, so that a filter never recolours a config.
+ * A chart style for each shown config, by name, with the accent on the lead. Styles come from
+ * every trial of the eval, so a filter recolours a config in one case only: when it hides the
+ * lead, the best config left takes the accent.
  */
 export function seriesStyles(
-  evalTrials: readonly TrialListItem[]
+  evalTrials: readonly TrialListItem[],
+  shownConfigs: ReadonlySet<string>
 ): ChartSeries[] {
   const configs = [...groupBy(evalTrials, (trial) => trial.config_slug)]
-    .map(([config, own]) => ({ config, rate: suitePassRate(own) ?? -1 }))
+    .map(([config, trials]) => ({ config, trials }))
     .sort(byConfig)
-  const highest = Math.max(...configs.map(({ rate }) => rate))
-  const lead = configs.find(({ rate }) => rate === highest)?.config
-  const others = configs.filter(({ config }) => config !== lead)
-  return configs.map(({ config }) => {
-    if (config === lead) return { config, color: "accent" }
+  const shown = configs.filter(({ config }) => shownConfigs.has(config))
+  const evalLead = leadOf(configs)
+  const shownLead = leadOf(shown)
+  const others = configs.filter(({ config }) => config !== evalLead)
+  return shown.map(({ config }) => {
+    if (config === shownLead) return { config, color: "accent" }
     const position = others.findIndex((other) => other.config === config)
     return { config, ...OTHER_STYLES[position % OTHER_STYLES.length] }
   })
+}
+
+/**
+ * The config with the highest pass rate, the first of them on a tie. One with too few trials
+ * to rely on leads only when every config has too few.
+ */
+function leadOf(
+  configs: { config: string; trials: TrialListItem[] }[]
+): string | undefined {
+  const reliable = configs.filter(({ trials }) => !hasTooFewTrials(trials))
+  const rated = (reliable.length > 0 ? reliable : configs).map(
+    ({ config, trials }) => ({ config, rate: suitePassRate(trials) ?? -1 })
+  )
+  const highest = Math.max(...rated.map(({ rate }) => rate))
+  return rated.find(({ rate }) => rate === highest)?.config
 }
 
 /** Pass rate against average cost. A config missing either has no dot. */
@@ -184,4 +231,23 @@ export function costDots(
     const graded = own.filter(isGraded).length
     return [{ config, color, x: cost, y: rate, trials: graded }]
   })
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * The `from` filter that stands for a dialog's time range over these trials, or undefined at
+ * "all". A `from` already set stays when it is the later one, since the trials start there.
+ */
+export function rangeStartDay(
+  trials: readonly TrialListItem[],
+  rangeId: TimeRangeId,
+  from: string | undefined
+): string | undefined {
+  const days = TIME_RANGES.find(({ id }) => id === rangeId)?.days ?? null
+  if (days === null || trials.length === 0) return undefined
+  const newest = Math.max(...trials.map((t) => Date.parse(t.started_at)))
+  const start = new Date(newest - days * DAY_MS).toISOString()
+  const startDay = start.slice(0, "YYYY-MM-DD".length)
+  return from && from > startDay ? from : startDay
 }

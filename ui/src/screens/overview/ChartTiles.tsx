@@ -20,13 +20,16 @@ import type { TrialListItem } from "@/lib/api"
 import { consistencyByConfig } from "@/lib/data/consistency"
 import type { Currency } from "@/lib/data/cost"
 import { passRateSeries } from "@/lib/data/series"
-import type { Filters } from "@/lib/filters"
+import { type Filters, useFilters } from "@/lib/filters"
 import { navigate } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
-import { costDots } from "./figures"
+import { costDots, rangeStartDay } from "./figures"
 
 const openTrials = (filters: Filters) => navigate("/failures", { filters })
+
+const leadOf = (series: ChartSeries[]) =>
+  series.find(({ color }) => color === "accent")?.config
 
 type ChartTileProps = {
   trials: TrialListItem[]
@@ -51,15 +54,16 @@ export function PassRateTile({
     () => passRateSeries(trials.filter((trial) => trial.batch_id !== null)),
     [trials]
   )
+  const lead = leadOf(series)
   const reference = useMemo(
     () =>
       leadPreviousRate === null
         ? undefined
         : {
             rate: leadPreviousRate,
-            label: `previous batch ${formatPercent(leadPreviousRate)}`,
+            label: `${lead}, previous batch ${formatPercent(leadPreviousRate)}`,
           },
-    [leadPreviousRate]
+    [lead, leadPreviousRate]
   )
   const hasRates = points.some(({ configs }) => Object.keys(configs).length > 0)
 
@@ -108,12 +112,12 @@ export function CostTile({
         "No graded trials with a recorded cost"
       }
       className={className}
-      chartOf={(shown, isExpanded) => (
+      chartOf={(shown, { isExpanded, rangeFilter }) => (
         <ScatterDots
           dots={costDots(shown, series)}
           xMeasure={costMeasure}
           hasAxes={isExpanded}
-          onDotClick={(config) => openTrials({ config })}
+          onDotClick={(config) => openTrials({ config, ...rangeFilter })}
         />
       )}
     />
@@ -121,7 +125,6 @@ export function CostTile({
 }
 
 export function ConsistencyTile({ trials, series, className }: ChartTileProps) {
-  const lead = series.find(({ color }) => color === "accent")
   return (
     <TrialsChartTile
       title="Consistency"
@@ -134,12 +137,17 @@ export function ConsistencyTile({ trials, series, className }: ChartTileProps) {
         <ConsistencyBars
           rows={consistencyByConfig(shown)}
           show="passes"
-          leadConfig={lead?.config}
-          onSegmentClick={(config) => openTrials({ config })}
+          leadConfig={leadOf(series)}
         />
       )}
     />
   )
+}
+
+type ChartView = {
+  isExpanded: boolean
+  /** Added to a link to the trials, for the dialog's time range. An unset `from` is absent. */
+  rangeFilter: Filters
 }
 
 /** A chart computed from trials: the tile shows all of them, the dialog those in range. */
@@ -155,11 +163,13 @@ function TrialsChartTile({
   /** Stands in for the chart when the trials give it nothing to draw. */
   nothingToDraw: string | false
   className?: string
-  chartOf: (shown: TrialListItem[], isExpanded: boolean) => ReactNode
+  chartOf: (shown: TrialListItem[], view: ChartView) => ReactNode
 }) {
+  const { filters } = useFilters()
   const tileRef = useRef<HTMLElement>(null)
   const [isOpen, setIsOpen] = useState(false)
   const [rangeId, setRangeId] = useState<TimeRangeId>("all")
+  const startDay = rangeStartDay(trials, rangeId, filters.from)
   return (
     <Tile
       ref={tileRef}
@@ -170,7 +180,7 @@ function TrialsChartTile({
       {nothingToDraw ? (
         <NothingToDraw>{nothingToDraw}</NothingToDraw>
       ) : (
-        chartOf(trials, false)
+        chartOf(trials, { isExpanded: false, rangeFilter: {} })
       )}
       <ChartDialog
         open={isOpen}
@@ -181,7 +191,7 @@ function TrialsChartTile({
       >
         {chartOf(
           itemsInRange(trials, rangeId, (trial) => trial.started_at),
-          true
+          { isExpanded: true, rangeFilter: startDay ? { from: startDay } : {} }
         )}
       </ChartDialog>
     </Tile>
