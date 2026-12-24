@@ -3,6 +3,10 @@ import { type RefObject, useMemo, useState } from "react"
 import type { TrialListItem } from "@/lib/api"
 import { useIsHidden } from "@/lib/prune"
 
+import { trialsFromFirstPoint } from "./charts/timeRange"
+import { KeepViewControls } from "./KeepViewControls"
+import { type KeptCard, viewOf } from "./keptView"
+
 import { ChartDialog } from "./ChartDialog"
 import { FailureBars } from "./charts/FailureBars"
 import { PASS_RATE } from "./charts/measure"
@@ -23,7 +27,8 @@ import {
 /**
  * A line chart at full size. A pass rate can also be drawn as failure bars or trial strips.
  * The form, the range and the picked series are the dialog's own state, and start over each
- * time it opens, so that it opens on the series its tile names and in the tile's form.
+ * time it opens, so that it opens on the series its tile names and in the tile's form, or on
+ * the view kept for its card.
  */
 export function LineChartDialog({
   open,
@@ -32,8 +37,11 @@ export function LineChartDialog({
   title,
   trials,
   tileForm,
+  kept,
   ...options
 }: Omit<LineChartOptions, "name"> & {
+  /** Given for a card that can keep this dialog's view. */
+  kept?: KeptCard
   /** Those behind the points, for the pass rates in the choice of configs. */
   trials: TrialListItem[]
   /** The form the tile shows, to open on. Without one, the opening rule picks. */
@@ -48,26 +56,21 @@ export function LineChartDialog({
     ...options,
     name: title,
   })
-  // The chart's range counts back from its newest batch, which can be older than the newest
-  // trial, so the pass rates start where the chart does.
-  const chartStart = Date.parse(shownPoints[0]?.startedAt)
   const trialsInRange = useMemo(
-    () =>
-      range.value === "all"
-        ? trials
-        : trials.filter((trial) => Date.parse(trial.started_at) >= chartStart),
-    [trials, range.value, chartStart]
+    () => trialsFromFirstPoint(trials, range.value, shownPoints),
+    [trials, range.value, shownPoints]
   )
 
   const hasForms = (options.measure ?? PASS_RATE).name === PASS_RATE.name
+  const defaultConfigs = options.series
+    .slice(0, MOST_NAMED_LINES)
+    .map(({ config }) => config)
   // From every batch and the series a dialog opens with, so that a pick made later does not
   // change the form under the reader.
-  const firstForm = (): ChartForm => {
-    if (!hasForms) return "lines"
-    const named = options.series.slice(0, MOST_NAMED_LINES)
-    const configs = named.map(({ config }) => config)
-    return tileForm ?? openingForm(options.points, configs)
-  }
+  const defaultForm = (): ChartForm =>
+    hasForms ? openingForm(options.points, defaultConfigs) : "lines"
+  const firstForm = (): ChartForm =>
+    hasForms ? (tileForm ?? defaultForm()) : "lines"
   const [form, setForm] = useState(firstForm)
   // With its button pruned, the form could not be left or recognised.
   const isFailuresHidden = useIsHidden("passrate.form.failures")
@@ -78,7 +81,7 @@ export function LineChartDialog({
   if (open !== wasOpen) {
     setWasOpen(open)
     if (open) {
-      reset()
+      reset(kept?.shown)
       setForm(firstForm())
     }
   }
@@ -95,6 +98,23 @@ export function LineChartDialog({
       range={range}
       controls={
         <>
+          {kept && (
+            <KeepViewControls
+              card={kept}
+              current={viewOf(
+                {
+                  form: shownForm,
+                  configs: selection.picked.map(({ config }) => config),
+                  range: range.value,
+                },
+                defaultConfigs
+              )}
+              onReset={() => {
+                reset()
+                setForm(defaultForm())
+              }}
+            />
+          )}
           {hasForms && (
             <SegmentedControl
               name="Chart form"

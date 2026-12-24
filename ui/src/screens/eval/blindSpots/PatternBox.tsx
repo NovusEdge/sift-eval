@@ -25,6 +25,7 @@ export function PatternBox({
   asked,
   onAsk,
   coverage,
+  onThisPage,
   checks,
   problem,
   disabled,
@@ -37,6 +38,8 @@ export function PatternBox({
   /** Given the text once typing pauses, and "" as soon as it changes. */
   onAsk: (pattern: string) => void
   coverage: ReturnType<typeof useCoverage>
+  /** The covered lines this page shows; null when no other page holds any. */
+  onThisPage: number | null
   checks: GraderCheck[] | null
   problem: string | null
   disabled: boolean
@@ -106,6 +109,7 @@ export function PatternBox({
           ) : count !== undefined ? (
             <span title="Over every saved trial, whatever the filters are.">
               {coverText(count, covered?.trials ?? 0)}
+              {onThisPage !== null && `, ${onThisPage} on this page`}
             </span>
           ) : (
             // The server reads every trial for this, which takes a moment on a large eval.

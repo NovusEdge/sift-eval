@@ -1,8 +1,6 @@
 import { ChartColumn, ChartLine, Rows3 } from "lucide-react"
-import { useSyncExternalStore } from "react"
 
 import type { SeriesPoint } from "@/lib/data/series"
-import { textStore } from "@/lib/settings"
 
 import { opensOnTrials } from "./trialForms"
 
@@ -48,33 +46,4 @@ export function chosenForm(
 ): ChartForm {
   const chosen = CHART_FORMS.find(({ id }) => id === stored)
   return chosen?.id ?? openingForm(points, configs)
-}
-
-// Kept, because a store holds the text that the browser refused.
-const stores = new Map<string, ReturnType<typeof textStore>>()
-
-/** Keyed by eval name: every eval that one `sift serve` offers shares a storage. */
-function storeOf(evalName: string) {
-  const store =
-    stores.get(evalName) ??
-    textStore(`sift.passRateForm.${evalName}`, () => localStorage)
-  stores.set(evalName, store)
-  return store
-}
-
-function subscribe(onChange: () => void) {
-  window.addEventListener("storage", onChange)
-  return () => window.removeEventListener("storage", onChange)
-}
-
-/** The text saved for the eval's pass rate tile, and how to replace it. */
-export function useStoredForm(evalName: string | undefined) {
-  const store = evalName === undefined ? null : storeOf(evalName)
-  const stored = useSyncExternalStore(subscribe, () => store?.read() ?? null)
-  function save(form: ChartForm) {
-    store?.write(form)
-    // The browser sends this event to other tabs only.
-    window.dispatchEvent(new StorageEvent("storage"))
-  }
-  return [stored, save] as const
 }

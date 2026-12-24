@@ -20,24 +20,29 @@ import { SeriesSwatch } from "./charts/SeriesShape"
 import { formatPercent } from "./format"
 
 /**
- * Picks which configs a chart draws, in the order of `series`. A null choice is the first
- * few, the ones a tile names.
+ * Picks which configs a chart draws, in the order of `series`. A null choice is the chart's
+ * default: the first few, the ones a tile names, unless `isAllByDefault`.
  */
 export function SeriesPicker({
   series,
   picked,
   onPick,
   trials,
+  isAllByDefault = false,
 }: {
   series: ChartSeries[]
   /** The series drawn now. */
   picked: ChartSeries[]
   onPick: (configs: string[] | null) => void
+  /** For a chart where a null choice draws every config. */
+  isAllByDefault?: boolean
   /** Those in the chart's time range, for each config's pass rate. */
   trials: TrialListItem[]
 }) {
   const palette = usePalette()
   const label = `${picked.length} of ${series.length} configs`
+  const allConfigs = series.map(({ config }) => config)
+  const topConfigs = allConfigs.slice(0, MOST_NAMED_LINES)
   const rateOf = (config: string) => {
     const rate = suitePassRate(
       trials.filter((trial) => trial.config_slug === config)
@@ -76,13 +81,17 @@ export function SeriesPicker({
           aria-label="Find config"
         />
         <div className="flex items-center gap-2 px-2 pt-2 text-xs">
-          <Button variant="secondary" size="xs" onClick={() => onPick(null)}>
+          <Button
+            variant="secondary"
+            size="xs"
+            onClick={() => onPick(isAllByDefault ? topConfigs : null)}
+          >
             Top {MOST_NAMED_LINES}
           </Button>
           <Button
             variant="secondary"
             size="xs"
-            onClick={() => onPick(series.map(({ config }) => config))}
+            onClick={() => onPick(isAllByDefault ? null : allConfigs)}
           >
             All
           </Button>

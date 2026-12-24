@@ -6,9 +6,19 @@ import { averageCostIn } from "@/components/sift/charts/measure"
 import {
   CHART_FORMS,
   chosenForm,
+  openingForm,
   TRIALS_HINT,
-  useStoredForm,
 } from "@/components/sift/charts/chartForm"
+import {
+  itemsInRange,
+  trialsFromFirstPoint,
+} from "@/components/sift/charts/timeRange"
+import {
+  KeepViewControls,
+  KeptViewMark,
+} from "@/components/sift/KeepViewControls"
+import { describeView, shownView, viewOf } from "@/components/sift/keptView"
+import { SeriesPicker } from "@/components/sift/SeriesPicker"
 import { FailureBars } from "@/components/sift/charts/FailureBars"
 import {
   type ChartSeries,
@@ -24,6 +34,7 @@ import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Tile } from "@/components/sift/Tile"
 import { SegmentedControl } from "@/components/sift/TimeRangeControl"
 import type { TrialListItem } from "@/lib/api"
+import { type CardId, useCardView } from "@/lib/cardViews"
 import type { Currency } from "@/lib/data/cost"
 import { isGraded, type ShakyTrials } from "@/lib/data/passRate"
 import { passRateSeries } from "@/lib/data/series"
@@ -40,6 +51,23 @@ type ChartTileProps = {
   className?: string
 }
 
+const configsOf = (series: ChartSeries[]) => series.map(({ config }) => config)
+
+/** The series of a view's picked configs, or null when it draws the default ones. */
+const pickedSeries = (series: ChartSeries[], configs: string[] | undefined) =>
+  configs ? series.filter(({ config }) => configs.includes(config)) : null
+
+function useKeptCard(
+  cardId: CardId,
+  available: string[],
+  defaultConfigs: string[]
+) {
+  const evalName = useEvalData().summary.data?.suite
+  const [stored, save] = useCardView(evalName, cardId)
+  const { view, isMissing } = shownView(stored, available, defaultConfigs)
+  return { stored, shown: view, isMissing, save }
+}
+
 /** What the tile and its dialog draw from. */
 function usePassRate(trials: TrialListItem[], series: ChartSeries[]) {
   // Untracked trials come from any number of runs, so they have no one place in time.
@@ -49,17 +77,13 @@ function usePassRate(trials: TrialListItem[], series: ChartSeries[]) {
   )
   // Those the legend names; the other forms draw no more than them.
   const named = useMemo(() => series.slice(0, MOST_NAMED_LINES), [series])
-  const evalName = useEvalData().summary.data?.suite
-  const [storedForm, saveForm] = useStoredForm(evalName)
-  const chosen = chosenForm(
-    storedForm,
-    points,
-    named.map(({ config }) => config)
-  )
+  const card = useKeptCard("pass-rate", configsOf(series), configsOf(named))
+  const chosen = chosenForm(card.stored.form ?? null, points, configsOf(named))
   // With its button pruned, the form could not be left or recognised.
   const isFailuresHidden = useIsHidden("passrate.form.failures")
   const form = isFailuresHidden && chosen === "failures" ? "trials" : chosen
-  return { points, named, form, saveForm }
+  const kept = { ...card, shown: { ...card.shown, form } }
+  return { points, named, form, kept }
 }
 
 /**
@@ -73,7 +97,7 @@ export function PassRateExpand({
 }: ChartTileProps & { leadLastBatch: LastBatch | null }) {
   const buttonRef = useRef<HTMLButtonElement>(null)
   const [isOpen, setIsOpen] = useState(false)
-  const { points, form } = usePassRate(trials, series)
+  const { points, form, kept } = usePassRate(trials, series)
   if (points.length === 0) return null
   return (
     <>
@@ -95,6 +119,7 @@ export function PassRateExpand({
         series={series}
         trials={trials}
         tileForm={form}
+        kept={kept}
         previousRate={leadLastBatch?.previousRate ?? null}
         previousTrials={leadLastBatch?.previous.trials.filter(isGraded).length}
       />
@@ -113,8 +138,16 @@ export function PassRateTile({
 }) {
   const tileRef = useRef<HTMLElement>(null)
   const [isOpen, setIsOpen] = useState(false)
-  const { points, named, form, saveForm } = usePassRate(trials, series)
+  const { points, named, form, kept } = usePassRate(trials, series)
   const hasRates = points.length > 0
+  const picked = pickedSeries(series, kept.shown.configs)
+  // The lines also draw the unnamed configs, faint, until some are picked.
+  const lineSeries = picked ?? series
+  const markSeries = picked ?? named
+  const range = kept.shown.range ?? "all"
+  const shownPoints = itemsInRange(points, range, ({ startedAt }) => startedAt)
+  const shownTrials = trialsFromFirstPoint(trials, range, shownPoints)
+  const opening = openingForm(points, configsOf(named))
 
   return (
     <Tile
@@ -126,11 +159,14 @@ export function PassRateTile({
         hasRates && (
           // The limit keeps a long legend from squeezing out the tile's title.
           <div className="flex max-w-4/5 min-w-0 items-center justify-end gap-4">
+            <KeptViewMark
+              label={describeView(kept.shown, kept.isMissing, opening)}
+            />
             {/* A trial strip is named at the start of its row. */}
             {form !== "trials" && (
-              // Only the lines draw those past the named ones, faint.
               <LineLegend
-                series={form === "lines" ? series : named}
+                series={form === "lines" ? lineSeries : markSeries}
+                limit={form === "lines" ? undefined : markSeries.length}
                 className="min-w-0 justify-end"
               />
             )}
@@ -139,7 +175,7 @@ export function PassRateTile({
               name="Chart form"
               items={CHART_FORMS}
               value={form}
-              onChange={saveForm}
+              onChange={(next) => kept.save({ ...kept.stored, form: next })}
             />
           </div>
         )
@@ -149,14 +185,22 @@ export function PassRateTile({
       {!hasRates ? (
         <NothingToDraw>No batch with a graded trial</NothingToDraw>
       ) : form === "lines" ? (
-        <PassRateLine points={points} series={series} />
+        <PassRateLine
+          points={shownPoints}
+          series={lineSeries}
+          configCount={series.length}
+        />
       ) : (
         <div className="flex size-full flex-col gap-1">
           <div className="min-h-0 flex-1">
             {form === "failures" ? (
-              <FailureBars points={points} series={named} trials={trials} />
+              <FailureBars
+                points={shownPoints}
+                series={markSeries}
+                trials={trials}
+              />
             ) : (
-              <TrialStrips series={named} trials={trials} isDense />
+              <TrialStrips series={markSeries} trials={shownTrials} isDense />
             )}
           </div>
           <p className="truncate font-mono text-xs text-muted">
@@ -173,6 +217,7 @@ export function PassRateTile({
         series={series}
         trials={trials}
         tileForm={form}
+        kept={kept}
         previousRate={leadLastBatch?.previousRate ?? null}
         previousTrials={leadLastBatch?.previous.trials.filter(isGraded).length}
       />
@@ -197,6 +242,11 @@ export function CostTile({
   const dotsOf = (shown: TrialListItem[]) =>
     costDots(shown, series, summary, threshold)
   const noDots = "No graded trials with a recorded cost"
+  const configs = configsOf(series)
+  const kept = useKeptCard("pass-rate-cost", configs, configs)
+  const [dialogConfigs, setDialogConfigs] = useState<string[] | null>(null)
+  const dialogSeries =
+    pickedSeries(series, dialogConfigs ?? undefined) ?? series
   return (
     <ExpandingTile
       data-block="overview.cost-scatter"
@@ -204,8 +254,43 @@ export function CostTile({
       trials={trials}
       nothingToDraw={dotsOf(trials).length === 0 && noDots}
       className={className}
+      actions={
+        <KeptViewMark label={describeView(kept.shown, kept.isMissing)} />
+      }
+      keptRange={kept.shown.range}
+      onExpand={() => setDialogConfigs(kept.shown.configs ?? null)}
+      controlsOf={(range, setRange) => (
+        <>
+          <KeepViewControls
+            card={kept}
+            current={viewOf(
+              { configs: configsOf(dialogSeries), range },
+              configs
+            )}
+            onReset={() => {
+              setDialogConfigs(null)
+              setRange("all")
+            }}
+          />
+          <SeriesPicker
+            series={series}
+            picked={dialogSeries}
+            onPick={setDialogConfigs}
+            trials={itemsInRange(trials, range, (trial) => trial.started_at)}
+            isAllByDefault
+          />
+        </>
+      )}
       chartOf={(shown, { isExpanded, rangeFilter }) => {
-        const dots = dotsOf(shown)
+        const picked = isExpanded
+          ? (dialogConfigs ?? undefined)
+          : kept.shown.configs
+        if (picked?.length === 0) {
+          return <NothingToDraw>No config picked</NothingToDraw>
+        }
+        const dots = dotsOf(shown).filter(
+          ({ config }) => !picked || picked.includes(config)
+        )
         if (dots.length === 0) return <NothingToDraw>{noDots}</NothingToDraw>
         return (
           <ScatterDots

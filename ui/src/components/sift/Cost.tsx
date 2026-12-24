@@ -16,7 +16,14 @@ export function Cost({
       className="font-mono text-sm text-muted"
     >
       <span className="sr-only">{MEANING}: </span>
-      {usd === null ? "–" : formatCost(usd, { symbol, rate })}
+      {usd === null ? (
+        <>
+          <span aria-hidden>?</span>
+          <span className="sr-only">not recorded</span>
+        </>
+      ) : (
+        formatCost(usd, { symbol, rate })
+      )}
     </span>
   )
 }
