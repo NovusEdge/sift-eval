@@ -1,4 +1,5 @@
 import type { CheckTally, GraderDefinition, Summary } from "@/lib/api"
+import { matchesConfig } from "@/lib/data/matchesConfig"
 
 /** Trials by what the check said about them. */
 export type CheckResults = {
@@ -54,9 +55,4 @@ function addUp(tallies: CheckTally[]): CheckResults {
     failed,
     errors,
   }
-}
-
-/** As the trial list matches it: a slug, or a bare name for all of its `name@model` slugs. */
-function matchesConfig(slug: string, config: string | undefined): boolean {
-  return !config || slug === config || slug.startsWith(`${config}@`)
 }

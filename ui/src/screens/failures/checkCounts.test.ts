@@ -28,13 +28,3 @@ it("counts only the chosen config and task", () => {
   )
   expect(total("fail")).toBeGreaterThan(0)
 })
-
-it("lets a bare config name match its slugs, and nothing that only starts like it", () => {
-  const report = summary.configs.fast
-  const configs = { "fast@a": report, "fast@b": report, "faster@a": report }
-  const failures = (counts: { fail: number }[]) =>
-    counts.reduce((sum, { fail }) => sum + fail, 0)
-  expect(failures(checkCounts({ configs }, { config: "fast" }))).toBe(
-    2 * failures(checkCounts({ configs: { fast: report } }))
-  )
-})

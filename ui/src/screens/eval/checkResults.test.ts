@@ -70,17 +70,6 @@ it("counts only the chosen config and task", () => {
   expect(failed).toBe(fixtureTrials({ ...filters, verdict: "fail" }).length)
 })
 
-it("lets a bare config name match its slugs, and nothing that only starts like it", () => {
-  const report = summary.configs.fast
-  const configs = { "fast@a": report, "fast@b": report, "faster@a": report }
-  const [first] = checkChain(
-    grader,
-    { ...summary, configs },
-    { config: "fast" }
-  )
-  expect(first.results?.ran).toBe(2 * report.checks[first.name].ran)
-})
-
 it("has no results for a check that never ran, instead of zero failures", () => {
   const added = {
     name: "added",
