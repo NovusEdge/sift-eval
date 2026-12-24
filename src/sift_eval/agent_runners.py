@@ -22,7 +22,8 @@ AGENTS: dict[str, str] = {
 _CONFIG_PARTS: dict[str, tuple[str, str, bool, tuple[str, ...]]] = {
     "claude": (
         "# Passed to `claude --model` as SIFT_MODEL, so it takes the names Claude Code takes.\n"
-        'model = "claude-sonnet-5-6"\n',
+        "# Left out, Claude Code picks its own default.\n"
+        '# model = ""\n',
         "# run-claude.py also reads these, set under [env] at the end of this file:\n"
         "#   SIFT_CLAUDE_PERMISSION_MODE  default bypassPermissions: full shell and file\n"
         "#                                access on this machine unless there is a sandbox\n"
@@ -73,7 +74,10 @@ def config_text(name: str) -> str:
     return (
         f'name = "{name}"\n'
         f'runner = "../runners/run-{name}.py"\n'
-        "timeout_secs = 600\n\n"
+        "timeout_secs = 600\n"
+        "# Named, so that which parser reads the agent's steps does not depend on a file\n"
+        "# in the trial folder, which the agent can reach.\n"
+        f'trace_parser = "{name}"\n\n'
         f"{model_lines}\n"
         "# Passed as SIFT_REASONING_EFFORT, in the program's own terms.\n"
         '# reasoning_effort = ""\n\n'
