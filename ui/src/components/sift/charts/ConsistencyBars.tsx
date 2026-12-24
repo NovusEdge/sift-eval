@@ -1,9 +1,9 @@
 import type { CSSProperties } from "react"
 import { Progress } from "@/components/fabricui/progress"
 import type { Consistency } from "@/lib/data/consistency"
+import { Link } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
-import { TaskGroups } from "./TaskGroups"
 import { TaskScale } from "./TaskScale"
 
 /** Bar thickness of the first and second segment, in the bar and in the legend. */
@@ -102,7 +102,19 @@ export function ConsistencyBars({
               className="col-span-full grid grid-cols-subgrid items-center"
             >
               <span className={cn("wrap-anywhere", dimmed)}>
-                {config}
+                {isExpanded ? (
+                  // The bars count tasks; Failures names them, task by task.
+                  <Link
+                    to="/failures"
+                    filters={{ config }}
+                    title={`Open ${config}'s tasks in Failures`}
+                    className="underline decoration-line underline-offset-4 outline-ring hover:decoration-text focus-visible:outline-2"
+                  >
+                    {config}
+                  </Link>
+                ) : (
+                  config
+                )}
                 {isExpanded && (
                   <span aria-hidden className="block text-xs text-muted">
                     {count}
@@ -192,13 +204,7 @@ export function ConsistencyBars({
                   )
                 })}
               </span>
-              {isExpanded ? (
-                <TaskGroups
-                  config={config}
-                  groups={[...segments, restOf(row, show)]}
-                  className={cn("col-start-2 mt-2", dimmed)}
-                />
-              ) : (
+              {!isExpanded && (
                 // The bar's label says the same. A tile under 400px has no room for it.
                 <span
                   aria-hidden
@@ -331,11 +337,4 @@ function segmentsOf(
       color: "var(--color-muted)",
     },
   ]
-}
-
-/** The tasks under neither bar. */
-function restOf(row: Consistency, show: "passes" | "failures") {
-  return show === "failures"
-    ? { name: "never fail", tasks: row.neverFailed }
-    : { name: "never pass", tasks: row.neverPassed }
 }
