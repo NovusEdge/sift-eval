@@ -4,6 +4,8 @@ import html
 import ipaddress
 import json
 import urllib.parse
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
@@ -17,6 +19,7 @@ from sift_eval.store import (
     load_suite,
     read_grade,
     read_human_annotations,
+    read_suite_name,
     read_trace_jsonl,
     run_dir_for,
     utc_now_iso,
@@ -77,16 +80,132 @@ def _is_loopback_host(host_header: str) -> bool:
         return False
 
 
+@dataclass(frozen=True)
+class _EvalFolder:
+    """A folder with an `eval.toml`, found under the served paths."""
+
+    path: Path
+    name: str | None
+    """None when `eval.toml` could not be read."""
+    error: str | None
+    """Why the eval cannot be served by name, when it cannot."""
+
+
+# What reading an eval's files or saved trials raises when one is missing, unreadable,
+# malformed, or holds a value of the wrong type. One such eval must not stop the others
+# from being listed.
+_LOAD_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError)
+
+
+def _has_eval_toml(folder: Path) -> bool:
+    try:
+        return (folder / "eval.toml").is_file()
+    except OSError:
+        # A folder the user may not enter.
+        return False
+
+
+def _find_eval_folders(served_paths: Sequence[Path]) -> list[_EvalFolder]:
+    """Every eval under the served paths: a path that is an eval, or its direct children that are.
+
+    Looked up again on each request, so an eval added or removed while the server runs
+    needs no restart. Two evals with one name cannot be told apart in a URL, so both
+    carry an error.
+    """
+    folders: list[Path] = []
+    for served in served_paths:
+        if _has_eval_toml(served):
+            candidates = [served]
+        else:
+            try:
+                candidates = sorted(c for c in served.iterdir() if _has_eval_toml(c))
+            except OSError:
+                candidates = []
+        for candidate in candidates:
+            # Resolved, so that an eval reached by two paths, such as a symlink beside
+            # it, is one eval and not two that share a name.
+            folder = candidate.resolve()
+            if folder not in folders:
+                folders.append(folder)
+
+    found: list[_EvalFolder] = []
+    paths_by_name: dict[str, list[Path]] = {}
+    for folder in folders:
+        try:
+            name = read_suite_name(folder)
+        except _LOAD_ERRORS as exc:
+            found.append(_EvalFolder(folder, None, str(exc)))
+            continue
+        found.append(_EvalFolder(folder, name, None))
+        paths_by_name.setdefault(name, []).append(folder)
+
+    for index, entry in enumerate(found):
+        sharing = paths_by_name.get(entry.name or "", [])
+        if len(sharing) > 1:
+            listed = ", ".join(str(path) for path in sharing)
+            found[index] = replace(entry, error=f"Name {entry.name!r} is shared by: {listed}")
+    return sorted(found, key=lambda entry: (entry.name or "", str(entry.path)))
+
+
+def _eval_list_entry(folder: _EvalFolder) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "path": str(folder.path),
+        "name": folder.name,
+        "error": folder.error,
+        "task_count": None,
+        "trial_count": None,
+        "last_run_at": None,
+    }
+    if folder.error is not None:
+        return entry
+    try:
+        suite = load_suite(folder.path)
+        runs, _ = discover_runs(suite.runs_dir, suite.name)
+    except _LOAD_ERRORS as exc:
+        entry["error"] = str(exc) or type(exc).__name__
+        return entry
+    entry["task_count"] = len(suite.tasks)
+    entry["trial_count"] = len(runs)
+    entry["last_run_at"] = max((run.started_at for _, run in runs), default=None)
+    return entry
+
+
+class _ApiError(Exception):
+    """A request the server answers with an error body instead of a result."""
+
+    def __init__(self, status: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+
+
+# The `code` in an error body when the handler names none. A client branches on the
+# code, so these values and the ones passed explicitly must not change.
+_DEFAULT_ERROR_CODES = {
+    400: "invalid_request",
+    403: "forbidden",
+    404: "not_found",
+    413: "body_too_large",
+    500: "internal_error",
+}
+
+
 class _SiftHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(
         self,
         server_address: tuple[str, int],
-        suite_dir: Path,
+        served_paths: Sequence[Path],
+        single_eval_dir: Path | None,
         grader: str | None,
     ) -> None:
-        self.suite_dir = suite_dir
+        self.served_paths = list(served_paths)
+        # Set when the server was started on exactly one eval. Only then do the routes
+        # without an eval name, and the built-in page that calls them, exist. Decided once
+        # at start: a route that appeared or vanished as evals came and went would break
+        # an open page.
+        self.single_eval_dir = single_eval_dir
         self.grader = grader
         super().__init__(server_address, _SiftRequestHandler)
         self.bound_to_loopback = ipaddress.ip_address(self.server_address[0]).is_loopback
@@ -111,14 +230,44 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         payload = json.dumps(data, indent=2, sort_keys=True).encode("utf-8")
         self._send_bytes(status, "application/json; charset=utf-8", payload, no_store=True)
 
-    def _send_error_json(self, status: int, message: str) -> None:
-        self._send_json(status, {"error": message})
+    def _send_error_json(self, status: int, message: str, code: str | None = None) -> None:
+        self._send_json(
+            status, {"error": message, "code": code or _DEFAULT_ERROR_CODES[status]}
+        )
 
-    def _load_context(self) -> tuple[Any, str]:
+    def _load_eval(self, eval_name: str | None) -> SuiteSpec:
+        """The eval a request addresses: by name, or the one the server was started on."""
         srv = cast(_SiftHTTPServer, self.server)
-        suite = load_suite(srv.suite_dir)
-        grader_name = srv.grader or suite.default_grader
-        return suite, grader_name
+        if eval_name is None:
+            if srv.single_eval_dir is None:
+                raise _ApiError(
+                    404,
+                    "not_found",
+                    "This route exists only when the server is started on one eval. "
+                    "List the evals at /api/evals and use /api/evals/<name>/...",
+                )
+            eval_dir = srv.single_eval_dir
+        else:
+            matches = [f for f in _find_eval_folders(srv.served_paths) if f.name == eval_name]
+            if not matches:
+                raise _ApiError(404, "eval_not_found", f"No eval named {eval_name!r}")
+            if matches[0].error is not None:
+                raise _ApiError(409, "eval_name_shared", matches[0].error)
+            eval_dir = matches[0].path
+        try:
+            return load_suite(eval_dir)
+        except _LOAD_ERRORS as exc:
+            raise _ApiError(500, "eval_invalid", f"Cannot load {eval_dir}: {exc}") from exc
+
+    def _grader_name(self, suite: SuiteSpec, query: dict[str, list[str]]) -> str:
+        requested = _query_value(query, "grader")
+        if requested is None:
+            return cast(_SiftHTTPServer, self.server).grader or suite.default_grader
+        # The name becomes part of a path under the trial's folder, so only a grader the
+        # eval defines is accepted from a request.
+        if requested not in suite.graders:
+            raise _ApiError(400, "unknown_grader", f"Eval has no grader named {requested!r}")
+        return requested
 
     def _refuse_foreign_request(self, *, is_write: bool) -> bool:
         """Answer 403 and return True when another website's page could have sent this request.
@@ -132,7 +281,9 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         # carry that domain in Host.
         if cast(_SiftHTTPServer, self.server).bound_to_loopback and not _is_loopback_host(host):
             self._send_error_json(
-                403, "Refused: the Host header does not name this machine by a loopback name"
+                403,
+                "Refused: the Host header does not name this machine by a loopback name",
+                "foreign_host",
             )
             return True
         if not is_write:
@@ -142,77 +293,83 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         origin = urllib.parse.urlsplit(self.headers.get("Origin", "")).netloc
         if not origin or origin.lower() != host.lower():
             self._send_error_json(
-                403, "Refused: a write needs an Origin header that matches the Host header"
+                403,
+                "Refused: a write needs an Origin header that matches the Host header",
+                "foreign_origin",
             )
             return True
         return False
 
     def do_GET(self) -> None:
-        if self._refuse_foreign_request(is_write=False):
-            return
-        parsed = urllib.parse.urlsplit(self.path)
-        raw_path = parsed.path
-        query = urllib.parse.parse_qs(parsed.query, keep_blank_values=False)
-
-        try:
-            if raw_path == "/":
-                suite, _ = self._load_context()
-                body = _render_dashboard_html(suite.name).encode("utf-8")
-                self._send_bytes(200, "text/html; charset=utf-8", body, no_store=True)
-                return
-
-            if raw_path == "/api/summary":
-                self._handle_summary(query)
-                return
-
-            if raw_path == "/api/trials":
-                self._handle_trials(query)
-                return
-
-            if raw_path.startswith("/api/trial/"):
-                segments = raw_path.split("/")
-                # Expected: ["", "api", "trial", task, config_slug, trial_id]
-                if len(segments) != 6:
-                    if any(urllib.parse.unquote(s) in {".", ".."} for s in segments):
-                        self._send_error_json(400, "Invalid trial path")
-                    else:
-                        self._send_error_json(404, "Not found")
-                    return
-                raw_task = urllib.parse.unquote(segments[3])
-                raw_cfg = urllib.parse.unquote(segments[4])
-                raw_tid = urllib.parse.unquote(segments[5])
-                self._handle_trial_detail(raw_task, raw_cfg, raw_tid)
-                return
-
-            self._send_error_json(404, "Not found")
-        except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
-            self._send_error_json(500, f"Internal server error: {exc}")
+        if not self._refuse_foreign_request(is_write=False):
+            self._answer("GET")
 
     def do_POST(self) -> None:
-        if self._refuse_foreign_request(is_write=True):
-            return
-        parsed = urllib.parse.urlsplit(self.path)
-        raw_path = parsed.path
+        if not self._refuse_foreign_request(is_write=True):
+            self._answer("POST")
 
+    def _answer(self, method: str) -> None:
         try:
-            if raw_path.startswith("/api/trial/"):
-                segments = raw_path.split("/")
-                # Expected: ["", "api", "trial", task, config_slug, trial_id, "annotate"]
-                if len(segments) == 7 and segments[6] == "annotate":
-                    raw_task = urllib.parse.unquote(segments[3])
-                    raw_cfg = urllib.parse.unquote(segments[4])
-                    raw_tid = urllib.parse.unquote(segments[5])
-                    self._handle_annotate(raw_task, raw_cfg, raw_tid)
-                    return
-                if any(urllib.parse.unquote(s) in {".", ".."} for s in segments):
-                    self._send_error_json(400, "Invalid trial path")
-                    return
-            self._send_error_json(404, "Not found")
-        except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
+            parsed = urllib.parse.urlsplit(self.path)
+            if not parsed.path.startswith("/"):
+                raise _ApiError(404, "not_found", "Not found")
+            query = urllib.parse.parse_qs(parsed.query, keep_blank_values=False)
+            # Split before unquoting, so an encoded slash stays inside its segment.
+            segments = [urllib.parse.unquote(s) for s in parsed.path.split("/")[1:]]
+            self._route(method, segments, query)
+        except _ApiError as exc:
+            self._send_error_json(exc.status, str(exc), exc.code)
+        except Exception as exc:  # noqa: BLE001
+            # Whatever a handler raised, the client gets an answer and the server lives on.
             self._send_error_json(500, f"Internal server error: {exc}")
 
-    def _handle_summary(self, query: dict[str, list[str]]) -> None:
-        suite, grader_name = self._load_context()
+    def _route(self, method: str, segments: list[str], query: dict[str, list[str]]) -> None:
+        if method == "GET" and segments == [""]:
+            suite = self._load_eval(None)
+            body = _render_dashboard_html(suite.name).encode("utf-8")
+            self._send_bytes(200, "text/html; charset=utf-8", body, no_store=True)
+            return
+        if segments[0] != "api":
+            raise _ApiError(404, "not_found", "Not found")
+        if method == "GET" and segments == ["api", "evals"]:
+            served_paths = cast(_SiftHTTPServer, self.server).served_paths
+            entries = [_eval_list_entry(folder) for folder in _find_eval_folders(served_paths)]
+            self._send_json(200, {"evals": entries})
+            return
+
+        # /api/evals/<name>/<route> addresses an eval by name; /api/<route> addresses the
+        # one eval the server was started on.
+        if segments[1:2] == ["evals"] and len(segments) > 2:
+            eval_name, route = segments[2], segments[3:]
+        else:
+            eval_name, route = None, segments[1:]
+
+        # Each branch loads the eval itself, so an unknown route is a 404 whatever state
+        # the eval is in, and only the routes that read grades look at `?grader=`.
+        match (method, route):
+            case ("GET", ["summary"]):
+                suite = self._load_eval(eval_name)
+                self._handle_summary(suite, self._grader_name(suite, query), query)
+            case ("GET", ["trials"]):
+                suite = self._load_eval(eval_name)
+                # The named route wraps the list so that fields can be added beside it.
+                self._handle_trials(
+                    suite, self._grader_name(suite, query), query, wrapped=eval_name is not None
+                )
+            case ("GET", ["trial", task, config_slug, trial_id]):
+                suite = self._load_eval(eval_name)
+                grader_name = self._grader_name(suite, query)
+                self._handle_trial_detail(suite, grader_name, task, config_slug, trial_id)
+            case ("POST", ["trial", task, config_slug, trial_id, "annotate"]):
+                self._handle_annotate(self._load_eval(eval_name), task, config_slug, trial_id)
+            case (_, ["trial", *rest]) if "." in rest or ".." in rest:
+                raise _ApiError(400, "invalid_request", "Invalid trial path")
+            case _:
+                raise _ApiError(404, "not_found", "Not found")
+
+    def _handle_summary(
+        self, suite: SuiteSpec, grader_name: str, query: dict[str, list[str]]
+    ) -> None:
         report = build_report(
             suite,
             grader_name=grader_name,
@@ -232,8 +389,9 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         }
         self._send_json(200, payload)
 
-    def _handle_trials(self, query: dict[str, list[str]]) -> None:
-        suite, grader_name = self._load_context()
+    def _handle_trials(
+        self, suite: SuiteSpec, grader_name: str, query: dict[str, list[str]], *, wrapped: bool
+    ) -> None:
         task_filter = _query_value(query, "task")
         config_filter = _query_value(query, "config")
         verdict_filter = _query_value(query, "verdict")
@@ -285,7 +443,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             key=lambda it: (it["started_at"], it["task"], it["config_slug"], it["trial_id"]),
             reverse=True,
         )
-        self._send_json(200, items)
+        self._send_json(200, {"trials": items} if wrapped else items)
 
     def _parse_trial_segments(
         self, raw_task: str, raw_cfg: str, raw_tid: str
@@ -305,19 +463,20 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             self._send_error_json(400, str(exc))
             return None
 
-    def _handle_trial_detail(self, raw_task: str, raw_cfg: str, raw_tid: str) -> None:
+    def _handle_trial_detail(
+        self, suite: SuiteSpec, grader_name: str, raw_task: str, raw_cfg: str, raw_tid: str
+    ) -> None:
         segments = self._parse_trial_segments(raw_task, raw_cfg, raw_tid)
         if segments is None:
             return
 
-        suite, grader_name = self._load_context()
         trial_dir = self._trial_dir_or_error(suite, segments)
         if trial_dir is None:
             return
 
         run_json = trial_dir / "run.json"
         if not run_json.is_file():
-            self._send_error_json(404, "Trial not found")
+            self._send_error_json(404, "Trial not found", "trial_not_found")
             return
 
         run = RunRecord.from_dict(json.loads(run_json.read_text(encoding="utf-8")))
@@ -334,7 +493,9 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         }
         self._send_json(200, payload)
 
-    def _handle_annotate(self, raw_task: str, raw_cfg: str, raw_tid: str) -> None:
+    def _handle_annotate(
+        self, suite: SuiteSpec, raw_task: str, raw_cfg: str, raw_tid: str
+    ) -> None:
         segments = self._parse_trial_segments(raw_task, raw_cfg, raw_tid)
         if segments is None:
             return
@@ -355,13 +516,12 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             self._send_error_json(413, "Request body exceeds 64KB limit")
             return
 
-        suite, _ = self._load_context()
         trial_dir = self._trial_dir_or_error(suite, segments)
         if trial_dir is None:
             return
 
         if not (trial_dir / "run.json").is_file():
-            self._send_error_json(404, "Trial not found")
+            self._send_error_json(404, "Trial not found", "trial_not_found")
             return
 
         raw_body = self.rfile.read(content_length)
@@ -416,27 +576,46 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
 
 
 def create_server(
-    suite_dir: Path,
+    paths: Sequence[Path],
     *,
     host: str = "127.0.0.1",
     port: int = 8765,
     grader: str | None = None,
 ) -> ThreadingHTTPServer:
-    resolved_dir = Path(suite_dir).resolve()
-    load_suite(resolved_dir)
-    return _SiftHTTPServer((host, port), resolved_dir, grader)
+    """A server for the evals under `paths`: each an eval, or a folder whose children are evals.
+
+    Started on exactly one eval, it also serves the built-in page and the routes without
+    an eval name, and that eval must load. Otherwise it starts with whatever it finds,
+    which may be nothing.
+    """
+    # A path given twice is one path, and so still counts as "started on one eval".
+    served_paths = list(dict.fromkeys(Path(path).resolve() for path in paths))
+    for served in served_paths:
+        if not served.is_dir():
+            raise FileNotFoundError(f"Not a folder: {served}")
+    single_eval_dir = None
+    if len(served_paths) == 1 and (served_paths[0] / "eval.toml").is_file():
+        single_eval_dir = served_paths[0]
+        load_suite(single_eval_dir)
+    return _SiftHTTPServer((host, port), served_paths, single_eval_dir, grader)
 
 
-def serve_suite(
-    suite_dir: Path,
+def serve_paths(
+    paths: Sequence[Path],
     *,
     host: str = "127.0.0.1",
     port: int = 8765,
     grader: str | None = None,
 ) -> int:
-    server = create_server(suite_dir, host=host, port=port, grader=grader)
+    server = create_server(paths, host=host, port=port, grader=grader)
     bound_host, bound_port = server.server_address[:2]
     print(f"sift serve listening on http://{bound_host}:{bound_port}/", flush=True)
+    if cast(_SiftHTTPServer, server).single_eval_dir is None:
+        print(
+            "Serving a folder of evals: they are listed at /api/evals. "
+            "The built-in page needs one eval: sift serve <eval>",
+            flush=True,
+        )
     try:
         server.serve_forever()
     except KeyboardInterrupt:

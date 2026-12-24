@@ -30,8 +30,8 @@ from sift_eval.store import (
 
 
 @contextmanager
-def _running_server(suite_dir: Path, *, grader: str | None = None) -> Iterator[tuple[str, int]]:
-    server = create_server(suite_dir, host="127.0.0.1", port=0, grader=grader)
+def _running_server(*paths: Path, grader: str | None = None) -> Iterator[tuple[str, int]]:
+    server = create_server(paths, host="127.0.0.1", port=0, grader=grader)
     host, port = server.server_address[:2]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -230,6 +230,191 @@ def _make_suite(tmp_path: Path) -> Path:
     return sdir
 
 
+def _make_eval(folder: Path, name: str, trial_ids: list[str]) -> None:
+    """An eval with one task, and one passing trial per id, started at the time in the id."""
+    for part in ("tasks", "configs", "graders"):
+        (folder / part).mkdir(parents=True)
+    (folder / "eval.toml").write_text(f'name = "{name}"\n', encoding="utf-8")
+    (folder / "tasks" / "t1.toml").write_text('name = "t1"\nprompt = "p1"\n', encoding="utf-8")
+    (folder / "configs" / "base.toml").write_text('name = "base"\n', encoding="utf-8")
+    (folder / "graders" / "default.toml").write_text('name = "default"\n', encoding="utf-8")
+    runs_dir = load_suite(folder).runs_dir
+    for trial_id in trial_ids:
+        day, clock = trial_id[:8], trial_id[9:15]
+        started_at = f"{day[:4]}-{day[4:6]}-{day[6:]}T{clock[:2]}:{clock[2:4]}:{clock[4:]}Z"
+        _seed_trial(runs_dir, name, "t1", "base", "base", trial_id, started_at=started_at)
+
+
+def _get_json(addr: tuple[str, int], path: str) -> tuple[int, Any]:
+    status, _, raw = _request(addr, path)
+    return status, json.loads(raw)
+
+
+def test_a_folder_of_evals_is_listed_and_each_is_served_by_name(tmp_path: Path) -> None:
+    # Folder names sort the other way round from the eval names: the list goes by name.
+    _make_eval(tmp_path / "z", "alpha", ["20261221T000001Z-aaa111", "20261222T000001Z-aaa222"])
+    _make_eval(tmp_path / "y", "beta", ["20261220T000001Z-bbb111"])
+    (tmp_path / "z" / "tasks" / "t2.toml").write_text('name = "t2"\nprompt = "p"\n', "utf-8")
+    # The trial found last on disk is not the one started last.
+    alpha_runs = load_suite(tmp_path / "z").runs_dir
+    _seed_trial(
+        alpha_runs, "alpha", "t1", "base", "base", "zzz-old", started_at="2026-12-01T00:00:00Z"
+    )
+    # Without a name in eval.toml, the folder's name is the eval's.
+    _make_eval(tmp_path / "unnamed", "unnamed", [])
+    (tmp_path / "unnamed" / "eval.toml").write_text("", encoding="utf-8")
+
+    with _running_server(tmp_path) as addr:
+        _, listing = _get_json(addr, "/api/evals")
+        listed = [
+            (e["name"], e["task_count"], e["trial_count"], e["last_run_at"])
+            for e in listing["evals"]
+        ]
+        assert listed == [
+            ("alpha", 2, 3, "2026-12-22T00:00:01Z"),
+            ("beta", 1, 1, "2026-12-20T00:00:01Z"),
+            ("unnamed", 1, 0, None),
+        ]
+
+        _, beta = _get_json(addr, "/api/evals/beta/trials")
+        assert [t["trial_id"] for t in beta["trials"]] == ["20261220T000001Z-bbb111"]
+        _, summary = _get_json(addr, "/api/evals/alpha/summary")
+        assert (summary["suite"], summary["configs"]["base"]["counts"]["pass"]) == ("alpha", 3)
+        status, detail = _get_json(addr, "/api/evals/alpha/trial/t1/base/20261221T000001Z-aaa111")
+        assert (status, detail["run"]["suite"]) == (200, "alpha")
+
+        # Which eval a route without a name would mean is not defined here.
+        for path in ("/api/trials", "/api/summary", "/"):
+            assert _get_json(addr, path)[0] == 404, path
+
+
+def test_several_paths_are_served_and_an_eval_reached_twice_is_one_eval(tmp_path: Path) -> None:
+    _make_eval(tmp_path / "group" / "inner", "inner", [])
+    _make_eval(tmp_path / "alone", "alone", [])
+    (tmp_path / "group" / "link-to-inner").symlink_to(tmp_path / "group" / "inner")
+
+    # A folder of evals, an eval, and that folder's eval again by its own path.
+    with _running_server(tmp_path / "group", tmp_path / "alone", tmp_path / "group" / "inner") as addr:
+        _, listing = _get_json(addr, "/api/evals")
+        assert [(e["name"], e["error"]) for e in listing["evals"]] == [
+            ("alone", None),
+            ("inner", None),
+        ]
+        assert _get_json(addr, "/api/evals/inner/trials")[0] == 200
+        assert _get_json(addr, "/api/trials")[0] == 404
+
+    # The same eval given twice is still a server started on one eval.
+    with _running_server(tmp_path / "alone", tmp_path / "alone") as addr:
+        assert _get_json(addr, "/api/trials") == (200, [])
+
+
+def test_an_eval_added_while_the_server_runs_is_served(tmp_path: Path) -> None:
+    with _running_server(tmp_path) as addr:
+        assert _get_json(addr, "/api/evals") == (200, {"evals": []})
+
+        _make_eval(tmp_path / "late", "late", ["20261221T000001Z-aaa111"])
+
+        _, listing = _get_json(addr, "/api/evals")
+        assert [e["name"] for e in listing["evals"]] == ["late"]
+        assert _get_json(addr, "/api/evals/late/trials")[0] == 200
+
+
+def test_a_review_posted_to_a_named_eval_is_saved_in_that_eval(tmp_path: Path) -> None:
+    trial_id = "20261221T000001Z-aaa111"
+    _make_eval(tmp_path / "one", "alpha", [trial_id])
+    _make_eval(tmp_path / "two", "beta", [trial_id])
+
+    with _running_server(tmp_path) as addr:
+        status, _, _ = _request(
+            addr,
+            f"/api/evals/beta/trial/t1/base/{trial_id}/annotate",
+            method="POST",
+            body={"reviewer": "alice", "verdict": "fail", "notes": ""},
+        )
+
+    assert status == 200
+    saved = "runs/{name}/t1/base/" + trial_id + "/grades/_human/alice.json"
+    assert (tmp_path / "two" / saved.format(name="beta")).is_file()
+    assert not (tmp_path / "one" / saved.format(name="alpha")).exists()
+
+
+def test_evals_that_cannot_be_served_are_listed_with_the_reason(tmp_path: Path) -> None:
+    _make_eval(tmp_path / "good", "good", ["20261221T000001Z-aaa111"])
+    _make_eval(tmp_path / "copy-a", "twin", [])
+    _make_eval(tmp_path / "copy-b", "twin", [])
+    (tmp_path / "broken").mkdir()
+    (tmp_path / "broken" / "eval.toml").write_text("name = [unclosed\n", encoding="utf-8")
+    # Valid TOML holding a value of the wrong type.
+    _make_eval(tmp_path / "mistyped", "mistyped", [])
+    (tmp_path / "mistyped" / "graders" / "default.toml").write_text(
+        'name = "default"\nchecks = 5\n', encoding="utf-8"
+    )
+    # A folder the user may not enter. Root may enter any folder, so it shows nothing there.
+    (tmp_path / "locked").mkdir()
+    (tmp_path / "locked").chmod(0)
+
+    try:
+        with _running_server(tmp_path) as addr:
+            status, listing = _get_json(addr, "/api/evals")
+            assert status == 200
+            by_folder = {Path(e["path"]).name: e for e in listing["evals"]}
+            assert by_folder["good"]["error"] is None
+            assert (by_folder["broken"]["name"], bool(by_folder["broken"]["error"])) == (None, True)
+            assert by_folder["mistyped"]["error"]
+            # Each twin names both folders, so the user can tell which to rename.
+            for folder in ("copy-a", "copy-b"):
+                assert str(tmp_path / "copy-a") in by_folder[folder]["error"]
+                assert str(tmp_path / "copy-b") in by_folder[folder]["error"]
+
+            assert _get_json(addr, "/api/evals/good/trials")[0] == 200
+            for eval_name, expected in (
+                ("twin", (409, "eval_name_shared")),
+                ("nowhere", (404, "eval_not_found")),
+                ("mistyped", (500, "eval_invalid")),
+            ):
+                status, body = _get_json(addr, f"/api/evals/{eval_name}/trials")
+                assert (status, body["code"]) == expected
+            # A route that does not exist is a 404 whatever state the eval is in.
+            status, body = _get_json(addr, "/api/evals/mistyped/nothing")
+            assert (status, body["code"]) == (404, "not_found")
+            status, body = _get_json(addr, "/api/evals/good/trial/t1/base/no-such-trial")
+            assert (status, body["code"]) == (404, "trial_not_found")
+    finally:
+        (tmp_path / "locked").chmod(0o700)
+
+
+def test_a_request_can_pick_a_grader_the_eval_defines(tmp_path: Path) -> None:
+    sdir = _make_suite(tmp_path)
+    (sdir / "graders" / "strict.toml").write_text('name = "strict"\n', encoding="utf-8")
+
+    graded_trial = "trial/t1/base/20261221T000001Z-aaa111"
+
+    def verdicts(addr: tuple[str, int], query: str) -> set[str]:
+        _, trials = _get_json(addr, f"/api/evals/demo_suite/trials{query}")
+        return {t["verdict"] for t in trials["trials"]}
+
+    with _running_server(sdir) as addr:
+        # The seeded grades belong to the default grader, so under strict nothing is graded.
+        assert verdicts(addr, "?grader=strict") == {"ungraded"}
+        assert "pass" in verdicts(addr, "")
+        _, summary = _get_json(addr, "/api/evals/demo_suite/summary?grader=strict")
+        assert summary["grader"] == "strict"
+        _, detail = _get_json(addr, f"/api/evals/demo_suite/{graded_trial}?grader=strict")
+        assert detail["grade"] is None
+
+        # The name becomes part of a path, so one the eval does not define is refused.
+        for route in ("trials", "summary", graded_trial):
+            for prefix in ("/api", "/api/evals/demo_suite"):
+                for unknown in ("nope", "..%2F..%2Fdefault"):
+                    status, body = _get_json(addr, f"{prefix}/{route}?grader={unknown}")
+                    assert (status, body["code"]) == (400, "unknown_grader"), (prefix, route)
+
+    # The server's own grader applies when a request names none, and gives way when one does.
+    with _running_server(sdir, grader="strict") as addr:
+        assert verdicts(addr, "") == {"ungraded"}
+        assert "pass" in verdicts(addr, "?grader=default")
+
+
 def test_index_returns_dashboard_html(tmp_path: Path) -> None:
     sdir = _make_suite(tmp_path)
     with _running_server(sdir) as base_url:
@@ -392,7 +577,7 @@ def test_a_request_addressed_to_another_host_name_is_refused(tmp_path: Path) -> 
         # What a page on evil.example sends once that name is pointed at 127.0.0.1.
         status, _, raw = _request(addr, "/api/trials", host=f"evil.example:{addr[1]}")
         assert status == 403
-        assert set(json.loads(raw)) == {"error"}
+        assert json.loads(raw)["code"] == "foreign_host"
         # A proxy on this machine, such as a dev server, passes its own loopback name on.
         status, _, _ = _request(addr, "/api/trials", host="localhost:5173")
         assert status == 200
@@ -519,6 +704,8 @@ def test_api_annotate_atomic_write_and_validation(tmp_path: Path) -> None:
         ("/api/trial/t1/bad%24cfg/tid", 400),
         ("/api/trial/t1/cand%40..%2Fevil/tid", 400),
         ("/api/unknown", 404),
+        # A request target without its leading slash.
+        ("api/trials", 404),
     ],
 )
 def test_invalid_and_unknown_paths(tmp_path: Path, path: str, expected_status: int) -> None:
