@@ -27,7 +27,7 @@ export type LineChartOptions = {
 /**
  * A full-size line chart in parts, for a caller to lay out: its time range, the choice of the
  * series it draws, and the chart. It draws the first few until another choice is picked, and
- * `reset` goes back to them and to every date.
+ * `reset` goes back to them and to every date, or to the range and configs it is given.
  */
 export function useLineChart({
   name,
@@ -78,9 +78,9 @@ export function useLineChart({
           }
         />
       ),
-    reset: () => {
-      setRangeId("all")
-      setPickedConfigs(null)
+    reset: (view?: { range?: TimeRangeId; configs?: string[] }) => {
+      setRangeId(view?.range ?? "all")
+      setPickedConfigs(view?.configs ?? null)
     },
   }
 }
