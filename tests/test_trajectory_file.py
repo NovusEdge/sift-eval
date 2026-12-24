@@ -282,3 +282,13 @@ def test_a_trial_run_by_a_known_program_gets_a_trajectory_file(tmp_path: Path):
     assert session["session_id"] == CLAUDE_SESSION
     (root, _subagent) = _records(run_dir, "trajectory")
     assert root["trajectory"]["agent"]["version"] == "2.1.355"
+    # run.json repeats the few facts a report needs, beside what the runner reported.
+    assert run.agent == {
+        "program": "claude",
+        "version": "2.1.355",
+        "model": "claude-haiku-5-5",
+        "session_id": CLAUDE_SESSION,
+        "provider": "anthropic",
+        "models": ["claude-haiku-5-5"],
+        "subagents": 1,
+    }

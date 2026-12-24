@@ -12,6 +12,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - `sift report --agent <id>` reads only the trials with that agent id. The id changes with any config value, so the filter stops at each config edit.
 - The review server's `/api/summary` accepts `?batch=`, `?experiment=` and `?agent=`, with the same meaning as the `sift report` flags. `/api/trials` accepts `?agent=` too.
 - A `trajectory` extra (`sift-eval[trajectory]`, Python 3.12 or later) that saves each Claude Code, Codex or pi trial as `trajectory.atif.jsonl`, an [ATIF 2.0](https://github.com/harbor-framework/atif) file beside `trace.jsonl`: session id, model, token counts, each step with its tool calls and results, and each Claude Code subagent as its own trajectory. No check reads it, and without the extra nothing changes. See [docs/design.md](docs/design.md).
+- With a trajectory file, `agent` in `run.json` gains `session_id`, `provider`, `models`, `reasoning_effort` and `subagents`, and `sift inspect` prints a `Trajectory:` line. The agent id is unchanged by them.
 - A config key `reasoning_effort`. The bundled runners pass it to Claude Code (`--effort`), Codex (`-c model_reasoning_effort=`) and pi (`--thinking`), and a custom runner reads it from `SIFT_REASONING_EFFORT`. It changes the agent id; configs without the key keep theirs. The trajectory file records it.
 
 ### Changed

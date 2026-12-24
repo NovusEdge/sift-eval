@@ -41,7 +41,7 @@ from sift_eval.store import (
     utc_now_iso,
     write_trace_jsonl,
 )
-from sift_eval.trajectory_file import record_trajectory
+from sift_eval.trajectory_file import record_trajectory, trajectory_summary
 from sift_eval.workspace import (
     ProvisionedWorkspace,
     WorkspaceError,
@@ -435,6 +435,10 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
                 requested_effort=cfg.reasoning_effort,
             )
         )
+        summary = trajectory_summary(run_dir)
+        if summary:
+            # What the runner reported in agent.json wins over what the trajectory says.
+            agent = {**summary, **(agent or {})}
 
         (run_dir / "output.txt").write_text(output_text, encoding="utf-8")
         if proc.stderr:

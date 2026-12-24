@@ -96,6 +96,8 @@ An optional `trajectory` extra installs `atif` with its pydantic models, and nee
 - A trial cut off at its timeout keeps the steps printed before the cut.
 - A runner can write `trajectory.atif.jsonl` into `$SIFT_RUN_DIR` itself. Sift then validates it and leaves it as it is.
 - Anything the package's validator reports, and any failure to convert, goes into `warnings` in `run.json`. The trial's status and grade are never affected, and no check reads the file.
+- When a trajectory was written, `agent` in `run.json` repeats a few facts from it, so a report or the UI need not open the file: `session_id`, `provider`, `models` (every model name in the file), `reasoning_effort`, and `subagents` (a count). A key the runner already reported in `agent.json` is not overwritten. The agent id does not use these keys, so a trial gets the same id with or without the extra.
+- `sift inspect` prints a `Trajectory:` line with these facts, or says the trajectory was not recorded.
 - A config can set `reasoning_effort = "<level>"`. Sift passes it to the runner as `SIFT_REASONING_EFFORT`, and the bundled runners hand it to the program as `--effort` (Claude Code), `-c model_reasoning_effort=` (Codex) or `--thinking` (pi). Sift does not check the level; the program rejects one it does not know. The value is part of the saved config, so it changes the agent id. A config without the key keeps the id it had.
 - pi prints the thinking level it ran with, and the trajectory records that. Claude Code and Codex print none, so the trajectory records the config's value, marked `reasoning_effort_source: "requested"` under the `dev.sift-eval` extension.
 - Codex prints no model name, so a Codex trajectory has the session id, steps and token counts but no model yet.
