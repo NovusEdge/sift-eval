@@ -12,7 +12,6 @@ import {
   withType,
 } from "./chartDefinition"
 
-const STORAGE_KEY = "sift.dashboards"
 const VERSION = 1
 // Moving a tile tries one row after another, so an absurd row in the saved text would hang it.
 const MAX_ROW = 1000
@@ -84,9 +83,17 @@ export function defaultTiles(configs: readonly string[]): DashboardTile[] {
   ]
 }
 
-/** What is saved in this browser, or the default dashboard while nothing readable is. */
-export function useDashboards(defaults: DashboardTile[]) {
-  const stored = useSyncExternalStore(subscribe, store.read)
+/**
+ * What is saved in this browser for the eval, or the default dashboard while nothing readable
+ * is. `evalName` is the summary's `suite`, null until that is loaded; nothing can be saved
+ * before.
+ */
+export function useDashboards(
+  evalName: string | null,
+  defaults: DashboardTile[]
+) {
+  const store = evalName === null ? null : storeOf(evalName)
+  const stored = useSyncExternalStore(subscribe, () => store?.read() ?? null)
   const saved = useMemo(
     (): Dashboards =>
       parseDashboards(stored) ?? {
@@ -95,18 +102,34 @@ export function useDashboards(defaults: DashboardTile[]) {
       },
     [stored, defaults]
   )
+
+  /** False when the browser refused; the change then lasts until the page is reloaded. */
+  function save(dashboards: Dashboards): boolean {
+    if (!store) return false
+    store.write(JSON.stringify({ version: VERSION, ...dashboards }))
+    // The browser sends this event to other tabs only.
+    window.dispatchEvent(new StorageEvent("storage"))
+    return store.isStored()
+  }
   return { saved, save }
 }
 
-/** False when the browser refused; the change then lasts until the page is reloaded. */
-function save(dashboards: Dashboards): boolean {
-  store.write(JSON.stringify({ version: VERSION, ...dashboards }))
-  // The browser sends this event to other tabs only.
-  window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }))
-  return store.isStored()
+/** Every eval that one `sift serve` offers has the same origin, and so the same storage. */
+export function storeByEval(
+  getStorage: () => Pick<Storage, "getItem" | "setItem">
+) {
+  // Kept, because a store holds the text that the browser refused.
+  const stores = new Map<string, ReturnType<typeof textStore>>()
+  return (evalName: string) => {
+    const store =
+      stores.get(evalName) ??
+      textStore(`sift.dashboards.${evalName}`, getStorage)
+    stores.set(evalName, store)
+    return store
+  }
 }
 
-const store = textStore(STORAGE_KEY, () => localStorage)
+const storeOf = storeByEval(() => localStorage)
 
 function subscribe(onChange: () => void) {
   window.addEventListener("storage", onChange)

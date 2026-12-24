@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { defaultTiles, parseDashboards } from "./savedDashboards"
+import { defaultTiles, parseDashboards, storeByEval } from "./savedDashboards"
 
 const TILES = defaultTiles(["careful", "default", "fast", "slow"])
 const SAVED = {
@@ -57,6 +57,31 @@ describe("parseDashboards", () => {
       config,
     ])
     expect(kept).toEqual([line, config])
+  })
+})
+
+describe("storeByEval", () => {
+  it("keeps the dashboards of two evals apart", () => {
+    const texts = new Map<string, string>()
+    const storage = {
+      getItem: (key: string) => texts.get(key) ?? null,
+      setItem: (key: string, text: string) => void texts.set(key, text),
+    }
+    const storeOf = storeByEval(() => storage)
+    storeOf("one").write("dashboards of one")
+    expect(storeOf("two").read()).toBeNull()
+    storeOf("two").write("dashboards of two")
+    // A new page, which holds nothing but the storage.
+    expect(storeByEval(() => storage)("one").read()).toBe("dashboards of one")
+  })
+
+  it("keeps a refused text for as long as the page is open", () => {
+    const storeOf = storeByEval(() => {
+      throw new DOMException("blocked", "SecurityError")
+    })
+    storeOf("one").write("refused")
+    expect(storeOf("one").read()).toBe("refused")
+    expect(storeOf("two").read()).toBeNull()
   })
 })
 

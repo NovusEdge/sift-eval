@@ -42,7 +42,7 @@ export function Dashboards() {
     () => defaultTiles(configsOf(evalTrials.data ?? [])),
     [evalTrials.data]
   )
-  const { saved, save } = useDashboards(defaults)
+  const { saved, save } = useDashboards(summary.data?.suite ?? null, defaults)
   const { selectedId, dashboards } = saved
   const selected = dashboards.find(({ id }) => id === selectedId)!
   const [notice, setNotice] = useState<Notice | null>(null)
@@ -72,7 +72,8 @@ export function Dashboards() {
 
   return (
     <ScreenFrame
-      title={selected.name}
+      // Which dashboards there are is known only once the eval's name is.
+      title={summary.data ? selected.name : "Dashboards"}
       loading={loading && <DashboardSkeleton tiles={selected.tiles} />}
       error={error}
       data={data}
@@ -84,6 +85,7 @@ export function Dashboards() {
       }
       // Before the eval's trials are here, saving would store a default without its configs.
       actions={
+        summary.data &&
         evalTrials.data && (
           <DashboardSwitcher
             saved={saved}
