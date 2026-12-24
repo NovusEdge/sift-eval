@@ -117,6 +117,23 @@ def check_trajectory(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     if cost is not None:
         metrics["cost_usd"] = float(cost)
 
+    # A fail is claimed only for what the record shows: a forbidden call that is in the
+    # trace, or a cost or duration over its limit. A trace can lack calls (a line cut off
+    # by a kill, an item a parser drops) and a cost can be partial, so more of the record
+    # could only add to those. Every other rule, and a pass, could flip with the missing
+    # part. Counts of calls and errors are not claimed: the Codex parser records one
+    # action twice. The duration is sift's own measurement, so a pass on it alone stands.
+    over_cost = (
+        "max_cost_usd" in cfg and cost is not None and float(cost) > float(cfg["max_cost_usd"])
+    )
+    over_duration = "max_duration_ms" in cfg and ctx.run.duration_ms > int(cfg["max_duration_ms"])
+    called_forbidden = any(str(tool) in called_set for tool in cfg.get("forbidden_tools", []))
+    record_shows_fail = called_forbidden or over_cost or over_duration
+    only_duration_rule = set(cfg) == {"max_duration_ms"}
+    assumptions: list[dict[str, Any]] | None = (
+        [] if record_shows_fail or (ok and only_duration_rule) else None
+    )
+
     return CheckResult(
         name=check.name,
         type=check.type,
@@ -126,4 +143,5 @@ def check_trajectory(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         metrics=metrics,
         notes="trajectory ok" if ok else "; ".join(reasons),
         details={"reasons": reasons, "tools_called": called_names},
+        assumptions=assumptions,
     )

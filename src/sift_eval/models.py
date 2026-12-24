@@ -409,9 +409,15 @@ class CheckResult:
     # False for a check that ran after a required check had already failed the trial:
     # its answer is recorded but the grade's verdict ignores it.
     counted: bool = True
+    # What the answer rests on, each entry {"name", "holds"} tested by sift on this
+    # trial's record. A list, even an empty one, is the claim that the answer is right
+    # whenever every entry holds, and makes the answer "checked" in the graded verdict.
+    # None claims nothing. An exec checker's output is never read for it, so a checker
+    # run as a program cannot vouch for itself. A grade file is believed as written.
+    assumptions: list[dict[str, Any]] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data = {
             "name": self.name,
             "type": self.type,
             "layer": self.layer,
@@ -422,6 +428,9 @@ class CheckResult:
             "notes": self.notes,
             "details": dict(self.details),
         }
+        if self.assumptions is not None:
+            data["assumptions"] = [dict(a) for a in self.assumptions]
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> CheckResult:
@@ -435,6 +444,7 @@ class CheckResult:
             notes=str(data.get("notes", "")),
             details=dict(data.get("details", {})),
             counted=bool(data.get("counted", True)),
+            assumptions=data.get("assumptions"),
         )
 
 
