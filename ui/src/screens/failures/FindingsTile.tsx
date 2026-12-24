@@ -128,10 +128,7 @@ function FindingRow({ finding }: { finding: Finding }) {
   }
 
   return (
-    <li
-      data-finding-id={id}
-      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-3 border-b border-line py-4 @min-[880px]:grid-cols-[minmax(0,5fr)_minmax(0,6fr)_minmax(0,2fr)_9rem]"
-    >
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-3 border-b border-line py-4 @min-[880px]:grid-cols-[minmax(0,5fr)_minmax(0,6fr)_minmax(0,2fr)_9rem]">
       <div className="col-span-2 min-w-0 @min-[880px]:col-span-1">
         <h3 className="text-base break-words">{statement}</h3>
         {detail && (
