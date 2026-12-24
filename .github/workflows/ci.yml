@@ -31,6 +31,11 @@ jobs:
             sift init demo --agent claude --agent codex --agent pi --agent opencode
           uv run --isolated --no-project --with "$GITHUB_WORKSPACE"/dist/sift_eval-*.whl -- \
             sift guide
+      # The README pipes install.py into whatever Python a machine has, down to 3.8. The
+      # test suite runs on 3.11 and later, so only starting the file on 3.8 catches an
+      # import or syntax that the old interpreter lacks.
+      - name: install.py starts on Python 3.8, piped as the README shows
+        run: uv run --no-project --python 3.8 python -I - --help < src/sift_eval/install.py
 
   test:
     runs-on: ${{ matrix.os }}
