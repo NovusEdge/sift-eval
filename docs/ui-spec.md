@@ -18,7 +18,7 @@ Version 1 covers the single eval that `sift serve` loads.
 - Vite, React 19, Tailwind v4, shadcn on Base UI, in `ui/`. Package manager: pnpm.
 - Charts: the local copy of dither-kit in `ui/src/components/dither-kit`.
 - Loading placeholders: Fabric Kit's Skeleton, installed through the shadcn CLI.
-- Bars that show a share: Fabric Kit's Progress, installed the same way. It draws one value, so a bar with several parts is drawn as one bar per part. Bars are 6px and 12px tall, thicker than the kit's 4px and 8px. Each bar is a canvas, and 200 list rows of them took over a second to appear, so a list that can grow that long draws a row's canvases only while the row is on screen, and plain boxes of the same sizes and colours otherwise.
+- Bars that show a share: Fabric Kit's Progress, installed the same way. It draws one value, so a bar with several parts is drawn as one bar per part. Bars are 6px, 8px and 12px tall, thicker than the kit's 4px, 6px and 8px. An outcome split is three 8px bars with space between them, in the order passed, undecided, failed. The range a pass rate could take lies along the passed bar, whose end is the pass rate. Each bar is a canvas, and 200 list rows of them took over a second to appear, so a list that can grow that long draws a row's canvases only while the row is on screen, and plain boxes of the same sizes and colours otherwise.
 - Motion: the `motion` package and transition-kit, both already available.
 - No router dependency and no data-fetching dependency: a route table over `location` and plain `fetch`.
 - In development the Vite server proxies `/api` to `sift serve` on port 8765.
@@ -61,7 +61,7 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 A tile grid.
 
 - Pass rate over time, one line per config, the lead config in the accent with a dithered fill.
-- One tile per config: name, average cost of one trial, pass rate as the large figure, outcome split bar. The large figure covers every trial the filters select. A small line under it gives the last batch's own rate and its change against the previous batch ("last batch 69% ▲ 19"), so the arrow never reads as the large figure's change.
+- One tile per config: name, average cost of one trial, pass rate as the large figure, outcome split. The split names each of its bars at the left and gives its count at the right, because three unnamed bars did not say what they stood for. The large figure covers every trial the filters select. A small line beside it gives the last batch's own rate and its change against the previous batch ("last batch 69% ▲ 19"), so the arrow never reads as the large figure's change.
 - The lead config is the one with the highest pass rate among configs with at least 3 graded trials. It is chosen from all of the eval's trials, not the filtered ones, so a config keeps its colour when a filter changes.
 - The previous batch is the last earlier batch that has a graded trial of the config. It is looked up under the task filter only, so a filter on batch or dates cannot remove the batch a change compares with. The Agents screen also stays within one agent: an agent's change compares it with its own earlier batch.
 - Pass rate against cost: one dot per config.
@@ -167,7 +167,7 @@ Each agent that ran trials on this eval: program, version, model, config, the 12
 
 ### Experiments
 
-Each named experiment and its batches, newest first: when, trials, pass rate, change against the previous batch, outcome split. Batches with no experiment are listed as "untracked".
+Each named experiment and its batches, newest first: when, trials, pass rate, change against the previous batch, outcome split. The split's column header names the three outcomes in the bars' order and colours. Batches with no experiment are listed as "untracked".
 
 ### Dashboards
 
