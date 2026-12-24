@@ -32,6 +32,17 @@ instance : DecidableRel (α := Grade) (· ≤ ·) := fun g h => Nat.decLe g.rank
 
 end Grade
 
+/-- The grade of an observer's answer. An observer is checked or judged; grade
+unobserved comes only from the mark of part 3. -/
+inductive ObserverGrade where
+  | judged
+  | checked
+  deriving DecidableEq, Repr
+
+def ObserverGrade.toGrade : ObserverGrade → Grade
+  | judged => .judged
+  | checked => .checked
+
 inductive Verdict where
   | pass
   | fail

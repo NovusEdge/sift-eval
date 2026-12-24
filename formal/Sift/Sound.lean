@@ -65,7 +65,7 @@ theorem conflict_informative (m : Model T Rec) {ans : Answers Rec} {o k₁ k₂ 
 
 /-- A checked answer among the votes comes from a confirmed observer. -/
 theorem mem_votes_checked {o : OutcomeDecl} {ans : Answers Rec} {r : Rec} {a : Bool}
-    (h : (Answer.decided a, Grade.checked) ∈ o.votes ans r) :
+    (h : (Answer.decided a, ObserverGrade.checked) ∈ o.votes ans r) :
     ∃ k ∈ o.observers, k.confirmed = true ∧ ans k.name r = .decided a ∧ k.grade a = .checked := by
   obtain ⟨k, hk, hvote⟩ := List.mem_map.mp h
   obtain ⟨hk, hconf⟩ := List.mem_filter.mp hk
@@ -103,7 +103,7 @@ theorem combined_answer_sound (m : Model T Rec) {ans : Answers Rec} {S : Spec Re
     {a : Bool} (hc : (o.answer ans (m.record τ)).answer = .decided a)
     (hr : m.Rests ans o τ) : m.holds o.name τ ↔ a = true := by
   obtain ⟨k, hk, hconf, a', hans, hg, hK⟩ := hr
-  have hmem : (Answer.decided a', Grade.checked) ∈ o.votes ans (m.record τ) := by
+  have hmem : (Answer.decided a', ObserverGrade.checked) ∈ o.votes ans (m.record τ) := by
     refine List.mem_map.mpr ⟨k, List.mem_filter.mpr ⟨hk, hconf⟩, ?_⟩
     simp [ObserverDecl.vote, hans, hg]
   have hhas : (present (o.votes ans (m.record τ))).has a' .checked = true := by

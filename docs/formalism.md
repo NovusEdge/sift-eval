@@ -35,7 +35,7 @@ Anything the harness never sees, such as reasoning a provider does not return, b
 | $R \subseteq T \times O$ | Realization: $(\tau, o) \in R$ when $\varphi_o(\tau) = 1$ |
 | $\mathrm{obs}_k : \mathrm{Rec} \to \{\top, \bot, ?\}$ | An observer of one outcome $o_k$: it holds, it does not, or cannot tell |
 | $K_{k,a} \subseteq T$ | The trajectories on which the assumptions behind answer $a \in \{\top, \bot\}$ of observer $k$ are true |
-| $g_{k,a} \in \{\text{checked} > \text{judged} > \text{unobserved}\}$ | The grade of that answer |
+| $g_{k,a} \in \{\text{checked} > \text{judged}\}$ | The grade of that answer. A third grade, unobserved, sits below both and comes only from the mark of part 3 |
 
 $R$ is never seen directly. Sift sees only observer outputs, and an observer sees only $\mathrm{rec}(\tau)$. Its answer can also depend on the grading environment (toolchain, judge model), so the first answer is stored and stands until the observer's version changes. Asking a judge again on purpose counts as a second observer.
 
@@ -79,7 +79,7 @@ An observer that always says $?$ is sound and useless. How often it answers, $P(
 |---|---|
 | checked | The answer is sound on $K_{k,a}$, and the listed assumptions have been checked |
 | judged | The answer depends on the record and is not claimed to be sound: the opinion of a model or person, or a program's guess. It has an error rate |
-| unobserved | The answer does not depend on the record: nobody looked. The name is kept apart from the assumptions above, which are facts a program checked |
+| unobserved | The answer does not depend on the record: nobody looked. No observer has this grade. It is the grade of an outcome that the spec marks unobserved (part 3). The name is kept apart from the assumptions above, which are facts a program checked |
 
 **Combining observers of one outcome.** The result is an answer, its grade and what it rests on.
 
@@ -87,7 +87,7 @@ An observer that always says $?$ is sound and useless. How often it answers, $P(
 2. Keep only the answers with the highest grade present. If a judged answer disagrees with a checked one, keep the checked answer and mark it disputed.
 3. If the kept answers agree, that is the result, at that grade. Agreement never raises a grade: ten judges agreeing is still judged.
 4. If checked answers disagree, the result is $?$ with a conflict flag.
-5. If judged or unobserved answers disagree, the result is $?$. There is no majority vote, because judges tend to make the same mistakes.
+5. If judged answers disagree, the result is $?$. There is no majority vote, because judges tend to make the same mistakes.
 
 In equations, with $B_o(r)$ the answers other than $?$, $g_o(r)$ the highest grade among them and $A_o(r)$ the answers at that grade:
 
@@ -110,14 +110,14 @@ flowchart TD
     C --> D{"Do the kept answers agree?"}
     D -->|yes| R["That answer, at that grade"]
     D -->|"no, checked"| F["? with a conflict flag"]
-    D -->|"no, judged or unobserved"| U
+    D -->|"no, judged"| U
 ```
 
 The conflict flag in rule 4 is informative. If $\mathrm{obs}_1$ answers $\top$ and $\mathrm{obs}_2$ answers $\bot$ on the same $\mathrm{rec}(\tau)$ and both are sound, then $\tau \notin K_{1,\top} \cap K_{2,\bot}$: at least one listed assumption is false although it was checked, so a setup fact was checked wrongly or a program that checks records is wrong.
 
 The disputed mark covers cases like this one: the test command exits with 0, so "the hidden tests pass" is $\top$, checked, while a judge reading the log sees that the tests ran against a build made before the patch. The judge may have found that a setup fact, "the command rebuilds before it tests", is false.
 
-The mark needs one checked answer that stands. When checked answers conflict, the result has the conflict flag and no disputed mark, whatever a judge says. An unobserved answer that a higher grade overrides carries no mark either: it does not depend on the record, so the disagreement says nothing about the trial.
+The mark needs one checked answer that stands. When checked answers conflict, the result has the conflict flag and no disputed mark, whatever a judge says.
 
 When several checked answers agree, their assumption lists are alternatives. The result stands as long as every assumption on one of the lists is true.
 
