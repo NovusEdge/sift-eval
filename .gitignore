@@ -16,6 +16,8 @@ build/
 .coverage.*
 htmlcov/
 
+formal/.lake/
+
 .worktrees/
 .superpowers/
 .impeccable/
