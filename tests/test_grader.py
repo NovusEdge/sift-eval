@@ -903,11 +903,18 @@ def test_a_grades_folder_swapped_for_a_link_is_put_back_without_touching_the_lin
     assert (action, strict_grade.verdict) == ("current", "fail")
 
 
-def _grade_with_a_command_that_first_runs(tmp_path: Path, python_lines: str):
-    """Grade a trial with one `command` check named `tests` that runs `python_lines` and
-    prints "ran", where `staging` is the folder its log is saved under. The grading runs
-    in a thread: a log opened through a FIFO would wait for good."""
-    rdir, run = _make_run(tmp_path)
+def _grade_with_a_command_that_first_runs(
+    tmp_path: Path,
+    python_lines: str,
+    *,
+    check_name: str = "tests",
+    trial_folder: Path | None = None,
+):
+    """Grade a trial with a `command` check that runs `python_lines` and prints "ran",
+    where `staging` is the folder its log is saved under, and a second check named
+    `after` that only prints. The grading runs in a thread: a log opened through a FIFO
+    would wait for good."""
+    rdir, run = _make_run(tmp_path, subdir=trial_folder)
     script = tmp_path / "plants.py"
     script.write_text(
         "import os, pathlib, shutil\n"
@@ -917,13 +924,20 @@ def _grade_with_a_command_that_first_runs(tmp_path: Path, python_lines: str):
         "print('ran')\n"
     )
     check = CheckSpec(
-        name="tests",
+        name=check_name,
         type="command",
         layer="outcome",
         needs_workspace=False,
         config={"cmd": f"{sys.executable} {script}"},
     )
-    grader = GraderSpec(name="default", checks=(check,))
+    after = CheckSpec(
+        name="after",
+        type="command",
+        layer="outcome",
+        needs_workspace=False,
+        config={"cmd": f"{sys.executable} -c \"print('innocent')\""},
+    )
+    grader = GraderSpec(name="default", checks=(check, after))
     graded: list = []
     grading = threading.Thread(
         target=lambda: graded.append(grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader)),
@@ -960,20 +974,56 @@ def test_a_checks_log_replaces_what_its_command_left_at_its_name(
     assert victim.read_text() == "keep"
 
 
-def test_a_checks_log_is_not_written_through_a_link_on_the_way_to_it(tmp_path: Path):
+@pytest.mark.parametrize("swapped", ["staging", "staging / 'artifacts'"])
+def test_a_checks_log_is_not_written_through_a_link_on_the_way_to_it(
+    tmp_path: Path, swapped: str
+):
+    # The folder the link leads to has a log of the check's name already.
     elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
+    (elsewhere / "artifacts").mkdir(parents=True)
+    for planted in (elsewhere / "tests.log", elsewhere / "artifacts" / "tests.log"):
+        planted.write_text("planted")
 
     rdir, grade = _grade_with_a_command_that_first_runs(
-        tmp_path, f"shutil.rmtree(staging)\nstaging.symlink_to({str(elsewhere)!r})\n"
+        tmp_path,
+        f"shutil.rmtree({swapped})\n({swapped}).symlink_to({str(elsewhere)!r})\n",
     )
 
-    assert list(elsewhere.iterdir()) == []
-    # The check's answer stands, and its notes say that the log is missing.
-    (check,) = grade.checks
-    assert check.verdict == "pass"
-    assert "log" in check.notes and "not saved" in check.notes
+    assert sorted(path.name for path in elsewhere.rglob("*")) == ["artifacts", "tests.log", "tests.log"]
+    assert (elsewhere / "tests.log").read_text() == "planted"
+    # The check's answer stands, its notes say that the log is missing, and the grade
+    # names no log.
+    tests, after = grade.checks
+    assert tests.verdict == "pass"
+    assert "log was not saved" in tests.notes and "log" not in tests.details
+    # The check after it did nothing, and keeps its log.
+    assert "not saved" not in after.notes
+    assert (rdir / "grades" / "default" / "artifacts" / "after.log").read_text().startswith("innocent")
     assert read_grade(rdir, "default").verdict == "pass"
+
+
+def test_a_checks_log_is_saved_where_its_command_took_the_right_to_write(tmp_path: Path):
+    rdir, grade = _grade_with_a_command_that_first_runs(
+        tmp_path, "os.chmod(staging / 'artifacts', 0o555)\n"
+    )
+
+    assert grade.verdict == "pass"
+    assert (rdir / "grades" / "default" / "artifacts" / "tests.log").read_text().startswith("ran")
+
+
+def test_a_long_check_name_and_a_linked_trial_folder_keep_their_logs(tmp_path: Path):
+    # A trial moved to another disk and linked back is still graded.
+    moved = tmp_path / "other-disk" / "trial1"
+    moved.mkdir(parents=True)
+    (tmp_path / "trial1").symlink_to(moved)
+    long_name = "t" * 240
+
+    rdir, grade = _grade_with_a_command_that_first_runs(
+        tmp_path, "", check_name=long_name, trial_folder=tmp_path / "trial1"
+    )
+
+    assert all("not saved" not in check.notes for check in grade.checks)
+    assert (moved / "grades" / "default" / "artifacts" / f"{long_name}.log").is_file()
 
 
 def test_a_grade_is_not_written_through_a_link_in_place_of_its_staging_folder(tmp_path: Path):
