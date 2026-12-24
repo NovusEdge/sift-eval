@@ -2,16 +2,17 @@ import { describe, expect, it } from "vitest"
 
 import { placeLabels } from "./placeLabels"
 
+type Position = [x: number, y: number]
+
 describe("placeLabels", () => {
   // The middle is at 200, and the lowest label centre at 193.
-  const plot = { left: 0, right: 400, bottom: 200 }
-  const place = (...dots: [x: number, y: number][]) =>
+  const plot = { left: 0, right: 400, top: 0, bottom: 200 }
+  const place = (...dots: Position[]) =>
     placeLabels(
       dots.map(([x, y]) => ({ x, y, labelWidth: 50 })),
       plot
     )
-  const heights = (...dots: [x: number, y: number][]) =>
-    place(...dots).map(({ y }) => y)
+  const heights = (...dots: Position[]) => place(...dots).map((at) => at?.y)
 
   it("points labels to the middle and leaves them level when nothing is close", () => {
     expect(place([100, 50], [300, 50])).toEqual([
@@ -38,15 +39,53 @@ describe("placeLabels", () => {
 
   it("moves up at the floor, without moving a group elsewhere", () => {
     expect(heights([100, 188], [100, 190], [300, 50], [300, 55])).toEqual([
-      179, 193, 50, 64,
+      176, 190, 50, 64,
     ])
   })
 
   it("swaps sides when a dot is in the way", () => {
-    expect(place([100, 50], [125, 50])[0].isLeftOfDot).toBe(true)
+    expect(place([100, 50], [125, 50])[0]?.isLeftOfDot).toBe(true)
   })
 
-  it("keeps its side when there is no room to swap", () => {
-    expect(place([30, 50], [55, 50])[0].isLeftOfDot).toBe(false)
+  it("moves clear of a dot in the way when there is no room to swap", () => {
+    expect(place([30, 50], [55, 50])[0]).toMatchObject({
+      y: 66,
+      isLeftOfDot: false,
+    })
+  })
+
+  it("hides a label that dots block on every side", () => {
+    const column = [60, 80, 100, 120, 140].map((y): Position => [60, y])
+    expect(place([30, 100], ...column)[0]).toBeNull()
+  })
+
+  it("covers no dot and no other label in a dense cluster", () => {
+    const dots = Array.from({ length: 40 }, (_, i): Position => {
+      const radius = 9 * Math.sqrt(i)
+      return [
+        200 + radius * Math.cos(i * 2.4),
+        100 + radius * Math.sin(i * 2.4),
+      ]
+    })
+    const boxes = place(...dots).flatMap((at) => {
+      if (!at) return []
+      const left = at.isLeftOfDot ? at.x - at.width : at.x
+      return [{ left, right: left + at.width, y: at.y }]
+    })
+    expect(boxes.length).toBeGreaterThan(0)
+    boxes.forEach((box, i) => {
+      const coveredDots = dots.filter(
+        ([x, y]) =>
+          x + 9 > box.left && x - 9 < box.right && Math.abs(y - box.y) < 15.9
+      )
+      const coveredLabels = boxes.filter(
+        (other, j) =>
+          j !== i &&
+          other.right > box.left &&
+          other.left < box.right &&
+          Math.abs(other.y - box.y) < 13.9
+      )
+      expect([...coveredDots, ...coveredLabels]).toEqual([])
+    })
   })
 })

@@ -107,6 +107,34 @@ const longNames: ScatterDot[] = [
   { config: "fast", color: "grey", x: 0.06, y: 0.3, trials: 24 },
 ]
 
+/**
+ * Groups by task: one colour, close together, and some with too few trials to rely on. The
+ * middle of the cluster has no room for every label.
+ */
+const taskDots: ScatterDot[] = (
+  [
+    ["add-cli-flag", 0.21, 0.52, 8],
+    ["fix-race", 0.22, 0.55, 8],
+    ["rename-module", 0.2, 0.5, 8],
+    ["parse-dates", 0.23, 0.5, 8],
+    ["cache-layer", 0.19, 0.54, 2],
+    ["retry-policy", 0.24, 0.53, 8],
+    ["split-config", 0.215, 0.47, 8],
+    ["port-to-async", 0.4, 1, 1],
+    ["drop-python-38", 0.05, 0, 1],
+  ] as const
+).map(([config, x, y, graded]) => ({
+  config,
+  color: "silver",
+  x,
+  y,
+  trials: graded,
+  warning:
+    graded < 3
+      ? { reasons: [{ reason: "few-trials", count: graded }] }
+      : undefined,
+}))
+
 /** Every shared unit on one page, from the fixtures. Open it at /gallery.html. */
 export function Gallery() {
   return (
@@ -219,6 +247,17 @@ export function Gallery() {
         <Tile title="Long names" className="h-72 w-56">
           <ScatterDots dots={longNames} xMeasure={averageCostIn(DOLLARS)} />
         </Tile>
+        <ExpandableTrialsChart
+          title="By task, some with few trials"
+          chartOf={(_, isExpanded, onOpen) => (
+            <ScatterDots
+              dots={taskDots}
+              xMeasure={averageCostIn(DOLLARS)}
+              hasAxes={isExpanded}
+              onDotClick={onOpen}
+            />
+          )}
+        />
         <ExpandableTrialsChart
           title="Consistency"
           chartOf={(shown, _, onOpen) => (
@@ -401,6 +440,7 @@ function ExpandableCheckBars() {
       checks={checkCounts()}
       note="over all trials"
       onBarClick={setClicked}
+      clickLabel={({ name }) => `Show the name ${name}`}
     />
   )
   return (

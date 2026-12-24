@@ -12,96 +12,129 @@ export type LabelPlace = {
   isLeftOfDot: boolean
 }
 
+type Plot = { left: number; right: number; top: number; bottom: number }
+type Box = { left: number; right: number; y: number }
+type Side = Box & { isLeftOfDot: boolean }
+type PlacedLabel = Side & { dotY: number }
+
 const GAP = 14
 const LINE_HEIGHT = 14
 const DOT_RADIUS = 9
-
-type Box = { left: number; right: number; y: number }
+const DOT_CLEARANCE = DOT_RADIUS + LINE_HEIGHT / 2
+// Farther from its dot than this, a label reads as another dot's.
+const MAX_SHIFT = 1.5 * DOT_CLEARANCE
+// In px of shift: a label changes sides before it moves far enough to clear a dot.
+const OTHER_SIDE_COST = LINE_HEIGHT
+const SWAPPED_ORDER_COST = LINE_HEIGHT
+// Positions are sums of fractions, so two that touch can come out a hair closer.
+const ROUNDING = 0.01
 
 /**
- * A place beside its dot for each label, in the order given. A label points to the middle
- * of the plot unless another dot is in the way there and not on the other side. Labels
- * that would cover each other are moved apart vertically.
- *
- * The side towards the middle always has the most room, so a label that crosses the edge
- * there fits on neither side and is narrowed.
+ * A place beside its dot for each label, in the order given, or null where every place
+ * within reach would cover another dot or label. A label points to the middle of the plot
+ * and is level with its dot, unless something is in the way there.
  */
 export function placeLabels(
   dots: LabelledDot[],
-  plot: { left: number; right: number; bottom: number }
-): LabelPlace[] {
-  const boxes = dots.map((dot) => {
-    const towardsMiddle = dot.x > (plot.left + plot.right) / 2
-    const other = boxBeside(dot, !towardsMiddle)
-    const canSwap =
-      other.left >= plot.left &&
-      other.right <= plot.right &&
-      !coversDot(other, dot, dots)
-    const isLeftOfDot =
-      coversDot(boxBeside(dot, towardsMiddle), dot, dots) && canSwap
-        ? !towardsMiddle
-        : towardsMiddle
-    const box = boxBeside(dot, isLeftOfDot)
+  plot: Plot
+): (LabelPlace | null)[] {
+  const placed = new Map<LabelledDot, PlacedLabel>()
+  const edgeDistance = ({ y }: LabelledDot) =>
+    Math.min(y - plot.top, plot.bottom - y)
+  // From the edges inwards, so that labels in the way of each other move into the plot.
+  const fromTheEdges = dots.toSorted(
+    (a, b) => edgeDistance(a) - edgeDistance(b)
+  )
+  for (const dot of fromTheEdges) {
+    const others = dots.filter((other) => other !== dot)
+    const label = bestPlace(dot, others, [...placed.values()], plot)
+    if (label) placed.set(dot, label)
+  }
+
+  return dots.map((dot) => {
+    const label = placed.get(dot)
+    if (!label) return null
+    const { left, right, y, isLeftOfDot } = label
     return {
-      left: Math.max(box.left, plot.left),
-      right: Math.min(box.right, plot.right),
-      y: box.y,
+      x: isLeftOfDot ? right : left,
+      y,
+      width: right - left,
       isLeftOfDot,
     }
   })
+}
 
-  const lowest = plot.bottom - LINE_HEIGHT / 2
-  const movedDown = pushDown(boxes)
-  // Those pushed past the floor go back to it, and push up the ones they now cover.
-  const mirrored = boxes.map((box, i) => ({
-    ...box,
-    y: -Math.min(movedDown[i], lowest),
-  }))
-  const centres = pushDown(mirrored).map((y) => -y)
+function bestPlace(
+  dot: LabelledDot,
+  otherDots: LabelledDot[],
+  labels: PlacedLabel[],
+  plot: Plot
+): PlacedLabel | null {
+  let best: PlacedLabel | null = null
+  let lowestCost = Infinity
+  sidesOf(dot, plot).forEach((side, sideIndex) => {
+    const dotsBeside = otherDots.filter(
+      ({ x }) => x + DOT_RADIUS > side.left && x - DOT_RADIUS < side.right
+    )
+    const labelsBeside = labels.filter(
+      ({ left, right }) => right > side.left && left < side.right
+    )
+    // Level with the dot, or just clear of something that is in the way.
+    const heights = [
+      dot.y,
+      ...dotsBeside.flatMap(({ y }) => [y + DOT_CLEARANCE, y - DOT_CLEARANCE]),
+      ...labelsBeside.flatMap(({ y }) => [y + LINE_HEIGHT, y - LINE_HEIGHT]),
+    ]
+    for (const y of heights) {
+      const shift = Math.abs(y - dot.y)
+      const isFree =
+        shift <= MAX_SHIFT &&
+        y >= plot.top + LINE_HEIGHT / 2 &&
+        y <= plot.bottom - LINE_HEIGHT / 2 &&
+        dotsBeside.every((other) => isClear(y, other.y, DOT_CLEARANCE)) &&
+        labelsBeside.every((other) => isClear(y, other.y, LINE_HEIGHT))
+      if (!isFree) continue
+      const swapsOrder = labelsBeside.some(
+        (other) => (y - other.y) * (dot.y - other.dotY) < 0
+      )
+      const cost =
+        shift +
+        sideIndex * OTHER_SIDE_COST +
+        (swapsOrder ? SWAPPED_ORDER_COST : 0)
+      if (cost < lowestCost) {
+        lowestCost = cost
+        best = { ...side, y, dotY: dot.y }
+      }
+    }
+  })
+  return best
+}
 
-  return boxes.map(({ left, right, isLeftOfDot }, i) => ({
-    x: isLeftOfDot ? right : left,
-    y: centres[i],
-    width: right - left,
-    isLeftOfDot,
-  }))
+/**
+ * Where a label can go, level with its dot, the side towards the middle first. That side
+ * always has the most room, so a label that crosses the edge there fits on neither side
+ * and is narrowed.
+ */
+function sidesOf(dot: LabelledDot, plot: Plot): Side[] {
+  const isRightOfMiddle = dot.x > (plot.left + plot.right) / 2
+  const inner = boxBeside(dot, isRightOfMiddle)
+  const outer = boxBeside(dot, !isRightOfMiddle)
+  const narrowed = {
+    ...inner,
+    left: Math.max(inner.left, plot.left),
+    right: Math.min(inner.right, plot.right),
+  }
+  const outerFits = outer.left >= plot.left && outer.right <= plot.right
+  return outerFits ? [narrowed, outer] : [narrowed]
 }
 
 function boxBeside(
   { x, y, labelWidth }: LabelledDot,
   isLeftOfDot: boolean
-): Box {
+): Side {
   const left = isLeftOfDot ? x - GAP - labelWidth : x + GAP
-  return { left, right: left + labelWidth, y }
+  return { left, right: left + labelWidth, y, isLeftOfDot }
 }
 
-function coversDot(box: Box, own: LabelledDot, dots: LabelledDot[]): boolean {
-  return dots.some(
-    (dot) =>
-      dot !== own &&
-      dot.x + DOT_RADIUS > box.left &&
-      dot.x - DOT_RADIUS < box.right &&
-      Math.abs(dot.y - box.y) < DOT_RADIUS + LINE_HEIGHT / 2
-  )
-}
-
-/** The vertical centres at which no two boxes cover each other, only ever moving down. */
-function pushDown(boxes: Box[]): number[] {
-  const centres = boxes.map(({ y }) => y)
-  const placed: number[] = []
-  const fromTheTop = [...boxes.keys()].sort((a, b) => boxes[a].y - boxes[b].y)
-  for (const index of fromTheTop) {
-    const { left, right } = boxes[index]
-    // By final position, so that one pass is enough: a push cannot meet an earlier label.
-    placed.sort((a, b) => centres[a] - centres[b])
-    for (const other of placed) {
-      const isBeside = right <= boxes[other].left || left >= boxes[other].right
-      const distance = Math.abs(centres[index] - centres[other])
-      if (!isBeside && distance < LINE_HEIGHT) {
-        centres[index] = centres[other] + LINE_HEIGHT
-      }
-    }
-    placed.push(index)
-  }
-  return centres
-}
+const isClear = (y: number, otherY: number, clearance: number) =>
+  Math.abs(y - otherY) >= clearance - ROUNDING

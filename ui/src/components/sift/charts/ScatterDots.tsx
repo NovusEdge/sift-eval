@@ -1,10 +1,13 @@
 import { scaleLinear } from "d3-scale"
+import { TriangleAlert } from "lucide-react"
 import { useState } from "react"
 
 import { rgb, usePalette } from "@/components/dither-kit/palette"
 import { useChartDimensions } from "@/components/dither-kit/use-chart-dimensions"
+import type { TrustWarning } from "@/lib/data/trust"
 import { cn } from "@/lib/utils"
 
+import { reasonText } from "../reasonText"
 import { type Measure, PASS_RATE } from "./measure"
 import type { ChartSeries } from "./PassRateLine"
 import { placeLabels } from "./placeLabels"
@@ -16,6 +19,8 @@ export type ScatterDot = Pick<ChartSeries, "config" | "color"> & {
   /** In the units of `yMeasure`. */
   y: number
   trials: number
+  /** Why the figures may not hold, as `rateWarning` gives it. */
+  warning?: TrustWarning | null
 }
 
 // Room for the largest dot at the edges of the plot.
@@ -23,6 +28,7 @@ const INSET = 10
 // Geist Mono's advance is 0.6em, and the labels are 12px.
 const LABEL_CHARACTER_WIDTH = 7.2
 const TARGET_SIZE = 24
+const WARNING_SIZE = 12
 
 /** Two measures against each other, one dot per config. dither-kit has no scatter chart. */
 export function ScatterDots({
@@ -71,7 +77,7 @@ export function ScatterDots({
       y: yScale(y),
       labelWidth: config.length * LABEL_CHARACTER_WIDTH,
     })),
-    { left: axisX, right: plotRight, bottom: axisY }
+    { left: axisX, right: plotRight, top: margins.top, bottom: axisY }
   )
   const active =
     dots.find(({ config }) => config === hoveredConfig) ??
@@ -88,7 +94,8 @@ export function ScatterDots({
         width={size.width}
         height={size.height}
         aria-hidden
-        className="absolute inset-0 fill-muted font-mono text-xs"
+        // A warning mark on a dot at 100% reaches past the top edge.
+        className="absolute inset-0 overflow-visible fill-muted font-mono text-xs"
       >
         {hasAxes && (
           <>
@@ -132,23 +139,41 @@ export function ScatterDots({
             fill={rgb(palette[color].fill)}
           />
         ))}
-        {/* After every dot, so that none hides a label. */}
-        {dots.map(({ config, color }, i) => (
-          <text
-            key={config}
-            x={labels[i].x}
-            y={labels[i].y}
-            textAnchor={labels[i].isLeftOfDot ? "end" : "start"}
-            dominantBaseline="central"
-            // In a tight cluster a label can be nearer to another config's dot.
-            fill={rgb(palette[color].fill)}
-          >
-            {shortenTo(labels[i].width, config)}
-          </text>
-        ))}
+        {/* After every dot, so that none hides a warning. */}
+        {dots.map(
+          ({ config, x, y, warning }) =>
+            warning && (
+              <TriangleAlert
+                key={config}
+                x={xScale(x)}
+                y={yScale(y) - WARNING_SIZE}
+                size={WARNING_SIZE}
+                className="fill-surface text-undecided"
+              />
+            )
+        )}
+        {dots.map(({ config, color }, i) => {
+          const label = labels[i]
+          if (!label) return null
+          return (
+            <text
+              key={config}
+              x={label.x}
+              y={label.y}
+              textAnchor={label.isLeftOfDot ? "end" : "start"}
+              dominantBaseline="central"
+              // In a tight cluster a label can be nearer to another config's dot.
+              fill={rgb(palette[color].fill)}
+            >
+              {shortenTo(label.width, config)}
+            </text>
+          )
+        })}
       </svg>
-      {dots.map(({ config, x, y, trials }) => {
-        const values = `${yMeasure.name} ${yMeasure.format(y)}, ${xMeasure.name} ${xMeasure.format(x)}, ${trials} trials`
+      {dots.map(({ config, x, y, trials, warning }) => {
+        const trialCount = `${trials} ${trials === 1 ? "trial" : "trials"}`
+        const values = `${yMeasure.name} ${yMeasure.format(y)}, ${xMeasure.name} ${xMeasure.format(x)}, ${trialCount}`
+        const caution = warning ? `. Warning: ${reasonsIn(warning)}` : ""
         const target = {
           // Move and not enter, so that a pointer already on the dot can take over again.
           onPointerMove: () => setHoveredConfig(config),
@@ -174,8 +199,8 @@ export function ScatterDots({
               key={config}
               role="img"
               tabIndex={0}
-              title={config}
-              aria-label={`${config}: ${values}`}
+              title={`${config}${caution}`}
+              aria-label={`${config}: ${values}${caution}`}
               {...target}
             />
           )
@@ -184,8 +209,8 @@ export function ScatterDots({
           <button
             key={config}
             type="button"
-            title={`Open the ${config} trials`}
-            aria-label={`Open the ${config} trials: ${values}`}
+            title={`Open the ${config} trials${caution}`}
+            aria-label={`Open the ${config} trials: ${values}${caution}`}
             onClick={() => onDotClick(config)}
             {...target}
             className={cn(target.className, "cursor-pointer")}
@@ -218,11 +243,26 @@ export function ScatterDots({
           <span className="text-right">{xMeasure.format(active.x)}</span>
           <span className="text-muted">trials</span>
           <span className="text-right">{active.trials}</span>
+          {active.warning && (
+            // No width of its own, so that a long reason wraps and does not widen the panel.
+            <span className="col-span-2 mt-1 flex w-0 min-w-full gap-2 border-t border-line pt-2 text-xs whitespace-normal">
+              <TriangleAlert
+                className="mt-0.5 size-3 shrink-0 text-undecided"
+                aria-hidden
+              />
+              {reasonsIn(active.warning)}
+            </span>
+          )}
         </Readout>
       )}
     </div>
   )
 }
+
+const reasonsIn = ({ reasons }: TrustWarning) =>
+  reasons
+    .map(({ reason, count }) => `${count} ${reasonText(reason)}`)
+    .join("; ")
 
 /** SVG text has no ellipsis of its own. */
 function shortenTo(width: number, label: string): string {

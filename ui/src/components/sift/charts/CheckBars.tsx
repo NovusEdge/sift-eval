@@ -13,11 +13,14 @@ export function CheckBars({
   checks,
   note,
   onBarClick,
+  clickLabel = ({ name }) => `Open the trials behind ${name}`,
 }: {
   checks: CheckCount[]
-  /** Added to the title of every bar, such as which trials the counts cover. */
+  /** Printed under the bars, such as which trials the counts cover. */
   note?: string
   onBarClick?: (check: string) => void
+  /** What a click on the bar does. The bar's counts follow it, after a colon. */
+  clickLabel?: (check: CheckCount) => string
 }) {
   const longest = Math.max(
     1,
@@ -25,34 +28,37 @@ export function CheckBars({
   )
 
   return (
-    // The padding keeps a focused bar's outline inside the scrolling box.
-    <ul className="-m-1 flex max-h-full flex-col gap-4 overflow-y-auto p-1 font-mono text-sm">
-      {checks.map((check) => {
-        const { name, fail, uncertain } = check
-        const summary = `${name}: ${fail} failed, ${uncertain} undecided${note ? `, ${note}` : ""}`
-        if (!onBarClick) {
+    <div className="flex max-h-full min-h-0 flex-col gap-4 font-mono">
+      {/* The padding keeps a focused bar's outline inside the scrolling box. */}
+      <ul className="-m-1 flex min-h-0 flex-col gap-4 overflow-y-auto p-1 text-sm">
+        {checks.map((check) => {
+          const { name, fail, uncertain } = check
+          const summary = `${fail} failed, ${uncertain} undecided`
+          if (!onBarClick) {
+            return (
+              <li key={name} title={`${name}: ${summary}`}>
+                <CheckBar check={check} longest={longest} />
+              </li>
+            )
+          }
+          const label = `${clickLabel(check)}: ${summary}`
           return (
-            <li key={name} title={summary}>
-              <CheckBar check={check} longest={longest} />
+            <li key={name}>
+              <button
+                type="button"
+                title={label}
+                aria-label={label}
+                onClick={() => onBarClick(name)}
+                className="block w-full cursor-pointer rounded-sm text-left outline-ring hover:bg-raised focus-visible:outline-2"
+              >
+                <CheckBar check={check} longest={longest} />
+              </button>
             </li>
           )
-        }
-        const label = `Open the trials behind ${summary}`
-        return (
-          <li key={name}>
-            <button
-              type="button"
-              title={label}
-              aria-label={label}
-              onClick={() => onBarClick(name)}
-              className="block w-full cursor-pointer rounded-sm text-left outline-ring hover:bg-raised focus-visible:outline-2"
-            >
-              <CheckBar check={check} longest={longest} />
-            </button>
-          </li>
-        )
-      })}
-    </ul>
+        })}
+      </ul>
+      {note && <p className="shrink-0 text-xs text-muted">{note}</p>}
+    </div>
   )
 }
 
