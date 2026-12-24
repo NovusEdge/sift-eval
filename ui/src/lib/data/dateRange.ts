@@ -1,7 +1,7 @@
 const DAY_LENGTH = "YYYY-MM-DD".length
 
 /**
- * The filter bar's days as the server's time range: the same trials `filterByDates` keeps.
+ * The filter bar's days as the server's time range.
  *
  * Days are `YYYY-MM-DD` in UTC and both are included. The server leaves out a trial that
  * started at `until`, so the last day ends where the next one starts.
