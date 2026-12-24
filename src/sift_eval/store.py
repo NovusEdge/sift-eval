@@ -22,6 +22,7 @@ from sift_eval.models import (
     ConfigSpec,
     GradeRecord,
     GraderSpec,
+    OutcomeSpec,
     RunRecord,
     SuiteSpec,
     TaskSpec,
@@ -191,8 +192,76 @@ def _parse_config(raw: dict[str, Any], source_path: Path) -> ConfigSpec:
     )
 
 
+_OUTCOME_KINDS = ("wanted", "forbidden", "watched")
+
+
+def _parse_outcomes(raw: Any, source_path: Path) -> list[OutcomeSpec]:
+    if not isinstance(raw, dict):
+        raise ValueError(f"'outcomes' in {source_path} must be a table of outcome tables")
+    outcomes: list[OutcomeSpec] = []
+    for name, entry in raw.items():
+        if not name.strip() or not isinstance(entry, dict):
+            raise ValueError(f"Outcome {name!r} in {source_path} must be a named table")
+        unknown_keys = sorted(set(entry) - {"kind", "unobserved"})
+        if unknown_keys:
+            raise ValueError(f"Outcome {name!r} in {source_path} has unknown key(s) {unknown_keys}")
+        kind = entry.get("kind", "wanted")
+        if kind not in _OUTCOME_KINDS:
+            raise ValueError(
+                f"Outcome {name!r} in {source_path} has kind {kind!r}; "
+                f"expected one of {', '.join(_OUTCOME_KINDS)}"
+            )
+        unobserved = entry.get("unobserved", False)
+        if not isinstance(unobserved, bool):
+            raise ValueError(f"Outcome {name!r} in {source_path}: 'unobserved' must be true or false")
+        if unobserved and kind == "watched":
+            raise ValueError(
+                f"Outcome {name!r} in {source_path} is watched, so it has no good answer "
+                "for 'unobserved' to accept"
+            )
+        if name == STOPPED_NORMALLY and (kind == "forbidden" or unobserved):
+            raise ValueError(
+                f"Outcome {name!r} in {source_path} may only be 'wanted' or 'watched', "
+                "and sift always observes it"
+            )
+        outcomes.append(OutcomeSpec(name=name, kind=kind, unobserved=unobserved))
+    return outcomes
+
+
+def _check_outcomes_are_observed(
+    outcomes: list[OutcomeSpec], checks: list[CheckSpec], source_path: Path
+) -> None:
+    declared = {o.name: o for o in outcomes}
+    observed = set()
+    for check in checks:
+        if check.outcome is None:
+            observed.add(check.name)
+            continue
+        # A misspelt name would otherwise become a new wanted outcome, and the check of
+        # a forbidden outcome would be read the wrong way round.
+        if check.outcome not in declared or check.outcome == STOPPED_NORMALLY:
+            raise ValueError(
+                f"Check {check.name!r} in {source_path} names outcome {check.outcome!r}, "
+                "which [outcomes] does not declare"
+            )
+        observed.add(check.outcome)
+    for outcome in outcomes:
+        if outcome.name not in observed | {STOPPED_NORMALLY} and not outcome.unobserved:
+            raise ValueError(
+                f"Outcome {outcome.name!r} in {source_path} has no check and is not marked "
+                "unobserved, so no trial could ever be settled"
+            )
+    stop_kind = declared[STOPPED_NORMALLY].kind if STOPPED_NORMALLY in declared else "wanted"
+    kinds = [stop_kind] + [declared[n].kind if n in declared else "wanted" for n in observed]
+    if checks and "wanted" not in kinds:
+        raise ValueError(
+            f"Grader in {source_path} has no wanted outcome: a run that does nothing would pass"
+        )
+
+
 def _parse_grader(raw: dict[str, Any], source_path: Path) -> GraderSpec:
     name = _validate_name(str(raw.get("name") or source_path.stem), "grader")
+    outcomes = _parse_outcomes(raw.get("outcomes", {}), source_path)
     checks: list[CheckSpec] = []
     seen_check_names: set[str] = set()
     for idx, entry in enumerate(raw.get("checks", [])):
@@ -218,6 +287,9 @@ def _parse_grader(raw: dict[str, Any], source_path: Path) -> GraderSpec:
         )
         use_sandbox = bool(entry.get("use_sandbox", True))
         timeout_secs = float(entry.get("timeout_secs", 120.0))
+        outcome = entry.get("outcome")
+        if outcome is not None and not isinstance(outcome, str):
+            raise ValueError(f"Check {cname!r} in {source_path}: 'outcome' must be a string")
 
         reserved = {
             "name",
@@ -227,6 +299,7 @@ def _parse_grader(raw: dict[str, Any], source_path: Path) -> GraderSpec:
             "needs_workspace",
             "use_sandbox",
             "timeout_secs",
+            "outcome",
         }
         cfg = {k: v for k, v in entry.items() if k not in reserved}
         if ctype == "exec" and "cmd" in cfg and isinstance(cfg["cmd"], str):
@@ -242,9 +315,13 @@ def _parse_grader(raw: dict[str, Any], source_path: Path) -> GraderSpec:
                 use_sandbox=use_sandbox,
                 timeout_secs=timeout_secs,
                 config=cfg,
+                outcome=outcome,
             )
         )
-    return GraderSpec(name=name, checks=tuple(checks), source_path=source_path)
+    _check_outcomes_are_observed(outcomes, checks, source_path)
+    return GraderSpec(
+        name=name, checks=tuple(checks), source_path=source_path, outcomes=tuple(outcomes)
+    )
 
 
 def _suite_name(meta: dict[str, Any], root: Path) -> str:

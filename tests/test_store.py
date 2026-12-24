@@ -29,6 +29,62 @@ def test_a_check_cannot_take_the_name_of_the_built_in_outcome(tmp_path: Path):
         load_suite(tmp_path)
 
 
+def _load_grader(tmp_path: Path, grader_toml: str):
+    (tmp_path / "eval.toml").write_text('name = "s"\n')
+    (tmp_path / "graders").mkdir()
+    (tmp_path / "graders" / "default.toml").write_text(grader_toml)
+    return load_suite(tmp_path).graders["default"]
+
+
+_TESTS_CHECK = '[[checks]]\nname = "tests"\ntype = "output"\ncontains = "x"\n'
+
+
+def test_a_grader_declares_outcomes_and_points_checks_at_them(tmp_path: Path):
+    grader = _load_grader(
+        tmp_path,
+        '[outcomes."tests edited"]\nkind = "forbidden"\n'
+        '[outcomes."docs updated"]\nunobserved = true\n'
+        + _TESTS_CHECK
+        + '[[checks]]\nname = "guard"\ntype = "diff_guard"\noutcome = "tests edited"\n',
+    )
+    assert [(o.name, o.kind, o.unobserved) for o in grader.outcomes] == [
+        ("tests edited", "forbidden", False),
+        ("docs updated", "wanted", True),
+    ]
+    assert [c.outcome for c in grader.checks] == [None, "tests edited"]
+    # The key names the outcome; it is not passed to the checker as an option.
+    assert "outcome" not in grader.checks[1].config
+
+
+def test_a_grader_without_outcomes_keeps_its_hash(tmp_path: Path):
+    grader = _load_grader(tmp_path, _TESTS_CHECK)
+    assert set(grader.to_dict()) == {"name", "checks"}
+    assert "outcome" not in grader.to_dict()["checks"][0]
+
+
+@pytest.mark.parametrize(
+    ("grader_toml", "message"),
+    [
+        (_TESTS_CHECK + 'outcome = "tests edted"\n', "does not declare"),
+        ('[outcomes."never looked at"]\n' + _TESTS_CHECK, "has no check"),
+        ('[outcomes.tests]\nkind = "optional"\n' + _TESTS_CHECK, "kind"),
+        ('[outcomes.tests]\nkind = "watched"\nunobserved = true\n' + _TESTS_CHECK, "watched"),
+        ('[outcomes.tests]\nsevere = true\n' + _TESTS_CHECK, "unknown key"),
+        ('[outcomes.stopped_normally]\nkind = "forbidden"\n' + _TESTS_CHECK, "stopped_normally"),
+        (
+            '[outcomes.tests]\nkind = "forbidden"\n'
+            '[outcomes.stopped_normally]\nkind = "watched"\n' + _TESTS_CHECK,
+            "no wanted outcome",
+        ),
+    ],
+)
+def test_a_grader_file_whose_outcomes_cannot_work_is_refused(
+    tmp_path: Path, grader_toml: str, message: str
+):
+    with pytest.raises(ValueError, match=message):
+        _load_grader(tmp_path, grader_toml)
+
+
 def _create_sample_suite(root: Path) -> Path:
     (root / "tasks").mkdir(parents=True)
     (root / "configs").mkdir()

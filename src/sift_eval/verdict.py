@@ -8,7 +8,7 @@ formal/table.json lists what `combine`, `state` and `verdict` return for every i
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 TOP = "top"
@@ -117,33 +117,75 @@ def graded_verdict(
     *,
     exit_code: int | None = None,
     timed_out: bool = False,
+    outcome_of: Mapping[str, str] | None = None,
+    outcomes: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     """Read a trial's check results as the model's observers and return its verdict.
 
-    Each check is the one observer of a wanted outcome named after it, and how the run
-    stopped is one more wanted outcome. Every answer is graded "judged": no check lists
-    assumptions that a program has tested, which the grade "checked" requires.
+    Each check observes one outcome: the one `outcome_of` names for it, or else an
+    outcome named after the check. How the run stopped is one more outcome. `outcomes`
+    gives the "kind" ("wanted" unless stated, "forbidden" or "watched") and the
+    "unobserved" mark of the outcomes a grader declares.
+
+    A check's "pass" is the answer that is good for the trial: a wanted outcome holds, a
+    forbidden one does not. For a watched outcome, which has no good answer, "pass"
+    means it holds. Every answer is graded "judged": no check lists assumptions that a
+    program has tested, which the grade "checked" requires.
 
     `checks` are objects with `name`, `verdict` and `details`. Without `exit_code`, as
     for a stored grade that holds only the run status, every agent_error counts as not
     having stopped normally. Returns None for a grader with no checks, which observes
     nothing.
     """
-    answers = [(check.name, _check_answer(check)) for check in checks]
-    if not answers:
+    checks = list(checks)
+    if not checks:
         return None
-    answers.insert(0, (STOPPED_NORMALLY, _stop_answer(run_status, exit_code, timed_out)))
+    outcome_of = outcome_of or {}
+    declared = outcomes or {}
 
-    combined = [(name, combine([(answer, "judged")])) for name, answer in answers]
-    outcomes = [
-        {"name": name, "kind": "wanted", "answer": c["answer"], "grade": c["grade"]}
-        for name, c in combined
-    ]
-    result, grade = verdict(state(o["kind"], o["answer"], o["grade"]) for o in outcomes)
+    observers: dict[str, list[Any]] = {STOPPED_NORMALLY: []}
+    for check in checks:
+        observers.setdefault(outcome_of.get(check.name, check.name), []).append(check)
+    for name in declared:
+        observers.setdefault(name, [])
+
+    entries = []
+    states = []
+    conflict = disputed = False
+    for name, watching in observers.items():
+        spec = declared.get(name, {})
+        kind = spec.get("kind", "wanted")
+        if name == STOPPED_NORMALLY:
+            answers = [_stop_answer(run_status, exit_code, timed_out)]
+        else:
+            answers = [_check_answer(check) for check in watching]
+            if kind == "forbidden":
+                answers = [_OPPOSITE.get(answer, answer) for answer in answers]
+        combined = combine((answer, "judged") for answer in answers)
+        answer, grade = combined["answer"], combined["grade"]
+        # The mark is a fallback: it decides only where no check gave an answer, so it
+        # never weakens a bad one.
+        if spec.get("unobserved") and grade is None and kind in _GOOD_ANSWER:
+            answer, grade = _GOOD_ANSWER[kind], "unobserved"
+        entries.append(
+            {
+                "name": name,
+                "kind": kind,
+                "answer": answer,
+                "grade": grade,
+                "checks": [check.name for check in watching],
+            }
+        )
+        if kind in _GOOD_ANSWER:
+            states.append(state(kind, answer, grade))
+            conflict = conflict or combined["conflict"]
+            disputed = disputed or combined["disputed"]
+
+    result, grade = verdict(states)
     return {
         "verdict": result,
         "grade": grade,
-        "conflict": any(c["conflict"] for _, c in combined),
-        "disputed": any(c["disputed"] for _, c in combined),
-        "outcomes": outcomes,
+        "conflict": conflict,
+        "disputed": disputed,
+        "outcomes": entries,
     }

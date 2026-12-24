@@ -303,7 +303,12 @@ def grade_run(
             checks=results,
             checker_errors=checker_errors,
             graded_verdict=graded_verdict(
-                run.status, results, exit_code=run.exit_code, timed_out=run.timed_out
+                run.status,
+                results,
+                exit_code=run.exit_code,
+                timed_out=run.timed_out,
+                outcome_of={c.name: c.outcome for c in grader.checks if c.outcome is not None},
+                outcomes={o.name: o.to_dict() for o in grader.outcomes},
             ),
         )
         write_grade_to_dir(staging_dir, grader, grade)

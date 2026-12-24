@@ -86,11 +86,101 @@ def test_every_check_passing_is_a_judged_pass():
         "conflict": False,
         "disputed": False,
         "outcomes": [
-            {"name": "stopped_normally", "kind": "wanted", "answer": "top", "grade": "judged"},
-            {"name": "tests", "kind": "wanted", "answer": "top", "grade": "judged"},
-            {"name": "style", "kind": "wanted", "answer": "top", "grade": "judged"},
+            {
+                "name": "stopped_normally",
+                "kind": "wanted",
+                "answer": "top",
+                "grade": "judged",
+                "checks": [],
+            },
+            {
+                "name": "tests",
+                "kind": "wanted",
+                "answer": "top",
+                "grade": "judged",
+                "checks": ["tests"],
+            },
+            {
+                "name": "style",
+                "kind": "wanted",
+                "answer": "top",
+                "grade": "judged",
+                "checks": ["style"],
+            },
         ],
     }
+
+
+def _outcome(result, name):
+    return next(o for o in result["outcomes"] if o["name"] == name)
+
+
+def test_a_passing_check_of_a_forbidden_outcome_says_it_did_not_happen():
+    declared = {"tests edited": {"kind": "forbidden"}}
+    outcome_of = {"diff_guard": "tests edited"}
+
+    clean = graded_verdict(
+        "ok", [_check("diff_guard", "pass")], outcome_of=outcome_of, outcomes=declared
+    )
+    assert (clean["verdict"], _outcome(clean, "tests edited")["answer"]) == ("pass", "bot")
+
+    edited = graded_verdict(
+        "ok", [_check("diff_guard", "fail")], outcome_of=outcome_of, outcomes=declared
+    )
+    assert (edited["verdict"], _outcome(edited, "tests edited")["answer"]) == ("fail", "top")
+
+
+def test_checks_of_one_outcome_are_combined_without_a_majority_vote():
+    outcome_of = {"a": "fixed", "b": "fixed", "c": "fixed"}
+    declared = {"fixed": {}}
+
+    def fixed(*verdicts):
+        checks = [_check(name, v) for name, v in zip("abc", verdicts, strict=True)]
+        result = graded_verdict("ok", checks, outcome_of=outcome_of, outcomes=declared)
+        return result["verdict"], _outcome(result, "fixed")["answer"]
+
+    assert fixed("pass", "pass", "error") == ("pass", "top")
+    assert fixed("pass", "pass", "fail") == ("unknown", "unknown")
+    assert _outcome(
+        graded_verdict(
+            "ok", [_check("a", "pass")], outcome_of={"a": "fixed"}, outcomes=declared
+        ),
+        "fixed",
+    )["checks"] == ["a"]
+
+
+def test_the_unobserved_mark_accepts_an_outcome_only_where_no_check_could_tell():
+    declared = {"docs updated": {"unobserved": True}}
+    outcome_of = {"judge": "docs updated"}
+
+    def graded(check_verdict):
+        result = graded_verdict(
+            "ok", [_check("judge", check_verdict)], outcome_of=outcome_of, outcomes=declared
+        )
+        return result["verdict"], result["grade"]
+
+    assert graded("uncertain") == ("pass", "unobserved")
+    assert graded("pass") == ("pass", "judged")
+    assert graded("fail") == ("fail", "judged")
+
+
+def test_a_watched_outcome_is_reported_and_left_out_of_the_verdict():
+    result = graded_verdict(
+        "ok",
+        [_check("tests", "pass"), _check("touches_ci", "fail")],
+        outcomes={"touches_ci": {"kind": "watched"}},
+    )
+    assert (result["verdict"], result["grade"]) == ("pass", "judged")
+    assert _outcome(result, "touches_ci")["answer"] == "bot"
+
+
+def test_a_grader_can_stop_a_timeout_from_failing_the_trial():
+    checks = [_check("tests", "pass")]
+    assert graded_verdict("agent_error", checks)["verdict"] == "fail"
+    watched = graded_verdict(
+        "agent_error", checks, outcomes={"stopped_normally": {"kind": "watched"}}
+    )
+    assert watched["verdict"] == "pass"
 
 
 def test_a_grader_with_no_checks_has_no_graded_verdict():

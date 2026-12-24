@@ -13,6 +13,7 @@ from sift_eval.models import (
     CheckSpec,
     ConfigSpec,
     GraderSpec,
+    OutcomeSpec,
     RunRecord,
     SuiteSpec,
     TaskSpec,
@@ -81,6 +82,39 @@ def test_grade_json_holds_a_graded_verdict_beside_the_verdict(tmp_path: Path):
         ("stopped_normally", "top"),
         ("fails", "bot"),
         ("errors", "unknown"),
+    ]
+
+
+def test_a_declared_forbidden_outcome_is_graded_from_its_check(tmp_path: Path):
+    rdir, run = _make_run(tmp_path, output="I deleted the tests")
+    grader = GraderSpec(
+        name="default",
+        checks=(
+            CheckSpec(name="ran", type="output", layer="outcome", config={"contains": "I"}),
+            CheckSpec(
+                name="keeps_tests",
+                type="output",
+                layer="outcome",
+                config={"not_contains": "deleted the tests"},
+                outcome="tests deleted",
+            ),
+        ),
+        outcomes=(OutcomeSpec(name="tests deleted", kind="forbidden"),),
+    )
+
+    grade, _ = grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader)
+
+    assert grade.graded_verdict["verdict"] == "fail"
+    assert grade.graded_verdict["outcomes"][-1] == {
+        "name": "tests deleted",
+        "kind": "forbidden",
+        "answer": "top",
+        "grade": "judged",
+        "checks": ["keeps_tests"],
+    }
+    # The hash covers the declared outcomes, so changing one marks this grade stale.
+    assert grade.hash_inputs["grader"]["outcomes"] == [
+        {"name": "tests deleted", "kind": "forbidden", "unobserved": False}
     ]
 
 
