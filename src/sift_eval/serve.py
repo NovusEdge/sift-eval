@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import ipaddress
 import json
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -62,6 +63,20 @@ def _resolve_trial_dir(
     return trial_dir
 
 
+def _is_loopback_host(host_header: str) -> bool:
+    """Whether a Host header names this machine by a loopback name: localhost or a loopback IP."""
+    try:
+        name = urllib.parse.urlsplit(f"//{host_header}").hostname or ""
+    except ValueError:
+        return False
+    if name == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
 class _SiftHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -74,6 +89,7 @@ class _SiftHTTPServer(ThreadingHTTPServer):
         self.suite_dir = suite_dir
         self.grader = grader
         super().__init__(server_address, _SiftRequestHandler)
+        self.bound_to_loopback = ipaddress.ip_address(self.server_address[0]).is_loopback
 
 
 class _SiftRequestHandler(BaseHTTPRequestHandler):
@@ -104,7 +120,36 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         grader_name = srv.grader or suite.default_grader
         return suite, grader_name
 
+    def _refuse_foreign_request(self, *, is_write: bool) -> bool:
+        """Answer 403 and return True when another website's page could have sent this request.
+
+        Nothing else stands between a page open in the user's browser and this server: it
+        has no login, and a browser sends such a page's requests to 127.0.0.1 like any other.
+        """
+        host = self.headers.get("Host", "")
+        # A page on a domain its owner points at 127.0.0.1 is same-origin with this server
+        # as far as the browser can tell, and could read every trial. Its requests still
+        # carry that domain in Host.
+        if cast(_SiftHTTPServer, self.server).bound_to_loopback and not _is_loopback_host(host):
+            self._send_error_json(
+                403, "Refused: the Host header does not name this machine by a loopback name"
+            )
+            return True
+        if not is_write:
+            return False
+        # A browser puts the sending page's origin on every POST, and only a page this
+        # server (or a proxy in front of it) served has an origin equal to Host.
+        origin = urllib.parse.urlsplit(self.headers.get("Origin", "")).netloc
+        if not origin or origin.lower() != host.lower():
+            self._send_error_json(
+                403, "Refused: a write needs an Origin header that matches the Host header"
+            )
+            return True
+        return False
+
     def do_GET(self) -> None:
+        if self._refuse_foreign_request(is_write=False):
+            return
         parsed = urllib.parse.urlsplit(self.path)
         raw_path = parsed.path
         query = urllib.parse.parse_qs(parsed.query, keep_blank_values=False)
@@ -144,6 +189,8 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             self._send_error_json(500, f"Internal server error: {exc}")
 
     def do_POST(self) -> None:
+        if self._refuse_foreign_request(is_write=True):
+            return
         parsed = urllib.parse.urlsplit(self.path)
         raw_path = parsed.path
 

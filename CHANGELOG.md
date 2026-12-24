@@ -22,6 +22,9 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - A trial whose steps were recorded has a `trace.jsonl` even when it holds no event, so a run that made no tool call differs from one that was not recorded. A Python target always gets the file. With a trace parser the file is written whenever the parser could read the agent's output.
 - `run.json` sets `workspace.diff_capture_failed` when the diff could not be captured, for example after the agent deleted `.git`. Such a trial used to look like one that changed no file.
 
+### Security
+- `sift serve` refuses requests another website's page could send. Bound to a loopback address, it answers only a request whose `Host` header is `localhost` or a loopback IP; before, a page on a domain pointed at `127.0.0.1` could read every saved prompt, diff and trace. Saving a review now needs an `Origin` header that matches `Host`; before, any open website could post a review. A script that posts reviews must add the header. See [Requests `sift serve` refuses](docs/cli.md#requests-sift-serve-refuses).
+
 ### Fixed
 - A trial whose diff could not be captured is `agent_error` in `run.json`, but its trajectory file said `completed`. The trajectory now says `failed`.
 - Writing the trajectory file takes 10 to 30% less time. The steps no longer go through a temporary file.

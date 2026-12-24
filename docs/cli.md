@@ -89,6 +89,15 @@ The list shows only what the record holds:
 
 `--json` prints the same data: `tasks` (each with `trials` and `undecided`), `unused_decisions` (`null` under `-t` or `-c`), `stale_decisions` (each skipped entry's `behaviour` and `check`), `incomplete_dirs`, `custom_ignore_globs` and `decisions_file`. `--undecided` cannot be combined with `--uncertain`, `--disagreements`, `--md` or `--by-task`.
 
+## Requests `sift serve` refuses
+
+`sift serve` has no login, so it checks two request headers to keep other websites open in the same browser away from the saved trials.
+
+- **Host.** Bound to a loopback address (the default, `127.0.0.1`), the server answers a request only when its `Host` header is `localhost` or a loopback IP. A page on a domain that its owner points at `127.0.0.1` is refused with 403, where it could otherwise read every prompt, diff and trace.
+- **Origin.** A write (saving a review) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header: `curl -H "Origin: http://127.0.0.1:8765" ...`.
+
+With `--host` set to another address, such as `0.0.0.0`, the `Host` check is off: anyone who can reach the port can read the trials, and the `Origin` rule alone does not stop a page that points its own domain at that address.
+
 ## What `sift gate` checks
 
 `sift gate` checks one config; pass `-c` when the suite has more than one. It exits 0 only when all of these hold:
