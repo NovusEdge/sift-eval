@@ -223,7 +223,7 @@ function BatchReadout({
               {config}
             </span>
             <span className="text-right">
-              {own.failed === null ? "–" : formatPercent(own.failed)}
+              {own.failed === null ? "?" : formatPercent(own.failed)}
             </span>
             <span className="text-right text-muted">
               {own.failed === null

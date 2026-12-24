@@ -472,7 +472,7 @@ function RatedRow({ isLead, ...props }: RowProps & { isLead: boolean }) {
           ) ? (
           "new"
         ) : (
-          <span title="no graded trial has a batch">–</span>
+          <span title="no graded trial has a batch">?</span>
         )}
       </TableCell>
       <TableCell>
