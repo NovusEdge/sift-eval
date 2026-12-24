@@ -261,7 +261,8 @@ def test_a_crash_while_converting_is_a_warning_and_never_an_exception(tmp_path, 
     assert not (tmp_path / TRAJECTORY_FILE).exists()
 
 
-def test_a_trial_run_by_a_known_program_gets_a_trajectory_file(tmp_path: Path):
+def _suite_with_a_claude_runner(tmp_path: Path, runner_extra: str = "") -> Path:
+    """A suite whose runner prints the Claude Code fixture, after running `runner_extra`."""
     suite = tmp_path / "evals"
     for folder in ("tasks", "configs", "graders"):
         (suite / folder).mkdir(parents=True)
@@ -274,6 +275,7 @@ def test_a_trial_run_by_a_known_program_gets_a_trajectory_file(tmp_path: Path):
         "import json, os, pathlib, sys\n"
         "pathlib.Path(os.environ['SIFT_RUN_DIR'], 'agent.json').write_text(\n"
         "    json.dumps({'program': 'claude', 'version': '2.1.355'}))\n"
+        f"{runner_extra}"
         f"sys.stdout.write(pathlib.Path({str(FIXTURES / 'claude_stream.jsonl')!r}).read_text())\n"
     )
     runner.chmod(runner.stat().st_mode | stat.S_IEXEC)
@@ -287,6 +289,11 @@ def test_a_trial_run_by_a_known_program_gets_a_trajectory_file(tmp_path: Path):
     (suite / "graders" / "default.toml").write_text(
         'name = "default"\n[[checks]]\nname = "out"\ntype = "output"\ncontains = "done"\n'
     )
+    return suite
+
+
+def test_a_trial_run_by_a_known_program_gets_a_trajectory_file(tmp_path: Path):
+    suite = _suite_with_a_claude_runner(tmp_path)
 
     run_suite(suite, n=1)
 
@@ -307,3 +314,14 @@ def test_a_trial_run_by_a_known_program_gets_a_trajectory_file(tmp_path: Path):
         "models": ["claude-haiku-5-5"],
         "subagents": 1,
     }
+
+
+def test_a_trial_whose_diff_cannot_be_captured_is_not_recorded_as_completed(tmp_path: Path):
+    suite = _suite_with_a_claude_runner(tmp_path, "import shutil; shutil.rmtree('.git')\n")
+
+    run_suite(suite, n=1)
+
+    ((run_dir, run),) = discover_runs(suite / "runs", "demo")[0]
+    assert run.status == "agent_error"
+    (root, _subagent) = _records(run_dir, "trajectory")
+    assert root["trajectory"]["status"] == "failed"

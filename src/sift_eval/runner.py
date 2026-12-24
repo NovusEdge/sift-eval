@@ -269,6 +269,18 @@ def _begin_trial(
     return start
 
 
+def _capture_trial_diff(
+    start: _TrialStart, status: str, error: str | None
+) -> tuple[dict[str, Any] | None, str, str | None]:
+    """The workspace record, and the status and error once a failed capture is counted."""
+    ws_meta, diff_error = _finalize_workspace_diff(
+        start.ws, start.run_dir, status=status, max_diff_bytes=start.cfg.max_diff_bytes
+    )
+    if diff_error is None:
+        return ws_meta, status, error
+    return ws_meta, "agent_error", f"{error}; {diff_error}" if error else diff_error
+
+
 def _finalize_trial(
     start: _TrialStart,
     *,
@@ -279,16 +291,11 @@ def _finalize_trial(
     timed_out: bool,
     error: str | None,
     usage: dict[str, Any] | None,
+    ws_meta: dict[str, Any] | None,
     warnings: list[str] | None = None,
     agent: dict[str, Any] | None = None,
 ) -> tuple[Path, RunRecord]:
     suite, task, cfg, run_dir = start.suite, start.task, start.cfg, start.run_dir
-    ws_meta, diff_error = _finalize_workspace_diff(
-        start.ws, run_dir, status=status, max_diff_bytes=cfg.max_diff_bytes
-    )
-    if diff_error is not None:
-        status = "agent_error"
-        error = f"{error}; {diff_error}" if error else diff_error
     rec = RunRecord(
         schema_version=SCHEMA_VERSION,
         suite=suite.name,
@@ -425,6 +432,9 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             if usage is None and parsed_usage is not None:
                 usage = parsed_usage
 
+        # A failed diff capture turns an ok trial into agent_error, and the trajectory
+        # records how the trial ended, so the diff has to be captured first.
+        ws_meta, status, error = _capture_trial_diff(start, status, error)
         warnings.extend(
             record_trajectory(
                 run_dir,
@@ -454,6 +464,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             timed_out=proc.timed_out,
             error=error,
             usage=usage,
+            ws_meta=ws_meta,
             warnings=warnings,
             agent=agent,
         )
@@ -564,15 +575,19 @@ async def _run_python_trial(
             (run_dir / "stderr.txt").write_text(stderr_text, encoding="utf-8")
         write_trace_jsonl(run_dir / "trace.jsonl", events)
 
+        # The exit code is the target's own outcome, so it is set before a diff error counts.
+        exit_code = 0 if status == "ok" else (EX_TEMPFAIL if status == "infra_error" else 1)
+        ws_meta, status, error = _capture_trial_diff(start, status, error)
         return _finalize_trial(
             start,
             finished_at=finished_at,
             duration_ms=duration_ms,
             status=status,
-            exit_code=0 if status == "ok" else (EX_TEMPFAIL if status == "infra_error" else 1),
+            exit_code=exit_code,
             timed_out=timed_out,
             error=error,
             usage=usage,
+            ws_meta=ws_meta,
         )
     finally:
         if ws is not None:
