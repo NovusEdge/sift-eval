@@ -186,8 +186,9 @@ export type MessageEvent = {
 export type ToolCallEvent = {
   type: "tool_call"
   id: string
-  name: string
-  args: Record<string, unknown>
+  /** The agent or a runner writes the trace, and sift serves a call that lacks either field. */
+  name?: string
+  args?: Record<string, unknown>
   turn: number
 }
 

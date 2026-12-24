@@ -1,11 +1,9 @@
-import type { CheckVerdict, ToolCallEvent, TrialVerdict } from "@/lib/api"
+import { VERDICT_LABEL } from "@/components/sift/VerdictMark"
+import type { CheckVerdict, TrialVerdict } from "@/lib/api"
+import type { Step } from "@/lib/data/steps"
 
 export const VERDICT_TEXT: Record<TrialVerdict | CheckVerdict, string> = {
-  pass: "passed",
-  fail: "failed",
-  uncertain: "undecided",
-  error: "grading error",
-  ungraded: "not graded",
+  ...VERDICT_LABEL,
   skipped: "not run",
 }
 
@@ -57,7 +55,7 @@ const MAIN_ARGUMENTS = [
 ]
 
 /** What a tool call was about, on one line: its command, file or pattern, else all arguments. */
-export function callText({ args }: Pick<ToolCallEvent, "args">): string {
+export function callText({ args }: Pick<Step["call"], "args">): string {
   const main = MAIN_ARGUMENTS.map((name) => args[name]).find(Boolean)
   const text = Array.isArray(main) ? main.join(" ") : main
   if (typeof text === "string") return text.replace(/\s+/g, " ").trim()

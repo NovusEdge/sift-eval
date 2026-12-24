@@ -3,7 +3,7 @@ import { AnimatePresence } from "motion/react"
 
 import { ThemeProvider } from "@/components/theme-provider"
 import { fetchSummary, fetchTrials } from "@/lib/api"
-import { type Route, useRoute } from "@/lib/route"
+import { type Route, useRoute, useSearch } from "@/lib/route"
 import { useSettings } from "@/lib/settings"
 import { useApi } from "@/lib/useApi"
 import { Agents } from "@/screens/Agents"
@@ -15,11 +15,13 @@ import { Overview } from "@/screens/Overview"
 import { Settings } from "@/screens/Settings"
 import { TrialPanel } from "@/screens/TrialPanel"
 import { EvalDataContext } from "@/shell/evalData"
+import { ScreenErrorBoundary } from "@/shell/ScreenErrorBoundary"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 import { Sidebar } from "@/shell/Sidebar"
 
 export function App() {
   const route = useRoute()
+  const search = useSearch()
   const { settings } = useSettings()
   const summary = useApi(() => fetchSummary(), [], { refetchOnFocus: true })
   const trials = useApi(() => fetchTrials(), [], { refetchOnFocus: true })
@@ -30,7 +32,9 @@ export function App() {
         <div className="flex">
           <Sidebar />
           <main className="min-w-0 flex-1">
-            <Screen route={route} />
+            <ScreenErrorBoundary address={location.pathname + search}>
+              <Screen route={route} />
+            </ScreenErrorBoundary>
           </main>
         </div>
       </EvalDataContext>

@@ -52,6 +52,20 @@ describe("pairSteps", () => {
     expect(step.failed).toBe(false)
   })
 
+  it("takes a call without arguments as one with none", () => {
+    const [step] = pairSteps([
+      { type: "tool_call", id: "1", name: "Bash", turn: 1 },
+    ])
+    expect(step.call).toEqual({ name: "Bash", args: {} })
+  })
+
+  it("keeps a call without a name as an unnamed step of no known kind", () => {
+    const args = { command: "ls" }
+    const [step] = pairSteps([{ type: "tool_call", id: "1", args, turn: 1 }])
+    expect(step.call).toEqual({ name: "unnamed", args })
+    expect(step.kind).toBe("other")
+  })
+
   it("answers calls that share an id in order, and drops a result with no call", () => {
     // The trace parsers write an empty id when the agent printed none.
     const steps = pairSteps([

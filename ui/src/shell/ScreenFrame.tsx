@@ -61,12 +61,7 @@ export function ScreenBody({
   children,
 }: ScreenStates) {
   if (error && data == null) {
-    return (
-      <div role="alert" className="m-auto max-w-lg text-center">
-        <p>Could not load this screen</p>
-        <p className="mt-2 font-mono text-sm text-muted">{error.message}</p>
-      </div>
-    )
+    return <ScreenError title="Could not load this screen" error={error} />
   }
   if (loading) {
     return (
@@ -79,4 +74,14 @@ export function ScreenBody({
     return <p className="m-auto max-w-lg text-center text-muted">{empty}</p>
   }
   return children
+}
+
+/** Centres itself in a flex column parent. */
+export function ScreenError({ title, error }: { title: string; error: Error }) {
+  return (
+    <div role="alert" className="m-auto max-w-lg text-center">
+      <p>{title}</p>
+      <p className="mt-2 font-mono text-sm text-muted">{error.message}</p>
+    </div>
+  )
 }

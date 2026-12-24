@@ -1,9 +1,10 @@
-import type { ToolCallEvent, ToolResultEvent, TraceEvent } from "../api"
+import type { ToolResultEvent, TraceEvent } from "../api"
 
 export type StepKind = "read" | "edit" | "command" | "other"
 
 export type Step = {
-  call: ToolCallEvent
+  /** Named "unnamed" where the trace has no name. */
+  call: { name: string; args: Record<string, unknown> }
   /** Null when the trial ended before the tool answered. */
   result: ToolResultEvent | null
   kind: StepKind
@@ -32,10 +33,11 @@ export function pairSteps(trace: readonly TraceEvent[]): Step[] {
   const unanswered = new Map<string, Step[]>()
   for (const event of trace) {
     if (event.type === "tool_call") {
+      const { name, args } = event
       const step: Step = {
-        call: event,
+        call: { name: name || "unnamed", args: args ?? {} },
         result: null,
-        kind: stepKind(event.name),
+        kind: stepKind(name ?? ""),
         failed: false,
       }
       steps.push(step)
