@@ -61,12 +61,7 @@ export const PRUNE_BLOCKS = /* @__PURE__ */ (() =>
 
     block("Chart dialogs", "dialog.range-buttons", "7d 30d 90d all", "off"),
     block("Chart dialogs", "passrate.form.lines", "Pass rate as lines"),
-    block(
-      "Chart dialogs",
-      "passrate.form.failures",
-      "Pass rate as failures",
-      "off"
-    ),
+    block("Chart dialogs", "passrate.form.failures", "Pass rate as failures"),
     block("Chart dialogs", "passrate.form.trials", "Pass rate as trials"),
     block("Chart dialogs", "bycheck.expand", "By check expand button", "off"),
 
