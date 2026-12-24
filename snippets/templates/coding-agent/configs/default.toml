@@ -2,4 +2,10 @@ name = "default"
 runner = "echo"
 model = "anthropic/claude-sonnet-5-5"
 timeout_secs = 300
+# The agent program starts with your own plugins, skills, hooks and MCP servers.
+# run-claude.py and run-codex.py start it without them when this is set:
+# agent_settings = "isolated"
+
+# The variables a sandbox wrapper forwards. The runner gets the whole environment
+# unless inherit_env = false, and then only PATH and these.
 passthrough_env = ["HOME", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_CLOUD_PROJECT"]

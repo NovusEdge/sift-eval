@@ -64,6 +64,11 @@ _CODING_TEMPLATE: dict[str, str] = {
         'runner = "echo"\n'
         'model = "anthropic/claude-sonnet-5-5"\n'
         'timeout_secs = 300\n'
+        "# The agent program starts with your own plugins, skills, hooks and MCP servers.\n"
+        "# run-claude.py and run-codex.py start it without them when this is set:\n"
+        '# agent_settings = "isolated"\n\n'
+        "# The variables a sandbox wrapper forwards. The runner gets the whole environment\n"
+        "# unless inherit_env = false, and then only PATH and these.\n"
         'passthrough_env = ["HOME", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_CLOUD_PROJECT"]\n'
     ),
     "graders/default.toml": (
@@ -371,6 +376,21 @@ def _inspect_payload(trial_dir: Path, run: RunRecord, grader: str | None) -> dic
     }
 
 
+def _agent_settings_line(agent: dict[str, Any]) -> str:
+    """Whose settings the agent program started with, and what it says it loaded."""
+    line = escape_unprintable(str(agent.get("settings") or "not recorded"))
+    loaded = agent.get("loaded")
+    if not isinstance(loaded, dict):
+        return line
+
+    def amount(kind: str) -> int:
+        # A run.json written by hand can hold anything here.
+        return len(loaded[kind]) if isinstance(loaded.get(kind), list) else 0
+
+    amounts = f"{amount('plugins')} plugins, {amount('skills')} skills, {amount('mcp_servers')} MCP servers"
+    return f"{line} (started with {amounts}; {loaded.get('hooks_run', 0)} hooks ran)"
+
+
 def _cmd_inspect(args: argparse.Namespace) -> int:
     trial_dir = Path(args.trial_dir).resolve()
     run_json = trial_dir / "run.json"
@@ -386,6 +406,7 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     if run.agent:
         reported = ", ".join(f"{key}={run.agent[key]}" for key in ("program", "version", "model") if run.agent.get(key))
         print(f"Agent: {reported}")
+        print(f"Agent settings: {_agent_settings_line(run.agent)}")
     if (trial_dir / TRAJECTORY_FILE).is_file():
         session = run.agent or {}
         parts = [f"session={session['session_id']}"] if session.get("session_id") else []

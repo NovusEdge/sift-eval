@@ -15,11 +15,18 @@ from pathlib import Path
 from typing import Any
 
 from sift_eval import __version__
-from sift_eval.adapters.trace_parsers import parse_agent_output, reported_model, resolve_parser
+from sift_eval.adapters.trace_parsers import (
+    parse_agent_output,
+    reported_model,
+    reported_setup,
+    resolve_parser,
+)
 from sift_eval.grader import grade_run
 from sift_eval.models import (
     EX_TEMPFAIL,
+    ISOLATED_SETTINGS,
     SCHEMA_VERSION,
+    USER_SETTINGS,
     ConfigSpec,
     InfraError,
     RunRecord,
@@ -111,6 +118,7 @@ def _build_runner_env(
     env["SIFT_CONFIG"] = cfg.name
     env["SIFT_MODEL"] = model or ""
     env["SIFT_REASONING_EFFORT"] = cfg.reasoning_effort or ""
+    env["SIFT_AGENT_SETTINGS"] = cfg.agent_settings
     env["SIFT_PROMPT"] = task.prompt
     env["SIFT_TRIAL"] = trial_id
     env["SIFT_RUN_DIR"] = str(run_dir)
@@ -405,6 +413,39 @@ def _read_runner_json(path: Path, warnings: list[str]) -> dict[str, Any] | None:
     return parsed
 
 
+def _read_agent_json(run_dir: Path, warnings: list[str]) -> dict[str, Any] | None:
+    """What the runner reported about the agent, without the two fields it may not set.
+
+    The file is also in reach of the agent itself, and reports and `sift inspect` read
+    these fields from every saved trial.
+    """
+    agent = _read_runner_json(run_dir / "agent.json", warnings)
+    if agent is None:
+        return None
+    # `loaded` comes only from what the program printed.
+    agent.pop("loaded", None)
+    settings = agent.get("settings")
+    if settings is not None and settings not in (USER_SETTINGS, ISOLATED_SETTINGS):
+        del agent["settings"]
+        warnings.append(
+            f"agent.json: settings must be {USER_SETTINGS!r} or {ISOLATED_SETTINGS!r}; left out"
+        )
+    return agent
+
+
+def _isolation_warnings(cfg: ConfigSpec, agent: dict[str, Any] | None) -> list[str]:
+    """Only the runner can start the agent isolated, and one that does not know
+    SIFT_AGENT_SETTINGS runs the agent as before without saying so."""
+    if cfg.agent_settings != ISOLATED_SETTINGS:
+        return []
+    if (agent or {}).get("settings") == ISOLATED_SETTINGS:
+        return []
+    return [
+        "the config asks for isolated agent settings, and the runner did not report "
+        "that it started the agent with them"
+    ]
+
+
 def _execute_subprocess_trial(
     suite: SuiteSpec,
     task: TaskSpec,
@@ -476,12 +517,16 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
         warnings: list[str] = _overlay_named_warnings(task, cfg, proc.stdout)
         output_text = proc.stdout
         usage = _read_runner_json(run_dir / "usage.json", warnings)
-        agent = _read_runner_json(run_dir / "agent.json", warnings)
+        agent = _read_agent_json(run_dir, warnings)
         parser = resolve_parser(cfg.trace_parser, agent)
         if parser != "none" and not (agent or {}).get("model"):
             model_from_output = reported_model(parser, proc.stdout)
             if model_from_output:
                 agent = {**(agent or {}), "model": model_from_output}
+        loaded = reported_setup(parser, proc.stdout)
+        if loaded:
+            agent = {**(agent or {}), "loaded": loaded}
+        warnings.extend(_isolation_warnings(cfg, agent))
 
         trace_file = run_dir / "trace.jsonl"
         if parser != "none" and not trace_file.is_file() and output_text:
@@ -657,6 +702,8 @@ async def _run_python_trial(
             error=error,
             usage=usage,
             ws_meta=ws_meta,
+            # A Python target is started by the caller's own code, which sift cannot isolate.
+            warnings=_isolation_warnings(cfg, None),
         )
     finally:
         if ws is not None:

@@ -76,6 +76,7 @@ One file `configs/<name>.toml` per agent setup.
 | `sandbox` | path | none | A wrapper script that runs the runner, and the checks that need the workspace, inside a sandbox |
 | `timeout_secs` | number | `300` | The trial's time limit. A trial that reaches it counts as failed |
 | `trace_parser` | string | `"auto"` | How the agent's steps are read from its output: `claude`, `codex`, `pi`, `opencode`, `none`, or `auto` for the program the runner reports |
+| `agent_settings` | `"user"` or `"isolated"` | `"user"` | With `"isolated"`, `run-claude.py` and `run-codex.py` start the agent without the plugins, skills, hooks, MCP servers and instruction files of whoever runs sift; the other bundled runners refuse it. See [Agent settings](design.md#agent-settings) |
 | `inherit_env` | boolean | `true` | Whether the runner gets the whole environment of `sift run`. With `false` it gets `PATH` and the names in `passthrough_env` |
 | `passthrough_env` | list of names | `[]` | Variables a sandbox wrapper forwards into the sandbox, and the ones a runner keeps when `inherit_env = false` |
 | `[env]` | table of strings | `{}` | Variables set for the runner, over the inherited ones. `run.json` saves their names, not their values |

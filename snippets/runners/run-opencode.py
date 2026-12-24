@@ -88,7 +88,7 @@ def _write_agent_json(program: str, binary: str) -> None:
         pass
     try:
         with open(os.path.join(run_dir, "agent.json"), "w", encoding="utf-8") as fh:
-            json.dump({"program": program, "version": version}, fh)
+            json.dump({"program": program, "version": version, "settings": "user"}, fh)
     except OSError:
         pass
 
@@ -102,6 +102,11 @@ def main() -> int:
     opencode_bin = shutil.which("opencode")
     if not opencode_bin:
         print("opencode not found on PATH", file=sys.stderr)
+        return EX_TEMPFAIL
+
+    if os.environ.get("SIFT_AGENT_SETTINGS") == "isolated":
+        # Running on would save a trial that looks isolated and is not.
+        print("run-opencode.py cannot start opencode with isolated agent settings", file=sys.stderr)
         return EX_TEMPFAIL
 
     _write_agent_json("opencode", opencode_bin)

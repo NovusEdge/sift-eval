@@ -534,6 +534,21 @@ def test_python_target_with_unknown_status_is_an_agent_error(tmp_path: Path):
     assert "failed" in rec.error
 
 
+def test_a_python_target_under_an_isolated_config_is_not_taken_for_isolated(tmp_path: Path):
+    suite = _make_suite(tmp_path, "")
+    config = suite / "configs" / "default.toml"
+    config.write_text(config.read_text() + 'agent_settings = "isolated"\n')
+
+    def target(task: dict, ctx: TrialContext) -> TargetOutput:
+        return TargetOutput(output="done")
+
+    summary = run_suite(suite, target=target, tasks=["t1"], n=1)
+
+    # The saved config says isolated, and sift cannot isolate code the caller starts.
+    _, rec = summary.runs[0]
+    assert any("isolated agent settings" in warning for warning in rec.warnings)
+
+
 def test_a_recorded_trial_with_no_events_has_an_empty_trace(tmp_path: Path):
     code = (
         "import json, os, pathlib\n"
