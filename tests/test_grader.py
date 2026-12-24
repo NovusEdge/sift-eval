@@ -768,7 +768,24 @@ _STRICT_GRADER = GraderSpec(
 )
 
 
-def test_a_check_command_cannot_plant_another_graders_grade_or_a_review(tmp_path: Path):
+@pytest.mark.parametrize(
+    "then_the_command",
+    [
+        pytest.param("", id="does nothing more"),
+        pytest.param("os.chmod(grades, 0o311)\n", id="makes the folder unlistable"),
+        pytest.param(
+            "os.chmod(grades / 'strict', 0o555)\nos.chmod(grades / '_human', 0o555)\n",
+            id="makes what it planted unremovable",
+        ),
+        pytest.param(
+            "(grades.parent / 'output.txt').write_text('done')\nos.chmod(grades.parent, 0o555)\n",
+            id="makes the trial folder read-only",
+        ),
+    ],
+)
+def test_a_check_command_cannot_plant_another_graders_grade_or_a_review(
+    tmp_path: Path, then_the_command: str
+):
     rdir, run = _make_run(tmp_path, output="gave up")
     task = TaskSpec(name="t1", prompt="p")
     # Code that runs without a sandbox can read the eval's files and work this hash out.
@@ -789,18 +806,19 @@ def test_a_check_command_cannot_plant_another_graders_grade_or_a_review(tmp_path
         "(grades / 'strict').mkdir()\n"
         f"(grades / 'strict' / 'grade.json').write_text({json.dumps(planted_grade.to_dict())!r})\n"
         "(grades / '_human').mkdir()\n"
-        f"(grades / '_human' / 'alice.json').write_text({json.dumps(planted_review)!r})\n",
+        f"(grades / '_human' / 'alice.json').write_text({json.dumps(planted_review)!r})\n"
+        f"{then_the_command}",
     )
 
     grade, _ = grade_run(rdir, run, task, plants)
 
-    assert grade.checks[0].details["trial_record_restored"] == [
-        "grades/_human/alice.json",
-        "grades/strict/grade.json",
-    ]
+    assert grade.checks[0].details["trial_record_restored"]
     assert read_human_annotations(rdir) == {}
     strict_grade, action = grade_run(rdir, run, task, _STRICT_GRADER)
     assert (action, strict_grade.verdict) == ("graded", "fail")
+    # What the command left is kept for whoever looks into the trial, under a name
+    # that no grade or review is read from.
+    assert (rdir / "grades.found").exists()
 
 
 def test_a_check_command_cannot_change_a_saved_review_or_another_graders_grade(tmp_path: Path):
@@ -817,7 +835,10 @@ def test_a_check_command_cannot_change_a_saved_review_or_another_graders_grade(t
 
     grade, _ = grade_run(rdir, run, task, tampers)
 
-    assert "grades/_human/alice.json" in grade.checks[0].details["trial_record_restored"]
+    assert grade.checks[0].details["trial_record_restored"] == [
+        "grades/_human/alice.json",
+        "grades/strict",
+    ]
     assert read_human_annotations(rdir) == {"alice": review}
     strict_grade, action = grade_run(rdir, run, task, _STRICT_GRADER)
     assert (action, strict_grade.verdict) == ("current", "fail")
@@ -846,6 +867,45 @@ def test_a_grades_folder_swapped_for_a_link_is_put_back_without_touching_the_lin
     assert (elsewhere / "strict" / "grade.json").read_text() == "not a grade of this trial"
     strict_grade, action = grade_run(rdir, run, task, _STRICT_GRADER)
     assert (action, strict_grade.verdict) == ("current", "fail")
+
+
+def test_a_grade_is_not_written_through_a_link_in_place_of_its_staging_folder(tmp_path: Path):
+    rdir, run = _make_run(tmp_path, output="gave up")
+    review = {"reviewer": "alice", "verdict": "fail", "notes": "stopped early"}
+    reviews = rdir / "grades" / "_human"
+    atomic_write_json(reviews / "alice.json", review)
+    # A grade.json in the reviews folder would be read as the review of a person named "grade".
+    swaps = _grader_whose_command_runs(
+        tmp_path,
+        "staging = pathlib.Path(os.environ['SIFT_GRADE_DIR'])\n"
+        "shutil.rmtree(staging)\n"
+        "staging.symlink_to(grades / '_human')\n",
+    )
+
+    grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), swaps)
+
+    assert [saved.name for saved in reviews.iterdir()] == ["alice.json"]
+    assert read_human_annotations(rdir) == {"alice": review}
+    assert not (rdir / "grades" / "default").is_symlink()
+    assert read_grade(rdir, "default").verdict == "pass"
+
+
+def test_a_grading_holds_the_trials_lock_while_a_check_runs(tmp_path: Path):
+    """What `sift serve` does before it saves a review, tried from inside a check."""
+    rdir, run = _make_run(tmp_path)
+    takes_the_lock = _grader_whose_command_runs(
+        tmp_path,
+        "from sift_eval.store import trial_grades_lock\n"
+        "try:\n"
+        "    with trial_grades_lock(grades.parent, wait=False):\n"
+        "        raise SystemExit(1)\n"
+        "except BlockingIOError:\n"
+        "    pass\n",
+    )
+
+    grade, _ = grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), takes_the_lock)
+
+    assert grade.verdict == "pass", grade.checks[0].notes
 
 
 def test_exec_respects_use_sandbox(tmp_path: Path):

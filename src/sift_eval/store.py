@@ -8,6 +8,8 @@ import os
 import re
 import secrets
 import shlex
+import shutil
+import stat
 import sys
 import tempfile
 import time
@@ -654,7 +656,28 @@ def saved_trials_fingerprint(runs_dir: Path, suite: str, grader_name: str) -> tu
     return trial_dirs, files, sizes, times, inodes
 
 
-GRADES_LOCK_NAME = ".lock"
+def remove_whatever_is_at(path: Path) -> None:
+    """Remove a file, a link or a folder with what is in it. A link is never followed."""
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def set_aside(found: Path) -> Path:
+    """Rename `found` to a free name beside it, NAME.found or NAME.found.N, and return it.
+
+    Nothing is deleted to make room: whoever left `found` can leave a NAME.found too,
+    and make it one that cannot be removed.
+    """
+    kept_as = found.with_name(f"{found.name}.found")
+    taken = 1
+    while kept_as.is_symlink() or kept_as.exists():
+        taken += 1
+        kept_as = found.with_name(f"{found.name}.found.{taken}")
+    found.rename(kept_as)
+    return kept_as
+
 
 if sys.platform == "win32":
     import msvcrt
@@ -686,12 +709,37 @@ def trial_grades_lock(run_dir: Path, *, wait: bool = True) -> Iterator[None]:
     While a grading holds it, a file that changes there was written by a check's command,
     so the grading can put the folder back without undoing a review or another grading.
     With `wait` unset, raises BlockingIOError when another writer holds the lock.
+
+    The lock file is beside `grades`, not in it: a grading replaces that folder when a
+    command changed it, and a second writer would then lock a new file.
     """
-    lock_path = run_dir / "grades" / GRADES_LOCK_NAME
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with lock_path.open("ab") as lock_file:
-        _lock_whole_file(lock_file.fileno(), wait=wait)
+    fd = _open_lock_file(run_dir / ".grades.lock")
+    try:
+        _lock_whole_file(fd, wait=wait)
         yield
+    finally:
+        os.close(fd)
+
+
+def _open_lock_file(path: Path) -> int:
+    """A descriptor of the plain file at `path`, which is made when it is not there.
+
+    A check's command can leave anything under this name. A FIFO would hold `open` for
+    good, a link would make the file where it points, and a file without permissions
+    would fail every later grading. So whatever does not open as a plain file is removed.
+    """
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    for _attempt in range(2):
+        try:
+            fd = os.open(path, flags, 0o666)
+        except OSError:
+            remove_whatever_is_at(path)
+            continue
+        if stat.S_ISREG(os.fstat(fd).st_mode):
+            return fd
+        os.close(fd)
+        remove_whatever_is_at(path)
+    raise OSError(f"{path} cannot be opened as a lock file")
 
 
 def read_grade(run_dir: Path, grader_name: str) -> GradeRecord | None:

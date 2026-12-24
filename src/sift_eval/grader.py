@@ -4,6 +4,7 @@ import json
 import os
 import secrets
 import shutil
+import stat
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -29,10 +30,11 @@ from sift_eval.models import (
 )
 from sift_eval.proc import run_process
 from sift_eval.store import (
-    GRADES_LOCK_NAME,
     compute_grader_hash,
     discover_runs,
     read_grade,
+    remove_whatever_is_at,
+    set_aside,
     trial_grades_lock,
     utc_now_iso,
     write_grade_to_dir,
@@ -165,10 +167,7 @@ def _restore_trial_record(run_dir: Path, saved: dict[str, object]) -> list[str]:
         if state is _NOT_A_READABLE_FILE or _record_file_state(path) == state:
             continue
         changed.append(name)
-        if path.is_dir() and not path.is_symlink():
-            shutil.rmtree(path)
-        else:
-            path.unlink(missing_ok=True)
+        remove_whatever_is_at(path)
         if isinstance(state, tuple):
             path.write_bytes(state[1])
             saved[name] = (False, state[1])
@@ -178,71 +177,117 @@ def _restore_trial_record(run_dir: Path, saved: dict[str, object]) -> list[str]:
 _A_FOLDER = object()
 
 
-def _read_grades_tree(grades_root: Path, staging_name: str) -> dict[str, object]:
-    """What is under the trial's grades folder, by path below it: a folder, or a file's
-    state as `_record_file_state` gives it.
+_NOT_AS_SAVED = object()
 
-    Left out are the lock and this grading's own staging folder, where its checks write
-    their artifacts.
+
+def _is_real_folder(path: Path) -> bool:
+    return path.is_dir() and not path.is_symlink()
+
+
+def _read_grades_tree(
+    grades_root: Path, staging_name: str, saved: dict[str, object] | None = None
+) -> dict[str, object]:
+    """What is under the trial's grades folder, by path below it: `_A_FOLDER`, a plain
+    file's bytes, or `_NOT_A_READABLE_FILE` for a link, a special file and whatever cannot
+    be read. This grading's own staging folder is left out.
+
+    With `saved`, the folder is read after a check's command, to compare it with `saved`,
+    and the command must not decide how much work that is. A folder `saved` does not
+    have is not entered and a file is read only at the size `saved` has for it: a sparse
+    file of 4 TB ended the grading with MemoryError, and 3,000 nested folders with
+    RecursionError. Those entries, and any that is not a plain file or a folder that can
+    be listed, are `_NOT_AS_SAVED`.
     """
     # ponytail: every file's bytes are held in memory for the length of the grading;
     # compare sizes and hashes instead if a grader's artifacts grow past a few megabytes.
+    not_plain = _NOT_A_READABLE_FILE if saved is None else _NOT_AS_SAVED
     tree: dict[str, object] = {}
-    for folder, subfolders, files in os.walk(grades_root):
-        if Path(folder) == grades_root:
-            subfolders[:] = [name for name in subfolders if name != staging_name]
-            files[:] = [name for name in files if name != GRADES_LOCK_NAME]
-        for name in (*subfolders, *files):
-            path = Path(folder) / name
-            is_real_folder = path.is_dir() and not path.is_symlink()
-            state = _A_FOLDER if is_real_folder else _record_file_state(path)
-            if state is not None:
-                tree[path.relative_to(grades_root).as_posix()] = state
+    folders = [""]
+    while folders:
+        folder = folders.pop()
+        try:
+            names = os.listdir(grades_root / folder)
+        except OSError:
+            # `chmod 0311` on the folder hid a planted grade from os.walk, which skips
+            # what it cannot list.
+            tree[folder.rstrip("/")] = not_plain
+            continue
+        for name in names:
+            below = folder + name
+            if below == staging_name:
+                continue
+            before = None if saved is None else saved.get(below)
+            try:
+                status = os.lstat(grades_root / below)
+                if stat.S_ISDIR(status.st_mode):
+                    tree[below] = _A_FOLDER
+                    if saved is None or before is _A_FOLDER:
+                        folders.append(f"{below}/")
+                elif not stat.S_ISREG(status.st_mode):
+                    tree[below] = not_plain
+                elif saved is None or (
+                    isinstance(before, bytes) and status.st_size == len(before)
+                ):
+                    tree[below] = (grades_root / below).read_bytes()
+                else:
+                    tree[below] = _NOT_AS_SAVED
+            except OSError:
+                tree[below] = not_plain
     return tree
 
 
-def _restore_grades_tree(
-    grades_root: Path, saved: dict[str, object], staging_name: str
-) -> list[str]:
-    """Remove what appeared under the grades folder since `saved` was read, put back
-    what changed or went, and name the files.
+def _restore_grades(
+    saved: dict[str, object], staging_dir: Path
+) -> tuple[list[str], str | None]:
+    """Put the trial's grades folder back as `saved` has it where a check's command left
+    it otherwise. Returns what differed and the name the command's folder is kept under.
 
-    The caller holds the trial's grades lock, so nothing but a check's command wrote there.
+    The folder is not repaired in place: a command can leave entries that cannot be
+    listed, emptied or removed, and each of those kept a planted grade in reach. What
+    the command left is renamed as a whole, to a name nothing is read from, and the
+    folder is written again from `saved`. Renaming also keeps a review that someone
+    saved meanwhile without taking sift's lock.
     """
-    if grades_root.is_symlink() or not grades_root.is_dir():
-        # Walking a link would compare, and then delete, files of the folder it points to.
-        grades_root.unlink(missing_ok=True)
-        grades_root.mkdir()
-    found = _read_grades_tree(grades_root, staging_name)
-    differing = sorted(
-        (
-            below
-            for below in saved.keys() | found.keys()
-            if saved.get(below) != found.get(below)
-            and saved.get(below) is not _NOT_A_READABLE_FILE
-        ),
-        key=lambda below: below.count("/"),
+    grades_root = staging_dir.parent
+    found = (
+        _read_grades_tree(grades_root, staging_dir.name, saved)
+        if _is_real_folder(grades_root)
+        else {"": _NOT_AS_SAVED}
     )
-    # A folder before what is in it: once a link that took a folder's place is gone, the
-    # paths below it name nothing, where removing them first would reach through the link.
+    if found == saved:
+        return [], None
+    differing = sorted(
+        below for below in saved.keys() | found.keys() if saved.get(below) != found.get(below)
+    )
+    outermost: list[str] = []
     for below in differing:
-        path = grades_root / below
-        if path.is_dir() and not path.is_symlink():
-            shutil.rmtree(path)
-        else:
-            path.unlink(missing_ok=True)
-    for below in differing:
-        state = saved.get(below)
+        if not any(folder == "" or below.startswith(f"{folder}/") for folder in outermost):
+            outermost.append(below)
+
+    kept_as = None
+    if grades_root.is_symlink() or grades_root.exists():
+        kept_as = set_aside(grades_root)
+    grades_root.mkdir()
+    for below, state in sorted(saved.items()):
         if state is _A_FOLDER:
             (grades_root / below).mkdir()
-        elif isinstance(state, tuple):
-            (grades_root / below).write_bytes(state[1])
-            saved[below] = (False, state[1])
-    return sorted(
-        f"grades/{below}"
-        for below in differing
-        if _A_FOLDER not in (saved.get(below), found.get(below))
-    )
+        elif isinstance(state, bytes):
+            (grades_root / below).write_bytes(state)
+        else:
+            # A link or a special file that was there before the grading stays with
+            # what was set aside: sift writes neither, and could not write it again.
+            del saved[below]
+    staging_dir.mkdir()
+    # The checks' artifacts come along, unless a link now stands anywhere on the way to them.
+    staging_left = kept_as / staging_dir.name if kept_as else None
+    if staging_left is not None and all(
+        _is_real_folder(folder) for folder in (kept_as, staging_left, staging_left / "artifacts")
+    ):
+        (staging_left / "artifacts").rename(staging_dir / "artifacts")
+    else:
+        (staging_dir / "artifacts").mkdir()
+    changed = [f"grades/{below}".rstrip("/") for below in outermost]
+    return changed, kept_as.name if kept_as else None
 
 
 def _combine_grade_verdict(run_status: str, checks: list[CheckResult]) -> tuple[str, list[str]]:
@@ -357,7 +402,9 @@ def _grade_locked_trial(
     grades_root = run_dir / "grades"
     grades_root.mkdir(parents=True, exist_ok=True)
     grade_dir = grades_root / grader.name
-    staging_dir = grades_root / f".{grader.name}.staging-{secrets.token_hex(4)}"
+    grading_id = secrets.token_hex(4)
+    staging_dir = grades_root / f".{grader.name}.staging-{grading_id}"
+    final_dir = grades_root / f".{grader.name}.final-{grading_id}"
     artifacts_dir = staging_dir / "artifacts"
     artifacts_dir.mkdir(parents=True, exist_ok=True)
 
@@ -446,6 +493,7 @@ def _grade_locked_trial(
                     config_env=config_env,
                 )
                 changed: list[str] = []
+                grades_kept_as: str | None = None
                 restore_error: OSError | None = None
                 try:
                     if chk.type == "exec":
@@ -456,11 +504,14 @@ def _grade_locked_trial(
                     # Before the next check reads the record, and so a later regrade
                     # does too. Also when the person stops the grading during a check.
                     try:
-                        changed = _restore_trial_record(run_dir, trial_record)
                         if saved_grades is not None:
-                            changed += _restore_grades_tree(
-                                grades_root, saved_grades, staging_dir.name
-                            )
+                            # A command that made the trial folder read-only kept sift
+                            # from renaming or replacing anything in it.
+                            run_dir.chmod(run_dir.stat().st_mode | stat.S_IRWXU)
+                            # Before the record: a record file that cannot be put back
+                            # must not leave a planted grade where it is.
+                            changed, grades_kept_as = _restore_grades(saved_grades, staging_dir)
+                        changed = _restore_trial_record(run_dir, trial_record) + changed
                     except OSError as exc:
                         restore_error = exc
                 if restore_error is not None:
@@ -469,17 +520,15 @@ def _grade_locked_trial(
                         "this check's command left the trial folder in a state sift could "
                         f"not put back: {restore_error}",
                     )
-                elif changed:
+                if changed:
                     res.details = {**res.details, "trial_record_restored": changed}
-                    res.notes = "; ".join(
-                        note
-                        for note in (
-                            res.notes,
-                            f"this check's command changed {', '.join(changed)} in the trial "
-                            "folder, and sift put back what was there before the check",
-                        )
-                        if note
+                    restored_note = (
+                        f"this check's command changed {', '.join(changed)} in the trial "
+                        "folder, and sift put back what was there before the check"
                     )
+                    if grades_kept_as:
+                        restored_note += f"; the grades folder it left is kept as {grades_kept_as}"
+                    res.notes = "; ".join(note for note in (res.notes, restored_note) if note)
                 record(chk, res)
         finally:
             if materialized_ws is not None:
@@ -506,12 +555,21 @@ def _grade_locked_trial(
                 outcomes=grader.declared_outcomes(),
             ),
         )
-        write_grade_to_dir(staging_dir, grader, grade)
-        _swap_staged_grade_dir(grades_root, grader.name, staging_dir, grade_dir)
+        # Not into the staging folder, whose path the commands were given: one swapped it
+        # for a link to the reviews folder, and sift's grade.json was read there as the
+        # review of a person named "grade".
+        final_dir.mkdir()
+        if _is_real_folder(staging_dir) and _is_real_folder(artifacts_dir):
+            artifacts_dir.rename(final_dir / "artifacts")
+        write_grade_to_dir(final_dir, grader, grade)
+        _swap_staged_grade_dir(grades_root, grader.name, final_dir, grade_dir)
         return grade, "graded"
-    except BaseException:
-        shutil.rmtree(staging_dir, ignore_errors=True)
-        raise
+    finally:
+        for leftover in (staging_dir, final_dir):
+            try:
+                remove_whatever_is_at(leftover)
+            except OSError:
+                pass
 
 
 def grade_suite(
