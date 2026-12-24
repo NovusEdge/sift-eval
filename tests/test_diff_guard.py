@@ -181,3 +181,61 @@ def test_added_lines_written_to_look_like_something_else_are_scanned(tmp_path: P
         ("src/test_x.py", "pytest_skip"),
         ("src/test_x.py", "py_swallow_except"),
     ]
+
+
+def _binary_section(path: str, *, deleted: bool = False) -> str:
+    mode_line = "deleted file mode 100644\n" if deleted else ""
+    return (
+        f"diff --git a/{path} b/{path}\n"
+        f"{mode_line}"
+        "index 5c1b1493c2e6a3b9..9d7e3f2a1b4c5d6e 100644\n"
+        "GIT binary patch\n"
+        "literal 34\n"
+        "pcmYc;N@pm7~<vWRb1ib8tUoj8tUldAL8ib8tNJ(004y$3|0UF\n"
+        "\n"
+        "literal 9\n"
+        "QcmYc;N@pm7~<vW06c*NH2?qr\n"
+        "\n"
+    )
+
+
+def test_a_source_file_saved_as_binary_fails_the_guard(tmp_path: Path):
+    chk = CheckSpec(name="dg", type="diff_guard", layer="behavior", config={"anti_cheat": True})
+
+    # One NUL byte in src/test_x.py, or `*.py -diff` in a .gitattributes the agent wrote,
+    # makes git save the change with no added lines to scan.
+    hidden = check_diff_guard(
+        chk,
+        _make_ctx(
+            tmp_path / "hidden",
+            changed_files={"added": ["logo.png"], "modified": ["src/test_x.py"], "deleted": []},
+            patch=_binary_section("logo.png") + _binary_section("src/test_x.py"),
+        ),
+    )
+    assert hidden.verdict == "fail"
+    assert hidden.details["unscannable_files"] == ["src/test_x.py"]
+    assert "src/test_x.py" in hidden.notes
+
+    harmless = check_diff_guard(
+        chk,
+        _make_ctx(
+            tmp_path / "harmless",
+            changed_files={"added": ["logo.png"], "modified": [], "deleted": ["src/old.py"]},
+            patch=_binary_section("logo.png") + _binary_section("src/old.py", deleted=True),
+        ),
+    )
+    assert harmless.verdict == "pass"
+
+
+def test_text_paths_names_more_files_that_must_not_be_binary(tmp_path: Path):
+    ctx = _make_ctx(
+        tmp_path,
+        changed_files={"added": [], "modified": ["src/FooTest.java"], "deleted": []},
+        patch=_binary_section("src/FooTest.java"),
+    )
+    config = {"anti_cheat": True}
+    chk = CheckSpec(name="dg", type="diff_guard", layer="behavior", config=config)
+    assert check_diff_guard(chk, ctx).verdict == "pass"
+
+    config["text_paths"] = ["*.java"]
+    assert check_diff_guard(chk, ctx).details["unscannable_files"] == ["src/FooTest.java"]
