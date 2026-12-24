@@ -31,6 +31,7 @@ import {
 import {
   type ChartDefinition,
   chartTitle,
+  GROUPING_PLURALS,
   MEASURE_NAMES,
   type MeasureId,
   type TrialGrouping,
@@ -156,6 +157,7 @@ export function ChartView({
       return (
         <ScatterDots
           dots={dots}
+          itemsName={GROUPING_PLURALS[grouping]}
           xMeasure={measureIn(x, currency)}
           yMeasure={measure}
           hasAxes={isExpanded}
@@ -244,6 +246,7 @@ function CheckChart({
           x: valueOf(check, secondMeasure!),
           y: valueOf(check, measureId),
         }))}
+        itemsName={GROUPING_PLURALS.check}
         xMeasure={measureIn(secondMeasure!, currency)}
         yMeasure={measure}
         hasAxes={isExpanded}

@@ -1,3 +1,4 @@
+import { useMarkNavigation } from "@/components/sift/charts/useMarkNavigation"
 import { formatDay } from "@/components/sift/format"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { TrialListItem, TrialVerdict } from "@/lib/api"
@@ -6,7 +7,6 @@ import { nextMark } from "@/screens/failures/nextMark"
 
 import { measureValue, type TrialGrid } from "./chartData"
 import type { MeasureId } from "./chartDefinition"
-import { useMarkNavigation } from "./useMarkNavigation"
 
 const LEGEND: { label: string; verdicts: TrialVerdict[] }[] = [
   { label: "failed", verdicts: ["fail"] },

@@ -4,6 +4,10 @@ import { rgb, usePalette } from "@/components/dither-kit/palette"
 import { useChartDimensions } from "@/components/dither-kit/use-chart-dimensions"
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import { Readout } from "@/components/sift/charts/Readout"
+import {
+  nextMarkByPosition,
+  useMarkNavigation,
+} from "@/components/sift/charts/useMarkNavigation"
 import { formatDay } from "@/components/sift/format"
 import { VERDICT_LABEL } from "@/components/sift/VerdictMark"
 import type { TrialListItem } from "@/lib/api"
@@ -11,7 +15,6 @@ import { type Currency, formatCost } from "@/lib/data/cost"
 
 import { markLanes, type TrialGroup } from "./chartData"
 import { PlotRows } from "./PlotRows"
-import { nextMarkByPosition, useMarkNavigation } from "./useMarkNavigation"
 import { readoutPlace, useReadout } from "./useReadout"
 
 const MARK_SIZE = 10

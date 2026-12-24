@@ -8,10 +8,12 @@ import type { TrustWarning } from "@/lib/data/trust"
 import { cn } from "@/lib/utils"
 
 import { reasonText } from "../reasonText"
+import { type DotGroup, groupAfterKey, groupDots } from "./groupDots"
 import { type Measure, PASS_RATE } from "./measure"
 import type { ChartSeries } from "./PassRateLine"
 import { placeLabels } from "./placeLabels"
 import { Readout } from "./Readout"
+import { useMarkNavigation } from "./useMarkNavigation"
 
 export type ScatterDot = Pick<ChartSeries, "config" | "color"> & {
   /** In the units of `xMeasure`; for a cost, dollars. */
@@ -30,27 +32,41 @@ const INSET = 10
 const LABEL_CHARACTER_WIDTH = 7.2
 const TARGET_SIZE = 24
 const WARNING_SIZE = 12
+/** In a readout that lists the items at one place. */
+const ITEMS_PER_COLUMN = 8
 
-/** Two measures against each other, one dot per config. dither-kit has no scatter chart. */
+/**
+ * Two measures against each other, one dot per config. dither-kit has no scatter chart. Dots
+ * at the same place are drawn as one with their number beside it, and its readout lists them.
+ */
 export function ScatterDots({
   dots,
+  itemsName = "configs",
   xMeasure,
   yMeasure = PASS_RATE,
   hasAxes = false,
   onDotClick,
 }: {
   dots: ScatterDot[]
+  /** What the dots stand for, for the number beside a shared one: "tasks" gives "3 tasks". */
+  itemsName?: string
   xMeasure: Measure
   yMeasure?: Measure
   hasAxes?: boolean
-  /** `key` is the dot's `config`. */
+  /** `key` is the dot's `config`. A dot that stands for several opens nothing. */
   onDotClick?: (key: string) => void
 }) {
   const { ref, size } = useChartDimensions<HTMLDivElement>()
   const palette = usePalette()
   // Apart, so that the pointer leaving a dot keeps the readout of one still in focus.
-  const [hoveredConfig, setHoveredConfig] = useState<string | null>(null)
-  const [focusedConfig, setFocusedConfig] = useState<string | null>(null)
+  const [hoveredId, setHoveredId] = useState<string | null>(null)
+  const [focusedId, setFocusedId] = useState<string | null>(null)
+
+  const groups = groupDots(dots)
+  const { tabIndexOf, navigationProps } = useMarkNavigation(
+    groups.map(({ id }) => id),
+    (id, key) => groupAfterKey(groups, id, key)
+  )
 
   const margins = hasAxes
     ? { top: 28, right: 24, bottom: 48, left: 56 }
@@ -72,17 +88,19 @@ export function ScatterDots({
     ),
     [axisY - INSET, margins.top + INSET]
   )
+  const nameOf = (group: DotGroup) =>
+    group.dots.length === 1 ? group.id : `${group.dots.length} ${itemsName}`
   const labels = placeLabels(
-    dots.map(({ config, x, y }) => ({
-      x: xScale(x),
-      y: yScale(y),
-      labelWidth: config.length * LABEL_CHARACTER_WIDTH,
+    groups.map((group) => ({
+      x: xScale(group.x),
+      y: yScale(group.y),
+      labelWidth: nameOf(group).length * LABEL_CHARACTER_WIDTH,
     })),
     { left: axisX, right: plotRight, top: margins.top, bottom: axisY }
   )
   const active =
-    dots.find(({ config }) => config === hoveredConfig) ??
-    dots.find(({ config }) => config === focusedConfig)
+    groups.find(({ id }) => id === hoveredId) ??
+    groups.find(({ id }) => id === focusedId)
 
   return (
     <div
@@ -90,6 +108,7 @@ export function ScatterDots({
       role="group"
       aria-label={`${yMeasure.name} against ${xMeasure.name}`}
       className="relative size-full min-h-0"
+      {...navigationProps}
     >
       <svg
         width={size.width}
@@ -131,9 +150,9 @@ export function ScatterDots({
           fill="none"
           className="stroke-line"
         />
-        {dots.map(({ config, color, x, y }) => (
+        {groups.map(({ id, color, x, y }) => (
           <circle
-            key={config}
+            key={id}
             cx={xScale(x)}
             cy={yScale(y)}
             r={color === "accent" ? 9 : 7}
@@ -141,11 +160,11 @@ export function ScatterDots({
           />
         ))}
         {/* After every dot, so that none hides a warning. */}
-        {dots.map(
-          ({ config, x, y, warning }) =>
-            warning && (
+        {groups.map(
+          ({ id, x, y, dots: own }) =>
+            own.some(({ warning }) => warning) && (
               <TriangleAlert
-                key={config}
+                key={id}
                 x={xScale(x)}
                 y={yScale(y) - WARNING_SIZE}
                 size={WARNING_SIZE}
@@ -153,41 +172,38 @@ export function ScatterDots({
               />
             )
         )}
-        {dots.map(({ config, color }, i) => {
+        {groups.map((group, i) => {
           const label = labels[i]
           if (!label) return null
           return (
             <text
-              key={config}
+              key={group.id}
               x={label.x}
               y={label.y}
               textAnchor={label.isLeftOfDot ? "end" : "start"}
               dominantBaseline="central"
               // In a tight cluster a label can be nearer to another config's dot.
-              fill={rgb(palette[color].fill)}
+              fill={rgb(palette[group.color].fill)}
             >
-              {shortenTo(label.width, config)}
+              {shortenTo(label.width, nameOf(group))}
             </text>
           )
         })}
       </svg>
-      {dots.map(({ config, x, y, trials, warning }) => {
-        const trialCount =
-          trials === undefined
-            ? ""
-            : `, ${trials} ${trials === 1 ? "trial" : "trials"}`
-        const values = `${yMeasure.name} ${yMeasure.format(y)}, ${xMeasure.name} ${xMeasure.format(x)}${trialCount}`
-        const caution = warning ? `. Warning: ${reasonsIn(warning)}` : ""
+      {groups.map((group) => {
+        const { id, x, y } = group
+        const description = describe(group, xMeasure, yMeasure)
         const target = {
+          tabIndex: tabIndexOf(id),
           // Move and not enter, so that a pointer already on the dot can take over again.
-          onPointerMove: () => setHoveredConfig(config),
-          onPointerLeave: () => setHoveredConfig(null),
+          onPointerMove: () => setHoveredId(id),
+          onPointerLeave: () => setHoveredId(null),
           onFocus: () => {
-            setFocusedConfig(config)
+            setFocusedId(id)
             // Otherwise a resting pointer hides where the keyboard went.
-            setHoveredConfig(null)
+            setHoveredId(null)
           },
-          onBlur: () => setFocusedConfig(null),
+          onBlur: () => setFocusedId(null),
           className:
             "absolute -translate-x-1/2 -translate-y-1/2 rounded-full outline-ring focus-visible:outline-2",
           style: {
@@ -197,28 +213,26 @@ export function ScatterDots({
             height: TARGET_SIZE,
           },
         }
-        if (!onDotClick) {
-          return (
-            <span
-              key={config}
-              role="img"
-              tabIndex={0}
-              title={`${config}${caution}`}
-              aria-label={`${config}: ${values}${caution}`}
-              {...target}
-            />
-          )
-        }
+        const canOpen = onDotClick && group.dots.length === 1
         return (
-          <button
-            key={config}
-            type="button"
-            title={`Open the ${config} trials${caution}`}
-            aria-label={`Open the ${config} trials: ${values}${caution}`}
-            onClick={() => onDotClick(config)}
-            {...target}
-            className={cn(target.className, "cursor-pointer")}
-          />
+          <div key={id} data-mark-id={id}>
+            {canOpen ? (
+              <button
+                type="button"
+                title={`Open the ${id} trials`}
+                aria-label={`Open the ${id} trials: ${description}`}
+                onClick={() => onDotClick(id)}
+                {...target}
+                className={cn(target.className, "cursor-pointer")}
+              />
+            ) : (
+              <span
+                role="img"
+                aria-label={`${nameOf(group)}: ${description}`}
+                {...target}
+              />
+            )}
+          </div>
         )
       })}
       {active && (
@@ -239,27 +253,16 @@ export function ScatterDots({
             className="col-span-2"
             style={{ color: rgb(palette[active.color].fill) }}
           >
-            {active.config}
+            {nameOf(active)}
           </span>
           <span className="text-muted">{yMeasure.name}</span>
           <span className="text-right">{yMeasure.format(active.y)}</span>
           <span className="text-muted">{xMeasure.name}</span>
           <span className="text-right">{xMeasure.format(active.x)}</span>
-          {active.trials !== undefined && (
-            <>
-              <span className="text-muted">trials</span>
-              <span className="text-right">{active.trials}</span>
-            </>
-          )}
-          {active.warning && (
-            // No width of its own, so that a long reason wraps and does not widen the panel.
-            <span className="col-span-2 mt-1 flex w-0 min-w-full gap-2 border-t border-line pt-2 text-xs whitespace-normal">
-              <TriangleAlert
-                className="mt-0.5 size-3 shrink-0 text-undecided"
-                aria-hidden
-              />
-              {reasonsIn(active.warning)}
-            </span>
+          {active.dots.length === 1 ? (
+            <OwnDetails dot={active.dots[0]} />
+          ) : (
+            <SharedDetails dots={active.dots} />
           )}
         </Readout>
       )}
@@ -267,10 +270,95 @@ export function ScatterDots({
   )
 }
 
+function OwnDetails({ dot: { trials, warning } }: { dot: ScatterDot }) {
+  return (
+    <>
+      {trials !== undefined && (
+        <>
+          <span className="text-muted">trials</span>
+          <span className="text-right">{trials}</span>
+        </>
+      )}
+      {warning && (
+        <Caution
+          warning={warning}
+          className="col-span-2 mt-1 border-t border-line pt-2"
+        />
+      )}
+    </>
+  )
+}
+
+/** Each of the dots at one place, with what the figures above the list do not say. */
+function SharedDetails({ dots }: { dots: ScatterDot[] }) {
+  const palette = usePalette()
+  const columns = Math.ceil(dots.length / ITEMS_PER_COLUMN)
+  return (
+    <ul
+      className="col-span-2 mt-1 grid gap-x-6 gap-y-1.5 border-t border-line pt-2"
+      style={{ gridTemplateColumns: `repeat(${columns}, auto)` }}
+    >
+      {dots.map(({ config, color, trials, warning }) => (
+        <li key={config}>
+          <span className="flex justify-between gap-4">
+            <span style={{ color: rgb(palette[color].fill) }}>{config}</span>
+            {trials !== undefined && (
+              <span className="text-muted">{trialCount(trials)}</span>
+            )}
+          </span>
+          {warning && <Caution warning={warning} />}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Has no width of its own, so that a long reason wraps and does not widen the panel. */
+function Caution({
+  warning,
+  className,
+}: {
+  warning: TrustWarning
+  className?: string
+}) {
+  return (
+    <span
+      className={cn(
+        "flex w-0 min-w-full gap-2 text-xs whitespace-normal",
+        className
+      )}
+    >
+      <TriangleAlert
+        className="mt-0.5 size-3 shrink-0 text-undecided"
+        aria-hidden
+      />
+      {reasonsIn(warning)}
+    </span>
+  )
+}
+
+const trialCount = (trials: number) =>
+  `${trials} ${trials === 1 ? "trial" : "trials"}`
+
 const reasonsIn = ({ reasons }: TrustWarning) =>
   reasons
     .map(({ reason, count }) => `${count} ${reasonText(reason)}`)
     .join("; ")
+
+/** What the readout shows under the name, in words. */
+function describe(
+  { x, y, dots }: DotGroup,
+  xMeasure: Measure,
+  yMeasure: Measure
+): string {
+  const figures = `${yMeasure.name} ${yMeasure.format(y)}, ${xMeasure.name} ${xMeasure.format(x)}`
+  const detailsOf = ({ trials, warning }: ScatterDot) =>
+    (trials === undefined ? "" : `, ${trialCount(trials)}`) +
+    (warning ? `. Warning: ${reasonsIn(warning)}` : "")
+  if (dots.length === 1) return figures + detailsOf(dots[0])
+  const items = dots.map((dot) => dot.config + detailsOf(dot))
+  return `${figures}. They are ${items.join("; ")}`
+}
 
 /** SVG text has no ellipsis of its own. */
 function shortenTo(width: number, label: string): string {

@@ -4,9 +4,9 @@ import { type FocusEvent, type KeyboardEvent, useState } from "react"
 type NextMarkId = (id: string, key: string, chart: HTMLElement) => string | null
 
 /**
- * Makes a chart with a mark for each trial one tab stop: Tab enters at the last focused mark,
- * and the keys that `nextId` knows move between them. Each mark is a button inside an element
- * with its id in `data-mark-id`.
+ * Makes a chart of many marks one tab stop: Tab enters at the last focused mark, and the keys
+ * that `nextId` knows move between them. Each mark takes the focus, with a `tabIndex` from
+ * here, and is inside an element with its id in `data-mark-id`.
  */
 export function useMarkNavigation(ids: string[], nextId: NextMarkId) {
   const [lastFocused, setLastFocused] = useState<string | null>(null)
@@ -23,7 +23,9 @@ export function useMarkNavigation(ids: string[], nextId: NextMarkId) {
     // The arrow keys would also scroll the tile.
     event.preventDefault()
     currentTarget
-      .querySelector<HTMLElement>(`[data-mark-id="${CSS.escape(next)}"] button`)
+      .querySelector<HTMLElement>(
+        `[data-mark-id="${CSS.escape(next)}"] [tabindex]`
+      )
       ?.focus()
   }
 

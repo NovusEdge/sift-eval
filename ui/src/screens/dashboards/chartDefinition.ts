@@ -38,6 +38,14 @@ export const MEASURE_NAMES: Record<MeasureId, string> = {
   failures: "failures",
 }
 
+export const GROUPING_PLURALS: Record<Grouping, string> = {
+  config: "configs",
+  task: "tasks",
+  batch: "batches",
+  check: "checks",
+  agent: "agents",
+}
+
 export const CHART_TYPE_NAMES: Record<ChartType, string> = {
   line: "line",
   bar: "bar",
