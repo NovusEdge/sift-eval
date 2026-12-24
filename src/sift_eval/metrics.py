@@ -5,6 +5,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import combinations
 from typing import Any
 
 from sift_eval.models import (
@@ -15,6 +16,7 @@ from sift_eval.models import (
     SuiteSpec,
     TaskSpec,
 )
+from sift_eval.stats import clopper_pearson, fisher_exact, sign_test
 from sift_eval.store import (
     compute_grader_hash,
     discover_runs,
@@ -24,6 +26,11 @@ from sift_eval.store import (
 
 # Listing order for runs a person should look at.
 _REVIEW_OUTCOMES_TO_LIST = ("disagree", "undecided", "split")
+
+# How `sift report --compare` tests whether two configs differ.
+COMPARE_MODES = ("per-task", "pooled", "none")
+_INTERVAL_LEVEL = 0.95
+_SEPARATION_P = 0.05
 
 
 @dataclass
@@ -110,6 +117,7 @@ def build_report(
     agent: str | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
+    compare: str = "per-task",
 ) -> dict[str, Any]:
     runs, incomplete_dirs = discover_runs(
         suite.runs_dir,
@@ -356,6 +364,7 @@ def build_report(
             "counts": counts,
             "suite_pass_rate": suite_pass_rate,
             "pooled_pass_rate": pooled_pass_rate,
+            "pass_interval": _pass_interval(total_c, total_n),
             "graded_verdicts": graded_verdicts,
             "pass_range": _pass_range(graded_verdicts),
             f"pass@{k}": suite_pk,
@@ -387,6 +396,8 @@ def build_report(
         "incomplete_dirs": incomplete_dirs,
         "expected_tasks": sorted(suite.tasks.keys()),
         "configs": config_reports,
+        "comparisons": _comparisons(config_reports, compare),
+        "all_passed": _all_passed(config_reports),
         "uncertain_trials": uncertain_trials,
         "stale_trials": stale_trials,
         "human_review": {
@@ -396,6 +407,80 @@ def build_report(
             ),
         },
     }
+
+
+def _pass_interval(passes: int, trials: int) -> dict[str, float] | None:
+    interval = clopper_pearson(passes, trials, _INTERVAL_LEVEL)
+    if interval is None:
+        return None
+    return {"low": interval[0], "high": interval[1], "level": _INTERVAL_LEVEL}
+
+
+def _graded_totals(config: dict[str, Any]) -> tuple[int, int]:
+    """Passes and trials, counted as `pooled_pass_rate` counts them."""
+    tasks = config["tasks"].values()
+    return sum(t["c"] for t in tasks), sum(t["n"] for t in tasks)
+
+
+def _comparisons(configs: dict[str, Any], mode: str) -> list[dict[str, Any]]:
+    if mode == "none":
+        return []
+    compare_pair = _compare_pooled if mode == "pooled" else _compare_per_task
+    rows: list[dict[str, Any]] = []
+    for a, b in combinations(configs, 2):
+        p_value, a_minus_b, counts = compare_pair(configs[a], configs[b])
+        separated = p_value < _SEPARATION_P
+        rows.append(
+            {
+                "a": a,
+                "b": b,
+                "method": mode,
+                "p_value": p_value,
+                "separated": separated,
+                "better": (a if a_minus_b > 0 else b) if separated else None,
+                **counts,
+            }
+        )
+    return rows
+
+
+def _compare_per_task(
+    a: dict[str, Any], b: dict[str, Any]
+) -> tuple[float, int, dict[str, int]]:
+    """Sign test over the tasks both configs have graded trials on."""
+    compared = a_higher = b_higher = 0
+    for name, task_a in a["tasks"].items():
+        task_b = b["tasks"].get(name)
+        if task_b is None or not task_a["n"] or not task_b["n"]:
+            continue
+        compared += 1
+        # Cross-multiplied: the two pass rates as whole numbers over one denominator.
+        difference = task_a["c"] * task_b["n"] - task_b["c"] * task_a["n"]
+        a_higher += difference > 0
+        b_higher += difference < 0
+    counts = {"tasks_compared": compared, "a_higher": a_higher, "b_higher": b_higher}
+    return sign_test(a_higher, b_higher), a_higher - b_higher, counts
+
+
+def _compare_pooled(a: dict[str, Any], b: dict[str, Any]) -> tuple[float, int, dict[str, int]]:
+    """Fisher's exact test on the passes and not-passes of the two configs."""
+    a_pass, a_total = _graded_totals(a)
+    b_pass, b_total = _graded_totals(b)
+    counts = {
+        "a_pass": a_pass,
+        "a_not_pass": a_total - a_pass,
+        "b_pass": b_pass,
+        "b_not_pass": b_total - b_pass,
+    }
+    difference = a_pass * b_total - b_pass * a_total
+    return fisher_exact(**counts), difference, counts
+
+
+def _all_passed(configs: dict[str, Any]) -> bool:
+    # A trial graded error is left out of the pass rate but is not a pass, so it counts here.
+    totals = [c["counts"] for c in configs.values()]
+    not_passed = sum(t["fail"] + t["uncertain"] + t["error"] for t in totals)
+    return not_passed == 0 and any(t["pass"] for t in totals)
 
 
 def _pass_range(graded_verdicts: dict[str, int]) -> dict[str, float] | None:
@@ -486,19 +571,62 @@ ReportTable = tuple[str | None, list[str], list[list[str]]]
 def format_report_text(
     report: dict[str, Any], *, by_task: bool = False, markdown: bool = False
 ) -> str:
-    lines, tables = report_tables(report, by_task=by_task)
-    for title, headers, rows in tables:
+    lines, tables, comparison_lines = report_tables(report, by_task=by_task)
+    for index, (title, headers, rows) in enumerate(tables):
         if title is not None:
             lines.append("")
             lines.append(title)
         lines.extend(_render_table(headers, rows, markdown=markdown))
+        if index == 0 and comparison_lines:
+            lines.append("")
+            # Markdown joins bare consecutive lines into one paragraph.
+            bullet = "- " if markdown else ""
+            lines.extend(bullet + line for line in comparison_lines)
     return "\n".join(lines) + "\n"
+
+
+def _fmt_interval(interval: dict[str, float] | None) -> str:
+    if interval is None:
+        return "N/A"
+    return f"{interval['low'] * 100:.1f}-{_fmt_pct(interval['high'])}"
+
+
+def _fmt_p(p_value: float) -> str:
+    if p_value < 0.001:
+        return "p<0.001"
+    return f"p={p_value:.2f}" if p_value >= 0.1 else f"p={p_value:.3f}"
+
+
+def _comparison_line(row: dict[str, Any]) -> str:
+    a, b, better = row["a"], row["b"], row["better"]
+    winner, loser = (b, a) if better == b else (a, b)
+    side, other = ("b", "a") if better == b else ("a", "b")
+    if row["method"] == "per-task":
+        differing = row["a_higher"] + row["b_higher"]
+        if better is None:
+            detail = f"{differing} of {row['tasks_compared']} tasks differ"
+        else:
+            detail = f"{row[f'{side}_higher']} of {differing} differing tasks"
+        method = "per task"
+    else:
+        first, second = (
+            f"{row[f'{x}_pass']} of {row[f'{x}_pass'] + row[f'{x}_not_pass']}"
+            for x in (side, other)
+        )
+        detail = f"{first} against {second} passed"
+        method = "pooled"
+    if better is None:
+        verdict = f"{a} vs {b}: these trials cannot separate them"
+    else:
+        verdict = f"{winner} passes more than {loser}"
+    return f"{verdict} ({method}: {detail}, {_fmt_p(row['p_value'])})"
 
 
 def report_tables(
     report: dict[str, Any], *, by_task: bool = False
-) -> tuple[list[str], list[ReportTable]]:
-    """The report as preamble lines and (title, headers, rows) tables, for any renderer."""
+) -> tuple[list[str], list[ReportTable], list[str]]:
+    """The report as preamble lines, (title, headers, rows) tables and the lines that
+    follow the first table, for any renderer."""
     k = int(report["k"])
     lines: list[str] = [
         f"Suite: {report['suite']} | Grader: {report['grader']} | k={k}",
@@ -534,6 +662,8 @@ def report_tables(
                 f"Note: {slug} reported a cost for {cost_runs['reported']} of "
                 f"{cost_runs['total']} run(s), so {consequence}"
             )
+    if report.get("all_passed"):
+        lines.append("Note: every graded trial passed, so these tasks separate nothing")
     review_counts = report["human_review"]["counts"]
     if review_counts["reviewed"] > 0:
         summary = " | ".join(
@@ -549,6 +679,7 @@ def report_tables(
         "Config",
         "Suite Pass",
         "Pooled",
+        "95% CI",
         "Range",
         f"pass@{k}",
         f"pass^{k}",
@@ -566,6 +697,7 @@ def report_tables(
                 slug,
                 _fmt_pct(c["suite_pass_rate"]),
                 _fmt_pct(c["pooled_pass_rate"]),
+                _fmt_interval(c.get("pass_interval")),
                 _fmt_range(c.get("pass_range")),
                 _fmt_pct(c[f"pass@{k}"]),
                 _fmt_pct(c[f"pass^{k}"]),
@@ -597,7 +729,8 @@ def report_tables(
             ]
             tables.append((f"Per-task breakdown ({slug}):", t_headers, t_rows))
 
-    return lines, tables
+    comparison_lines = [_comparison_line(row) for row in report.get("comparisons", [])]
+    return lines, tables, comparison_lines
 
 
 def _render_table(headers: list[str], rows: list[list[str]], *, markdown: bool) -> list[str]:
