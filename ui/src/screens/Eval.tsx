@@ -1,10 +1,8 @@
-import { useState } from "react"
-
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { fetchDefinition, fetchSummary } from "@/lib/api"
 import { startTimeRange } from "@/lib/data/dateRange"
 import { useFilters } from "@/lib/filters"
-import { combineAnswers, useApi } from "@/lib/useApi"
+import { useApi } from "@/lib/useApi"
 import { useEvalData } from "@/shell/evalData"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
@@ -29,38 +27,25 @@ function NamedEval({ evalName }: { evalName: string }) {
   const definition = useApi(() => fetchDefinition(evalName), [evalName], {
     refetchOnFocus: true,
   })
+  // Not combined with the definition: filters change the counts and nothing else here.
   const summary = useApi(
     () =>
       fetchSummary({ experiment, batch, agent, ...startTimeRange(from, to) }),
     [experiment, batch, agent, from, to],
     { refetchOnFocus: true }
   )
-  const { data, error, loading } = combineAnswers(definition, summary)
-  // Held here because a filter change unmounts the table while the counts load.
-  const [openTasks, setOpenTasks] = useState<ReadonlySet<string>>(new Set())
-
-  const toggleTask = (task: string) =>
-    setOpenTasks((open) => {
-      const next = new Set(open)
-      if (!next.delete(task)) next.add(task)
-      return next
-    })
 
   return (
     <ScreenFrame
       title="Eval"
-      loading={loading && <EvalSkeleton />}
-      error={error}
-      data={data}
+      loading={definition.loading && <EvalSkeleton />}
+      error={definition.error}
+      data={definition.data}
     >
-      {data && (
+      {definition.data && (
         <div className="flex flex-col gap-6">
-          <CheckChain definition={data[0]} summary={data[1]} />
-          <TaskTable
-            tasks={data[0].tasks}
-            openTasks={openTasks}
-            onToggle={toggleTask}
-          />
+          <CheckChain definition={definition.data} summary={summary} />
+          <TaskTable tasks={definition.data.tasks} />
         </div>
       )}
     </ScreenFrame>

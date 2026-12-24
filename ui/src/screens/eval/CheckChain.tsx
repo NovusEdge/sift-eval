@@ -1,11 +1,13 @@
 import { Check, CircleQuestionMark, Diamond, MoveRight, X } from "lucide-react"
 import { Fragment, type ReactNode } from "react"
 
+import { Skeleton } from "@/components/fabricui/skeleton"
 import { CheckIcon } from "@/components/sift/CheckIcon"
 import { SplitBar } from "@/components/sift/SplitBar"
 import { Tag } from "@/components/sift/Tag"
 import type { EvalDefinition, Summary } from "@/lib/api"
 import { useFilters } from "@/lib/filters"
+import type { ApiState } from "@/lib/useApi"
 import { cn } from "@/lib/utils"
 
 import { type ChainCheck, checkChain, type CheckResults } from "./checkResults"
@@ -15,15 +17,17 @@ export function CheckChain({
   summary,
 }: {
   definition: EvalDefinition
-  summary: Summary
+  /** For the current filters. The chain shows without it, and only the counts wait. */
+  summary: ApiState<Summary>
 }) {
+  const { data: counts, error, loading } = summary
   const { filters } = useFilters()
   const { graders, default_grader: shownName } = definition
   const grader = graders.find(({ name }) => name === shownName)
   const otherNames = graders
     .map(({ name }) => name)
     .filter((name) => name !== shownName)
-  const checks = grader ? checkChain(grader, summary, filters) : []
+  const checks = grader ? checkChain(grader, counts, filters) : []
 
   return (
     <section aria-labelledby="eval-checks" className="flex flex-col gap-4">
@@ -39,15 +43,23 @@ export function CheckChain({
           </p>
         )}
       </header>
-      {grader && summary.grader !== shownName && (
+      {error && !counts && (
+        <p role="alert" className="text-sm">
+          Could not load the counts:{" "}
+          <span className="font-mono text-muted">{error.message}</span>
+        </p>
+      )}
+      {grader && counts && counts.grader !== shownName && (
         <p className="text-sm text-muted">
-          No counts: the trials shown were graded by{" "}
-          <span className="font-mono">{summary.grader}</span>.
+          The server is showing grades from{" "}
+          <span className="font-mono">{counts.grader}</span>, so this chain has
+          no counts.
         </p>
       )}
       {checks.length > 0 ? (
         <ol
           aria-label="Checks in run order"
+          aria-busy={loading}
           className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-x-10 gap-y-4"
         >
           {checks.map((check, index) => (
@@ -58,7 +70,11 @@ export function CheckChain({
                   className="absolute top-1/2 right-full mr-2 size-6 -translate-y-1/2 text-muted"
                 />
               )}
-              <CheckCard check={check} />
+              <CheckCard
+                check={check}
+                isLoading={loading}
+                hasCounts={counts?.grader === shownName}
+              />
             </li>
           ))}
         </ol>
@@ -73,11 +89,20 @@ export function CheckChain({
   )
 }
 
+/** Of `Results` with its counts on one line, so that a card keeps its height while it loads. */
+const RESULTS_HEIGHT = 118
+
 function CheckCard({
   check: { name, type, layer, required, results },
+  isLoading,
+  hasCounts,
 }: {
   check: ChainCheck
+  isLoading: boolean
+  /** The summary is there and is about this grader, so a check without results never ran. */
+  hasCounts: boolean
 }) {
+  const hasNoResults = hasCounts && results === null
   return (
     <div className="flex h-full flex-col gap-4 rounded-sm border border-line p-4 text-sm">
       <div className="flex items-center justify-between">
@@ -95,11 +120,9 @@ function CheckCard({
         </h3>
         <Tag>{layer}</Tag>
       </div>
-      {results ? (
-        <Results results={results} />
-      ) : (
-        <p className="text-muted">No results</p>
-      )}
+      {isLoading && <Skeleton shape="block" height={RESULTS_HEIGHT} />}
+      {results && <Results results={results} />}
+      {hasNoResults && <p className="text-muted">No results</p>}
     </div>
   )
 }
@@ -133,7 +156,7 @@ function Results({
         </span>
         <span className="sr-only">failed</span>
         <span
-          title="Trials this check ran on, without those an earlier required check had failed"
+          title="Trials this check ran on, without those where an earlier required check had failed or could not be graded"
           className="font-mono text-muted"
         >
           of {ran}

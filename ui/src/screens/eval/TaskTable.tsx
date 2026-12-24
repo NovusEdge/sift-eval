@@ -1,21 +1,12 @@
 import { ChevronRight, Lock } from "lucide-react"
-import { Fragment, useId } from "react"
+import { Fragment, useId, useState } from "react"
 
 import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Tag } from "@/components/sift/Tag"
 import type { TaskDefinition } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
-export function TaskTable({
-  tasks,
-  openTasks,
-  onToggle,
-}: {
-  tasks: TaskDefinition[]
-  /** Names of the tasks whose prompt is shown. */
-  openTasks: ReadonlySet<string>
-  onToggle: (task: string) => void
-}) {
+export function TaskTable({ tasks }: { tasks: TaskDefinition[] }) {
   return (
     <section
       aria-label="Tasks"
@@ -37,12 +28,7 @@ export function TaskTable({
           </thead>
           <tbody>
             {tasks.map((task) => (
-              <TaskRows
-                key={task.name}
-                task={task}
-                isOpen={openTasks.has(task.name)}
-                onToggle={() => onToggle(task.name)}
-              />
+              <TaskRows key={task.name} task={task} />
             ))}
           </tbody>
         </table>
@@ -55,20 +41,17 @@ export function TaskTable({
 
 function TaskRows({
   task: { name, prompt, tags, has_hidden_tests: hasHiddenTests },
-  isOpen,
-  onToggle,
 }: {
   task: TaskDefinition
-  isOpen: boolean
-  onToggle: () => void
 }) {
+  const [isOpen, setIsOpen] = useState(false)
   const promptId = useId()
   const hiddenTests = hasHiddenTests ? "Has hidden tests" : "No hidden tests"
   return (
     <Fragment>
       {/* The button has no handler of its own: its click, by key too, bubbles to the row. */}
       <tr
-        onClick={onToggle}
+        onClick={() => setIsOpen(!isOpen)}
         className="cursor-pointer border-t border-line hover:bg-raised"
       >
         <th

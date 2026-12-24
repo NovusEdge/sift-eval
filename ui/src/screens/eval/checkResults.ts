@@ -2,7 +2,7 @@ import type { CheckTally, GraderDefinition, Summary } from "@/lib/api"
 
 /** Trials by what the check said about them. */
 export type CheckResults = {
-  /** Leaves out trials that an earlier required check had already failed. */
+  /** Leaves out trials where an earlier required check had failed or could not be graded. */
   ran: number
   passed: number
   undecided: number
@@ -21,13 +21,14 @@ export type ChainCheck = GraderDefinition["checks"][number] & {
  */
 export function checkChain(
   grader: GraderDefinition,
-  summary: Pick<Summary, "configs" | "grader">,
+  /** Null while it loads and when it failed to: the checks then have no results. */
+  summary: Pick<Summary, "configs" | "grader"> | null,
   { config, task }: { config?: string; task?: string } = {}
 ): ChainCheck[] {
   // Two graders can use one name for different checks.
-  const hasOwnCounts = summary.grader === grader.name
-  const reports = Object.entries(summary.configs)
-    .filter(([slug]) => hasOwnCounts && matchesConfig(slug, config))
+  const configs = summary?.grader === grader.name ? summary.configs : {}
+  const reports = Object.entries(configs)
+    .filter(([slug]) => matchesConfig(slug, config))
     .map(([, report]) => report)
 
   return grader.checks.map((check) => {

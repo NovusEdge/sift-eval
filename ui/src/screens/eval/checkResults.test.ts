@@ -14,22 +14,50 @@ const grader = fixtureDefinition(summary.suite)!.graders[0]
 
 it("keeps the run order and adds up every config's trials", () => {
   const chain = checkChain(grader, summary)
-  expect(
-    chain.map(({ name, results }) => [
-      name,
-      results?.failed,
-      results?.undecided,
-    ])
-  ).toEqual([
-    ["no_forbidden_files", 7, 0],
-    ["tests_pass", 22, 0],
-    ["lint_clean", 4, 0],
-    ["diff_is_minimal", 2, 11],
+  expect(chain.map(({ name, results }) => ({ name, ...results }))).toEqual([
+    {
+      name: "no_forbidden_files",
+      ran: 120,
+      passed: 113,
+      undecided: 0,
+      failed: 7,
+      errors: 0,
+    },
+    {
+      name: "tests_pass",
+      ran: 113,
+      passed: 91,
+      undecided: 0,
+      failed: 22,
+      errors: 0,
+    },
+    {
+      name: "lint_clean",
+      ran: 91,
+      passed: 87,
+      undecided: 0,
+      failed: 4,
+      errors: 0,
+    },
+    {
+      name: "diff_is_minimal",
+      ran: 87,
+      passed: 74,
+      undecided: 11,
+      failed: 2,
+      errors: 0,
+    },
   ])
-  for (const { results } of chain) {
-    const { ran, passed, undecided, failed, errors } = results!
-    expect(passed + undecided + failed + errors).toBe(ran)
-  }
+})
+
+it("does not count a grading error as a pass", () => {
+  const report = summary.configs.fast
+  const tally = { ran: 5, fail: 1, uncertain: 1, error: 1 }
+  const checks = { tests_pass: { ...tally, layer: "outcome", tasks: {} } }
+  const configs = { fast: { ...report, checks } }
+  const chain = checkChain(grader, { ...summary, configs })
+  const { results } = chain.find(({ name }) => name === "tests_pass")!
+  expect(results).toMatchObject({ passed: 2, errors: 1 })
 })
 
 it("counts only the chosen config and task", () => {
