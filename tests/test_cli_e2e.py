@@ -320,6 +320,12 @@ def test_isolated_codex_runs_on_a_copy_of_the_login_and_keeps_a_renewal(tmp_path
         assert run_codex(FAKE_RENEWED=not_a_renewal).returncode == 0
         assert refresh_token_saved() == "r1"
 
+    # Nor is a login for another account: it is not a renewal of the one that was copied.
+    other_account = json.loads(renewed)
+    other_account["tokens"]["account_id"] = "acct-2"
+    assert run_codex(FAKE_RENEWED=json.dumps(other_account)).returncode == 0
+    assert refresh_token_saved() == "r1"
+
     # The person's own Codex renewed during the trial: theirs is the newer login.
     own = login(token_ends_in=timedelta(days=10), renewed_ago=timedelta(0), refresh="r3")
     assert run_codex(FAKE_RENEWED=renewed, FAKE_OWN_RENEWAL=own).returncode == 0
@@ -367,6 +373,11 @@ def test_isolated_codex_runs_on_a_copy_of_the_login_and_keeps_a_renewal(tmp_path
     for case, too_short in refused_logins.items():
         assert run_codex(too_short, SIFT_CONFIG_JSON=ten_minute_trial).returncode == 75, case
         assert not seen.exists(), case
+    # A login file that cannot be read as text is sift's failure to start, not the agent's.
+    saved_login.write_bytes(b"\xff\xfe not text")
+    seen.unlink(missing_ok=True)
+    unreadable = subprocess.run([sys.executable, runner], env=env, capture_output=True, text=True)
+    assert unreadable.returncode == 75 and not seen.exists()
     # The token's end date decides, not the login's age: Codex would not renew this one.
     old_but_valid = login(token_ends_in=timedelta(days=2), renewed_ago=timedelta(days=9))
     assert run_codex(old_but_valid, SIFT_CONFIG_JSON=ten_minute_trial).returncode == 0

@@ -112,7 +112,8 @@ def _why_the_login_cannot_be_copied(saved_login: Path) -> str | None:
     Codex would renew before the trial's time limit is not copied."""
     try:
         renewal = _renewal_time(saved_login.read_text(encoding="utf-8"))
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
+        # ValueError: a file that is not text.
         return f"The Codex login in {saved_login} cannot be read: {exc}"
     now = datetime.now(timezone.utc)
     if renewal is None or renewal > now + _time_limit():
@@ -120,26 +121,22 @@ def _why_the_login_cannot_be_copied(saved_login: Path) -> str | None:
     if renewal <= now:
         return (
             f"The Codex login in {saved_login} is due for renewal, which an isolated trial "
-            "must not do; run `codex exec hi` once, or set CODEX_API_KEY"
+            "must not do. Start `codex` once, or set CODEX_API_KEY."
         )
     minutes = int((renewal - now).total_seconds() // 60) + 1
     return (
-        f"Codex will renew the login in {saved_login} in about {minutes} min, within this "
-        "trial's time limit, which an isolated trial must not do; run it after that time "
-        "and one ordinary `codex` start, or set CODEX_API_KEY"
+        f"Codex will renew the login in {saved_login} in about {minutes} min, before this "
+        "trial's time limit, which an isolated trial must not do. Wait until then and "
+        "start `codex` once, lower timeout_secs, or set CODEX_API_KEY."
     )
 
 
-def _isolated_home(saved_login: Path) -> Path:
-    """A new CODEX_HOME that holds a copy of the saved login, when there is no key."""
+def _new_codex_home() -> Path:
     # Not under the temporary folder: Codex refuses to put its helper programs, such as
     # apply_patch, in a CODEX_HOME there.
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "sift"
     cache.mkdir(parents=True, exist_ok=True)
-    home = Path(tempfile.mkdtemp(prefix="codex-home-", dir=cache))
-    if not os.environ.get("CODEX_API_KEY"):
-        shutil.copy2(saved_login, home / "auth.json")
-    return home
+    return Path(tempfile.mkdtemp(prefix="codex-home-", dir=cache))
 
 
 def _renewed_login_is_safe(used: Path, saved: Path, copied: bytes | None) -> bool:
@@ -257,9 +254,16 @@ def main() -> int:
     isolated_home: Path | None = None
     copied_login: bytes | None = None
     try:
-        isolated_home = _isolated_home(saved_login)
-        used_login = isolated_home / "auth.json"
-        copied_login = used_login.read_bytes() if used_login.is_file() else None
+        try:
+            # The directory is known to the cleanup below before the login goes into it.
+            isolated_home = _new_codex_home()
+            if not env.get("CODEX_API_KEY"):
+                shutil.copy2(saved_login, isolated_home / "auth.json")
+                copied_login = (isolated_home / "auth.json").read_bytes()
+        except OSError as exc:
+            # Codex never started, so this is not the agent's failure.
+            print(f"Could not set up an isolated CODEX_HOME: {exc}", file=sys.stderr)
+            return EX_TEMPFAIL
         env["CODEX_HOME"] = str(isolated_home)
         _write_agent_json("codex", codex_bin, "isolated")
         return _run_codex(codex_bin, prompt, env)

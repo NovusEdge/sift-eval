@@ -43,9 +43,9 @@ A task with no `workspace` starts the agent in its run directory, which lies ins
 
 Codex replaces the refresh token when it renews a ChatGPT login, and the old token stops working. It renews 5 minutes before the access token ends (a token runs 10 days), or after 8 days for a token that carries no end date. A renewal made on the copy leaves the person's own `auth.json` with a dead token until the trial ends, and other trials would copy that. So `run-codex.py`:
 
-- refuses an isolated start when Codex would renew the login before the trial's `timeout_secs` have passed. Once the renewal is due, one ordinary `codex exec hi` does it; in the minutes before that, wait or set `CODEX_API_KEY`;
+- refuses an isolated start when Codex would renew the login before the trial's `timeout_secs` have passed. Once the renewal is due, starting `codex` once does it; in the minutes before that, wait, lower `timeout_secs` or set `CODEX_API_KEY`;
 - moves a login that Codex renewed during a trial anyway (it also renews after a rejected request) back to the person's `CODEX_HOME`, when the copy holds a new refresh token for the same account and the person's file has not changed meanwhile;
-- keeps its directory, and prints where it is, when that move fails, since the directory then holds the only login that works.
+- keeps its directory when that move fails, since the directory then holds the only login that works. It says where in the trial's `stderr.txt`; `sift run` does not print it, so look there if Codex asks you to log in after isolated trials.
 
 Between a renewal inside a trial and that trial's end, another trial or the person's own Codex that needs to renew will fail.
 
