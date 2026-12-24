@@ -138,15 +138,21 @@ _AGENT_PROGRAM_ENV_PREFIXES = ("CLAUDE", "ANTHROPIC_", "CODEX_", "OPENAI_")
 
 def _agent_env_and_kept_out(
     runner_env: dict[str, str], cfg: ConfigSpec, dropped_by_runner: Sequence[str]
-) -> tuple[list[str], list[str]]:
-    """The names of the agent-program variables the agent started with, and of all that
-    was kept from it: by sift, and by a runner that reported so in agent.json."""
+) -> tuple[list[str] | None, list[str]]:
+    """The names of the agent-program variables sift gave the runner and the runner did
+    not drop, and of all that was kept from the agent: by sift, and by a runner that
+    reported so in agent.json."""
+    kept_out = sorted({*dropped_by_runner, *_inherited_env_kept_out(cfg)})
+    if cfg.sandbox is not None:
+        # The wrapper decides what crosses into the sandbox: docker.py forwards SIFT_* and
+        # the passthrough names only, nix-develop.py everything. sift cannot tell which.
+        return None, kept_out
     agent_env = sorted(
         name
         for name in runner_env
         if name.startswith(_AGENT_PROGRAM_ENV_PREFIXES) and name not in dropped_by_runner
     )
-    return agent_env, sorted({*dropped_by_runner, *_inherited_env_kept_out(cfg)})
+    return agent_env, kept_out
 
 
 def _inherited_env_kept_out(cfg: ConfigSpec) -> list[str]:
@@ -667,7 +673,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
         output_text = proc.stdout
         agent = _read_agent_json(run_dir, warnings)
         # Saved once, as the trial's env_kept_out, with what sift kept out itself.
-        dropped_by_runner = agent.pop("env_kept_out", []) if agent else []
+        dropped_by_runner = (agent.pop("env_kept_out", None) or []) if agent else []
         agent_env, env_kept_out = _agent_env_and_kept_out(env, cfg, dropped_by_runner)
         parser = resolve_parser(cfg.trace_parser, agent)
         if parser != "none" and not (agent or {}).get("model"):

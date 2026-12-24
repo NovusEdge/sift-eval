@@ -342,14 +342,15 @@ class RunRecord:
     batch_id: str | None = None
     experiment: str | None = None
     # Names of the variables `sift run` had and the runner did not get: git's repository
-    # variables and those of an agent session sift was started from. A name starting with
-    # CLAUDE says the trial was started from inside a Claude Code session.
+    # variables, those of an agent session sift was started from, and those a runner
+    # reported it dropped for an isolated start.
     env_kept_out: list[str] = field(default_factory=list)
     # Names of the variables an agent program reads (CLAUDE*, ANTHROPIC_*, CODEX_*,
     # OPENAI_*) that sift gave the runner, less those the runner said it dropped. They
     # change how the agent behaves and no config asked for most of them: a session's
-    # settings file exports them like a profile does. None on a trial saved before this
-    # was recorded and on one whose agent is a Python target.
+    # settings file exports them like a profile does. None where sift does not know: a
+    # trial saved before this was recorded, a Python target, a trial in a sandbox (the
+    # wrapper decides what crosses into it), and one that ended before the runner ran.
     agent_env: list[str] | None = None
     # Who wrote trace.jsonl: "sift", from what the agent program printed, or "runner", for
     # a file the runner left in the trial folder, which the agent could have written too.

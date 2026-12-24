@@ -205,7 +205,8 @@ def build_report(
                 # Also a value of another type, which a hand-written run.json can hold.
                 settings_key = UNTRACKED
             agent_settings[settings_key] = agent_settings.get(settings_key, 0) + 1
-            if run.agent_env is not None:
+            # A trial sift could not start ran no agent, whatever its record lists.
+            if run.agent_env is not None and run.status != "infra_error":
                 names = tuple(run.agent_env)
                 agent_env_sets[names] = agent_env_sets.get(names, 0) + 1
             t_bucket = by_task_raw.setdefault(

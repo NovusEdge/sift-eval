@@ -324,7 +324,8 @@ def test_an_isolated_claude_trial_starts_without_the_callers_claude_settings(
     # The runner looks for a saved login in the home folder before it starts the agent.
     (tmp_path / "home" / ".claude").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    for name in [name for name in os.environ if name.startswith(("CLAUDE", "ANTHROPIC_"))]:
+    agent_program_prefixes = ("CLAUDE", "ANTHROPIC_", "CODEX_", "OPENAI_")
+    for name in [name for name in os.environ if name.startswith(agent_program_prefixes)]:
         monkeypatch.delenv(name)
     monkeypatch.setenv("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1")
     monkeypatch.setenv("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "50")

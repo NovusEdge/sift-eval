@@ -42,8 +42,10 @@ _SIGNS_IN_WITHOUT_A_SAVED_LOGIN = (
 # or reach its model provider. Every other CLAUDE variable is a setting, and one that a
 # session's settings file exported would otherwise reach the trial unasked. From
 # code.claude.com/docs/en/env-vars and /authentication, read 2026-12-24 (newest version
-# named there: 2.1.354): provider choice, sign-in, credential refresh, TLS, and the proxy
-# and gateway transport. A variable missing here goes in the config's passthrough_env.
+# named there: 2.1.354): provider choice, sign-in, credential refresh, TLS, the proxy and
+# gateway transport, and two paths of the machine. CLAUDE_CODE_DISABLE_THINKING, which
+# some gateways need too, is dropped because it changes what the agent does. A variable
+# missing here goes in the config's passthrough_env.
 _CLAUDE_ENV_A_LOGIN_NEEDS = frozenset(
     {
         "CLAUDE_CODE_USE_BEDROCK",
@@ -79,6 +81,12 @@ _CLAUDE_ENV_A_LOGIN_NEEDS = frozenset(
         "CLAUDE_CODE_DISABLE_PROXY_SCHEME_REPAIR",
         "CLAUDE_CODE_GATEWAY_HINT_HEADERS",
         "CLAUDE_CODE_DISABLE_RESPONSE_COMPRESSION",
+        # Without these two a gateway that rejects the fields refuses every request.
+        "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
+        "CLAUDE_CODE_DISABLE_STRUCTURED_OUTPUTS",
+        # Facts about the machine, not preferences.
+        "CLAUDE_CODE_GIT_BASH_PATH",
+        "CLAUDE_CODE_TMPDIR",
     }
 )
 
@@ -86,7 +94,9 @@ _CLAUDE_ENV_A_LOGIN_NEEDS = frozenset(
 def _drop_claude_settings(env: dict[str, str]) -> list[str]:
     """Remove from ``env`` the CLAUDE variables neither a login nor the config needs,
     and return their names."""
-    asked_for_by_the_config = set(env.get("SIFT_PASSTHROUGH_ENV", "").split(","))
+    asked_for_by_the_config = {
+        name.strip() for name in env.get("SIFT_PASSTHROUGH_ENV", "").split(",")
+    }
     dropped = sorted(
         name
         for name in env
