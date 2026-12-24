@@ -12,7 +12,7 @@ from typing import Any, TypeGuard
 
 from sift_eval.checkers import CheckContext, diff_truncated_result, error_result
 from sift_eval.models import CheckResult, CheckSpec
-from sift_eval.store import read_trace_jsonl
+from sift_eval.store import load_trace, read_trace_jsonl
 
 _VERTEX_HOSTS: dict[str, str] = {
     "global": "aiplatform.googleapis.com",
@@ -324,6 +324,16 @@ def check_decision_model(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     state_fields = [str(f) for f in cfg.get("state_fields", ["prompt", "output"])]
     if "diff" in state_fields and (ctx.run.workspace or {}).get("diff_truncated"):
         return diff_truncated_result(check)
+    if "trace_summary" in state_fields:
+        # The judge answers whatever it is shown, an empty summary included, so a trial
+        # whose steps are missing or partly unreadable is refused here, as the trajectory
+        # check refuses it.
+        trace_path = ctx.run_dir / "trace.jsonl"
+        if not trace_path.is_file():
+            return error_result(check, "trace.jsonl is missing but state_fields asks for it")
+        _, bad_lines = load_trace(trace_path)
+        if bad_lines:
+            return error_result(check, f"trace.jsonl has {bad_lines} unreadable line(s)")
 
     questions = list(cfg.get("questions", []))
     if not questions or len(questions) > 50:
