@@ -10,7 +10,7 @@ export type EvalData = {
 
 export const EvalDataContext = createContext<EvalData | null>(null)
 
-/** The whole eval with no filter applied, fetched once for the app's lifetime. */
+/** The whole eval with no filter applied. App fetches it on load and on window focus. */
 export function useEvalData(): EvalData {
   const data = useContext(EvalDataContext)
   if (!data) throw new Error("useEvalData needs EvalDataContext above it")

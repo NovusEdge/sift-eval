@@ -1,4 +1,5 @@
 import { Agentation } from "agentation"
+import { AnimatePresence } from "motion/react"
 
 import { ThemeProvider } from "@/components/theme-provider"
 import { fetchSummary, fetchTrials } from "@/lib/api"
@@ -20,8 +21,8 @@ import { Sidebar } from "@/shell/Sidebar"
 export function App() {
   const route = useRoute()
   const { settings } = useSettings()
-  const summary = useApi(() => fetchSummary(), [])
-  const trials = useApi(() => fetchTrials(), [])
+  const summary = useApi(() => fetchSummary(), [], { refetchOnFocus: true })
+  const trials = useApi(() => fetchTrials(), [], { refetchOnFocus: true })
 
   return (
     <ThemeProvider theme={settings.theme}>
@@ -48,13 +49,17 @@ function Screen({ route }: { route: Route }) {
       return (
         <>
           <Failures />
-          {route.screen === "trial" && (
-            <TrialPanel
-              task={route.task}
-              configSlug={route.configSlug}
-              trialId={route.trialId}
-            />
-          )}
+          <AnimatePresence>
+            {route.screen === "trial" && (
+              // A key built from the trial would replay the slide on previous and next.
+              <TrialPanel
+                key="trial"
+                task={route.task}
+                configSlug={route.configSlug}
+                trialId={route.trialId}
+              />
+            )}
+          </AnimatePresence>
         </>
       )
     case "eval":

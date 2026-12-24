@@ -33,6 +33,11 @@ export function FilterBar() {
     <div
       role="group"
       aria-label="Filters"
+      title={
+        trials.error
+          ? `Could not load the choices: ${trials.error.message}`
+          : undefined
+      }
       className="flex flex-wrap items-center gap-2"
     >
       {CHOICES.map((name) => (

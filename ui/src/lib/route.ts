@@ -6,6 +6,8 @@ import {
   useSyncExternalStore,
 } from "react"
 
+import { type Filters, writeFilters } from "./filterQuery"
+
 const SCREEN_BY_PATH = {
   "/": "overview",
   "/failures": "failures",
@@ -51,17 +53,27 @@ export function trialPath(
 }
 
 /**
- * Goes to a path, keeping the query string unless given another one. `replace` changes the
- * current history entry instead of adding one.
+ * The address of a path that carries the given query string along, with the named filters
+ * changed. The path must not have a query of its own: filters go in `filters`, and every
+ * other parameter, `fixtures=1` among them, is kept as it is.
+ */
+export function buildUrl(
+  path: string,
+  search: string,
+  filters?: Filters
+): string {
+  return path + (filters ? writeFilters(search, filters) : search)
+}
+
+/**
+ * Goes to `buildUrl` of the path and the current query. `replace` changes the current
+ * history entry instead of adding one.
  */
 export function navigate(
   path: string,
-  {
-    search = location.search,
-    replace = false,
-  }: { search?: string; replace?: boolean } = {}
+  { filters, replace = false }: { filters?: Filters; replace?: boolean } = {}
 ) {
-  const url = path + search
+  const url = buildUrl(path, location.search, filters)
   const isCurrent = url === location.pathname + location.search
   if (replace || isCurrent) history.replaceState(null, "", url)
   else history.pushState(null, "", url)
@@ -83,12 +95,16 @@ function subscribe(onChange: () => void) {
   return () => window.removeEventListener("popstate", onChange)
 }
 
-/** An anchor to a path in the app. It keeps the query string: the filters and `fixtures=1`. */
+/**
+ * An anchor to a path in the app. It follows `buildUrl`: `to` is a path without a query, the
+ * current query is kept, and `filters` changes the filters it names.
+ */
 export function Link({
   to,
+  filters,
   onClick,
   ...props
-}: Omit<ComponentProps<"a">, "href"> & { to: string }) {
+}: Omit<ComponentProps<"a">, "href"> & { to: string; filters?: Filters }) {
   const search = useSearch()
 
   function follow(event: MouseEvent<HTMLAnchorElement>) {
@@ -97,8 +113,12 @@ export function Link({
       event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
     if (event.defaultPrevented || opensElsewhere) return
     event.preventDefault()
-    navigate(to)
+    navigate(to, { filters })
   }
 
-  return createElement("a", { ...props, href: to + search, onClick: follow })
+  return createElement("a", {
+    ...props,
+    href: buildUrl(to, search, filters),
+    onClick: follow,
+  })
 }

@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest"
 
-import { type Filters, readFilters, writeFilters } from "./filters"
-import { matchRoute, trialPath } from "./route"
+import {
+  type Filters,
+  NO_FILTERS,
+  readFilters,
+  writeFilters,
+} from "./filterQuery"
+import { buildUrl, matchRoute, trialPath } from "./route"
 
 describe("matchRoute", () => {
   it("matches a screen with or without a trailing slash", () => {
@@ -45,9 +50,25 @@ describe("filters in the query", () => {
     expect(readFilters(writeFilters("", all))).toEqual(all)
   })
 
-  it("keeps parameters that are not filters when filters change or clear", () => {
-    const search = writeFilters("?fixtures=1&task=old", { batch: "b1" })
-    expect(search).toBe("?fixtures=1&batch=b1")
-    expect(writeFilters(search, {})).toBe("?fixtures=1")
+  it("unsets one filter, or all of them, and keeps the rest of the query", () => {
+    const search = "?fixtures=1&task=fix&batch=b1"
+    expect(writeFilters(search, { task: undefined })).toBe(
+      "?fixtures=1&batch=b1"
+    )
+    expect(writeFilters(search, NO_FILTERS)).toBe("?fixtures=1")
+  })
+})
+
+describe("buildUrl", () => {
+  const search = "?fixtures=1&batch=old&agent=a1b2c3d4e5f6"
+
+  it("replaces a filter that was set and keeps everything else", () => {
+    expect(buildUrl("/failures", search, { batch: "new" })).toBe(
+      "/failures?fixtures=1&batch=new&agent=a1b2c3d4e5f6"
+    )
+  })
+
+  it("carries the query along unchanged when no filter is named", () => {
+    expect(buildUrl("/failures", search)).toBe(`/failures${search}`)
   })
 })

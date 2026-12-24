@@ -20,14 +20,26 @@ type Answer<T> = { key: string; data: T | null; error: Error | null }
  *
  * `data` is always the answer for the current deps: it goes back to null while the next one
  * loads, and an answer that arrives for earlier deps is dropped.
+ *
+ * With `refetchOnFocus` it also asks again when the window regains focus. The deps are the
+ * same then, so the previous answer stays, without `loading`, until the new one replaces it.
  */
 export function useApi<T>(
   fetcher: () => Promise<T>,
-  deps: readonly unknown[]
+  deps: readonly unknown[],
+  { refetchOnFocus = false }: { refetchOnFocus?: boolean } = {}
 ): ApiState<T> {
   const key = JSON.stringify(deps)
   const [answer, setAnswer] = useState<Answer<T> | null>(null)
+  const [timesFocused, setTimesFocused] = useState(0)
   const fetchCurrent = useEffectEvent(fetcher)
+
+  useEffect(() => {
+    if (!refetchOnFocus) return
+    const refetch = () => setTimesFocused((times) => times + 1)
+    window.addEventListener("focus", refetch)
+    return () => window.removeEventListener("focus", refetch)
+  }, [refetchOnFocus])
 
   useEffect(() => {
     let isStale = false
@@ -42,7 +54,7 @@ export function useApi<T>(
     return () => {
       isStale = true
     }
-  }, [key])
+  }, [key, timesFocused])
 
   if (answer?.key !== key) return { data: null, error: null, loading: true }
   return { data: answer.data, error: answer.error, loading: false }
