@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils"
 
 import { type Measure, PASS_RATE } from "./measure"
 import type { ChartSeries } from "./PassRateLine"
+import { placeLabels } from "./placeLabels"
 import { Readout } from "./Readout"
 
 export type ScatterDot = Pick<ChartSeries, "config" | "color"> & {
@@ -19,7 +20,8 @@ export type ScatterDot = Pick<ChartSeries, "config" | "color"> & {
 
 // Room for the largest dot at the edges of the plot.
 const INSET = 10
-const LABEL_GAP = 14
+// Geist Mono's advance is 0.6em, and the labels are 12px.
+const LABEL_CHARACTER_WIDTH = 7.2
 const TARGET_SIZE = 24
 
 /** Two measures against each other, one dot per config. dither-kit has no scatter chart. */
@@ -62,6 +64,14 @@ export function ScatterDots({
       dots.map((dot) => dot.y)
     ),
     [axisY - INSET, margins.top + INSET]
+  )
+  const labels = placeLabels(
+    dots.map(({ config, x, y }) => ({
+      x: xScale(x),
+      y: yScale(y),
+      labelWidth: config.length * LABEL_CHARACTER_WIDTH,
+    })),
+    { left: axisX, right: plotRight, bottom: axisY }
   )
   const active =
     dots.find(({ config }) => config === hoveredConfig) ??
@@ -113,23 +123,28 @@ export function ScatterDots({
           fill="none"
           className="stroke-line"
         />
-        {dots.map(({ config, color, x, y }) => {
-          const isLead = color === "accent"
-          const isRightHalf = xScale(x) > size.width / 2
-          return (
-            <g key={config} transform={`translate(${xScale(x)},${yScale(y)})`}>
-              <circle r={isLead ? 9 : 7} fill={rgb(palette[color].fill)} />
-              <text
-                x={isRightHalf ? -LABEL_GAP : LABEL_GAP}
-                textAnchor={isRightHalf ? "end" : "start"}
-                dominantBaseline="central"
-                className={isLead ? "fill-text" : undefined}
-              >
-                {config}
-              </text>
-            </g>
-          )
-        })}
+        {dots.map(({ config, color, x, y }) => (
+          <circle
+            key={config}
+            cx={xScale(x)}
+            cy={yScale(y)}
+            r={color === "accent" ? 9 : 7}
+            fill={rgb(palette[color].fill)}
+          />
+        ))}
+        {/* After every dot, so that none hides a label. */}
+        {dots.map(({ config, color }, i) => (
+          <text
+            key={config}
+            x={labels[i].x}
+            y={labels[i].y}
+            textAnchor={labels[i].isLeftOfDot ? "end" : "start"}
+            dominantBaseline="central"
+            className={color === "accent" ? "fill-text" : undefined}
+          >
+            {config}
+          </text>
+        ))}
       </svg>
       {dots.map(({ config, x, y, trials }) => {
         const values = `${yMeasure.name} ${yMeasure.format(y)}, ${xMeasure.name} ${xMeasure.format(x)}, ${trials} trials`

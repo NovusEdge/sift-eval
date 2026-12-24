@@ -1,12 +1,7 @@
 import { line } from "d3-shape"
 import { type KeyboardEvent, useMemo, useRef, useState } from "react"
 
-import {
-  Area,
-  type DitherColor,
-  Grid,
-  ReferenceLine,
-} from "@/components/dither-kit"
+import { Area, type DitherColor, Grid } from "@/components/dither-kit"
 import { CartesianCanvas } from "@/components/dither-kit/cartesian-canvas"
 import { CartesianRoot } from "@/components/dither-kit/cartesian-root"
 import {
@@ -116,10 +111,9 @@ export function PassRateLine({
           <XAxis tickFormatter={(_, i) => formatDay(points[i].startedAt)} />
         )}
         {reference && (
-          <ReferenceLine
-            y={reference.rate}
-            label={reference.label}
-            strokeDasharray="6 6"
+          <ReferenceRateLine
+            reference={reference}
+            leadRate={lead && knownPoints(points, lead.config).at(-1)?.rate}
           />
         )}
         <Lines
@@ -209,6 +203,44 @@ function knownPoints(points: SeriesPoint[], config: string): KnownPoint[] {
     const own = point.configs[config]
     return own ? [{ index, ...own }] : []
   })
+}
+
+/**
+ * In place of dither-kit's ReferenceLine, whose label has no outline and cannot be read
+ * over the fill.
+ */
+function ReferenceRateLine({
+  reference: { rate, label },
+  leadRate,
+}: {
+  reference: ReferenceRate
+  /** Where the lead's line ends; the label goes on the other side of the reference. */
+  leadRate: number | undefined
+}) {
+  const { y, plot } = useChart()
+  // Half a pixel, so that the 1px stroke does not blur over two rows.
+  const lineY = Math.round(y(rate)) + 0.5
+  const isLeadAbove = leadRate !== undefined && leadRate >= rate
+  return (
+    <g>
+      <line
+        x1={0}
+        x2={plot.width}
+        y1={lineY}
+        y2={lineY}
+        strokeDasharray="6 6"
+        className="stroke-muted-foreground"
+      />
+      <text
+        x={plot.width - 2}
+        y={lineY + (isLeadAbove ? 16 : -7)}
+        textAnchor="end"
+        className="fill-text stroke-surface stroke-[4px] font-mono [paint-order:stroke] [stroke-linejoin:round]"
+      >
+        {label}
+      </text>
+    </g>
+  )
 }
 
 function Lines({

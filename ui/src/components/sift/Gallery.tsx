@@ -7,6 +7,7 @@ import { consistencyByConfig } from "@/lib/data/consistency"
 import { averageCost } from "@/lib/data/cost"
 import {
   isGraded,
+  isShaky,
   passRateRange,
   shakyTrialIds,
   suitePassRate,
@@ -75,6 +76,15 @@ const costHistory: SeriesPoint[] = longHistory.map((point, i) => ({
   },
 }))
 
+/** Three labels that would cover each other near the middle, and two at the floor. */
+const closeDots: ScatterDot[] = [
+  { config: "careful", color: "accent", x: 0.41, y: 0.75, trials: 24 },
+  { config: "default", color: "silver", x: 0.4, y: 0.72, trials: 24 },
+  { config: "patient", color: "cyan", x: 0.38, y: 0.7, trials: 24 },
+  { config: "fast", color: "grey", x: 0.06, y: 0, trials: 24 },
+  { config: "hasty", color: "pink", x: 0.09, y: 0.02, trials: 24 },
+]
+
 /** Every shared unit on one page, from the fixtures. Open it at /gallery.html. */
 export function Gallery() {
   return (
@@ -102,7 +112,10 @@ export function Gallery() {
       <Section title="TrustMark, Cost, Tag, SymbolButton">
         <TrustMark
           reasons={trustReasons(trials, summary)}
-          shakyTrials={shakyTrialIds(summary).size}
+          shakyTrials={
+            trials.filter((trial) => isShaky(trial, shakyTrialIds(summary)))
+              .length
+          }
         />
         <Cost usd={0.3} {...DOLLARS} />
         <Cost usd={0.3} symbol="€" rate={0.9} />
@@ -157,7 +170,7 @@ export function Gallery() {
         <ExpandableChart
           title="Pass rate, long history"
           points={longHistory}
-          reference={{ rate: 0.67, label: "previous 67%" }}
+          reference={{ rate: 0.67, label: "previous batch 67%" }}
         />
         <ExpandableChart
           title="Average cost"
@@ -178,6 +191,9 @@ export function Gallery() {
             />
           )}
         />
+        <Tile title="Close values" className="h-72 w-[348px]">
+          <ScatterDots dots={closeDots} xMeasure={averageCostIn(DOLLARS)} />
+        </Tile>
         <ExpandableTrialsChart
           title="Consistency"
           chartOf={(shown, _, onOpen) => (
