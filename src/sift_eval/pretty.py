@@ -12,6 +12,8 @@ from collections import Counter
 from contextlib import contextmanager
 from typing import Any, Iterator, TextIO
 
+from sift_eval.verdict import describe
+
 try:
     from rich import box
     from rich.console import Console
@@ -142,6 +144,8 @@ def print_grade(console: Console, grader_name: str, grade: Any) -> None:
             (f" (hash={grade.grader_hash[:12]})", "dim"),
         )
     )
+    if grade.graded_verdict is not None:
+        console.print(f"  Graded verdict: {describe(grade.graded_verdict)}")
     for check in grade.checks:
         score = f" score={check.score:.2f}" if check.score is not None else ""
         if not check.counted:

@@ -35,6 +35,7 @@ from sift_eval.store import (
     utc_now_iso,
     write_grade_to_dir,
 )
+from sift_eval.verdict import graded_verdict
 from sift_eval.workspace import MaterializeError, materialize_for_grading
 
 _EXEC_EXIT_OUTCOMES: dict[int, tuple[str, float | None]] = {
@@ -301,6 +302,7 @@ def grade_run(
             run_status=run.status,
             checks=results,
             checker_errors=checker_errors,
+            graded_verdict=graded_verdict(run.status, results),
         )
         write_grade_to_dir(staging_dir, grader, grade)
         _swap_staged_grade_dir(grades_root, grader.name, staging_dir, grade_dir)

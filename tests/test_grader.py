@@ -60,6 +60,30 @@ def _make_run(
     return rdir, run
 
 
+def test_grade_json_holds_a_graded_verdict_beside_the_verdict(tmp_path: Path):
+    rdir, run = _make_run(tmp_path, output="hello")
+    grader = GraderSpec(
+        name="default",
+        checks=(
+            CheckSpec(name="fails", type="output", layer="outcome", config={"contains": "absent"}),
+            CheckSpec(name="errors", type="nonexistent", layer="outcome"),
+        ),
+    )
+
+    grade, _ = grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader)
+
+    # The verdict reports the broken checker; the graded verdict still reports the failure.
+    assert grade.verdict == "error"
+    stored = json.loads((rdir / "grades" / "default" / "grade.json").read_text())
+    assert stored["verdict"] == "error"
+    assert stored["graded_verdict"]["verdict"] == "fail"
+    assert [(o["name"], o["answer"]) for o in stored["graded_verdict"]["outcomes"]] == [
+        ("stopped_normally", "top"),
+        ("fails", "bot"),
+        ("errors", "unknown"),
+    ]
+
+
 def test_checks_after_a_required_failure_are_recorded_but_not_counted(tmp_path: Path, monkeypatch):
     rdir, run = _make_run(tmp_path, output="hello")
     task = TaskSpec(name="t1", prompt="p")

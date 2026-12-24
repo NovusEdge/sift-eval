@@ -1,0 +1,101 @@
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from sift_eval.models import GradeRecord
+from sift_eval.verdict import combine, graded_verdict, state, verdict
+
+# The expected result of the model for every input, printed by the Lean
+# formalization in formal/ and checked there against its proofs.
+TABLE = json.loads((Path(__file__).parents[1] / "formal" / "table.json").read_text())
+
+
+@pytest.mark.parametrize("row", TABLE["combine"], ids=lambda row: ",".join(row["votes"]) or "none")
+def test_combine_matches_the_formal_table(row):
+    votes = [tuple(vote.split(":")) for vote in row["votes"]]
+    expected = {key: row[key] for key in ("answer", "grade", "conflict", "disputed")}
+    assert combine(votes) == expected
+    assert combine(reversed(votes + votes)) == expected
+
+
+@pytest.mark.parametrize(
+    "row", TABLE["state"], ids=lambda row: f"{row['kind']}-{row['answer']}-{row['grade']}"
+)
+def test_state_matches_the_formal_table(row):
+    assert state(row["kind"], row["answer"], row["grade"]) == row["state"]
+
+
+@pytest.mark.parametrize("row", TABLE["verdict"], ids=lambda row: ",".join(row["states"]) or "none")
+def test_verdict_matches_the_formal_table(row):
+    assert verdict(row["states"]) == (row["verdict"], row["grade"])
+    assert verdict(reversed(row["states"] + row["states"])) == (row["verdict"], row["grade"])
+
+
+def _check(name, check_verdict, **details):
+    return SimpleNamespace(name=name, verdict=check_verdict, details=details)
+
+
+def _graded(run_status, *checks):
+    result = graded_verdict(run_status, checks)
+    return result["verdict"], result["grade"]
+
+
+def test_a_checker_error_does_not_hide_a_failed_check():
+    assert _graded("ok", _check("tests", "fail"), _check("judge", "error")) == ("fail", "judged")
+
+
+def test_an_error_or_uncertain_check_alone_leaves_the_verdict_unknown():
+    assert _graded("ok", _check("tests", "pass"), _check("judge", "error")) == ("unknown", None)
+    assert _graded("ok", _check("tests", "pass"), _check("judge", "uncertain")) == ("unknown", None)
+    assert _graded("ok", _check("tests", "pass"), _check("judge", "skipped")) == ("unknown", None)
+
+
+def test_a_truncated_diff_settles_nothing():
+    truncated = _check("tests", "fail", diff_truncated=True)
+    assert _graded("ok", truncated) == ("unknown", None)
+    assert _graded("ok", truncated, _check("style", "fail")) == ("fail", "judged")
+
+
+def test_a_run_that_did_not_stop_normally_fails():
+    assert _graded("agent_error", _check("tests", "pass")) == ("fail", "judged")
+
+
+def test_every_check_passing_is_a_judged_pass():
+    result = graded_verdict("ok", [_check("tests", "pass"), _check("style", "pass")])
+    assert result == {
+        "verdict": "pass",
+        "grade": "judged",
+        "conflict": False,
+        "disputed": False,
+        "outcomes": [
+            {"name": "stopped_normally", "kind": "wanted", "answer": "top", "grade": "judged"},
+            {"name": "tests", "kind": "wanted", "answer": "top", "grade": "judged"},
+            {"name": "style", "kind": "wanted", "answer": "top", "grade": "judged"},
+        ],
+    }
+
+
+def test_a_grader_with_no_checks_has_no_graded_verdict():
+    assert graded_verdict("ok", []) is None
+
+
+def test_a_grade_file_written_before_the_field_existed_gets_it_when_read():
+    stored = {
+        "schema_version": 1,
+        "grader": "default",
+        "grader_hash": "abc",
+        "hash_inputs": {},
+        "verdict": "error",
+        "graded_at": "2026-12-01T00:00:00Z",
+        "run_status": "ok",
+        "checks": [
+            {"name": "tests", "type": "command", "layer": "outcome", "verdict": "fail"},
+            {"name": "judge", "type": "decision_model", "layer": "quality", "verdict": "error"},
+        ],
+    }
+    grade = GradeRecord.from_dict(stored)
+    assert grade.verdict == "error"
+    assert grade.graded_verdict["verdict"] == "fail"
+    assert GradeRecord.from_dict(grade.to_dict()).graded_verdict == grade.graded_verdict
