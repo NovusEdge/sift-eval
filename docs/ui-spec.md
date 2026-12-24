@@ -104,6 +104,7 @@ Each agent that ran trials on this eval: program, version, model, config, the 12
 - Search keeps the agents whose program, version, model, config name or id contains the text, ignoring case. It is not part of the URL.
 - Each agent has dither-kit's avatar, drawn from its id, so the same agent always looks the same. The kit picks the hue from the id too.
 - A model whose provider has a mark shows the mark in place of the provider's name, with the full text on hover; other models print in full. The trial panel does the same.
+- An agent program whose maker has a mark shows that mark in place of the program's name, with the name on hover: Anthropic's for `claude`, OpenAI's for `codex`, Google's for `gemini`. Other programs print their name.
 
 ### Experiments
 
