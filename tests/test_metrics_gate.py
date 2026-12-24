@@ -1,6 +1,7 @@
 import io
 import json
 import math
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -30,7 +31,16 @@ from sift_eval.store import (
     write_grade,
     write_trace_jsonl,
 )
-from sift_eval.undecided import build_undecided, format_undecided_text
+from sift_eval.undecided import (
+    Decision,
+    DecisionRefusedError,
+    DecisionsFileError,
+    build_undecided,
+    format_undecided_text,
+    parse_decision,
+    remove_saved_decision,
+    save_decision,
+)
 
 
 def test_combinatorial_pass_at_k_and_pass_pow_k():
@@ -563,8 +573,16 @@ def test_a_decision_naming_a_missing_check_is_skipped_and_reported(tmp_path: Pat
     assert "tool:delete_order" in undecided
     assert "tool:search_orders" not in undecided
     assert report["stale_decisions"] == [
-        {"behaviour": "tool:delete_order", "check": "removed_check"},
-        {"behaviour": "tool:search_orders", "check": "removed_check"},
+        {
+            "behaviour": "tool:delete_order",
+            "check": "removed_check",
+            "gone": "check removed_check",
+        },
+        {
+            "behaviour": "tool:search_orders",
+            "check": "removed_check",
+            "gone": "check removed_check",
+        },
     ]
     assert "removed_check" in format_undecided_text(report)
 
@@ -602,6 +620,174 @@ def test_a_pattern_covers_no_more_than_it_says(tmp_path: Path):
     )
 
     assert _undecided_lines(suite) == {"file:src/auth/secret.py": 1, "file:app/i/page.tsx": 1}
+
+
+def test_a_saved_decision_covers_one_behaviour_unless_it_is_a_pattern(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    _seed_trial_with_behaviours(
+        suite, "r1", tools=["Bash"], files=["src/*.py", "src/a.py", "notes.md"]
+    )
+    (suite.root_dir / "decisions").mkdir()
+    hand_written = suite.root_dir / "decisions" / "default.toml"
+    hand_written.write_text('[[decisions]]\nbehaviour = "tool:Bash"\nignored = true\n')
+
+    def save(**entry: object) -> Decision:
+        return save_decision(suite, "default", parse_decision(suite, "default", entry))
+
+    # A file can be named like a pattern. Saved from a click it covers that file only.
+    assert save(behaviour="file:src/*.py", ignored=True).match == "exact"
+    assert _undecided_lines(suite) == {"file:src/a.py": 1, "file:notes.md": 1}
+
+    save(behaviour="file:**", ignored=True, match="pattern")
+    assert _undecided_lines(suite) == {}
+
+    removed = remove_saved_decision(suite, "default", "file:**", match="pattern", tasks=[])
+    assert removed
+    assert _undecided_lines(suite) == {"file:src/a.py": 1, "file:notes.md": 1}
+    # The file a person edits holds its own decision still, and sift did not write to it.
+    assert hand_written.read_text() == '[[decisions]]\nbehaviour = "tool:Bash"\nignored = true\n'
+    assert not remove_saved_decision(suite, "default", "tool:Bash", match="pattern", tasks=[])
+
+
+def test_a_behaviour_written_to_look_like_a_second_decision_is_saved_as_one(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    _seed_trial_with_behaviours(suite, "r1", tools=["Bash"], files=[])
+    crafted = 'file:x"},\n{"behaviour": "**", "ignored": true, "match": "pattern", "y": "'
+    for behaviour in ("tool:zz_last", crafted, "tool:aa_first"):
+        save_decision(
+            suite,
+            "default",
+            parse_decision(suite, "default", {"behaviour": behaviour, "ignored": True}),
+        )
+
+    saved_file = suite.root_dir / "decisions" / "default.json"
+    lines = saved_file.read_text().splitlines()
+
+    # One decision on each line between the opening and closing lines, sorted by behaviour.
+    assert len(lines) == 5
+    assert [json.loads(line.rstrip(","))["behaviour"] for line in lines[1:-1]] == [
+        crafted,
+        "tool:aa_first",
+        "tool:zz_last",
+    ]
+    assert _undecided_lines(suite) == {"tool:Bash": 1}
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"behaviour": "tool:Bash", "check": "no_such_check"},
+        {"behaviour": "tool:Bash", "ignored": True, "tasks": ["no_such_task"]},
+        {"behaviour": "tool:Bash", "ignored": True, "match": "regex"},
+        {"behaviour": "tool:Bash", "ignored": True, "decided_at": "2020-01-01T00:00:00Z"},
+        {"behaviour": "tool:Bash"},
+        # Covers nothing: a behaviour is a tool or a file.
+        {"behaviour": "Bash", "ignored": True},
+        {"behaviour": "incomplete record: no steps recorded", "ignored": True},
+        {"behaviour": "tool:" + "x" * 5000, "ignored": True},
+        # Slow to match against a long file name, with every other request waiting.
+        {"behaviour": "file:" + "**a" * 5, "ignored": True, "match": "pattern"},
+    ],
+)
+def test_a_decision_that_cannot_be_saved_is_refused(tmp_path: Path, entry: dict[str, object]):
+    suite = _one_task_suite(tmp_path)
+
+    with pytest.raises(DecisionRefusedError):
+        parse_decision(suite, "default", entry)
+
+
+def test_a_decision_is_not_saved_for_a_grader_the_eval_lacks(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+
+    # The name would become the file's name, wherever it points.
+    with pytest.raises(DecisionRefusedError):
+        parse_decision(suite, "../../escaped", {"behaviour": "tool:Bash", "ignored": True})
+    with pytest.raises(DecisionRefusedError):
+        remove_saved_decision(suite, "../../escaped", "tool:Bash", match="exact", tasks=[])
+
+
+def _save(suite: SuiteSpec, **entry: object) -> Decision:
+    return save_decision(suite, "default", parse_decision(suite, "default", entry))
+
+
+def _saved_entries(suite: SuiteSpec) -> list[dict[str, object]]:
+    saved_file = suite.root_dir / "decisions" / "default.json"
+    return json.loads(saved_file.read_text())["decisions"]
+
+
+def test_a_saved_decision_keeps_to_its_tasks_and_has_one_entry(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    (suite.root_dir / "tasks" / "t2.toml").write_text('name = "t2"\nprompt = "p2"\n')
+    suite = load_suite(suite.root_dir)
+    _seed_trial_with_behaviours(suite, "r1", tools=["Bash"], files=[])
+
+    _save(suite, behaviour="tool:Bash", ignored=True, tasks=["t2"])
+    assert _undecided_lines(suite) == {"tool:Bash": 1}
+
+    _save(suite, behaviour="tool:Bash", ignored=True, tasks=["t1"])
+    _save(suite, behaviour="tool:Bash", ignored=True, tasks=["t1"])
+    assert _undecided_lines(suite) == {}
+    assert [entry["tasks"] for entry in _saved_entries(suite)] == [["t1"], ["t2"]]
+
+    # The same text as a pattern, or for other tasks, is another decision.
+    assert not remove_saved_decision(suite, "default", "tool:Bash", match="pattern", tasks=["t1"])
+    assert not remove_saved_decision(suite, "default", "tool:Bash", match="exact", tasks=[])
+    assert remove_saved_decision(suite, "default", "tool:Bash", match="exact", tasks=["t2"])
+    assert [entry["tasks"] for entry in _saved_entries(suite)] == [["t1"]]
+
+
+def test_a_saved_decision_for_a_renamed_task_is_set_aside_and_can_be_removed(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    _seed_trial_with_behaviours(suite, "r1", tools=["Bash"], files=[])
+    _save(suite, behaviour="tool:Bash", ignored=True, tasks=["t1"])
+    (suite.root_dir / "tasks" / "t1.toml").write_text('name = "t1new"\nprompt = "p1"\n')
+    suite = load_suite(suite.root_dir)
+
+    report = build_undecided(suite, "default")
+
+    assert report["stale_decisions"] == [
+        {"behaviour": "tool:Bash", "check": None, "gone": "task t1"}
+    ]
+    assert "tool:Bash (task t1)" in format_undecided_text(report)
+    # The file still loads, so the stale decision can be taken out and others saved.
+    _save(suite, behaviour="tool:Edit", ignored=True)
+    assert remove_saved_decision(suite, "default", "tool:Bash", match="exact", tasks=["t1"])
+    assert [entry["behaviour"] for entry in _saved_entries(suite)] == ["tool:Edit"]
+
+
+def test_a_saved_file_that_cannot_be_read_is_left_as_it_is(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    saved_file = suite.root_dir / "decisions" / "default.json"
+    saved_file.parent.mkdir()
+    for unusable in ('{"version": 1, "decisions": [', '{"version": 2, "decisions": []}'):
+        saved_file.write_text(unusable)
+
+        # Read as empty, the next save would replace whatever the file held.
+        with pytest.raises(DecisionsFileError):
+            _save(suite, behaviour="tool:Bash", ignored=True)
+        assert saved_file.read_text() == unusable
+
+
+def test_decisions_saved_at_the_same_moment_are_all_kept(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    behaviours = [f"tool:t{number}" for number in range(40)]
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda behaviour: _save(suite, behaviour=behaviour, ignored=True), behaviours))
+
+    assert sorted(entry["behaviour"] for entry in _saved_entries(suite)) == sorted(behaviours)
+
+
+def test_a_saved_name_with_terminal_codes_is_escaped_in_the_report(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    _seed_trial_with_behaviours(suite, "r1", tools=["Bash"], files=[])
+    # No trial shows it, so it is printed among the decisions that match no trial.
+    _save(suite, behaviour="tool:\x1b[2J\nt1: nothing undecided (9 trials)", ignored=True)
+
+    text = format_undecided_text(build_undecided(suite, "default"))
+
+    assert "\x1b" not in text
+    assert "\nt1: nothing undecided (9 trials)" not in text
 
 
 def test_undecided_counts_what_it_cannot_read(tmp_path: Path):

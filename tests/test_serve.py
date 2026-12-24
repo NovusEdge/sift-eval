@@ -298,6 +298,38 @@ def test_a_folder_of_evals_is_listed_and_each_is_served_by_name(tmp_path: Path) 
             assert _get_json(addr, path)[0] == 404, path
 
 
+def test_the_eval_list_gives_each_configs_pass_rate_as_the_trials_stand_now(
+    tmp_path: Path,
+) -> None:
+    _make_eval(tmp_path / "orders", "orders", ["20261221T000001Z-aaa111"])
+    runs_dir = load_suite(tmp_path / "orders").runs_dir
+
+    def pass_rates() -> dict[str, Any]:
+        _, listing = _get_json(addr, "/api/evals")
+        (entry,) = listing["evals"]
+        assert entry["grader"] == "default"
+        return entry["pass_rates"]
+
+    with _running_server(tmp_path) as addr:
+        assert pass_rates() == {
+            "base": {"suite_pass_rate": 1.0, "pooled_pass_rate": 1.0, "graded": 1, "trials": 1}
+        }
+
+        # The figures are kept between requests, and must not outlive what they were read from.
+        _seed_trial(runs_dir, "orders", "t1", "base", "base", "later-fail", verdict="fail")
+        _seed_trial(runs_dir, "orders", "t1", "cand", "cand", "ungraded", verdict=None)
+        assert pass_rates() == {
+            "base": {"suite_pass_rate": 0.5, "pooled_pass_rate": 0.5, "graded": 2, "trials": 2},
+            "cand": {"suite_pass_rate": None, "pooled_pass_rate": None, "graded": 0, "trials": 1},
+        }
+
+        # A regrade rewrites a grade in place: same trial folders, same file size.
+        _seed_trial(
+            runs_dir, "orders", "t1", "base", "base", "20261221T000001Z-aaa111", verdict="fail"
+        )
+        assert pass_rates()["base"]["pooled_pass_rate"] == 0.0
+
+
 def test_several_paths_are_served_and_an_eval_reached_twice_is_one_eval(tmp_path: Path) -> None:
     _make_eval(tmp_path / "group" / "inner", "inner", [])
     _make_eval(tmp_path / "alone", "alone", [])
@@ -600,6 +632,66 @@ def test_undecided_is_served_plain_and_with_the_verdicts_of_its_trials(tmp_path:
         for route in ("undecided", "undecided/grades"):
             status, body = _get_json(addr, f"/api/evals/orders/{route}")
             assert (status, body["code"]) == (500, "decisions_invalid")
+
+
+def test_a_decision_is_saved_listed_and_removed_through_the_server(tmp_path: Path) -> None:
+    eval_dir = tmp_path / "orders"
+    _make_eval(eval_dir, "orders", [])
+    _seed_behaving_trial(
+        eval_dir, "a", calls=[("search", {}), ("delete", {})], files=["src/a.py", "src/b.py"]
+    )
+    # A trial whose steps were not recorded.
+    _seed_trial(load_suite(eval_dir).runs_dir, "orders", "t1", "base", "base", "b")
+    no_steps = "incomplete record: no steps recorded"
+    (eval_dir / "decisions").mkdir()
+    (eval_dir / "decisions" / "default.toml").write_text(
+        '[[decisions]]\nbehaviour = "tool:search"\nignored = true\n', encoding="utf-8"
+    )
+    base = "/api/evals/orders"
+
+    def post(path: str, body: dict[str, Any]) -> tuple[int, Any]:
+        status, _, raw = _request(addr, f"{base}/{path}", method="POST", body=body)
+        return status, json.loads(raw)
+
+    def undecided() -> list[str]:
+        _, report = _get_json(addr, f"{base}/undecided")
+        return [row["behaviour"] for row in report["tasks"]["t1"]["undecided"]]
+
+    with _running_server(tmp_path) as addr:
+        # What a pattern would take off the list, before anything is saved. A line for an
+        # incomplete record is not among them: no decision covers one.
+        status, coverage = post(
+            "decisions/coverage", {"behaviour": "**", "ignored": True, "match": "pattern"}
+        )
+        assert status == 200
+        assert [row["behaviour"] for row in coverage["covered"]] == [
+            "file:src/a.py",
+            "file:src/b.py",
+            "tool:delete",
+        ]
+        assert undecided() == ["file:src/a.py", "file:src/b.py", no_steps, "tool:delete"]
+
+        status, saved = post("decisions", {"behaviour": "tool:delete", "ignored": True})
+        assert status == 200
+        assert saved["match"] == "exact"
+        assert saved["decided_at"]
+        assert undecided() == ["file:src/a.py", "file:src/b.py", no_steps]
+
+        _, listing = _get_json(addr, f"{base}/decisions")
+        assert [(d["behaviour"], d["source"]) for d in listing["decisions"]] == [
+            ("tool:delete", "saved"),
+            ("tool:search", "file"),
+        ]
+
+        status, refused = post("decisions", {"behaviour": "tool:x", "check": "no_such_check"})
+        assert (status, refused["code"]) == (400, "invalid_request")
+
+        # A decision in the hand-edited file is not the server's to remove.
+        status, missing = post("decisions/remove", {"behaviour": "tool:search", "match": "pattern"})
+        assert (status, missing["code"]) == (404, "decision_not_found")
+        status, _ = post("decisions/remove", {"behaviour": "tool:delete"})
+        assert status == 200
+        assert "tool:delete" in undecided()
 
 
 def test_evidence_shows_what_the_newest_trials_did(tmp_path: Path) -> None:

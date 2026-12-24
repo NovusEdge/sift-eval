@@ -1,5 +1,10 @@
 import { type KeyboardEvent, useMemo, useState } from "react"
 
+import {
+  MOST_MARKS,
+  newestMarks,
+  NotDrawnCount,
+} from "@/components/sift/newestMarks"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { TrialListItem, TrialVerdict } from "@/lib/api"
 import { failuresGrid, type GridCell } from "@/lib/data/grid"
@@ -17,18 +22,13 @@ const LEGEND: { verdict: TrialVerdict; label: string }[] = [
 ]
 const NO_VERDICT = { verdict: "ungraded", label: "no verdict" } as const
 
-// Three lines of marks in the narrowest column. A cell wraps its marks, so 200 of them
-// would make its row taller than the window.
-const MOST_MARKS = 20
-
 /** A cell with only the marks that are drawn, and the count of its older trials that are not. */
 type DrawnCell = GridCell & { notDrawn: number }
 
-const drawnCell = (cell: GridCell): DrawnCell => ({
-  ...cell,
-  trials: cell.trials.slice(-MOST_MARKS),
-  notDrawn: Math.max(0, cell.trials.length - MOST_MARKS),
-})
+function drawnCell(cell: GridCell): DrawnCell {
+  const { drawn, notDrawn } = newestMarks(cell.trials)
+  return { ...cell, trials: drawn, notDrawn }
+}
 
 /**
  * Tasks against configs, one mark for each trial, up to the newest 20 of a cell. A mark opens
@@ -134,7 +134,10 @@ export function TaskGrid({ trials }: { trials: TrialListItem[] }) {
             </li>
           ))}
         </ul>
-        <span>one mark per trial · passed / trials · arrow keys move</span>
+        <span>
+          one mark per trial, newest {MOST_MARKS} · passed / trials · arrow keys
+          move
+        </span>
       </footer>
     </section>
   )
@@ -187,15 +190,7 @@ function Cell({
         isOpen && "border-accent bg-raised"
       )}
     >
-      {notDrawn > 0 && (
-        <span
-          title={`${notDrawn} earlier trials have no mark. A batch or date filter shows them.`}
-          className="font-mono text-xs text-muted"
-        >
-          +{notDrawn}
-          <span className="sr-only"> earlier trials without a mark</span>
-        </span>
-      )}
+      <NotDrawnCount count={notDrawn} />
       <ul className="flex min-w-28 flex-wrap gap-[5px]">
         {trials.map((trial, index) => (
           <li

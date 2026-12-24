@@ -3,6 +3,8 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
+/* In the base layer, or its own layer would come after Tailwind's and beat the utilities. */
+@import "@xyflow/react/style.css" layer(base);
 
 /* Dark is the only mode, so the dark: utilities in stock components always apply. */
 @custom-variant dark (&);
@@ -152,4 +154,20 @@
   html {
     @apply font-sans;
   }
+}
+
+/* React Flow's colours, on sift's tokens. */
+.react-flow.dark {
+  --xy-background-color: transparent;
+  --xy-background-pattern-color: var(--color-line);
+  --xy-edge-stroke: var(--color-muted);
+  --xy-edge-label-background-color: var(--color-surface);
+  --xy-edge-label-color: var(--color-muted);
+  --xy-controls-button-background-color: var(--color-raised);
+  --xy-controls-button-background-color-hover: var(--color-line);
+  --xy-controls-button-color: var(--color-text);
+  --xy-controls-button-color-hover: var(--color-text);
+  --xy-controls-button-border-color: var(--color-line);
+  --xy-controls-box-shadow: none;
+  --xy-attribution-background-color: transparent;
 }

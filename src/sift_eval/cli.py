@@ -22,13 +22,22 @@ from sift_eval.models import RunRecord
 from sift_eval.pairwise import compare_configs, format_pairwise_text
 from sift_eval.runner import run_suite
 from sift_eval.serve import serve_paths
-from sift_eval.store import load_suite, load_trace, read_grade, read_trace_jsonl
+from sift_eval.store import (
+    _validate_name,
+    load_suite,
+    load_trace,
+    read_grade,
+    read_trace_jsonl,
+)
 from sift_eval.trajectory_file import TRAJECTORY_FILE, trajectory_available
-from sift_eval.undecided import build_undecided, format_undecided_text
+from sift_eval.undecided import DecisionsFileError, build_undecided, format_undecided_text
+
+_EVAL_NAME_SLOT = "<eval-name>"
+_DEFAULT_EVAL_NAMES = {"coding-agent": "my-coding-eval", "python-agent": "my-agent-eval"}
 
 _CODING_TEMPLATE: dict[str, str] = {
     "eval.toml": (
-        'name = "my-coding-eval"\n'
+        f'name = "{_EVAL_NAME_SLOT}"\n'
         'description = "CLI coding agent evaluation suite"\n'
         'default_config = "default"\n'
         'default_grader = "default"\n'
@@ -60,7 +69,7 @@ _CODING_TEMPLATE: dict[str, str] = {
 
 _PYTHON_TEMPLATE: dict[str, str] = {
     "eval.toml": (
-        'name = "my-agent-eval"\n'
+        f'name = "{_EVAL_NAME_SLOT}"\n'
         'description = "In-process Python tool-using agent evaluation suite"\n'
         'default_config = "default"\n'
         'default_grader = "default"\n'
@@ -103,13 +112,19 @@ _PYTHON_TEMPLATE: dict[str, str] = {
 def _cmd_init(args: argparse.Namespace) -> int:
     target_dir = Path(args.dir).resolve()
     files = _PYTHON_TEMPLATE if args.template == "python-agent" else _CODING_TEMPLATE
+    # Named after its folder, so that two evals scaffolded side by side differ: `sift
+    # serve` cannot address two evals that share a name.
+    try:
+        eval_name = _validate_name(target_dir.name, "eval")
+    except ValueError:
+        eval_name = _DEFAULT_EVAL_NAMES[args.template]
     for rel, content in files.items():
         dest = target_dir / rel
         if dest.exists() and not args.force:
             print(f"skip existing {dest}")
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(content, encoding="utf-8")
+        dest.write_text(content.replace(_EVAL_NAME_SLOT, eval_name), encoding="utf-8")
         print(f"wrote {dest}")
     return 0
 
@@ -239,7 +254,11 @@ def _cmd_report(args: argparse.Namespace) -> int:
             Path(args.suite),
             runs_dir_override=Path(args.runs_dir) if args.runs_dir else None,
         )
-        undecided = build_undecided(suite, args.grader or suite.default_grader, **filters)
+        try:
+            undecided = build_undecided(suite, args.grader or suite.default_grader, **filters)
+        except DecisionsFileError as exc:
+            print(exc, file=sys.stderr)
+            return 2
         if args.json:
             _print_json(undecided)
         else:
@@ -586,7 +605,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument(
         "--allow-remote-writes",
         action="store_true",
-        help="With --host set to a non-loopback address, accept writes (saving a review). "
+        help="With --host set to a non-loopback address, accept writes (reviews and decisions). "
         "Without it such a server is read-only.",
     )
     p_srv.set_defaults(func=_cmd_serve)

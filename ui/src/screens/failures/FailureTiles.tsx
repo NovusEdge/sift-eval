@@ -47,6 +47,10 @@ export function ByCheckTile({ summary }: { summary: Summary }) {
   )
 }
 
+/**
+ * Every config stays in the tile while one is picked, so `trials` are the ones the filters
+ * other than config let through.
+ */
 export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
   const { filters, setFilters } = useFilters()
   const tileRef = useRef<HTMLElement>(null)
@@ -54,10 +58,8 @@ export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
   const [rangeId, setRangeId] = useState<TimeRangeId>("all")
   const taskCount = useMemo(() => gradedTaskCount(trials), [trials])
 
-  function filterByConfig(changes: Filters) {
-    setFilters(changes)
-    // The screen loads again, which removes the segment that had the focus.
-    focusFilter("config")
+  function pickOrUnpick(config: string) {
+    setFilters({ config: config === filters.config ? undefined : config })
   }
 
   // Set while the dialog closes: filtering at once would remove it in the middle of its motion.
@@ -70,7 +72,9 @@ export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
   }
   function applyPickedFilters() {
     if (pickedFilters.current === null) return
-    filterByConfig(pickedFilters.current)
+    setFilters(pickedFilters.current)
+    // A new start date loads the screen again, which removes what had the focus.
+    focusFilter("config")
     pickedFilters.current = null
   }
 
@@ -90,7 +94,8 @@ export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
     >
       <FailureConsistency
         trials={trials}
-        onConfigPick={(config) => filterByConfig({ config })}
+        pickedConfig={filters.config}
+        onConfigPick={pickOrUnpick}
       />
       <ChartDialog
         open={isOpen}
@@ -101,6 +106,7 @@ export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
       >
         <FailureConsistency
           trials={itemsInRange(trials, rangeId, (trial) => trial.started_at)}
+          pickedConfig={filters.config}
           onConfigPick={closeThenFilter}
         />
         <OnUnmount run={applyPickedFilters} />
@@ -111,9 +117,11 @@ export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
 
 function FailureConsistency({
   trials,
+  pickedConfig,
   onConfigPick,
 }: {
   trials: TrialListItem[]
+  pickedConfig: string | undefined
   onConfigPick: (config: string) => void
 }) {
   const rows = consistencyByConfig(trials)
@@ -124,6 +132,7 @@ function FailureConsistency({
     <ConsistencyBars
       rows={rows}
       show="failures"
+      pickedConfig={pickedConfig}
       onSegmentClick={onConfigPick}
     />
   )
