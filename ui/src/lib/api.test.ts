@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { fetchDefinition, fetchSummary, fetchTrial, fetchTrials } from "./api"
+import {
+  fetchDefinition,
+  fetchEvidence,
+  fetchSummary,
+  fetchTrial,
+  fetchTrials,
+  saveDecision,
+} from "./api"
 
 function serverAnswers(response: Response) {
   const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(response)
@@ -61,6 +68,33 @@ describe("requests to the server", () => {
       new TypeError("Failed to fetch")
     )
     await expect(fetchSummary()).rejects.toThrow("sift serve <eval>")
+  })
+
+  it("posts a decision as JSON and keeps the code of a refusal", async () => {
+    const body = { error: "Refused", code: "remote_writes_off" }
+    const fetchMock = serverAnswers(Response.json(body, { status: 403 }))
+    const decision = { behaviour: "tool:Bash", check: "tests_pass" }
+
+    await expect(saveDecision(decision)).rejects.toMatchObject({
+      name: "ApiError",
+      code: "remote_writes_off",
+    })
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe("/api/decisions")
+    expect(init).toMatchObject({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    })
+    expect(JSON.parse(init?.body as string)).toEqual(decision)
+  })
+
+  it("keeps the trailing space of a behaviour's name", async () => {
+    const fetchMock = serverAnswers(Response.json({}))
+    await fetchEvidence("t", "file:src/b.py ", {})
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "/api/undecided/evidence?task=t&behaviour=file%3Asrc%2Fb.py+"
+    )
   })
 
   it("sends only the filters that are set, a config as an exact slug", async () => {

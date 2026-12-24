@@ -338,6 +338,112 @@ export type TrialDetail = {
   human_annotations: Record<string, HumanAnnotation>
 }
 
+/** The filters the undecided routes read. They ignore the dates without an error. */
+export type UndecidedFilters = Pick<
+  TrialFilters,
+  "task" | "config" | "batch" | "experiment" | "agent"
+>
+
+/** A grade file written by something else than sift can add its own verdict names. */
+export type VerdictCounts = Record<TrialVerdict, number> &
+  Record<string, number>
+
+export type UndecidedRow = {
+  behaviour: string
+  trials: number
+  verdicts: VerdictCounts
+}
+
+export type UndecidedTask = {
+  trials: number
+  verdicts: VerdictCounts
+  undecided: UndecidedRow[]
+}
+
+export type StaleDecision = {
+  behaviour: string
+  check: string | null
+  /** What the eval no longer has, such as "check no_network". */
+  gone: string
+}
+
+export type UndecidedReport = {
+  suite: string
+  grader: string
+  decisions_file: string
+  /** Keyed by task name. */
+  tasks: Record<string, UndecidedTask>
+  incomplete_dirs: number
+  /** Null under any filter, where a decision can look unused while other trials use it. */
+  unused_decisions: string[] | null
+  stale_decisions: StaleDecision[]
+  custom_ignore_globs: string[]
+}
+
+export type EvidenceCall = {
+  name: string
+  turn: number | null
+  /** The arguments as JSON text, which does not parse when `truncated`. */
+  args_json: string
+  truncated: boolean
+}
+
+export type EvidenceDiff = {
+  lines: string[]
+  truncated: boolean
+  added: number
+  removed: number
+  binary: boolean
+  renamed_from: string | null
+}
+
+export type EvidenceTrial = {
+  config_slug: string
+  trial_id: string
+  started_at: string
+  verdict: TrialVerdict
+  record_gaps: string[]
+  /** Set for a tool, with `calls`. */
+  call_count?: number
+  calls?: EvidenceCall[]
+  /** Set for a file; null when the saved patch lacks it. */
+  diff?: EvidenceDiff | null
+}
+
+export type BehaviourEvidence = {
+  task: string
+  behaviour: string
+  grader: string
+  /** Every trial that shows the behaviour; `trials` holds the newest of them. */
+  trial_count: number
+  trials: EvidenceTrial[]
+}
+
+export type Decision = {
+  behaviour: string
+  match: "exact" | "pattern"
+  check?: string
+  ignored?: true
+  tasks?: string[]
+  decided_at?: string
+}
+
+export type ListedDecision = Decision & {
+  /** Only a decision from the file sift saves can be removed by a request. */
+  source: "file" | "saved"
+  stale: boolean
+}
+
+export type DecisionList = {
+  grader: string
+  decisions_file: string
+  saved_decisions_file: string
+  decisions: ListedDecision[]
+}
+
+export type NewDecision =
+  { behaviour: string; check: string } | { behaviour: string; ignored: true }
+
 export class ApiError extends Error {
   readonly status: number
   /** The server's name for the error, such as "eval_not_found"; docs/cli.md lists them. */
@@ -405,12 +511,76 @@ export async function fetchDefinition(
   return getJson<EvalDefinition>(`/api/evals/${name}/definition`)
 }
 
+export async function fetchUndecided(
+  filters: UndecidedFilters = {}
+): Promise<UndecidedReport> {
+  const sent = undecidedFilters(filters)
+  if (usesFixtures()) {
+    const { fixtureUndecided } = await import("./undecidedFixtures")
+    return fixtureUndecided(sent)
+  }
+  return getJson<UndecidedReport>(`/api/undecided/grades${queryString(sent)}`)
+}
+
+/** `task` replaces the filter's task. */
+export async function fetchEvidence(
+  task: string,
+  behaviour: string,
+  filters: UndecidedFilters = {}
+): Promise<BehaviourEvidence> {
+  const sent = { ...undecidedFilters(filters), task }
+  if (usesFixtures()) {
+    const { fixtureEvidence } = await import("./undecidedFixtures")
+    return fixtureEvidence(task, behaviour, sent)
+  }
+  const query = queryString({ ...sent, behaviour })
+  return getJson<BehaviourEvidence>(`/api/undecided/evidence${query}`)
+}
+
+export async function fetchDecisions(): Promise<DecisionList> {
+  if (usesFixtures()) {
+    const { fixtureDecisions } = await import("./undecidedFixtures")
+    return fixtureDecisions()
+  }
+  return getJson<DecisionList>("/api/decisions")
+}
+
+/** Saves the decision for that one behaviour in every task, and returns it as saved. */
+export async function saveDecision(decision: NewDecision): Promise<Decision> {
+  if (usesFixtures()) {
+    const { saveFixtureDecision } = await import("./undecidedFixtures")
+    return saveFixtureDecision(decision)
+  }
+  return postJson<Decision>("/api/decisions", decision)
+}
+
+export async function removeDecision(decision: Decision): Promise<void> {
+  if (usesFixtures()) {
+    const { removeFixtureDecision } = await import("./undecidedFixtures")
+    return removeFixtureDecision(decision)
+  }
+  const { behaviour, match, tasks } = decision
+  await postJson("/api/decisions/remove", { behaviour, match, tasks })
+}
+
 /** True when `fixtures=1` in the address replaces the server's answers with sample data. */
 export function usesFixtures(): boolean {
   return new URLSearchParams(location.search).get("fixtures") === "1"
 }
 
-function queryString(filters: TrialFilters): string {
+/** The screens' filters also carry dates, which these routes would silently ignore. */
+function undecidedFilters({
+  task,
+  config,
+  batch,
+  experiment,
+  agent,
+}: UndecidedFilters): UndecidedFilters {
+  return { task, config, batch, experiment, agent }
+}
+
+/** Values go untrimmed: a behaviour with a trailing space names another file. */
+function queryString(filters: TrialFilters & { behaviour?: string }): string {
   const params = new URLSearchParams()
   for (const [name, value] of Object.entries(filters)) {
     // The server's own `config` would add the config's `name@model` slugs.
@@ -426,8 +596,20 @@ const NOT_ANSWERING =
 /** sift sends none of these; a proxy does when it cannot reach sift. */
 const PROXY_STATUSES = [502, 503, 504]
 
-async function getJson<T>(url: string): Promise<T> {
-  const response = await fetch(url).catch((cause: unknown) => {
+function getJson<T>(url: string): Promise<T> {
+  return requestJson<T>(url)
+}
+
+function postJson<T>(url: string, body: unknown): Promise<T> {
+  return requestJson<T>(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+}
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, init).catch((cause: unknown) => {
     throw new Error(NOT_ANSWERING, { cause })
   })
   if (!response.ok) throw await errorFrom(response)
