@@ -26,6 +26,8 @@ jobs:
           cd "$RUNNER_TEMP"
           uv run --isolated --no-project --with "$GITHUB_WORKSPACE"/dist/sift_eval-*.whl -- \
             sift init demo --agent claude --agent codex --agent pi --agent opencode
+          uv run --isolated --no-project --with "$GITHUB_WORKSPACE"/dist/sift_eval-*.whl -- \
+            sift guide
 
   test:
     runs-on: ubuntu-latest
