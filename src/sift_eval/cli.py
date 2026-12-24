@@ -236,9 +236,12 @@ def _cmd_grade(args: argparse.Namespace) -> int:
         jobs=args.jobs,
         all_checks=args.all_checks,
     )
+    for warning in summary.warnings:
+        print(f"Warning: {warning}", file=sys.stderr)
     if args.json:
         _print_json(
             {
+                "warnings": summary.warnings,
                 "graded": summary.graded,
                 "current": summary.skipped_current,
                 "stale": summary.stale_detected,

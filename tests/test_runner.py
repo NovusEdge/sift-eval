@@ -384,12 +384,13 @@ def test_a_check_that_opts_out_of_the_configs_sandbox_is_named_once(tmp_path: Pa
 
     (warning,) = summary.warnings
     assert "on_host" in warning and "inside" not in warning
-    assert "default" in warning
+    assert "sandbox of default" in warning
 
-    # selfcheck grades with the same grader and says the same.
-    capsys.readouterr()
-    main(["selfcheck", str(suite), "--json"])
-    assert json.loads(capsys.readouterr().out)["warnings"] == [warning]
+    # The commands that run the checks say the same.
+    for command in ("selfcheck", "grade"):
+        capsys.readouterr()
+        main([command, str(suite), "--json"])
+        assert json.loads(capsys.readouterr().out)["warnings"] == [warning]
 
 
 def test_a_trial_started_from_an_agent_session_does_not_get_that_sessions_variables(

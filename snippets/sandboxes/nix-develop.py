@@ -41,12 +41,21 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Unknown arg: {tok}", file=sys.stderr)
             return EX_TEMPFAIL
 
+    flake = os.environ.get("SIFT_NIX_FLAKE") or workspace
+    if flake == workspace and not os.path.isfile(os.path.join(workspace, "flake.nix")):
+        # `nix develop` exits 1 here, which an exec check reads as the agent's failure.
+        print(
+            f"no flake.nix in the workspace {workspace}: set SIFT_NIX_FLAKE, or "
+            "use_sandbox = false on a check that has no workspace",
+            file=sys.stderr,
+        )
+        return EX_TEMPFAIL
+
     nix_bin = shutil.which("nix")
     if not nix_bin:
         print("nix not found on PATH", file=sys.stderr)
         return EX_TEMPFAIL
 
-    flake = os.environ.get("SIFT_NIX_FLAKE") or workspace
     full_cmd = [nix_bin, "develop", flake, "--command", *cmd]
     if os.name == "posix":
         os.execvp(nix_bin, full_cmd)

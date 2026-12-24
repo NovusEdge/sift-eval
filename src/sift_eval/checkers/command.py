@@ -7,6 +7,7 @@ from sift_eval.checkers import (
     build_checker_env,
     error_result,
     prepared_command,
+    what_the_sandbox_lacks,
 )
 from sift_eval.models import CheckResult, CheckSpec
 from sift_eval.proc import run_process
@@ -23,6 +24,9 @@ def check_command(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             )
         except OSError as exc:
             return error_result(check, f"Failed to execute command check: {exc}")
+    lacking = what_the_sandbox_lacks(check, ctx, proc.exit_code, proc.stderr)
+    if lacking is not None:
+        return error_result(check, lacking)
     ctx.grade_artifacts_dir.mkdir(parents=True, exist_ok=True)
     log_path = ctx.grade_artifacts_dir / f"{check.name}.log"
     log_path.write_text(

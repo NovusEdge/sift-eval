@@ -8,7 +8,7 @@ import stat
 from collections import deque
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from sift_eval.checkers import (
@@ -18,6 +18,7 @@ from sift_eval.checkers import (
     prepared_command,
     run_builtin_check,
     runs_in_sandbox,
+    what_the_sandbox_lacks,
 )
 from sift_eval.models import (
     DEFAULT_IGNORE_GLOBS,
@@ -61,6 +62,7 @@ class GradeSummary:
     stale_detected: int
     skipped_infra: int
     results: list[tuple[Path, GradeRecord]]
+    warnings: list[str] = field(default_factory=list)
 
 
 def _run_exec_check(check: CheckSpec, ctx: CheckContext) -> CheckResult:
@@ -79,6 +81,9 @@ def _run_exec_check(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             return error_result(check, f"Failed to execute exec checker: {exc}")
     if proc.timed_out:
         return error_result(check, f"exec checker timed out after {check.timeout_secs}s")
+    lacking = what_the_sandbox_lacks(check, ctx, proc.exit_code, proc.stderr)
+    if lacking is not None:
+        return error_result(check, lacking)
 
     stdout = proc.stdout.strip()
     if stdout:
@@ -773,10 +778,15 @@ def grade_suite(
                 elif action == "stale":
                     stale_detected += 1
 
+    configs_graded = sorted({run.config for _, run, _ in to_grade} & suite.configs.keys())
+    warning = checks_outside_sandbox_warning(
+        grader, [suite.configs[name] for name in configs_graded]
+    )
     return GradeSummary(
         graded=graded,
         skipped_current=skipped_current,
         stale_detected=stale_detected,
         skipped_infra=skipped_infra,
         results=out_results,
+        warnings=[warning] if warning else [],
     )

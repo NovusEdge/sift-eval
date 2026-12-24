@@ -473,6 +473,25 @@ def test_claude_runner_rate_limit_exits_75(tmp_path: Path):
     assert res.returncode == 75
 
 
+def test_the_nix_wrapper_does_not_start_a_check_whose_workspace_has_no_flake(tmp_path: Path):
+    # `nix develop` on the empty workspace of a check exits 1, the exit code of a
+    # checker that failed the agent.
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(REPO_ROOT / "snippets" / "sandboxes" / "nix-develop.py"),
+            *("--mode", "checker", "--workspace", str(tmp_path), "--run-dir", str(tmp_path)),
+            *("--", "true"),
+        ],
+        env={k: v for k, v in os.environ.items() if k != "SIFT_NIX_FLAKE"},
+        capture_output=True,
+        text=True,
+    )
+
+    assert res.returncode == 75
+    assert "SIFT_NIX_FLAKE" in res.stderr
+
+
 def test_docker_sandbox_keeps_exit_codes(tmp_path: Path):
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
