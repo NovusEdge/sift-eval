@@ -47,6 +47,7 @@ from sift_eval.store import (
     make_trial_id,
     read_trace_jsonl,
     run_dir_for,
+    set_aside,
     utc_now_iso,
     write_trace_jsonl,
 )
@@ -486,14 +487,7 @@ def _set_aside_found(run_dir: Path, names: Sequence[str]) -> list[str]:
         found = run_dir / name
         if not (found.is_symlink() or found.exists()):
             continue
-        # A free name, with nothing deleted: the agent can leave a NAME.found too, and
-        # make it one that cannot be removed.
-        kept_as = run_dir / f"{name}.found"
-        taken = 1
-        while kept_as.is_symlink() or kept_as.exists():
-            taken += 1
-            kept_as = run_dir / f"{name}.found.{taken}"
-        found.rename(kept_as)
+        kept_as = set_aside(found)
         warnings.append(
             f"{name} was in the trial folder and sift did not write it; "
             f"not used, kept as {kept_as.name}"

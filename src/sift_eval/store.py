@@ -8,10 +8,14 @@ import os
 import re
 import secrets
 import shlex
+import shutil
+import stat
 import sys
 import tempfile
+import time
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -650,6 +654,135 @@ def saved_trials_fingerprint(runs_dir: Path, suite: str, grader_name: str) -> tu
             times += status.st_mtime_ns
             inodes += status.st_ino
     return trial_dirs, files, sizes, times, inodes
+
+
+def remove_whatever_is_at(path: Path) -> None:
+    """Remove a file, a link or a folder with what is in it. A link is never followed."""
+    try:
+        is_folder = stat.S_ISDIR(os.lstat(path).st_mode)
+    except FileNotFoundError:
+        return
+    if is_folder:
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def set_aside(found: Path) -> Path:
+    """Rename `found` to a free name beside it, NAME.found or NAME.found.N, and return it.
+
+    Nothing is deleted to make room: whoever left `found` can leave a NAME.found too,
+    and make it one that cannot be removed.
+    """
+    kept_as = found.with_name(f"{found.name}.found")
+    taken = 1
+    while os.path.lexists(kept_as):
+        taken += 1
+        kept_as = found.with_name(f"{found.name}.found.{taken}")
+    found.rename(kept_as)
+    return kept_as
+
+
+if sys.platform == "win32":
+    import msvcrt
+
+    def _lock_whole_file(fd: int, *, wait: bool) -> None:
+        # LK_LOCK gives up after ten tries a second apart, so waiting is a loop here.
+        while True:
+            try:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                return
+            except OSError as exc:
+                if not wait:
+                    raise BlockingIOError(str(exc)) from exc
+                time.sleep(0.1)
+
+else:
+    import fcntl
+
+    def _lock_whole_file(fd: int, *, wait: bool) -> None:
+        # flock, not lockf: a lockf lock belongs to the process, so a second thread gets
+        # it too, and it is dropped when any other descriptor of the file is closed.
+        fcntl.flock(fd, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+
+
+def _lock_until(fd: int, give_up_at: float | None) -> None:
+    if give_up_at is None:
+        _lock_whole_file(fd, wait=True)
+        return
+    while True:
+        try:
+            _lock_whole_file(fd, wait=False)
+            return
+        except BlockingIOError:
+            if time.monotonic() >= give_up_at:
+                raise
+            time.sleep(0.02)
+
+
+@contextmanager
+def trial_grades_lock(run_dir: Path, *, wait_secs: float | None = None) -> Iterator[None]:
+    """Held by whatever reads or writes a trial's `grades` folder as sift's own: a
+    grading, or a saved review.
+
+    While a grading holds it, a file that changes there was written by a check's command,
+    so the grading can put the folder back without undoing a review or another grading.
+    Without `wait_secs` this waits for as long as another holder takes. With it, it
+    raises BlockingIOError once the lock has been held by another for that long.
+
+    The lock file is beside `grades`, not in it: a grading replaces that folder when a
+    command changed it, and a second writer would then lock a new file.
+    """
+    lock_path = run_dir / ".grades.lock"
+    give_up_at = None if wait_secs is None else time.monotonic() + wait_secs
+    while True:
+        fd = _open_lock_file(lock_path)
+        try:
+            _lock_until(fd, give_up_at)
+            # The file may have been set aside or deleted while this waited for it, and
+            # whoever opens the path now locks another one.
+            if os.path.samestat(os.fstat(fd), os.lstat(lock_path)):
+                break
+        except FileNotFoundError:
+            pass
+        except BaseException:
+            os.close(fd)
+            raise
+        os.close(fd)
+    try:
+        yield
+    finally:
+        os.close(fd)
+
+
+def _open_lock_file(path: Path) -> int:
+    """A descriptor of the plain file at `path`, which is made when it is not there.
+
+    A check's command can leave anything under this name: a FIFO held `open` for good,
+    a link made the file where it pointed, and a file without permissions failed every
+    later grading. What is not a plain file is set aside, not removed, since it can be
+    a folder that cannot be emptied. An error that says nothing about the file, such as
+    being out of descriptors, leaves it alone: a grading may hold its lock.
+    """
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        pass
+    else:
+        if not stat.S_ISREG(mode):
+            try:
+                set_aside(path)
+            except FileNotFoundError:
+                # Another sift process set the same entry aside first.
+                pass
+        elif stat.S_IMODE(mode) & 0o600 != 0o600:
+            os.chmod(path, stat.S_IMODE(mode) | 0o600)
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags, 0o666)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OSError(f"{path} is not a plain file")
+    return fd
 
 
 def read_grade(run_dir: Path, grader_name: str) -> GradeRecord | None:
