@@ -25,6 +25,7 @@ from sift_eval.store import (
     compute_grader_hash,
     load_suite,
     run_dir_for,
+    trial_grades_lock,
     write_grade,
     write_trace_jsonl,
 )
@@ -378,6 +379,25 @@ def test_a_review_posted_to_a_named_eval_is_saved_in_that_eval(tmp_path: Path) -
     saved = "runs/{name}/t1/base/" + trial_id + "/grades/_human/alice.json"
     assert (tmp_path / "two" / saved.format(name="beta")).is_file()
     assert not (tmp_path / "one" / saved.format(name="alpha")).exists()
+
+
+def test_a_review_is_refused_while_the_trial_is_being_graded(tmp_path: Path) -> None:
+    """A grading removes what appears under `grades` while a check's command runs, so a
+    review saved then would be lost."""
+    trial_id = "20261221T000001Z-aaa111"
+    _make_eval(tmp_path, "alpha", [trial_id])
+    trial_dir = run_dir_for(load_suite(tmp_path).runs_dir, "alpha", "t1", "base", trial_id)
+    annotate_path = f"/api/evals/alpha/trial/t1/base/{trial_id}/annotate"
+    review = {"reviewer": "alice", "verdict": "fail", "notes": ""}
+
+    with _running_server(tmp_path) as addr:
+        with trial_grades_lock(trial_dir):
+            status, _, raw = _request(addr, annotate_path, method="POST", body=review)
+            assert (status, json.loads(raw)["code"]) == (409, "trial_being_graded")
+            assert not (trial_dir / "grades" / "_human").exists()
+        status, _, _ = _request(addr, annotate_path, method="POST", body=review)
+        assert status == 200
+        assert (trial_dir / "grades" / "_human" / "alice.json").is_file()
 
 
 def test_evals_that_cannot_be_served_are_listed_with_the_reason(tmp_path: Path) -> None:

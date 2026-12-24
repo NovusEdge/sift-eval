@@ -226,6 +226,7 @@ An error from a `GET` or `POST` is a JSON body with a message and a `code` that 
 | `eval_invalid` | 500 | The eval's tasks, configs or graders do not load |
 | `decisions_invalid` | 500 | The grader's decisions file cannot be used as written; the message names the file and the entry |
 | `trial_not_found` | 404 | No saved trial at that task, config and id |
+| `trial_being_graded` | 409 | A review was sent while `sift grade` is grading the trial; send it again afterwards |
 | `decision_not_found` | 404 | `decisions/remove` names a decision the JSON file does not hold |
 | `unknown_grader` | 400 | `?grader=` names a grader the eval does not define |
 | `invalid_request` | 400 | A malformed name, body or field |

@@ -27,6 +27,7 @@ from sift_eval.store import (
     read_trace_jsonl,
     run_dir_for,
     saved_trials_fingerprint,
+    trial_grades_lock,
     utc_now_iso,
 )
 from sift_eval.undecided import (
@@ -53,6 +54,7 @@ _DEFAULT_EVIDENCE_TRIALS = 5
 _MAX_EVIDENCE_TRIALS = 50
 
 _MAX_BODY_BYTES = 64 * 1024
+_REVIEW_SAVE_WAIT_SECS = 1.0
 
 
 def _validate_config_slug(slug: str) -> str:
@@ -903,13 +905,24 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             "notes": notes,
             "annotated_at": utc_now_iso(),
         }
-        human_dir = (trial_dir / "grades" / "_human").resolve()
-        target = (human_dir / f"{reviewer}.json").resolve()
-        if not target.is_relative_to(human_dir):
-            self._send_error_json(400, "Invalid reviewer path")
+        try:
+            # A short wait covers another review being saved. A grading holds the lock
+            # for as long as its checks run, which a request cannot wait out.
+            with trial_grades_lock(trial_dir, wait_secs=_REVIEW_SAVE_WAIT_SECS):
+                # Resolved under the lock: while a check runs, `grades` can be a link.
+                human_dir = (trial_dir / "grades" / "_human").resolve()
+                target = (human_dir / f"{reviewer}.json").resolve()
+                if not target.is_relative_to(human_dir):
+                    self._send_error_json(400, "Invalid reviewer path")
+                    return
+                atomic_write_json(target, annotation)
+        except BlockingIOError:
+            self._send_error_json(
+                409,
+                "This trial is being graded. Save the review again once the grading is done.",
+                "trial_being_graded",
+            )
             return
-
-        atomic_write_json(target, annotation)
         self._send_json(200, annotation)
 
 
