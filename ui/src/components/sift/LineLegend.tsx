@@ -1,17 +1,25 @@
 import { rgb, usePalette } from "@/components/dither-kit/palette"
 import { cn } from "@/lib/utils"
 
-import type { ChartSeries } from "./charts/PassRateLine"
+import { type ChartSeries, MOST_NAMED_LINES } from "./charts/PassRateLine"
+import { SeriesSwatch } from "./charts/SeriesShape"
 
-/** Names the lines of a tile's chart. In a dialog `SeriesKey` also hides and shows them. */
+/**
+ * Names the lines of a chart: up to `limit`, which is what a tile draws in colour, and a
+ * count of the rest.
+ */
 export function LineLegend({
   series,
+  limit = MOST_NAMED_LINES,
   className,
 }: {
   series: ChartSeries[]
+  limit?: number
   className?: string
 }) {
   const palette = usePalette()
+  const named = series.slice(0, limit)
+  const unnamed = series.slice(limit)
   return (
     <ul
       className={cn(
@@ -19,7 +27,7 @@ export function LineLegend({
         className
       )}
     >
-      {series.map(({ config, color, isDotted }) => (
+      {named.map(({ config, color, isDotted, shape }) => (
         <li
           key={config}
           className={cn(
@@ -27,13 +35,19 @@ export function LineLegend({
             color === "accent" && "text-accent"
           )}
         >
-          <span
-            className={cn("w-3 border-t-2", isDotted && "border-dotted")}
-            style={{ borderColor: rgb(palette[color].fill) }}
+          <SeriesSwatch
+            shape={shape}
+            isDotted={isDotted}
+            color={rgb(palette[color].fill)}
           />
           {config}
         </li>
       ))}
+      {unnamed.length > 0 && (
+        <li title={unnamed.map(({ config }) => config).join(", ")}>
+          + {unnamed.length} more
+        </li>
+      )}
     </ul>
   )
 }

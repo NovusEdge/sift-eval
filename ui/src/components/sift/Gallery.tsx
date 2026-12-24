@@ -407,6 +407,7 @@ function ExpandableChart({
         title={title}
         points={points}
         series={SERIES}
+        trials={trials}
         measure={measure}
         reference={reference}
         onPointClick={(config, index) =>

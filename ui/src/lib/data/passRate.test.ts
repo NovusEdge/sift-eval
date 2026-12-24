@@ -16,6 +16,18 @@ describe("passRateRange", () => {
     expect(passRateRange(trials, NONE)?.rate).toBe(0.5)
   })
 
+  it("gives the same rate to task rates that add up to the same share", () => {
+    const repeats = (task: string, passes: number) =>
+      Array.from({ length: 5 }, (_, i) =>
+        testTrial({ task, verdict: i < passes ? "pass" : "fail" })
+      )
+    const oneAndTwo = [...repeats("a", 1), ...repeats("b", 2)]
+    const threeAndNone = [...repeats("a", 3), ...repeats("b", 0)]
+    expect(passRateRange(oneAndTwo, NONE)?.rate).toBe(
+      passRateRange(threeAndNone, NONE)?.rate
+    )
+  })
+
   it("leaves errored and ungraded trials out, and counts undecided as not passed", () => {
     const trials = [
       testTrial({ verdict: "pass" }),

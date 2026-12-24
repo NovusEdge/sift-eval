@@ -28,13 +28,16 @@ import {
   startLabels,
 } from "./points"
 import { Readout } from "./Readout"
+import { SeriesSwatch, ShapePath } from "./SeriesShape"
 
-/** One config's line. `accent` marks the lead config, which also gets the dithered fill. */
+/** One config's line. `accent` marks the lead config. */
 export type ChartSeries = {
   /** The config slug, a key of `SeriesPoint.configs`. */
   config: string
   color: Exclude<DitherColor, "pass" | "fail" | "undecided">
   isDotted?: boolean
+  /** Marks its points, so that lines can be told apart without their colours. */
+  shape?: "circle" | "square" | "triangle" | "diamond" | "cross"
 }
 
 export type ReferenceRate = {
@@ -50,22 +53,35 @@ type Row = Record<string, number | null>
 // space keeps it apart from every config slug.
 const AXIS_REACH_KEY = "axis reach"
 
+/** How far past a series' first and last batch its fill fades out, in percent of the plot. */
+const EDGE_FADE = 10
+
 /** Geist Mono at the axis' 12px. */
 const LABEL_CHARACTER_WIDTH = 7.2
 
+/** Areas, in px², of a point's shape and of the hovered or focused one. */
+const POINT_SIZE = { lead: 60, other: 44 }
+const ACTIVE_POINT_SIZE = { lead: 150, other: 120 }
+
 const isLead = ({ color }: { color: DitherColor }) => color === "accent"
 
-const byLeadLast = (a: ChartSeries, b: ChartSeries) =>
-  Number(isLead(a)) - Number(isLead(b))
+/**
+ * A tile's header has room for about this many names beside its title, and more lines
+ * cannot be told apart. A tile draws the rest faint, and its legend counts them. Only this
+ * many get a fill, in a tile and in a dialog.
+ */
+export const MOST_NAMED_LINES = 5
 
 /**
  * Pass rate for each batch, one line per config. Expects points oldest first. With another
  * `measure`, each point's `rate` holds that measure's value. The y axis of a share runs from
- * 0 to 100%, any other from zero to a round number above the largest value.
+ * 0 to 100%, any other from zero to a round number above the largest value. `series` is in
+ * rank order: a tile names the first few, and they get the fills.
  */
 export function PassRateLine({
   points,
   series,
+  configCount = series.length,
   measure = PASS_RATE,
   name = `${measure.name} by batch`,
   hasAxes = false,
@@ -74,6 +90,8 @@ export function PassRateLine({
 }: {
   points: SeriesPoint[]
   series: ChartSeries[]
+  /** How many series there are with the hidden ones. */
+  configCount?: number
   measure?: Measure
   /** What the chart is called where it has a title, for screen readers. */
   name?: string
@@ -92,8 +110,14 @@ export function PassRateLine({
     for (const { config, color } of series) entries[config] = { color }
     return entries
   }, [series])
-  const leadLast = series.toSorted(byLeadLast)
   const lead = series.find(isLead)
+  // A config on its own that does not lead has a bare line.
+  const filled =
+    configCount > 1 ? series.slice(0, MOST_NAMED_LINES) : lead ? [lead] : []
+  // Without axes this is a tile, whose legend names only the first few lines.
+  const faint = hasAxes
+    ? []
+    : series.slice(MOST_NAMED_LINES).map(({ config }) => config)
   const labels = startLabels(points)
   const labelWidth =
     Math.max(0, ...labels.map(({ length }) => length)) * LABEL_CHARACTER_WIDTH
@@ -116,7 +140,7 @@ export function PassRateLine({
     >
       <CartesianRoot
         chartType="area"
-        Canvas={LeadFill}
+        Canvas={Fills}
         data={rows}
         config={chartConfig}
         animate={false}
@@ -132,14 +156,17 @@ export function PassRateLine({
         }
       >
         <Grid strokeDasharray="none" />
-        {lead && <Area dataKey={lead.config} variant="dotted" />}
+        {filled.map(({ config }) => (
+          <Area key={config} dataKey={config} variant="dotted" />
+        ))}
         {hasAxes && <YAxis tickFormatter={measure.format} />}
         {hasAxes && <BatchAxis labels={labels} labelWidth={labelWidth} />}
         {reference && <ReferenceRateLine rate={reference.rate} />}
         <Lines
           points={points}
-          series={leadLast}
-          hasDots={hasAxes}
+          // The first in rank is drawn last, on top.
+          series={series.toReversed()}
+          faint={faint}
           focusedIndex={focusedIndex}
         />
         {/* After the lines, so that none runs through its text. */}
@@ -153,6 +180,7 @@ export function PassRateLine({
           points={points}
           series={series}
           measure={measure}
+          isTile={!hasAxes}
           focusedIndex={focusedIndex}
         />
         {onPointClick && (
@@ -185,36 +213,60 @@ function toRows(
 }
 
 /**
- * dither-kit's canvas, limited to the lead series. The canvas paints every series it is
- * given and reads a missing value as zero, so the others are drawn as SVG lines and the
- * fill is cut where the lead has no batch yet or none any more.
+ * One dither-kit canvas for each series with an `<Area>`, because each fill has its own
+ * mask. The canvas reads a missing value as zero, so a fill is kept to the batches its
+ * series has a rate in. It also thins a fill by its place in `configKeys`, which the
+ * placeholder keys (in no band, so never painted) set to the series' rank. The sparser fills
+ * come later and so lie on top, where the denser ones show through their gaps.
  */
-function LeadFill() {
+function Fills() {
   const chart = useChart()
-  const { config, configKeys, data } = chart
-  const leadKeys = useMemo(
+  const { configKeys, seriesSpecs } = chart
+  const layers = useMemo(
     () =>
-      configKeys.filter(
-        (key) => isLead(config[key]) && data.some((row) => row[key] !== null)
-      ),
-    [config, configKeys, data]
+      configKeys
+        .filter((key) => key in seriesSpecs)
+        .map((key, rank) => ({
+          key,
+          keys: [...Array.from({ length: rank }, (_, i) => ` ${i}`), key],
+        })),
+    [configKeys, seriesSpecs]
   )
-  const isKnown = data.map((row) => leadKeys.some((key) => row[key] !== null))
-  const lastIndex = Math.max(data.length - 1, 1)
-  const cutLeft = (isKnown.indexOf(true) / lastIndex) * 100
-  const cutRight = (1 - isKnown.lastIndexOf(true) / lastIndex) * 100
+  return layers.map(({ key, keys }) => (
+    <Fill key={key} seriesKey={key} configKeys={keys} />
+  ))
+}
 
-  if (leadKeys.length === 0) return null
+function Fill({
+  seriesKey,
+  configKeys,
+}: {
+  seriesKey: string
+  configKeys: string[]
+}) {
+  const chart = useChart()
+  const isKnown = chart.data.map((row) => row[seriesKey] !== null)
+  if (!isKnown.includes(true)) return null
+  // dither-kit centres a lone batch, where the mask below would keep a strip at the left edge.
+  if (chart.data.length < 2) return null
+  const lastIndex = Math.max(isKnown.length - 1, 1)
+  const from = (isKnown.indexOf(true) / lastIndex) * 100
+  const to = (isKnown.lastIndexOf(true) / lastIndex) * 100
+  // Two fades, both needed. Downwards: dither-kit fills solid at the floor, and the fade
+  // keeps the grid and the lines below readable. Sideways: past the series' first and last
+  // batch the fill dissolves, where a straight cut left a block.
+  const mask = [
+    "linear-gradient(to bottom, black, transparent)",
+    `linear-gradient(to right, transparent ${from - EDGE_FADE}%, black ${from}%, black ${to}%, transparent ${to + EDGE_FADE}%)`,
+  ].join(", ")
   return (
     <div
-      // dither-kit fills solid at the floor; the mask fades it out there instead, so the
-      // grid and the lines below the lead stay readable.
-      className="contents [&>canvas]:mask-b-from-0% [&>canvas]:[clip-path:var(--fill-clip)]"
-      style={{ "--fill-clip": `inset(0 ${cutRight}% 0 ${cutLeft}%)` } as object}
+      className="contents [&>canvas]:[mask-image:var(--fill-mask)] [&>canvas]:[mask-composite:intersect]"
+      style={{ "--fill-mask": mask } as object}
     >
       <ChartContext
         // Without a hover index the canvas leaves the crosshair to <Lines>.
-        value={{ ...chart, configKeys: leadKeys, hoverIndex: null }}
+        value={{ ...chart, configKeys, hoverIndex: null }}
       >
         <CartesianCanvas />
       </ChartContext>
@@ -313,12 +365,13 @@ function ReferenceRateLabel({
 function Lines({
   points,
   series,
-  hasDots,
+  faint,
   focusedIndex,
 }: {
   points: SeriesPoint[]
   series: ChartSeries[]
-  hasDots: boolean
+  /** The configs whose lines are context only: grey, thin and without points. */
+  faint: string[]
   focusedIndex: number | null
 }) {
   const { xCenter, y, plot, hoverIndex, seedOf } = useChart()
@@ -339,11 +392,23 @@ function Lines({
         />
       )}
       {series.map((entry) => {
-        const { config, isDotted } = entry
+        const { config, isDotted, shape } = entry
         const known = knownPoints(points, config)
-        const color = rgb(seedOf(config).fill)
         const isLeadLine = isLead(entry)
         const active = known.find(({ index }) => index === activeIndex)
+        if (faint.includes(config)) {
+          // A faint config with one batch has no line, and a lone grey dot says nothing.
+          return (
+            <path
+              key={config}
+              d={pathOf(known) ?? undefined}
+              strokeWidth={1}
+              className="stroke-muted/50"
+            />
+          )
+        }
+        const color = rgb(seedOf(config).fill)
+        const role = isLeadLine ? "lead" : "other"
         return (
           <g key={config} stroke={color}>
             <path
@@ -351,27 +416,22 @@ function Lines({
               strokeWidth={isLeadLine ? 2.5 : 1.5}
               strokeDasharray={isDotted ? "2 5" : undefined}
             />
-            {/*
-              Without dots a line still gets one at its newest batch: a config that was
-              not run in the later batches then reads as ended, not as cut off, and a
-              config with a single batch has no line to show at all.
-            */}
-            {(hasDots ? known : known.slice(-1)).map(({ index, rate }) => (
-                <circle
-                  key={index}
-                  cx={xCenter(index)}
-                  cy={y(rate)}
-                  r={isLeadLine ? 3.5 : 2.5}
-                  fill={color}
-                  stroke="none"
-                />
-              ))}
+            {known.map(({ index, rate }) => (
+              <ShapePath
+                key={index}
+                shape={shape}
+                size={POINT_SIZE[role]}
+                transform={`translate(${xCenter(index)},${y(rate)})`}
+                fill={color}
+                stroke="none"
+              />
+            ))}
             {active && (
-              <circle
-                cx={xCenter(active.index)}
-                cy={y(active.rate)}
-                r={isLeadLine ? 6 : 5}
-                strokeWidth={isLeadLine ? 2.5 : 2}
+              <ShapePath
+                shape={shape}
+                size={ACTIVE_POINT_SIZE[role]}
+                transform={`translate(${xCenter(active.index)},${y(active.rate)})`}
+                strokeWidth={2}
                 className="fill-surface"
               />
             )}
@@ -386,11 +446,14 @@ function CrosshairTooltip({
   points,
   series,
   measure,
+  isTile,
   focusedIndex,
 }: {
   points: SeriesPoint[]
   series: ChartSeries[]
   measure: Measure
+  /** A tile lists only the series it names. */
+  isTile: boolean
   focusedIndex: number | null
 }) {
   const { hoverIndex, xCenter, plot, margins, seedOf, ready } = useChart()
@@ -401,6 +464,7 @@ function CrosshairTooltip({
     const own = configs[config]
     return own !== undefined && hasTooFewBehind(own.trials, measure)
   }
+  const listed = isTile ? series.slice(0, MOST_NAMED_LINES) : series
 
   return (
     <Readout
@@ -412,11 +476,15 @@ function CrosshairTooltip({
       <span className="col-span-3 text-xs text-muted">
         {formatDay(startedAt)} · {batchLabel(batchId)}
       </span>
-      {series.map(({ config }) => {
+      {listed.map(({ config, shape, isDotted }) => {
         const own = configs[config]
+        const color = rgb(seedOf(config).fill)
         return (
           <div key={config} className="contents">
-            <span style={{ color: rgb(seedOf(config).fill) }}>{config}</span>
+            <span className="flex items-center gap-1.5" style={{ color }}>
+              <SeriesSwatch shape={shape} isDotted={isDotted} color={color} />
+              {config}
+            </span>
             <span className="flex items-center justify-end gap-1.5">
               {isWarned(config) && (
                 <TriangleAlert className="size-3 text-undecided" aria-hidden />
@@ -427,10 +495,15 @@ function CrosshairTooltip({
           </div>
         )
       })}
+      {listed.length < series.length && (
+        <span className="col-span-3 text-xs text-muted">
+          + {series.length - listed.length} more, expand for all
+        </span>
+      )}
       <span className="col-span-3 text-xs text-muted">
         {measure.name} · trials
       </span>
-      {series.some(({ config }) => isWarned(config)) && (
+      {listed.some(({ config }) => isWarned(config)) && (
         <span className="col-span-3 mt-1 flex items-center gap-2 border-t border-line pt-2 text-xs">
           <TriangleAlert className="size-3 text-undecided" aria-hidden />
           too few graded trials to rely on
@@ -498,8 +571,7 @@ function PointButtons({
   }
 
   // The lead's buttons come last, so they are on top where two points meet.
-  const leadLast = series.toSorted(byLeadLast)
-  return leadLast.flatMap(({ config }) =>
+  return series.toReversed().flatMap(({ config }) =>
     knownPoints(points, config).map((point) => {
       const { index, rate } = point
       const position = { config, index }

@@ -69,14 +69,25 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 
 ### Overview
 
-A tile grid.
+Top to bottom: the pass rate chart at full width, the table of configs, and pass rate against cost at two thirds of the width. The last third is empty.
 
-- Pass rate over time, one line per config, the lead config in the accent with a dithered fill.
-- One tile per config: name, average cost of one trial, pass rate as the large figure, outcome split. The split names each of its bars at the left, because three unnamed bars did not say what they stood for; hovering a bar gives its count out of the split's trials ("9 / 40 failed"). The large figure covers every trial the filters select. Two small lines beside it give the last batch's own rate and its change against the previous batch ("last batch 69% ▲ 19"), so the arrow never reads as the large figure's change.
+- Pass rate over time, one line per config, ranked: the lead config first, in the accent, then the rest by pass rate over every trial of the eval. Each config has a shape (circle, square, triangle, diamond, cross) at its points and beside its name, so lines can be told apart without colour. The first five have dithered fills in their own colours, laid over each other, the lead's the densest. A fill covers the batches its config has a rate in and dissolves past its first and last one. In the tile those five are drawn in colour and named in the legend, and the hover readout lists them; any others are faint grey lines, counted in the legend and the readout ("+ 11 more"), because more lines cannot be told apart. The expanded chart names and colours every picked line, lists each in its readout and fills the first five of them.
+- A table with one row per config among the filtered trials, for any number of configs. Its columns:
+  - config: the agent program's mark (a terminal symbol for a program without one) and the name, with "+1" and so on when more agents ran it
+  - agent, model: program and model in muted text, on two lines when the table is narrow
+  - pass rate: the figure and a bar of that length, the lead's in the accent and the others in the text colour. Where the rate could differ, the range lies over the bar: amber when the rate is shaky, faint otherwise
+  - could be: for a shaky rate, the warning mark and the range ("33 to 62"); with too few trials, the mark with "only 1 trial" and no bar
+  - last batch: its rate and the change against the batch before, each with its own warning mark, "new" without an earlier batch, or a dash when no graded trial has a batch
+  - passed · failed: a two-colour bar and both counts, then the undecided in amber, and timeouts, agent errors, infra errors, grading errors and trials without a grade in muted text, each only above zero
+  - cost: the average of one trial, or "not recorded"
+  - trials
+  - tasks: a cell per graded task, in the text colour when every repeat passes, muted when some do, the line colour when none does, with a key of the three under the table and the task and its state on hover. Above 24 tasks the strip is three segments as long as the states' shares
+- The best pass rate is first; equal rows go by most trials, then by name. The headers of pass rate, last batch, passed · failed, cost, trials and tasks sort by their column, and a second click reverses it. A missing value is last in both directions. Configs with no graded trial are a second group at the bottom under "No pass rate: nothing from these was graded", each saying why ("never ran: 9 infra errors").
+- The table scrolls sideways in its own box when the window is too narrow, and the config column stays in view. All columns fit a 1280px window with the sidebar expanded.
 - The lead config is the one with the highest pass rate among configs with at least 3 graded trials. It is chosen from all of the eval's trials, not the filtered ones, so a config keeps its colour when a filter changes.
 - The previous batch is the last earlier batch that has a graded trial of the config. It is looked up under the task filter only, so a filter on batch or dates cannot remove the batch a change compares with. The Agents screen also stays within one agent: an agent's change compares it with its own earlier batch.
 - Pass rate against cost: one dot per config.
-- A click on a config tile, or its expand button, opens a dialog that grows from the tile. A click on a control inside the tile, such as a warning mark, does that control's job only. The dialog is titled with the config's name and shows, under the current filters:
+- A click on a row, or on the config's name, opens a dialog that grows from the row. A click on a control inside the row, such as a warning mark, does that control's job only. Closing returns focus to the name. The dialog is titled with the config's name and shows, under the current filters:
   - the pass rate, and for a shaky one its range and the reasons in words
   - the outcome split with its counts, and the trials with a grading error or no grade
   - the last batch and the one before it, each with rate, time and batch id
@@ -87,15 +98,13 @@ A tile grid.
   - links to Failures, Experiments and Agents that set the config filter and keep the others
 
   The dialog is as high as its content, up to 88% of the window, and its body scrolls past that. A config tile on a dashboard opens the same dialog from its expand button.
-- A trial whose grading errored is in no pass rate. A config tile says how many there are ("5 grading errors") in muted text, and the Failures by-check bars say the same per check.
-- Consistency: per config, two bars out of the config's tasks: a thick one for the tasks passing every repeat and a thin one for those passing only sometimes. The tile gives the two counts and the task count ("5 + 3 of 8") with a legend below.
-- The expanded Consistency chart has no sentence and no legend. Each bar carries its count and name just past its fill ("5 every repeat", "3 only sometimes"). A scale of tasks from 0 to the largest task count runs above the rows, all bars are drawn against it, and a row's track ends at that config's own task count. Under each row the tasks are named in three groups: every repeat, only sometimes, never pass. A group longer than five shows four names and "+N more", with the full list on hover, and a button opens all of the row's names.
+- A trial whose grading errored is in no pass rate. A config's row or dashboard tile says how many there are ("5 grading errors") in muted text, and the Failures by-check bars say the same per check.
 
 ### Failures
 
 - By task: a grid of tasks against configs, worst task first. Each cell shows one mark per trial and passed over trials. A click on a mark opens that trial. A cell with more than 20 trials draws the newest 20 and counts the earlier ones as `+N`; a batch or date filter brings them into view. Hovering a mark, or moving keyboard focus to it, shows a card with the trial's verdict, run status, task, config, repeat, start, batch, duration, cost, agent and record gaps, then its checks, failed and undecided first. The checks are fetched once per trial, only after the card has been open for a moment; there is no card on touch.
 - By check: a ranked list, one line per check, the most failed first, with a rule between lines. The name is at the left, then the count of trials it failed and its share of the failed trials under the filters. Both figures count the trials the check failed that were graded as failed (`failed_trials` in the summary). A trial it failed that an error in grading left without a verdict is named in the line's hover text and is in neither figure. A trial counts under each check it failed, so the shares can add up to more than 100%. A check with no failed trial shows a dash for its share. Undecided trials follow the count in amber ("2 + 11"). The lines start at the top of the tile and the footnote sits at the bottom. Only checks that counted toward the verdict are tallied, so a check that ran after a required check had already failed the trial adds nothing. The lines do not open trials in v1: no route lists the trials a check failed.
-- Consistency: per config, tasks that always fail against tasks that sometimes fail, as two bars, expanded as on Overview with the groups always fail, sometimes fail and never fail. A click on either of a config's bars sets the config filter. The other configs stay in the tile, greyed, and a second click clears the filter.
+- Consistency: per config, tasks that always fail against tasks that sometimes fail, as two bars, expanded as on a dashboard with the groups always fail and sometimes fail. A click on either of a config's bars sets the config filter. The other configs stay in the tile, greyed, and a second click clears the filter.
 
 ### Trial panel
 
@@ -194,7 +203,10 @@ Each named experiment and its batches, newest first: when, trials, pass rate, ch
 
 ### Dashboards
 
-A tile grid the person arranges. A custom chart is a measure, a grouping and a chart type, with a second measure for scatter and a second grouping for grid. Chart types: line, bar, dot with range, scatter, strip, split, grid. Dashboards are saved in the browser, separately for each eval name. A tile moves by its header or its grip, and a mouse click on the grip does nothing else. A right click on the tile opens edit, move, resize and remove; so do Enter or Space on the grip and a tap on it, since the keyboard and touch have no right click. A grid cell draws its newest 20 trials and counts the rest, and its marks show the same hover card as the Failures grid. A chart of failures by check counts what By check on Failures counts. Scatter dots at the same position are drawn as one dot with a count, and its readout lists each item.
+A tile grid the person arranges. A custom chart is a measure, a grouping and a chart type, with a second measure for scatter and a second grouping for grid. Chart types: line, bar, dot with range, scatter, strip, split, grid. Dashboards are saved in the browser, separately for each eval name. A tile moves by its header or its grip, and a mouse click on the grip does nothing else. A right click on the tile opens edit, move, resize and remove; so do Enter or Space on the grip and a tap on it, since the keyboard and touch have no right click. A grid cell draws its newest 20 trials and counts the rest, and its marks show the same hover card as the Failures grid. A chart of failures by check counts what By check on Failures counts. Scatter dots at the same position are drawn as one dot with a count, and its readout lists each item. A config tile shows the name, average cost, pass rate, outcome split and last batch, and its expand button opens the dialog Overview's rows open.
+
+- Consistency: per config, two bars out of the config's tasks: a thick one for the tasks passing every repeat and a thin one for those passing only sometimes. The tile gives the two counts and the task count ("5 + 3 of 8") with a legend below.
+- The expanded Consistency chart has no sentence and no legend. Each bar carries its count and name just past its fill ("5 every repeat", "3 only sometimes"). A scale of tasks from 0 to the largest task count runs above the rows, all bars are drawn against it, and a row's track ends at that config's own task count. The tasks are not named here: with a dozen configs the names were a wall of text. A row's config name is a link to Failures with that config filtered, where its tasks are listed one by one.
 
 ### Settings
 
@@ -205,9 +217,9 @@ A tile grid the person arranges. A custom chart is a measure, a grouping and a c
 
 ## Expanded chart
 
-Every chart tile opens in a dialog over the dimmed screen: time range (7d, 30d, 90d, all), series that hide and show from their legend key, axes, the previous batch as a dashed line where it applies, a crosshair with each series' value and trial count, and a click on a point that opens its trials. The dialog grows out of its tile and shrinks back, in about 300ms.
+Every chart tile opens in a dialog over the dimmed screen: time range (7d, 30d, 90d, all), a choice of which series are drawn, axes, the previous batch as a dashed line where it applies, a crosshair with each series' value and trial count, and a click on a point that opens its trials. The dialog grows out of its tile and shrinks back, in about 300ms.
 
-- Series hide and show in line charts. Scatter and consistency charts label each config directly.
+- A line chart's header has one button that says how many configs are drawn ("5 of 15 configs"). It opens a searchable list with a check for each config, its shape and its pass rate in the chosen time range, in rank order, with "Top 5" and "All" above it. The dialog opens on the top five, and a legend names the drawn ones. Scatter and consistency charts label each config directly.
 - A pass rate axis always runs from 0 to 100%.
 - The by-check dialog has no time range in v1: its counts come from the summary, and each range would need a summary request of its own.
 - A dialog opens at "all" every time, so it starts with the figures its tile shows.

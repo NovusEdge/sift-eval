@@ -27,7 +27,7 @@ it("lists each agent once with its own trials, rate and program", () => {
       model: "m",
       configs: ["default", "default@m"],
       trials: 3,
-      passRate: 2 / 3,
+      passRate: expect.closeTo(2 / 3),
     },
     {
       agentId: "a2",

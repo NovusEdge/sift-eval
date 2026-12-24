@@ -1,14 +1,17 @@
 import type { CSSProperties } from "react"
 import { Progress } from "@/components/fabricui/progress"
 import type { Consistency } from "@/lib/data/consistency"
+import type { Filters } from "@/lib/filters"
+import { Link } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
-import { TaskGroups } from "./TaskGroups"
 import { TaskScale } from "./TaskScale"
 
 /** Bar thickness of the first and second segment, in the bar and in the legend. */
 const BAR_SIZE = ["lg", "sm"] as const
 const SWATCH_HEIGHT = ["h-2", "h-1"]
+const NAME_LINK =
+  "underline decoration-line underline-offset-4 outline-ring hover:decoration-text focus-visible:outline-2"
 
 /** Which of a config's tasks a segment stands for. No task is in both segments of a bar. */
 export type ConsistencySegment =
@@ -16,7 +19,7 @@ export type ConsistencySegment =
 
 type Segment = {
   key: ConsistencySegment
-  /** The short name on the bar, in the legend and over the task names. */
+  /** The short name on the bar and in the legend. */
   name: string
   /** Reads after "3 of 8 tasks". */
   label: string
@@ -38,16 +41,22 @@ export function ConsistencyBars({
   leadConfig,
   pickedConfig,
   onSegmentClick,
+  onNameClick,
+  rangeFilter,
 }: {
   rows: Consistency[]
   show: "passes" | "failures"
-  /** Room for figures on the bars, a scale of tasks and the tasks' names. */
+  /** Room for figures on the bars and a scale of tasks, and config names that can be clicked. */
   isExpanded?: boolean
   /** Drawn in the accent when `show` is "passes". */
   leadConfig?: string
   /** The config a filter shows alone. The other rows stay, greyed. */
   pickedConfig?: string
   onSegmentClick?: (config: string, segment: ConsistencySegment) => void
+  /** For a chart on Failures: takes a click on an expanded name, which is else a link there. */
+  onNameClick?: (config: string) => void
+  /** The expanded chart's time range, for that link. */
+  rangeFilter?: Filters
 }) {
   if (rows.length === 0) return null
   const bars = rows.map((row) => ({
@@ -102,7 +111,28 @@ export function ConsistencyBars({
               className="col-span-full grid grid-cols-subgrid items-center"
             >
               <span className={cn("wrap-anywhere", dimmed)}>
-                {config}
+                {!isExpanded ? (
+                  config
+                ) : onNameClick ? (
+                  <button
+                    type="button"
+                    title={`Show only ${config}`}
+                    onClick={() => onNameClick(config)}
+                    className={cn(NAME_LINK, "cursor-pointer text-left")}
+                  >
+                    {config}
+                  </button>
+                ) : (
+                  // The bars count tasks; Failures names them, task by task.
+                  <Link
+                    to="/failures"
+                    filters={{ config, ...rangeFilter }}
+                    title={`Open ${config}'s tasks in Failures`}
+                    className={NAME_LINK}
+                  >
+                    {config}
+                  </Link>
+                )}
                 {isExpanded && (
                   <span aria-hidden className="block text-xs text-muted">
                     {count}
@@ -192,13 +222,7 @@ export function ConsistencyBars({
                   )
                 })}
               </span>
-              {isExpanded ? (
-                <TaskGroups
-                  config={config}
-                  groups={[...segments, restOf(row, show)]}
-                  className={cn("col-start-2 mt-2", dimmed)}
-                />
-              ) : (
+              {!isExpanded && (
                 // The bar's label says the same. A tile under 400px has no room for it.
                 <span
                   aria-hidden
@@ -331,11 +355,4 @@ function segmentsOf(
       color: "var(--color-muted)",
     },
   ]
-}
-
-/** The tasks under neither bar. */
-function restOf(row: Consistency, show: "passes" | "failures") {
-  return show === "failures"
-    ? { name: "never fail", tasks: row.neverFailed }
-    : { name: "never pass", tasks: row.neverPassed }
 }

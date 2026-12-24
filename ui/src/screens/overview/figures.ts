@@ -58,8 +58,8 @@ export type LastBatch = {
 }
 
 /**
- * What each config's tile shows, by config name. `baseline` is where previous batches come
- * from, so it holds batches that a filter keeps out of `trials`.
+ * Each config's figures, for its table row or tile, by config name. `baseline` is where
+ * previous batches come from, so it holds batches that a filter keeps out of `trials`.
  */
 export function figuresByConfig(
   trials: readonly TrialListItem[],
@@ -131,21 +131,28 @@ function lastBatchOf(
   }
 }
 
-const OTHER_STYLES: Omit<ChartSeries, "config">[] = [
+const SHAPES = ["circle", "square", "triangle", "diamond", "cross"] as const
+
+/**
+ * By rank below the lead. The hues come first: the higher a rank the denser its fill, and
+ * overlapping greys cannot be told apart.
+ */
+const OTHER_STYLES: Pick<ChartSeries, "color" | "isDotted">[] = [
+  { color: "pink" },
+  { color: "cyan" },
   { color: "silver" },
   { color: "grey", isDotted: true },
-  { color: "cyan" },
-  { color: "pink" },
+  { color: "pink", isDotted: true },
+  { color: "cyan", isDotted: true },
   { color: "silver", isDotted: true },
   { color: "grey" },
-  { color: "cyan", isDotted: true },
-  { color: "pink", isDotted: true },
 ]
 
 /**
- * A chart style for each shown config, by name, with the accent on the lead. Styles come from
- * every trial of the eval, so a filter recolours a config in one case only: when it hides the
- * lead, the best config left takes the accent.
+ * A chart style for each shown config, in rank order: the lead, which has the accent, then by
+ * pass rate, most trials first among equals. Charts name and fill the first few. Ranks and styles come from every trial of the
+ * eval, so a filter recolours a config in one case only: when it hides the lead, the best
+ * config left takes the accent.
  */
 export function seriesStyles(
   evalTrials: readonly TrialListItem[],
@@ -154,15 +161,37 @@ export function seriesStyles(
   const configs = [...groupBy(evalTrials, (trial) => trial.config_slug)]
     .map(([config, trials]) => ({ config, trials }))
     .sort(byConfig)
+    .sort((a, b) => b.trials.length - a.trials.length)
   const shown = configs.filter(({ config }) => shownConfigs.has(config))
   const evalLead = leadOf(configs)
   const shownLead = leadOf(shown)
-  const others = configs.filter(({ config }) => config !== evalLead)
-  return shown.map(({ config }) => {
-    if (config === shownLead) return { config, color: "accent" }
-    const position = others.findIndex((other) => other.config === config)
-    return { config, ...OTHER_STYLES[position % OTHER_STYLES.length] }
-  })
+  // The sorts are stable, so `configs`' order breaks a tie: most trials, then name, which is
+  // the Overview table's order for equal pass rates.
+  const ranked = configs
+    .map(({ config, trials }) => ({
+      config,
+      rate: suitePassRate(trials) ?? -1,
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.config === evalLead) - Number(a.config === evalLead) ||
+        b.rate - a.rate
+    )
+    .map(({ config }) => config)
+  return ranked
+    .filter((config) => shownConfigs.has(config))
+    .sort((a, b) => Number(b === shownLead) - Number(a === shownLead))
+    .map((config) => {
+      const rank = ranked.indexOf(config)
+      const shape = SHAPES[rank % SHAPES.length]
+      if (config === shownLead) return { config, color: "accent", shape }
+      // Rank 0 is the eval's lead, which has the accent wherever it is shown.
+      return {
+        config,
+        ...OTHER_STYLES[(rank - 1) % OTHER_STYLES.length],
+        shape,
+      }
+    })
 }
 
 /**

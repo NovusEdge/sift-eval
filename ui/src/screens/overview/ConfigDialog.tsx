@@ -53,7 +53,7 @@ export type ConfigDialogData = {
   currency: Currency
 }
 
-/** Everything about one config under the current filters, grown out of its tile. */
+/** Everything about one config under the current filters, grown out of its row or tile. */
 export function ConfigDialog({
   open,
   onOpenChange,
@@ -192,7 +192,7 @@ function PassRateByBatch({
     previousRate: lastBatch?.previousRate ?? null,
     previousTrials: lastBatch?.previous.trials.filter(isGraded).length,
   })
-  // One config, so no keys: hiding its only series would leave an empty chart.
+  // One config, so there is no series to pick.
   const { range, chart } = useLineChart({ points, series: own, ...batches })
   return (
     <Section

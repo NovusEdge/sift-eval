@@ -49,7 +49,6 @@ it("sorts each config's tasks by how their repeats ended", () => {
       neverPassed: [],
       alwaysFail: [],
       sometimesFail: [],
-      neverFailed: ["flaky"],
     },
     {
       config: "default",
@@ -59,7 +58,6 @@ it("sorts each config's tasks by how their repeats ended", () => {
       neverPassed: ["broken", "half-decided", "undecided"],
       alwaysFail: ["broken"],
       sometimesFail: ["flaky", "half-decided"],
-      neverFailed: ["steady", "steady-with-an-error", "undecided"],
     },
   ])
 })

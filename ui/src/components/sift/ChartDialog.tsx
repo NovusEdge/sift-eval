@@ -14,6 +14,7 @@ export function ChartDialog({
   originRef,
   title,
   range,
+  controls,
   legend,
   children,
 }: {
@@ -28,6 +29,8 @@ export function ChartDialog({
    * tile shows.
    */
   range?: { value: TimeRangeId; onChange: (value: TimeRangeId) => void }
+  /** Shown in the header, before the time range. */
+  controls?: ReactNode
   /** A row between the header and the chart. */
   legend?: ReactNode
   /** The chart, which gets all the height that is left. */
@@ -39,7 +42,12 @@ export function ChartDialog({
       onOpenChange={onOpenChange}
       originRef={originRef}
       title={title}
-      controls={range && <TimeRangeControl {...range} />}
+      controls={
+        <>
+          {controls}
+          {range && <TimeRangeControl {...range} />}
+        </>
+      }
     >
       {legend && (
         <div className="flex flex-wrap items-center gap-2">{legend}</div>

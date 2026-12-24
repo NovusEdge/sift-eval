@@ -143,6 +143,7 @@ function FailureConsistency({
       isExpanded={isExpanded}
       pickedConfig={pickedConfig}
       onSegmentClick={onConfigPick}
+      onNameClick={onConfigPick}
     />
   )
 }

@@ -1,38 +1,23 @@
+import { useState } from "react"
+
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { fetchTrials, type Summary, type TrialListItem } from "@/lib/api"
 import { startTimeRange } from "@/lib/data/dateRange"
 import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
 import { useFilters } from "@/lib/filters"
 import { combineAnswers, useApi } from "@/lib/useApi"
-import { cn } from "@/lib/utils"
 import { useEvalData } from "@/shell/evalData"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
-import { ConsistencyTile, CostTile, PassRateTile } from "./overview/ChartTiles"
-import { ExpandingConfigTile } from "./overview/ConfigTile"
+import { CostTile, PassRateTile } from "./overview/ChartTiles"
+import { DEFAULT_SORT, type Sort } from "./overview/configRows"
+import { ConfigTable } from "./overview/ConfigTable"
 import { useConfigFigures } from "./overview/useConfigFigures"
 
-const LINE_AREA = "col-span-4 col-start-1 row-span-3 row-start-1"
-const CONFIG_AREA = "col-span-2"
-
-/**
- * Up to three configs fit beside the line chart, and the lower rows are then short enough
- * for the whole grid to fit a window 900px high. The fourth and fifth config take the places
- * under those three, and any more go below the charts.
- */
-function gridLayout(configCount: number) {
-  return configCount <= 3
-    ? {
-        grid: "grid auto-rows-[130px] grid-cols-6 grid-rows-[repeat(3,148px)] gap-4",
-        cost: "col-span-3 col-start-1 row-span-2 row-start-4",
-        consistency: "col-span-3 col-start-4 row-span-2 row-start-4",
-      }
-    : {
-        grid: "grid auto-rows-[148px] grid-cols-6 gap-4",
-        cost: "col-span-2 col-start-1 row-span-2 row-start-4",
-        consistency: "col-span-2 col-start-3 row-span-2 row-start-4",
-      }
-}
+const SCREEN = "flex flex-col gap-4"
+const LINE_AREA = "h-80 shrink-0"
+const LOWER_ROW = "grid h-80 shrink-0 grid-cols-3 gap-4"
+const COST_AREA = "col-span-2"
 
 export function Overview() {
   // The summary only says which trials are stale or undecided, and no filter changes that.
@@ -44,6 +29,7 @@ export function Overview() {
     refetchOnFocus: true,
   })
   const { data, error, loading } = combineAnswers(summary, evalTrials, trials)
+  const [sort, setSort] = useState(DEFAULT_SORT)
 
   return (
     <ScreenFrame
@@ -58,6 +44,8 @@ export function Overview() {
           summary={data[0]}
           evalTrials={data[1]}
           trials={data[2]}
+          sort={sort}
+          onSort={setSort}
         />
       )}
     </ScreenFrame>
@@ -68,11 +56,15 @@ function OverviewTiles({
   summary,
   evalTrials,
   trials,
+  sort,
+  onSort,
 }: {
   summary: Summary
   /** Every trial of the eval, whatever the filters. */
   evalTrials: TrialListItem[]
   trials: TrialListItem[]
+  sort: Sort
+  onSort: (sort: Sort) => void
 }) {
   const { figures, series, threshold, currency } = useConfigFigures({
     summary,
@@ -81,59 +73,46 @@ function OverviewTiles({
   })
   const lead = series.find(({ color }) => color === "accent")
   const leadFigures = figures.find(({ config }) => config === lead?.config)
-  const layout = gridLayout(figures.length)
 
   return (
-    <div className={layout.grid}>
+    <div className={SCREEN}>
       <PassRateTile
         trials={trials}
         series={series}
         leadLastBatch={leadFigures?.lastBatch ?? null}
         className={LINE_AREA}
       />
-      {figures.map((own) => (
-        <ExpandingConfigTile
-          key={own.config}
-          figures={own}
-          trials={trials}
-          summary={summary}
-          series={series}
-          currency={currency}
-          className={cn(CONFIG_AREA, "gap-1 px-6 py-3")}
-        />
-      ))}
-      <CostTile
+      <ConfigTable
+        figures={figures}
         trials={trials}
-        series={series}
         summary={summary}
-        threshold={threshold}
-        currency={currency}
-        className={layout.cost}
-      />
-      <ConsistencyTile
-        trials={trials}
         series={series}
-        className={layout.consistency}
+        currency={currency}
+        sort={sort}
+        onSort={onSort}
       />
+      <div className={LOWER_ROW}>
+        <CostTile
+          trials={trials}
+          series={series}
+          summary={summary}
+          threshold={threshold}
+          currency={currency}
+          className={COST_AREA}
+        />
+      </div>
     </div>
   )
 }
 
 function OverviewSkeleton() {
-  const layout = gridLayout(3)
-  const shapes = [
-    LINE_AREA,
-    CONFIG_AREA,
-    CONFIG_AREA,
-    CONFIG_AREA,
-    layout.cost,
-    layout.consistency,
-  ]
   return (
-    <div className={layout.grid}>
-      {shapes.map((area, position) => (
-        <Skeleton key={position} shape="block" height="100%" className={area} />
-      ))}
+    <div className={SCREEN}>
+      <Skeleton shape="block" height="100%" className={LINE_AREA} />
+      <Skeleton shape="block" height="100%" className="h-96 shrink-0" />
+      <div className={LOWER_ROW}>
+        <Skeleton shape="block" height="100%" className={COST_AREA} />
+      </div>
     </div>
   )
 }
