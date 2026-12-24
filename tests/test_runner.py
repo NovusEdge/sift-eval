@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import stat
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -226,6 +227,39 @@ def test_runner_malformed_command_is_infra_error(tmp_path: Path):
     assert rec.status == "infra_error"
     assert rec.exit_code == 75
     assert rec.error
+
+
+def test_an_agent_given_the_users_environment_commits_to_its_workspace(
+    tmp_path: Path, monkeypatch
+):
+    """git sets GIT_DIR for a hook, so a sift started from one has it in its environment."""
+    users_repository = tmp_path / "users"
+    users_repository.mkdir()
+    identity = ["-c", "user.name=user", "-c", "user.email=user@example.invalid"]
+    commit = ["commit", "-q", "--no-gpg-sign", "--allow-empty", "-m"]
+    subprocess.run(["git", "init", "-q"], cwd=users_repository, check=True)
+    subprocess.run(["git", *identity, *commit, "mine"], cwd=users_repository, check=True)
+    users_git = ["git", "--git-dir", str(users_repository / ".git")]
+    commits_before = subprocess.check_output([*users_git, "rev-list", "--all"])
+    monkeypatch.setenv("GIT_DIR", str(users_repository / ".git"))
+    code = (
+        "import pathlib, subprocess\n"
+        "pathlib.Path('made.txt').write_text('made\\n')\n"
+        "subprocess.run(['git', 'add', '-A'], check=True)\n"
+        f"subprocess.run(['git', *{identity!r}, *{commit!r}, 'agent'], check=True)\n"
+        "print('done')\n"
+    )
+    suite = _make_suite(tmp_path, code)
+    (suite / "configs" / "default.toml").write_text(
+        'name = "default"\nrunner = "../run.py"\ntimeout_secs = 10.0\ninherit_env = true\n'
+    )
+
+    summary = run_suite(suite, tasks=["t1"], n=1)
+
+    assert subprocess.check_output([*users_git, "rev-list", "--all"]) == commits_before
+    _, rec = summary.runs[0]
+    assert rec.status == "ok"
+    assert rec.workspace["changed_files"]["added"] == ["made.txt"]
 
 
 def test_a_trial_leaves_nothing_in_the_temp_folder(tmp_path: Path, monkeypatch):

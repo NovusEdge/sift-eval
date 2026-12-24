@@ -60,6 +60,30 @@ class RunSummary:
     batch_id: str | None = None
 
 
+# What `git rev-parse --local-env-vars` lists: the variables that tie git to one repository.
+# git sets some for a hook and for `rebase --exec`; passed on to an agent, they would turn
+# its git commands from the workspace to the repository sift was started in.
+_GIT_REPOSITORY_ENV = frozenset(
+    {
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_CONFIG",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_DIR",
+        "GIT_GRAFT_FILE",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_PREFIX",
+        "GIT_REPLACE_REF_BASE",
+        "GIT_SHALLOW_FILE",
+        "GIT_WORK_TREE",
+    }
+)
+
+
 def _build_runner_env(
     suite: SuiteSpec,
     task: TaskSpec,
@@ -71,7 +95,7 @@ def _build_runner_env(
     workspace: Path | None,
 ) -> dict[str, str]:
     if cfg.inherit_env:
-        env = dict(os.environ)
+        env = {key: value for key, value in os.environ.items() if key not in _GIT_REPOSITORY_ENV}
     else:
         env = {}
         if "PATH" in os.environ:
