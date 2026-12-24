@@ -168,10 +168,24 @@ def _resolve_workspace_ref(raw: str, base_file: Path) -> str:
 
 def _load_toml(path: Path) -> dict[str, Any]:
     with path.open("rb") as f:
-        data = tomllib.load(f)
+        try:
+            data = tomllib.load(f)
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+            # The parser's message has a line and a column but no file.
+            raise ValueError(f"{path} does not parse as TOML: {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError(f"Expected TOML table in {path}")
     return data
+
+
+def load_json(path: Path) -> Any:
+    """A JSON file's content. The error for one that does not parse names the file."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        # The parser's message has a line and a column but no file, and a broken run.json
+        # may be one of hundreds.
+        raise ValueError(f"{path} does not parse as JSON: {exc}") from exc
 
 
 def _parse_task(raw: dict[str, Any], source_path: Path) -> TaskSpec:
@@ -457,7 +471,10 @@ def load_suite(
                     stripped = line.strip()
                     if not stripped:
                         continue
-                    row = json.loads(stripped)
+                    try:
+                        row = json.loads(stripped)
+                    except json.JSONDecodeError as exc:
+                        raise ValueError(f"{path}:{line_no} does not parse as JSON: {exc}") from exc
                     if not isinstance(row, dict):
                         raise ValueError(f"Expected JSON object at {path}:{line_no}")
                     spec = _parse_task(row, path)
@@ -618,7 +635,7 @@ def discover_runs(
                 if not run_json.is_file():
                     incomplete += 1
                     continue
-                run = RunRecord.from_dict(json.loads(run_json.read_text(encoding="utf-8")))
+                run = RunRecord.from_dict(load_json(run_json))
                 if batch is not None and run.batch_id != batch:
                     continue
                 if experiment is not None and run.experiment != experiment:
@@ -789,8 +806,7 @@ def read_grade(run_dir: Path, grader_name: str) -> GradeRecord | None:
     grade_json = run_dir / "grades" / grader_name / "grade.json"
     if not grade_json.is_file():
         return None
-    data = json.loads(grade_json.read_text(encoding="utf-8"))
-    return GradeRecord.from_dict(data)
+    return GradeRecord.from_dict(load_json(grade_json))
 
 
 def read_human_annotations(run_dir: Path) -> dict[str, dict[str, Any]]:
