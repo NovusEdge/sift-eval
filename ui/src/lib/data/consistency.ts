@@ -6,7 +6,7 @@ import { isGraded } from "./passRate"
  * Which of a config's tasks fall under each heading, over graded trials only, by name.
  *
  * An undecided repeat is neither a pass nor a fail, so a task whose repeats are all
- * undecided is under `neverPassed` and `neverFailed`.
+ * undecided is under `neverPassed` and in neither list of fails.
  */
 export type Consistency = {
   config: string
@@ -19,7 +19,6 @@ export type Consistency = {
   alwaysFail: string[]
   /** Failed at least once, but not every time. */
   sometimesFail: string[]
-  neverFailed: string[]
 }
 
 /** One entry for each config with a graded trial, by name. */
@@ -49,7 +48,6 @@ function configConsistency(
     neverPassed: [],
     alwaysFail: [],
     sometimesFail: [],
-    neverFailed: [],
   }
   for (const task of [...byTask.keys()].sort()) {
     const verdicts = byTask.get(task)!.map((trial) => trial.verdict)
@@ -60,7 +58,6 @@ function configConsistency(
     else result.neverPassed.push(task)
     if (fails === verdicts.length) result.alwaysFail.push(task)
     else if (fails > 0) result.sometimesFail.push(task)
-    else result.neverFailed.push(task)
   }
   return result
 }

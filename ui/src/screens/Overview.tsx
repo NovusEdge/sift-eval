@@ -1,3 +1,5 @@
+import { useState } from "react"
+
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { fetchTrials, type Summary, type TrialListItem } from "@/lib/api"
 import { startTimeRange } from "@/lib/data/dateRange"
@@ -8,6 +10,7 @@ import { useEvalData } from "@/shell/evalData"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
 import { CostTile, PassRateTile } from "./overview/ChartTiles"
+import { DEFAULT_SORT, type Sort } from "./overview/configRows"
 import { ConfigTable } from "./overview/ConfigTable"
 import { useConfigFigures } from "./overview/useConfigFigures"
 
@@ -26,6 +29,7 @@ export function Overview() {
     refetchOnFocus: true,
   })
   const { data, error, loading } = combineAnswers(summary, evalTrials, trials)
+  const [sort, setSort] = useState(DEFAULT_SORT)
 
   return (
     <ScreenFrame
@@ -40,6 +44,8 @@ export function Overview() {
           summary={data[0]}
           evalTrials={data[1]}
           trials={data[2]}
+          sort={sort}
+          onSort={setSort}
         />
       )}
     </ScreenFrame>
@@ -50,11 +56,15 @@ function OverviewTiles({
   summary,
   evalTrials,
   trials,
+  sort,
+  onSort,
 }: {
   summary: Summary
   /** Every trial of the eval, whatever the filters. */
   evalTrials: TrialListItem[]
   trials: TrialListItem[]
+  sort: Sort
+  onSort: (sort: Sort) => void
 }) {
   const { figures, series, threshold, currency } = useConfigFigures({
     summary,
@@ -78,6 +88,8 @@ function OverviewTiles({
         summary={summary}
         series={series}
         currency={currency}
+        sort={sort}
+        onSort={onSort}
       />
       <div className={LOWER_ROW}>
         <CostTile

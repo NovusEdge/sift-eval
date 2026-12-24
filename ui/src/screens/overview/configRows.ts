@@ -1,3 +1,4 @@
+import { gradingErrors, withoutGrade } from "@/components/sift/format"
 import type { TrialListItem } from "@/lib/api"
 import type { Consistency } from "@/lib/data/consistency"
 
@@ -24,6 +25,11 @@ export const FIRST_DIRECTION: Record<SortKey, Sort["direction"]> = {
   cost: "ascending",
   trials: "descending",
   tasks: "descending",
+}
+
+export const DEFAULT_SORT: Sort = {
+  key: "passRate",
+  direction: FIRST_DIRECTION.passRate,
 }
 
 /** The values a column compares, the first that differs deciding. Null sorts last. */
@@ -67,6 +73,44 @@ function compareTied(a: ConfigRow, b: ConfigRow): number {
     b.trials.length - a.trials.length ||
     (a.figures.config < b.figures.config ? -1 : 1)
   )
+}
+
+/** How a config's trials ended where that was neither a pass nor a fail, or not the agent's answer. */
+export function troubles(
+  figures: ConfigFigures,
+  trials: readonly TrialListItem[]
+): string[] {
+  const agentErrors = trials.filter(({ status }) => status === "agent_error")
+  const timeouts = agentErrors.filter(({ record_gaps }) =>
+    record_gaps.includes("run stopped at its timeout")
+  ).length
+  const infraErrors = trials.filter(
+    ({ status, verdict }) => status === "infra_error" && verdict === "ungraded"
+  ).length
+  const ungradedAgentErrors = agentErrors.filter(
+    ({ verdict }) => verdict === "ungraded"
+  ).length
+  // The ungraded trials that no error count above already names.
+  const otherUngraded = figures.ungraded - infraErrors - ungradedAgentErrors
+  const counted = (count: number, one: string) =>
+    count > 0 && `${count} ${one}${count === 1 ? "" : "s"}`
+  return [
+    counted(timeouts, "timeout"),
+    counted(agentErrors.length - timeouts, "agent error"),
+    counted(infraErrors, "infra error"),
+    figures.errored > 0 && gradingErrors(figures.errored),
+    otherUngraded > 0 && withoutGrade(otherUngraded),
+  ].filter((text) => typeof text === "string")
+}
+
+/** What a row says in place of a pass rate. */
+export function whyUnrated(
+  figures: ConfigFigures,
+  trials: readonly TrialListItem[]
+): string {
+  const hasNeverRun = trials.every(({ status }) => status === "infra_error")
+  const reasons = troubles(figures, trials).join(", ")
+  return `${hasNeverRun ? "never ran" : "ran, not graded"}: ${reasons}`
 }
 
 /**

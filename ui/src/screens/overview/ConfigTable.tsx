@@ -9,11 +9,7 @@ import {
 
 import { ChangeArrow } from "@/components/sift/ChangeArrow"
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
-import {
-  formatPercent,
-  gradingErrors,
-  withoutGrade,
-} from "@/components/sift/format"
+import { formatPercent } from "@/components/sift/format"
 import { ProgramName } from "@/components/sift/ModelName"
 import { modelParts, programMark } from "@/components/sift/modelProvider"
 import { ShareBar } from "@/components/sift/ShareBar"
@@ -31,6 +27,7 @@ import { type Agent, distinctAgents } from "@/lib/data/agents"
 import { type Consistency, consistencyByConfig } from "@/lib/data/consistency"
 import { type Currency, formatCost } from "@/lib/data/cost"
 import { groupBy } from "@/lib/data/groupBy"
+import { isGraded } from "@/lib/data/passRate"
 import { cn } from "@/lib/utils"
 
 import { ConfigDialog } from "./ConfigDialog"
@@ -40,6 +37,8 @@ import {
   rankConfigRows,
   type Sort,
   type SortKey,
+  troubles,
+  whyUnrated,
 } from "./configRows"
 import type { ConfigFigures } from "./figures"
 
@@ -58,6 +57,8 @@ export function ConfigTable({
   summary,
   series,
   currency,
+  sort,
+  onSort,
 }: {
   figures: ConfigFigures[]
   /** The trials the filters select, of any config. */
@@ -65,11 +66,10 @@ export function ConfigTable({
   summary: Summary
   series: ChartSeries[]
   currency: Currency
+  /** Held by the screen: a filter change swaps the table for a skeleton. */
+  sort: Sort
+  onSort: (sort: Sort) => void
 }) {
-  const [sort, setSort] = useState<Sort>({
-    key: "passRate",
-    direction: FIRST_DIRECTION.passRate,
-  })
   // The config stays while its dialog is closed, for the closing animation.
   const [dialog, setDialog] = useState({ config: "", isOpen: false })
   const openedRowRef = useRef<HTMLTableRowElement>(null)
@@ -104,14 +104,23 @@ export function ConfigTable({
     summary,
     currency,
   })
-  const sortProps = { sort, onSort: setSort }
+  const sortProps = { sort, onSort }
 
   return (
     <section
       aria-label="Configs"
       className="@container min-w-0 rounded-sm border border-line bg-surface text-sm"
     >
-      <Table className="[&_th]:px-1[&_th:first-child]:pl-4 font-mono text-xs [&_td]:px-1 [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:last-child]:pr-4">
+      {/* One string per group: prettier's class sorting joins some of these without a space. */}
+      <Table
+        className={cn(
+          "font-mono text-xs",
+          "[&_td]:px-1 [&_td:first-child]:pl-4 [&_td:last-child]:pr-4",
+          "[&_th]:px-1",
+          "[&_th:first-child]:pl-4",
+          "[&_th:last-child]:pr-4"
+        )}
+      >
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead scope="col" className={cn(HEAD, STICKY)}>
@@ -176,8 +185,14 @@ export function ConfigTable({
           A row opens the config. Amber range: where the rate could land if the
           shaky trials changed.
         </span>
-        <span>
-          Tasks: bright passes every repeat, grey sometimes, dark never
+        <span className="flex flex-wrap items-center gap-x-3">
+          Tasks:
+          {TASK_STATES.map(({ state, color }) => (
+            <span key={state} className="flex items-center gap-1.5">
+              <span aria-hidden className={cn("h-3 w-2.5", color)} />
+              {state}
+            </span>
+          ))}
         </span>
       </p>
       {opened && (
@@ -294,7 +309,10 @@ function NameCells({
   const others = agents.length - 1
   return (
     <>
-      <TableCell className={cn(STICKY, "group-hover:bg-raised")}>
+      <TableHead
+        scope="row"
+        className={cn(STICKY, "h-auto py-2 font-normal group-hover:bg-raised")}
+      >
         <span className="flex items-center gap-2">
           <AgentMark program={first?.program ?? null} />
           <button
@@ -319,7 +337,7 @@ function NameCells({
             </span>
           )}
         </span>
-      </TableCell>
+      </TableHead>
       <TableCell className="text-muted">
         <AgentText agent={first} />
       </TableCell>
@@ -390,9 +408,10 @@ function RatedRow({ isLead, ...props }: RowProps & { isLead: boolean }) {
               <span className="-ml-1 flex items-center">
                 <TrustMark {...warning} label="pass rate" />
                 {tooFew ? (
-                  <span className="max-w-24 whitespace-normal">
-                    {tooFew.count} {tooFew.count === 1 ? "trial" : "trials"}:
-                    too few to rely on
+                  // The mark's popover gives the reason; the sentence wrapped to three lines.
+                  <span className="whitespace-nowrap">
+                    only {tooFew.count}{" "}
+                    {tooFew.count === 1 ? "trial" : "trials"}
                   </span>
                 ) : (
                   `${Math.round(passRate.low * 100)} to ${Math.round(passRate.high * 100)}`
@@ -420,8 +439,12 @@ function RatedRow({ isLead, ...props }: RowProps & { isLead: boolean }) {
               <TrustMark {...lastBatch.changeWarning} label="change" />
             )}
           </span>
-        ) : (
+        ) : trials.some(
+            (trial) => isGraded(trial) && trial.batch_id !== null
+          ) ? (
           "new"
+        ) : (
+          <span title="no graded trial has a batch">–</span>
         )}
       </TableCell>
       <TableCell>
@@ -486,10 +509,12 @@ function RateBar({
   /** The range is wide enough to warn about, so it is in amber and not faint. */
   isShaky: boolean
 }) {
-  const label =
+  const whose = isLead ? "lead config, " : ""
+  const couldBe =
     low === high
-      ? `pass rate ${formatPercent(rate)}`
-      : `pass rate ${formatPercent(rate)}, could be ${formatPercent(low)} to ${formatPercent(high)}`
+      ? ""
+      : `, could be ${formatPercent(low)} to ${formatPercent(high)}`
+  const label = `${whose}pass rate ${formatPercent(rate)}${couldBe}`
   return (
     <span
       role="img"
@@ -518,33 +543,6 @@ function RateBar({
       )}
     </span>
   )
-}
-
-/** How a config's trials ended where that was neither a pass nor a fail, or not the agent's answer. */
-function troubles(figures: ConfigFigures, trials: TrialListItem[]) {
-  const agentErrors = trials.filter(({ status }) => status === "agent_error")
-  const timeouts = agentErrors.filter(({ record_gaps }) =>
-    record_gaps.includes("run stopped at its timeout")
-  ).length
-  const infraErrors = trials.filter(
-    ({ status, verdict }) => status === "infra_error" && verdict === "ungraded"
-  ).length
-  const counted = (count: number, one: string) =>
-    count > 0 && `${count} ${one}${count === 1 ? "" : "s"}`
-  return [
-    counted(timeouts, "timeout"),
-    counted(agentErrors.length - timeouts, "agent error"),
-    counted(infraErrors, "infra error"),
-    figures.errored > 0 && gradingErrors(figures.errored),
-    figures.ungraded > infraErrors &&
-      withoutGrade(figures.ungraded - infraErrors),
-  ].filter((text) => typeof text === "string")
-}
-
-function whyUnrated(figures: ConfigFigures, trials: TrialListItem[]) {
-  const hasNeverRun = trials.every(({ status }) => status === "infra_error")
-  const reasons = troubles(figures, trials).join(", ")
-  return `${hasNeverRun ? "never ran" : "ran, not graded"}: ${reasons}`
 }
 
 function Outcomes({
@@ -589,7 +587,11 @@ function Outcomes({
 
 const TASK_STATES = [
   { list: "passEvery", state: "passes every repeat", color: "bg-text" },
-  { list: "passSometimes", state: "passes only sometimes", color: "bg-muted" },
+  {
+    list: "passSometimes",
+    state: "passes only sometimes",
+    color: "bg-muted-foreground",
+  },
   { list: "neverPassed", state: "never passes", color: "bg-line" },
 ] as const
 

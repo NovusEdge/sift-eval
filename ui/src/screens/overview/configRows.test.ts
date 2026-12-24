@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest"
 
 import { testTrial } from "@/lib/data/testTrial"
 
-import { type ConfigRow, rankConfigRows, type Sort } from "./configRows"
+import {
+  type ConfigRow,
+  rankConfigRows,
+  type Sort,
+  troubles,
+} from "./configRows"
 
 function row(
   config: string,
@@ -10,23 +15,51 @@ function row(
     rate = null,
     cost = null,
     trials = 1,
-  }: { rate?: number | null; cost?: number | null; trials?: number } = {}
+    passed = 0,
+    failed = 0,
+    ungraded = 0,
+    tasksPassingEvery,
+    tasks = 0,
+  }: {
+    rate?: number | null
+    cost?: number | null
+    trials?: number
+    passed?: number
+    failed?: number
+    ungraded?: number
+    /** With `tasks`, gives the row its consistency. */
+    tasksPassingEvery?: number
+    tasks?: number
+  } = {}
 ): ConfigRow {
+  const names = (count: number) =>
+    Array.from({ length: count }, (_, index) => `task-${index}`)
   return {
     figures: {
       config,
       averageCostUsd: cost,
       passRate: rate === null ? null : { rate, low: rate, high: rate },
-      passed: 0,
+      passed,
       undecided: 0,
-      failed: 0,
+      failed,
       errored: 0,
-      ungraded: 0,
+      ungraded,
       warning: null,
       lastBatch: null,
     },
     trials: Array.from({ length: trials }, () => testTrial()),
-    consistency: undefined,
+    consistency:
+      tasksPassingEvery === undefined
+        ? undefined
+        : {
+            config,
+            tasks,
+            passEvery: names(tasksPassingEvery),
+            passSometimes: [],
+            neverPassed: names(tasks - tasksPassingEvery),
+            alwaysFail: [],
+            sometimesFail: [],
+          },
   }
 }
 
@@ -62,6 +95,31 @@ describe("rankConfigRows", () => {
     expect(names(down.rated)).toEqual(["dear", "cheap", "free"])
   })
 
+  it("ranks tasks by the share that passes, not by their number", () => {
+    const { rated } = rankConfigRows(
+      [
+        row("three-of-ten", { rate: 1, tasksPassingEvery: 3, tasks: 10 }),
+        row("two-of-two", { rate: 1, tasksPassingEvery: 2, tasks: 2 }),
+      ],
+      { key: "tasks", direction: "descending" }
+    )
+
+    expect(names(rated)).toEqual(["two-of-two", "three-of-ten"])
+  })
+
+  it("puts fewer failures first among equal passes", () => {
+    const { rated } = rankConfigRows(
+      [
+        row("more-failed", { rate: 0.5, passed: 4, failed: 6 }),
+        row("fewer-failed", { rate: 0.5, passed: 4, failed: 1 }),
+        row("most-passed", { rate: 0.5, passed: 5, failed: 9 }),
+      ],
+      { key: "outcomes", direction: "descending" }
+    )
+
+    expect(names(rated)).toEqual(["most-passed", "fewer-failed", "more-failed"])
+  })
+
   it("keeps configs without a pass rate apart, in the sort's order", () => {
     const { rated, unrated } = rankConfigRows(
       [
@@ -74,5 +132,18 @@ describe("rankConfigRows", () => {
 
     expect(names(rated)).toEqual(["graded"])
     expect(names(unrated)).toEqual(["broke", "never-ran"])
+  })
+})
+
+describe("troubles", () => {
+  it("counts an ungraded agent error once", () => {
+    const errored = { status: "agent_error", verdict: "ungraded" } as const
+
+    const found = troubles(row("a", { ungraded: 2 }).figures, [
+      testTrial(errored),
+      testTrial(errored),
+    ])
+
+    expect(found).toEqual(["2 agent errors"])
   })
 })

@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from "react"
 
 import { BatchesDialog } from "@/components/sift/BatchesDialog"
-import { ConsistencyBars } from "@/components/sift/charts/ConsistencyBars"
 import { averageCostIn } from "@/components/sift/charts/measure"
 import {
   type ChartSeries,
@@ -13,16 +12,12 @@ import { LineLegend } from "@/components/sift/LineLegend"
 import { NothingToDraw } from "@/components/sift/NothingToDraw"
 import { Tile } from "@/components/sift/Tile"
 import type { TrialListItem } from "@/lib/api"
-import { consistencyByConfig } from "@/lib/data/consistency"
 import type { Currency } from "@/lib/data/cost"
 import { isGraded, type ShakyTrials } from "@/lib/data/passRate"
 import { passRateSeries } from "@/lib/data/series"
 import { navigate } from "@/lib/route"
 
 import { costDots, type LastBatch } from "./figures"
-
-const leadOf = (series: ChartSeries[]) =>
-  series.find(({ color }) => color === "accent")?.config
 
 type ChartTileProps = {
   trials: TrialListItem[]
@@ -116,33 +111,6 @@ export function CostTile({
             onDotClick={(config) =>
               navigate("/failures", { filters: { config, ...rangeFilter } })
             }
-          />
-        )
-      }}
-    />
-  )
-}
-
-export function ConsistencyTile({ trials, series, className }: ChartTileProps) {
-  return (
-    <ExpandingTile
-      title="Consistency"
-      trials={trials}
-      nothingToDraw={
-        consistencyByConfig(trials).length === 0 && "No graded trials"
-      }
-      className={className}
-      chartOf={(shown, { isExpanded }) => {
-        const rows = consistencyByConfig(shown)
-        if (rows.length === 0) {
-          return <NothingToDraw>No trial has a verdict.</NothingToDraw>
-        }
-        return (
-          <ConsistencyBars
-            rows={rows}
-            show="passes"
-            isExpanded={isExpanded}
-            leadConfig={leadOf(series)}
           />
         )
       }}
