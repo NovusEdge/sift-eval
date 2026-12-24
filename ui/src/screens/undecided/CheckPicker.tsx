@@ -1,0 +1,77 @@
+import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox"
+import { ShieldCheck } from "lucide-react"
+
+import { SymbolButton } from "@/components/sift/SymbolButton"
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from "@/components/ui/combobox"
+
+import { CheckOption, type GraderCheck } from "./CheckOption"
+
+const QUESTION = "Which check looks at this?"
+
+/** The symbol that settles a line by naming the check that already looks at it. */
+export function CheckPicker({
+  checks,
+  problem,
+  disabled = false,
+  onPick,
+}: {
+  /** In run order; null while they load. */
+  checks: GraderCheck[] | null
+  /** Why the checks could not load. */
+  problem?: string | null
+  disabled?: boolean
+  onPick: (check: string) => void
+}) {
+  const hasNoChecks = !problem && checks?.length === 0
+  const label = hasNoChecks
+    ? "This grader has no checks"
+    : "Checked by: a check in the eval already looks at this"
+  return (
+    <Combobox
+      items={checks ?? []}
+      itemToStringLabel={(check: GraderCheck) => check.name}
+      value={null}
+      onValueChange={(check) => check && onPick(check.name)}
+    >
+      <ComboboxPrimitive.Trigger
+        disabled={disabled || hasNoChecks || (!problem && !checks)}
+        render={
+          // Without pointer events the hover text that says why it is off cannot show.
+          <SymbolButton label={label} className="disabled:pointer-events-auto">
+            <ShieldCheck />
+          </SymbolButton>
+        }
+      />
+      <ComboboxContent align="end" className="w-72">
+        {problem ? (
+          <p role="alert" className="p-3 text-sm break-words">
+            {problem}
+          </p>
+        ) : (
+          <>
+            <ComboboxInput
+              showTrigger={false}
+              placeholder={QUESTION}
+              aria-label={QUESTION}
+            />
+            <ComboboxEmpty>No match</ComboboxEmpty>
+            <ComboboxList>
+              {(check: GraderCheck) => (
+                <ComboboxItem key={check.name} value={check}>
+                  <CheckOption check={check} />
+                </ComboboxItem>
+              )}
+            </ComboboxList>
+          </>
+        )}
+      </ComboboxContent>
+    </Combobox>
+  )
+}
