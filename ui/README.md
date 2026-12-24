@@ -1,21 +1,13 @@
-# React + TypeScript + Vite + shadcn/ui
+# sift UI
 
-This is a template for a new Vite project with React, TypeScript, and shadcn/ui.
-
-## Adding components
-
-To add components to your app, run the following command:
+A web UI for the results of one eval: pass rates, failures, single trials, agents and experiments. It reads them from `sift serve`, which must run on exactly one eval, on port 8765:
 
 ```bash
-npx shadcn@latest add button
+sift serve <eval> --port 8765
+pnpm install
+pnpm dev
 ```
 
-This will place the ui components in the `src/components` directory.
+The dev server prints its address and passes `/api` on to port 8765. Add `?fixtures=1` to the address to see sample data without a server. `sift serve` still shows its own older page at `/`, not this UI.
 
-## Using components
-
-To use the components in your app, import them as follows:
-
-```tsx
-import { Button } from "@/components/ui/button"
-```
+Checks, which CI runs too: `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm build`.
