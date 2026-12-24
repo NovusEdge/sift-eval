@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -21,6 +22,12 @@ WHEEL = "sift_eval-0.1.3.dev412+g81f7c65-py3-none-any.whl"
 NEW_VERSION = "0.1.3.dev412+g81f7c65"
 OLD_VERSION = "0.1.3.dev400+g0000000"
 COMMIT = "81f7c65c0f4e2b1d9a7c3e5f8b6d4a2c1e0f9a8b"
+
+
+@pytest.fixture(autouse=True)
+def _update_in_process(monkeypatch):
+    # The suite also runs on Windows, where an update is handed to a PowerShell script.
+    monkeypatch.setattr(install, "update_runs_after_exit", lambda: False)
 
 
 def _latest(**changes) -> dict:
@@ -277,6 +284,7 @@ def test_update_check(tmp_path: Path, monkeypatch, capsys, version, code):
         "latest": {"version": NEW_VERSION, "commit": COMMIT},
         "update_available": bool(code),
         "updated": False,
+        "scheduled": False,
     }
 
 
@@ -313,7 +321,54 @@ def test_update_installs_over_this_install_and_keeps_what_it_had(
     assert uv_kwargs["env"]["UV_TOOL_BIN_DIR"] == str(tmp_path / "bin")
     assert uv_kwargs["env"]["PATH"] == os.environ["PATH"]
     assert check_call == [str(sift), "--version"]
-    assert json.loads(capsys.readouterr().out)["updated"] is True
+    result = json.loads(capsys.readouterr().out)
+    assert (result["updated"], result["scheduled"], "log" in result) == (True, False, False)
+
+
+def test_on_windows_update_leaves_uv_to_a_detached_script(tmp_path: Path, monkeypatch, capsys):
+    _uv_tool(tmp_path, monkeypatch)
+    monkeypatch.setattr(install, "installed_state", _installed)
+    monkeypatch.setattr(install, "update_runs_after_exit", lambda: True)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    calls = _fake_uv(monkeypatch)
+    started = []
+    monkeypatch.setattr(subprocess, "Popen", lambda command, **k: started.append((command, k)))
+
+    assert main(["update", "--from", str(_latest_file(tmp_path)), "--json"]) == 0
+
+    assert calls == []
+    ((command, kwargs),) = started
+    assert command[0] == "powershell"
+    # CREATE_NO_WINDOW, and not DETACHED_PROCESS (0x8): with no console PowerShell exits at once.
+    assert kwargs["creationflags"] & 0x08000000
+    assert not kwargs["creationflags"] & 0x00000008
+    script = Path(command[-1])
+    assert script.read_bytes().startswith(b"\xef\xbb\xbf")
+    # sift is gone before uv reads the wheel, so the wheel has to outlive the command.
+    assert (script.parent / WHEEL).read_bytes() == b"not really a wheel"
+    result = json.loads(capsys.readouterr().out)
+    assert (result["updated"], result["scheduled"]) == (False, True)
+    assert result["log"] == str(script.parent / "update.log")
+
+
+def test_the_update_script_quotes_what_it_is_given():
+    # U+2019 closes a single-quoted PowerShell string just as an apostrophe does.
+    folder = Path("C:/Users/Zoë O'Brien/Temp dir")
+    command = ["C:/Zoë O'Brien/uv.exe", "tool", "install", "--with", "a>=1", "C:/O’Neil/x.whl"]
+
+    script = install.update_script(
+        [111, 222], command, {"UV_TOOL_DIR": "C:/Zoë O'Brien/tools"}, folder
+    )
+
+    lines = script.splitlines()
+    assert any(line.startswith("Wait-Process -Id 111 ") for line in lines)
+    assert any(line.startswith("Wait-Process -Id 222 ") for line in lines)
+    assert "$env:UV_TOOL_DIR = 'C:/Zoë O''Brien/tools'" in lines
+    ran = (
+        "& 'C:/Zoë O''Brien/uv.exe' 'tool' 'install' '--with' 'a>=1' 'C:/O’’Neil/x.whl'"
+    )
+    assert any(line.strip().startswith(ran) for line in lines)
+    assert str(folder).replace("'", "''") in script
 
 
 def test_update_fails_when_the_installed_sift_did_not_change(tmp_path: Path, monkeypatch, capsys):

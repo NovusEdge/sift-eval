@@ -51,6 +51,8 @@ dev = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sift_eval"]
+# The built UI is ignored by git, and hatch leaves out ignored files unless they are named here.
+artifacts = ["src/sift_eval/ui/**"]
 
 # `sift init --agent` and `sift runner add` copy these out of the installed package.
 [tool.hatch.build.targets.wheel.force-include]
