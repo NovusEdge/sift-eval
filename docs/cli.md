@@ -70,7 +70,7 @@ A reader that closes the pipe early, as `head` does, ends the command with exit 
 | error | A file that does not parse |
 | error | A key in `eval.toml` or a config file that sift does not read, with the nearest key it does read. Loading ignores such a key, so a misspelt `sandbox` would run the agent with no sandbox |
 | error | A key a check does not read, a key at the top of a grader that sift does not read, an outcome no check observes, and whatever else stops a grader loading |
-| error, or warning | A check type sift does not have: an error when it looks like a typo of one it has, a warning otherwise, since your own code may register it |
+| error | A check type sift does not have, with the nearest one it has |
 | error | A check that cannot run as written: `cmd` or `framework` missing, a regex that does not compile, or a grader with no checks |
 | error | A key of the wrong type, such as a string where a list belongs, or a `trace_parser` sift does not have |
 | error | An eval with no task |

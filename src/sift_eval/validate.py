@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from sift_eval import store
+from sift_eval import checkers, store
 from sift_eval.adapters.trace_parsers import KNOWN_PARSERS
 from sift_eval.models import CheckSpec, ConfigSpec, GraderSpec, SuiteSpec, TaskSpec
 from sift_eval.undecided import (
@@ -58,6 +58,9 @@ _TASK_TYPES: dict[str, type] = {
     "prompt": str,
 }
 _TYPE_PHRASES = {str: "a string", list: "a list", dict: "a table", bool: "true or false"}
+# The keys whose null, which only a JSONL row can write, _parse_task reads as left out.
+# It fails on a null list or table.
+_NULL_IS_LEFT_OUT = frozenset({"name", "prompt", "workspace", "overlay"})
 
 _CHECKS_WITH_A_COMMAND = frozenset({"command", "exec", "test_truth"})
 # What checkers/test_truth.py:parse_test_output can read; it exposes no list of them.
@@ -123,8 +126,9 @@ class _Findings:
         """Report each value that is not of its key's type, and return those keys."""
         wrong = set()
         for key, kind in expected.items():
-            # A JSONL row can say null, which the parsers read as a key left out.
-            if table.get(key) is None or isinstance(table[key], kind):
+            if key not in table or isinstance(table[key], kind):
+                continue
+            if table[key] is None and key in _NULL_IS_LEFT_OUT:
                 continue
             self.add(ERROR, path, f"{of}'{key}' must be {_TYPE_PHRASES[kind]}")
             wrong.add(key)
@@ -184,6 +188,9 @@ def validate_suite(suite_dir: Path) -> list[Problem]:
             continue
         if raw.get("allow_unknown_keys") is not True:
             found.unknown_keys(raw, _GRADER_KEYS, path)
+        # The parser would report this again, or a grader with no checks once it is dropped.
+        if found.wrong_types(raw, {"checks": list}, path):
+            continue
         _check_raw_check_types(raw, path, found)
         grader = found.parsed(path, raw, store._parse_grader)
         if grader is not None:
@@ -195,7 +202,7 @@ def validate_suite(suite_dir: Path) -> list[Problem]:
     except _UNLOADABLE as exc:
         # The file that stopped it has its own report above, unless the fault is one
         # that only loading the files together shows.
-        if not found.problems:
+        if not any(problem.severity == ERROR for problem in found.problems):
             found.add(ERROR, eval_toml, str(exc))
     else:
         _check_whole_eval(suite, eval_toml, found)
@@ -378,9 +385,9 @@ def _check_config(cfg: ConfigSpec, path: Path, found: _Findings) -> None:
 
 
 def _check_raw_check_types(raw: dict[str, Any], path: Path, found: _Findings) -> None:
-    checks = raw.get("checks")
-    for entry in checks if isinstance(checks, list) else []:
-        if isinstance(entry, dict):
+    for entry in raw.get("checks", []):
+        # An exec script or a registered checker reads its own options, under any type.
+        if isinstance(entry, dict) and entry.get("type") == "diff_guard":
             label = entry.get("name") or entry.get("type")
             found.wrong_types(entry, {"immutable_paths": list}, path, of=f"check {label!r}: ")
 
@@ -392,16 +399,16 @@ def _check_checks(grader: GraderSpec, path: Path, found: _Findings) -> None:
         if check.type in store._DEFAULT_LAYERS:
             _check_command_and_options(check, path, found)
             continue
+        # Registered by the caller's code in this process; its options are its own.
+        if check.type in checkers._REGISTRY:
+            continue
         close = difflib.get_close_matches(check.type, list(store._DEFAULT_LAYERS), n=1)
-        unknown = f"check {check.name!r} has type {check.type!r}, which sift does not have"
-        if close:
-            found.add(ERROR, path, f"{unknown} (did you mean {close[0]!r}?)")
-        else:
-            found.add(
-                WARNING,
-                path,
-                f"{unknown}: it works only if your own code registers it with register_checker",
-            )
+        hint = f" (did you mean {close[0]!r}?)" if close else ""
+        found.add(
+            ERROR,
+            path,
+            f"check {check.name!r} has type {check.type!r}, which sift does not have{hint}",
+        )
 
 
 def _check_command_and_options(check: CheckSpec, path: Path, found: _Findings) -> None:

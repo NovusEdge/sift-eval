@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+import sift_eval.checkers as checkers
 from sift_eval.cli import main
 
 
@@ -226,14 +227,72 @@ def test_a_check_that_cannot_run_as_written_is_an_error(check, named, suite: Pat
     assert named in message
 
 
-def test_a_check_type_that_resembles_none_may_be_registered_by_the_caller(suite: Path, capsys):
+def test_a_check_type_nothing_registered_is_an_error(suite: Path, capsys):
     (suite / "graders" / "default.toml").write_text(_GRADER_HEAD + 'type = "my_own"\n')
 
     code, result = _validate(capsys, suite)
 
-    assert code == 0
-    (message,) = _problems(result, "graders/default.toml", "warning")
+    assert code == 1
+    (message,) = _problems(result, "graders/default.toml")
     assert "my_own" in message
+
+
+def test_a_registered_check_type_is_left_alone(
+    suite: Path, capsys, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(checkers, "_REGISTRY", {})
+    monkeypatch.setattr(checkers, "_LOADED", False)
+    # Close enough to "command" to be taken for a typo of it.
+    checkers.register_checker("my_command", lambda check, ctx: None)
+    (suite / "graders" / "default.toml").write_text(
+        _GRADER_HEAD + 'type = "my_command"\nregex = "("\nimmutable_paths = "x"\n'
+    )
+
+    assert _validate(capsys, suite) == (0, {"ok": True, "problems": []})
+
+
+def test_an_exec_checks_own_options_are_its_scripts(suite: Path, capsys):
+    (suite / "graders" / "default.toml").write_text(
+        _GRADER_HEAD + 'type = "exec"\ncmd = "true"\nimmutable_paths = "tests/**"\n'
+    )
+
+    assert _validate(capsys, suite) == (0, {"ok": True, "problems": []})
+
+
+def test_an_eval_that_does_not_load_fails_beside_a_warning(suite: Path, capsys):
+    eval_toml = suite / "eval.toml"
+    eval_toml.write_text(eval_toml.read_text().replace('"runs"', '"a\\u0000b"'))
+    _append(suite / "tasks" / "example.toml", 'overaly = "../h"\n')
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 1
+    assert _problems(result, "eval.toml")
+
+
+def test_a_null_the_parser_cannot_read_names_its_key(suite: Path, capsys):
+    (suite / "tasks" / "rows.jsonl").write_text(
+        '{"name": "a", "prompt": null, "workspace": null, "overlay": null}\n'
+        '{"name": "b", "tags": null}\n'
+        '{"name": "c", "expected": null}\n'
+    )
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 1
+    tags, expected = _problems(result, "tasks/rows.jsonl")
+    assert tags.startswith("line 2: ") and "'tags'" in tags
+    assert expected.startswith("line 3: ") and "'expected'" in expected
+
+
+def test_checks_that_is_not_a_list_is_reported_once_by_its_key(suite: Path, capsys):
+    (suite / "graders" / "default.toml").write_text('name = "default"\nchecks = 5\n')
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 1
+    (message,) = _problems(result, "graders/default.toml")
+    assert "'checks'" in message
 
 
 @pytest.mark.parametrize("text", ['name = "default"\n', _GRADER_HEAD.replace("checks", "chekcs")])
