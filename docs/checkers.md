@@ -73,4 +73,4 @@ Inspect diffs, trace timelines, decision-model probability bars, and the `uncert
 sift serve my-eval --port 8765
 ```
 
-The server refuses requests that another website's page could have sent; see [Requests `sift serve` refuses](cli.md#requests-sift-serve-refuses).
+The server refuses requests that another website's page could have sent; see [Refused requests](api.md#refused-requests).
