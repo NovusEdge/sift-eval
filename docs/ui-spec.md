@@ -51,7 +51,7 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 
 - A left sidebar, 232px expanded and 72px collapsed, with a control at the bottom that switches. Top: the sift logo (mark alone when collapsed). Then the eval's name, then Overview, Failures, Eval, Agents, Experiments, Dashboards, with Settings above the collapse control.
 - A filter bar in each screen's header: experiment, batch, agent, config, task, dates. It lives in the URL query, so a link carries it.
-- Failures by check ignores the date filter until `/api/summary` takes a date range. Say so in the tile's hover text when dates are set.
+- Dates go to the server as `since` and `until` on the summary and the trial list, so every figure follows the date filter.
 
 ## Screens
 
@@ -86,7 +86,7 @@ A 560px panel over the Failures screen, with its own URL. In order:
 
 - The grader's checks as a chain in run order: a symbol for the check's type, a mark on required ones, and how many trials it failed.
 - The task list: name, tags, whether it has hidden tests; the prompt opens on a click.
-- Read only. The data comes from trial detail until sift serves grader and task definitions, so a task that never ran is missing.
+- Read only. The data comes from `/api/evals/<name>/definition`.
 
 ### Agents
 
@@ -114,7 +114,7 @@ Every chart tile opens in a dialog over the dimmed screen: time range (7d, 30d, 
 
 A number gets a warning mark only when shaky trials could change the conclusion.
 
-- Shaky trials are stale and undecided ones. Incomplete records join them once sift lists the reason per trial.
+- Shaky trials are stale ones, undecided ones, and ones with an incomplete record (`record_gaps` on the trial list: no steps, timed out, diff truncated, diff capture failed). Each trial counts once.
 - The range runs from the pass rate if every shaky trial failed to the pass rate if every one passed.
 - Mark the rate when the range is wider than the threshold.
 - Mark the change arrow instead when the range crosses the value it is compared with.
@@ -139,8 +139,9 @@ A bare figure with the chosen symbol: the mean of `cost_usd` over trials that ha
 | Trials with verdict, cost, start time, batch, experiment, agent | `/api/trials` |
 | One trial: checks, diff, trace, run record | `/api/trial/<task>/<config>/<trial>` |
 | Change against the previous batch, average cost, time series | Computed in the UI from `/api/trials` |
-| Check order, type and required mark; task prompt and tags | Trial detail (`grade.hash_inputs.grader.checks`, `run.task_snapshot`) |
+| Check order, type and required mark; task prompt, tags, hidden tests | `/api/evals/<name>/definition` |
+| Date range | `since` and `until` on the summary and the trial list |
 
-## Asked of sift, not yet served
+## Served by sift, not yet used by the UI
 
-Several evals at once, the Undecided endpoints, a batch record at batch start, grader and task definitions, the incomplete-record reason per trial, a date range on the summary.
+Several evals at once (`/api/evals` and the prefixed routes). Still to come from sift: the Undecided routes and a batch record at batch start.
