@@ -30,7 +30,6 @@ export function ExpandingTile({
   keptRange = "all",
   onExpand,
   controlsOf,
-  "data-block": block,
 }: {
   /** The range the tile draws and the dialog opens on. */
   keptRange?: TimeRangeId
@@ -40,8 +39,6 @@ export function ExpandingTile({
     rangeId: TimeRangeId,
     setRangeId: (rangeId: TimeRangeId) => void
   ) => ReactNode
-  /** The name the prune panel hides the tile by. */
-  "data-block"?: string
   title: string
   trials: TrialListItem[]
   /** Stands in for the chart when the trials give it nothing to draw, and there is no dialog. */
@@ -72,7 +69,6 @@ export function ExpandingTile({
   }
   return (
     <Tile
-      data-block={block}
       ref={tileRef}
       title={title}
       actions={actions}

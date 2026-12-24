@@ -49,7 +49,7 @@ function StepStrip({ steps }: { steps: Step[] }) {
     .filter(({ count }) => count > 0)
   const counts = looks.map(({ look, count }) => `${count} ${LOOKS[look].label}`)
   return (
-    <div data-block="trial.steps-strip" className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3">
       <div
         role="img"
         aria-label={`${steps.length} steps: ${counts.join(", ")}`}

@@ -47,12 +47,8 @@ import { passShares } from "./taskShares"
 /** The screens that honour the config filter and show the filters they are under. */
 const FULL_VIEWS = [
   { to: "/failures", label: "Open in Failures" },
-  {
-    to: "/experiments",
-    label: "Open in Experiments",
-    block: "config.open-in-experiments",
-  },
-  { to: "/agents", label: "Open in Agents", block: "config.open-in-agents" },
+  { to: "/experiments", label: "Open in Experiments" },
+  { to: "/agents", label: "Open in Agents" },
 ]
 
 export type ConfigDialogData = {
@@ -89,10 +85,9 @@ export function ConfigDialog({
     >
       <ConfigDetails {...data} />
       <nav aria-label="Full views" className="flex flex-wrap gap-3">
-        {FULL_VIEWS.map(({ to, label, block }) => (
+        {FULL_VIEWS.map(({ to, label }) => (
           <Link
             key={to}
-            data-block={block}
             to={to}
             filters={withShownBatch({ config })}
             className={buttonVariants({ variant: "secondary" })}
@@ -145,10 +140,10 @@ function ConfigDetails({
           <PassRateByBatch points={points} series={series} figures={figures} />
         )}
         <ByTask config={config} trials={trials} series={series} />
-        <Section data-block="config.tasks" title="Trials per task" span="half">
+        <Section title="Trials per task" span="half">
           <Tasks own={own} />
         </Section>
-        <Section data-block="config.agents" title="Agents" span="half">
+        <Section title="Agents" span="half">
           <Agents own={own} summary={summary} />
         </Section>
       </div>
@@ -168,10 +163,7 @@ function Section({
   span = "quarter",
   controls,
   children,
-  "data-block": block,
 }: {
-  /** The name the prune panel hides the section by. */
-  "data-block"?: string
   title: string
   span?: keyof typeof SPAN
   /** At the right of the heading. */
@@ -179,10 +171,7 @@ function Section({
   children: ReactNode
 }) {
   return (
-    <section
-      data-block={block}
-      className={cn("flex min-w-0 flex-col gap-2", SPAN[span])}
-    >
+    <section className={cn("flex min-w-0 flex-col gap-2", SPAN[span])}>
       <header className="flex items-end justify-between gap-4 border-b border-line pb-1">
         <h3 className="text-muted">{title}</h3>
         {controls}
@@ -216,7 +205,6 @@ function PassRateByBatch({
   const { range, chart } = useLineChart({ points, series: own, ...batches })
   return (
     <Section
-      data-block="config.trend"
       title="Pass rate by batch"
       span="full"
       controls={<TimeRangeControl {...range} />}
@@ -250,7 +238,7 @@ function ByTask({
   const openTask = (task: string) =>
     navigate("/failures", { filters: withShownBatch({ task, config }) })
   return (
-    <Section data-block="config.radar" title="By task" span="half">
+    <Section title="By task" span="half">
       <div className="h-80">
         {drawn.includes(config) ? (
           <RadarView
@@ -351,7 +339,7 @@ function Outcomes({ figures }: { figures: ConfigFigures }) {
     <>
       <p className="font-mono text-xs">{counts.filter(Boolean).join(" · ")}</p>
       {/* Empty when nothing was graded. */}
-      <SplitLine data-block="config.outcome-bars" parts={split} />
+      <SplitLine parts={split} />
     </>
   )
 }

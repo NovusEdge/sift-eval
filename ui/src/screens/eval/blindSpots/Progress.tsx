@@ -28,36 +28,34 @@ export function Progress({
       tabIndex={-1}
       className="flex flex-wrap items-end gap-6 rounded-sm outline-ring focus-visible:outline-2"
     >
-      <div data-block="blind.progress" className="contents">
-        <p
-          aria-live="polite"
-          aria-atomic
-          className="flex items-baseline gap-2.5 empty:hidden"
-        >
-          {progress && (
-            <>
-              <span className="text-[64px] leading-12 font-bold tracking-tighter">
-                {progress.decided}
-              </span>
-              <span className="font-mono text-2xl leading-12 text-muted">
-                / {progress.total}
-              </span>
-              <span className="text-muted">decided</span>
-            </>
-          )}
-        </p>
+      <p
+        aria-live="polite"
+        aria-atomic
+        className="flex items-baseline gap-2.5 empty:hidden"
+      >
         {progress && (
-          <ProgressBar
-            value={(progress.decided / progress.total) * 100}
-            size="lg"
-            // The figure's text carries the meaning.
-            role="presentation"
-            aria-hidden
-            className="mb-1 min-w-40 flex-1"
-            style={{ "--fill": "var(--color-accent)" } as CSSProperties}
-          />
+          <>
+            <span className="text-[64px] leading-12 font-bold tracking-tighter">
+              {progress.decided}
+            </span>
+            <span className="font-mono text-2xl leading-12 text-muted">
+              / {progress.total}
+            </span>
+            <span className="text-muted">decided</span>
+          </>
         )}
-      </div>
+      </p>
+      {progress && (
+        <ProgressBar
+          value={(progress.decided / progress.total) * 100}
+          size="lg"
+          // The figure's text carries the meaning.
+          role="presentation"
+          aria-hidden
+          className="mb-1 min-w-40 flex-1"
+          style={{ "--fill": "var(--color-accent)" } as CSSProperties}
+        />
+      )}
       <span
         title={printable(savedTo)}
         className="ml-auto font-mono text-xs break-all text-muted"
