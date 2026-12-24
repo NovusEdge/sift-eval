@@ -78,7 +78,7 @@ function Row({ row }: { row: AgentRow }) {
       <TableCell>
         <span className="flex items-center gap-1">
           <PassRate rate={agent.passRate} gradedTrials={gradedTrials} />
-          {rateWarning && <TrustMark {...rateWarning} />}
+          {rateWarning && <TrustMark {...rateWarning} label="pass rate" />}
         </span>
       </TableCell>
       <TableCell>
@@ -95,10 +95,10 @@ function LastBatchFigures({ lastBatch }: { lastBatch: LastBatch }) {
   return (
     <span className="flex items-center gap-1">
       <PassRate rate={rate} gradedTrials={gradedTrials} />
-      {rateWarning && <TrustMark {...rateWarning} />}
+      {rateWarning && <TrustMark {...rateWarning} label="last batch" />}
       <span className="ml-1 flex items-center gap-1">
         <ChangeArrow rate={rate} previousRate={previousRate} />
-        {changeWarning && <TrustMark {...changeWarning} />}
+        {changeWarning && <TrustMark {...changeWarning} label="change" />}
       </span>
     </span>
   )

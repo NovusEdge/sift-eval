@@ -138,7 +138,9 @@ function Figures({ batch }: { batch: BatchRow }) {
             rate={passRate?.rate ?? null}
             gradedTrials={passed + undecided + failed}
           />
-          {batch.rateWarning && <TrustMark {...batch.rateWarning} />}
+          {batch.rateWarning && (
+            <TrustMark {...batch.rateWarning} label="pass rate" />
+          )}
         </span>
       </TableCell>
       <TableCell>
@@ -146,7 +148,9 @@ function Figures({ batch }: { batch: BatchRow }) {
           {passRate && (
             <ChangeArrow rate={passRate.rate} previousRate={previousRate} />
           )}
-          {batch.changeWarning && <TrustMark {...batch.changeWarning} />}
+          {batch.changeWarning && (
+            <TrustMark {...batch.changeWarning} label="change" />
+          )}
         </span>
       </TableCell>
       <TableCell>
