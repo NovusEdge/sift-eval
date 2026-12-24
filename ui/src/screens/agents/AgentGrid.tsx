@@ -1,3 +1,5 @@
+import { AgentAvatar } from "@/components/sift/AgentAvatar"
+import { ModelName } from "@/components/sift/ModelName"
 import { Tile } from "@/components/sift/Tile"
 import { TrustMark } from "@/components/sift/TrustMark"
 import { Link } from "@/lib/route"
@@ -39,9 +41,12 @@ function Card({ row }: { row: AgentRow }) {
         aria-label={label}
         className="absolute inset-0 rounded-sm outline-none"
       />
-      <div className="mb-4 font-mono">
-        <p>{agent.model ?? "–"}</p>
-        <p className="text-xs text-muted">{agent.configs.join(", ")}</p>
+      <div className="mb-4 flex items-center gap-4 font-mono">
+        <AgentAvatar agentId={agent.agentId} cell={5} />
+        <div className="min-w-0">
+          <p>{agent.model ? <ModelName model={agent.model} /> : "–"}</p>
+          <p className="text-xs text-muted">{agent.configs.join(", ")}</p>
+        </div>
       </div>
       <div className="mb-1 flex h-12 items-baseline gap-2.5">
         <p className="flex items-baseline gap-2.5">

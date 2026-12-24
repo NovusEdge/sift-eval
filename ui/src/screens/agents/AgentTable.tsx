@@ -1,5 +1,7 @@
+import { AgentAvatar } from "@/components/sift/AgentAvatar"
 import { ChangeArrow } from "@/components/sift/ChangeArrow"
 import { LinkRow } from "@/components/sift/LinkRow"
+import { ModelName } from "@/components/sift/ModelName"
 import { PassRate } from "@/components/sift/PassRate"
 import { TrustMark } from "@/components/sift/TrustMark"
 import {
@@ -54,15 +56,21 @@ function Row({ row }: { row: AgentRow }) {
   return (
     <LinkRow {...destination} className="h-18">
       <TableCell>
-        <Link
-          {...destination}
-          aria-label={label}
-          className="rounded-sm outline-ring focus-visible:outline-2 focus-visible:outline-offset-4"
-        >
-          {program} <span className="text-xs text-muted">{agent.version}</span>
-        </Link>
+        <span className="flex items-center gap-3">
+          <AgentAvatar agentId={agent.agentId} cell={4} />
+          <Link
+            {...destination}
+            aria-label={label}
+            className="rounded-sm outline-ring focus-visible:outline-2 focus-visible:outline-offset-4"
+          >
+            {program}{" "}
+            <span className="text-xs text-muted">{agent.version}</span>
+          </Link>
+        </span>
       </TableCell>
-      <TableCell>{agent.model ?? "–"}</TableCell>
+      <TableCell>
+        {agent.model ? <ModelName model={agent.model} /> : "–"}
+      </TableCell>
       <TableCell>{configs}</TableCell>
       <TableCell>
         <span className="flex items-center gap-4 text-xs text-muted">
