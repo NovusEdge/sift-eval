@@ -61,10 +61,11 @@ def _request(
     body: bytes | dict[str, Any] | None = None,
     host: str | None = None,
     origin: str | None = None,
+    headers: dict[str, str] | None = None,
 ) -> tuple[int, dict[str, str], bytes]:
     """Send one request. A write carries the server's own page as its Origin unless given one."""
     data: bytes | None = None
-    headers: dict[str, str] = {}
+    headers = dict(headers or {})
     if host is not None:
         headers["Host"] = host
     if origin is None and method != "GET":
