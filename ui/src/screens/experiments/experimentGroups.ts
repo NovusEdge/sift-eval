@@ -123,11 +123,9 @@ function previousResult(
   )
   const previousTrials: TrialListItem[] = []
   for (const config of configs) {
-    const own = previousBatch(baselineBatches, batchId, config)?.trials.filter(
-      (trial) => trial.config_slug === config
-    )
-    if (!own?.some(isGraded)) return null
-    previousTrials.push(...own)
+    const previous = previousBatch(baselineBatches, batchId, config)
+    if (!previous) return null
+    previousTrials.push(...previous.trials)
   }
   const rate = suitePassRate(previousTrials)
   return rate === null ? null : { rate, trials: previousTrials }

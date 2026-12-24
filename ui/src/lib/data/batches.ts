@@ -1,6 +1,6 @@
 import type { TrialListItem } from "../api"
 import { groupBy } from "./groupBy"
-import { suitePassRate } from "./passRate"
+import { isGraded } from "./passRate"
 
 /** The id of the group of trials with no batch, as the server names it in a summary. */
 export const UNTRACKED = "untracked"
@@ -10,14 +10,6 @@ export type Batch = {
   /** When its first trial started. */
   startedAt: string
   trials: TrialListItem[]
-}
-
-export type RateChange = {
-  rate: number
-  previousRate: number
-  /** Positive when the pass rate went up. */
-  change: number
-  previousBatchId: string
 }
 
 /** Oldest first. */
@@ -37,42 +29,22 @@ function runOrder(batch: Batch): string {
 }
 
 /**
- * The latest batch before this one that ran the config, or null. Untracked trials come
- * from any number of runs, so they are never the previous batch and never have one.
+ * The latest batch before this one with a graded trial, or null. With a config, only its
+ * trials count, and the batch holds no others. Untracked trials come from any number of runs,
+ * so they are never the previous batch and never have one.
  */
 export function previousBatch(
   batches: readonly Batch[],
   batchId: string,
-  configSlug: string
+  configSlug?: string
 ): Batch | null {
   const tracked = batches.filter((batch) => batch.id !== UNTRACKED)
   const position = tracked.findIndex((batch) => batch.id === batchId)
-  const earlier = tracked.slice(0, Math.max(position, 0))
-  return (
-    earlier.findLast((batch) => trialsOf(batch, configSlug).length > 0) ?? null
-  )
-}
-
-/** A config's pass rate in a batch against its previous one, or null when either is missing. */
-export function changeAgainstPrevious(
-  batches: readonly Batch[],
-  batchId: string,
-  configSlug: string
-): RateChange | null {
-  const current = batches.find((batch) => batch.id === batchId)
-  const previous = previousBatch(batches, batchId, configSlug)
-  if (!current || !previous) return null
-  const rate = suitePassRate(trialsOf(current, configSlug))
-  const previousRate = suitePassRate(trialsOf(previous, configSlug))
-  if (rate === null || previousRate === null) return null
-  return {
-    rate,
-    previousRate,
-    change: rate - previousRate,
-    previousBatchId: previous.id,
-  }
-}
-
-function trialsOf(batch: Batch, configSlug: string): TrialListItem[] {
-  return batch.trials.filter((trial) => trial.config_slug === configSlug)
+  const earlier = tracked.slice(0, Math.max(position, 0)).map((batch) => ({
+    ...batch,
+    trials: batch.trials.filter(
+      (trial) => !configSlug || trial.config_slug === configSlug
+    ),
+  }))
+  return earlier.findLast(({ trials }) => trials.some(isGraded)) ?? null
 }

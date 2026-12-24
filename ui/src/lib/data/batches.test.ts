@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { changeAgainstPrevious, groupByBatch, previousBatch } from "./batches"
+import { groupByBatch, previousBatch } from "./batches"
 import { testTrial } from "./testTrial"
 
 const old = { batch_id: null, started_at: "2026-11-01T00:00:00Z" }
@@ -44,24 +44,29 @@ describe("previousBatch", () => {
     expect(previousBatch(batches, "m-third", "fast")?.id).toBe("a-second")
   })
 
+  it("skips a batch whose trials of the config all errored", () => {
+    const between = groupByBatch([
+      testTrial({ ...third, verdict: "pass" }),
+      testTrial({ ...second, verdict: "error" }),
+      testTrial({ ...second, verdict: "pass", config_slug: "fast" }),
+      testTrial({ ...first, verdict: "fail" }),
+    ])
+    expect(previousBatch(between, "m-third", "default")?.id).toBe("z-first")
+  })
+
+  it("holds the trials of the config only, or all without a config", () => {
+    const mixed = groupByBatch([
+      testTrial({ ...second }),
+      testTrial({ ...first }),
+      testTrial({ ...first, config_slug: "fast" }),
+    ])
+    expect(previousBatch(mixed, "a-second", "default")?.trials).toHaveLength(1)
+    expect(previousBatch(mixed, "a-second")?.trials).toHaveLength(2)
+  })
+
   it("has none before the first batch, since untracked trials are not a batch", () => {
     expect(previousBatch(batches, "z-first", "default")).toBeNull()
     expect(previousBatch(batches, "untracked", "default")).toBeNull()
     expect(previousBatch(batches, "no-such-batch", "default")).toBeNull()
-  })
-})
-
-describe("changeAgainstPrevious", () => {
-  it("compares the config's own pass rates", () => {
-    expect(changeAgainstPrevious(batches, "m-third", "default")).toEqual({
-      rate: 1,
-      previousRate: 0.5,
-      change: 0.5,
-      previousBatchId: "z-first",
-    })
-  })
-
-  it("is null without a previous batch", () => {
-    expect(changeAgainstPrevious(batches, "z-first", "default")).toBeNull()
   })
 })

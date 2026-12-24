@@ -2,7 +2,7 @@ import { Plus, Undo2 } from "lucide-react"
 import { type ReactNode, useRef, useState } from "react"
 
 import type { TrialListItem } from "@/lib/api"
-import { groupByBatch, changeAgainstPrevious } from "@/lib/data/batches"
+import { groupByBatch, previousBatch } from "@/lib/data/batches"
 import { consistencyByConfig } from "@/lib/data/consistency"
 import { averageCost } from "@/lib/data/cost"
 import {
@@ -308,7 +308,7 @@ function ClickableMarks() {
 function ConfigTile({ config }: { config: string }) {
   const latest = batches[batches.length - 1]
   const own = latest.trials.filter((trial) => trial.config_slug === config)
-  const change = changeAgainstPrevious(batches, latest.id, config)
+  const previous = previousBatch(batches, latest.id, config)
   const range = passRateRange(own, shakyTrialIds(summary))
   const count = (verdict: TrialListItem["verdict"]) =>
     own.filter((trial) => trial.verdict === verdict).length
@@ -326,7 +326,10 @@ function ConfigTile({ config }: { config: string }) {
             {Math.round(range.rate * 100)}
           </span>
           <span className="text-2xl font-light text-muted">%</span>
-          {change && <ChangeArrow {...change} />}
+          <ChangeArrow
+            rate={range.rate}
+            previousRate={previous && suitePassRate(previous.trials)}
+          />
           <span className="self-center">
             <TrustMark reasons={trustReasons(own, summary)} label="pass rate" />
           </span>

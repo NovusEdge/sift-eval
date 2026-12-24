@@ -34,6 +34,8 @@ export type ConfigFigures = {
   failed: number
   /** Trials whose grading ended in an error, which are in no pass rate. */
   errored: number
+  /** Trials without a grade, because grading has not run or the run itself broke. */
+  ungraded: number
   /** About `passRate`, over every trial given. */
   warning: TrustWarning | null
   /** Null without a graded batch and a graded one before it. */
@@ -41,8 +43,8 @@ export type ConfigFigures = {
 }
 
 /**
- * The config's last graded batch among the trials given, against the batch before it. A
- * newer batch whose trials all errored has no pass rate and is passed over.
+ * The config's last graded batch among the trials given, against the graded one before it.
+ * A batch whose trials all errored has no pass rate and is passed over in both places.
  */
 export type LastBatch = {
   rate: number
@@ -80,6 +82,7 @@ export function figuresByConfig(
         undecided: count("uncertain"),
         failed: count("fail"),
         errored: count("error"),
+        ungraded: count("ungraded"),
         warning: rateWarning(own, summary, { threshold, comparedWith: null }),
         lastBatch: lastBatchOf(
           config,
@@ -106,12 +109,8 @@ function lastBatchOf(
   const batch = groupByBatch(own.filter(isGraded)).findLast(
     ({ id }) => id !== UNTRACKED
   )
-  const before = batch && previousBatch(baselineBatches, batch.id, config)
-  if (!batch || !before) return null
-  const previous = {
-    ...before,
-    trials: before.trials.filter((trial) => trial.config_slug === config),
-  }
+  const previous = batch && previousBatch(baselineBatches, batch.id, config)
+  if (!batch || !previous) return null
   const rate = suitePassRate(batch.trials)
   const previousRate = suitePassRate(previous.trials)
   if (rate === null || previousRate === null) return null

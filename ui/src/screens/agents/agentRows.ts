@@ -1,6 +1,6 @@
 import type { Summary, TrialListItem } from "@/lib/api"
 import { type Agent, distinctAgents } from "@/lib/data/agents"
-import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
+import { groupByBatch, previousBatch, UNTRACKED } from "@/lib/data/batches"
 import { groupBy } from "@/lib/data/groupBy"
 import { isGraded, type ShakyTrials, suitePassRate } from "@/lib/data/passRate"
 import { changeWarning, rateWarning, type TrustWarning } from "@/lib/data/trust"
@@ -14,7 +14,7 @@ export type AgentRow = {
   lastBatch: LastBatch | null
 }
 
-/** The agent's newest graded batch among the trials shown, against the one it ran before. */
+/** The agent's newest graded batch among the trials shown, against its graded one before. */
 export type LastBatch = {
   rate: number
   gradedTrials: number
@@ -65,14 +65,14 @@ function lastBatchOf(
   summary: ShakyTrials,
   threshold: number
 ): LastBatch | null {
-  const last = groupByBatch(own.filter(isGraded)).findLast(isTracked)
-  if (!last) return null
-  const batches = groupByBatch(ownBaseline).filter(isTracked)
-  const position = batches.findIndex(({ id }) => id === last.id)
-  const previous = position > 0 ? batches[position - 1] : null
+  const last = groupByBatch(own.filter(isGraded)).findLast(
+    ({ id }) => id !== UNTRACKED
+  )
+  const previous = last && previousBatch(groupByBatch(ownBaseline), last.id)
+  if (!last || !previous) return null
   const rate = suitePassRate(last.trials)
-  const previousRate = previous && suitePassRate(previous.trials)
-  if (!previous || rate === null || previousRate === null) return null
+  const previousRate = suitePassRate(previous.trials)
+  if (rate === null || previousRate === null) return null
   return {
     rate,
     gradedTrials: last.trials.length,
@@ -88,5 +88,3 @@ function lastBatchOf(
     ),
   }
 }
-
-const isTracked = ({ id }: { id: string }) => id !== UNTRACKED
