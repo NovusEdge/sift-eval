@@ -35,6 +35,7 @@ export function Tile({
     >
       <header className="flex min-h-6 items-center gap-2">
         <h2
+          title={title}
           className={cn(
             "min-w-0 flex-1 truncate",
             isName ? "font-mono text-base" : "text-muted"
