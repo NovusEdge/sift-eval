@@ -18,7 +18,7 @@ Version 1 covers the single eval that `sift serve` loads.
 - Vite, React 19, Tailwind v4, shadcn on Base UI, in `ui/`. Package manager: pnpm.
 - Charts: the local copy of dither-kit in `ui/src/components/dither-kit`.
 - Loading placeholders: Fabric Kit's Skeleton, installed through the shadcn CLI.
-- Bars that show a share: Fabric Kit's Progress, installed the same way. It draws one value, so a bar with several parts is drawn as one thin bar per part.
+- Bars that show a share: Fabric Kit's Progress, installed the same way. It draws one value, so a bar with several parts is drawn as one thin bar per part. Each bar is a canvas, and 200 list rows of them took two seconds to appear, so a list that can grow that long draws its bars in the same sizes and colours without the canvas.
 - Motion: the `motion` package and transition-kit, both already available.
 - No router dependency and no data-fetching dependency: a route table over `location` and plain `fetch`.
 - In development the Vite server proxies `/api` to `sift serve` on port 8765.
