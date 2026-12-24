@@ -78,27 +78,33 @@ describe("agentRows", () => {
     const trials = [...batchOf("b1", 2), ...latest]
     const summary = { ...NOTHING_SHAKY, stale_trials: latest.slice(0, 2) }
     const [row] = agentRows(trials, trials, summary, THRESHOLD)
-    expect(row.lastBatch?.warning).toEqual({
-      reasons: [{ reason: "stale", count: 2 }],
-      shakyTrials: 2,
+    expect(row.lastBatch).toMatchObject({
+      rateWarning: null,
+      changeWarning: { reasons: [{ reason: "stale", count: 2 }] },
     })
   })
 
-  it("warns about the change when the batch before has too few trials", () => {
-    const trials = [...batchOf("b1", 1).slice(0, 2), ...batchOf("b2", 3)]
-    const [row] = agentRows(trials, trials, NOTHING_SHAKY, THRESHOLD)
-    expect(row.warning).toBeNull()
-    expect(row.lastBatch?.warning?.reasons.map(({ count }) => count)).toEqual([
-      2,
-    ])
+  it("warns about the last batch's rate when a wide range leaves the change as it is", () => {
+    const latest = batchOf("b2", 3)
+    const trials = [...batchOf("b1", 1), ...latest]
+    // One of the passing trials, so the rate is 0.5 to 0.75 against 0.25.
+    const summary = { ...NOTHING_SHAKY, stale_trials: latest.slice(0, 1) }
+    const [row] = agentRows(trials, trials, summary, THRESHOLD)
+    expect(row.lastBatch).toMatchObject({
+      rateWarning: { reasons: [{ reason: "stale", count: 1 }] },
+      changeWarning: null,
+    })
   })
 
-  it("warns about the rate alone when the change holds either way", () => {
+  it("keeps shaky trials of an earlier batch out of the last batch's warnings", () => {
     const earlier = batchOf("b1", 1)
     const trials = [...earlier, ...batchOf("b2", 3)]
     const summary = { ...NOTHING_SHAKY, stale_trials: earlier.slice(0, 1) }
     const [row] = agentRows(trials, trials, summary, THRESHOLD)
-    expect(row.lastBatch?.warning).toBeNull()
-    expect(row.warning?.reasons).toEqual([{ reason: "stale", count: 1 }])
+    expect(row.rateWarning?.reasons).toEqual([{ reason: "stale", count: 1 }])
+    expect(row.lastBatch).toMatchObject({
+      rateWarning: null,
+      changeWarning: null,
+    })
   })
 })

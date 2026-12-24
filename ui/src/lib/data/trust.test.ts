@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest"
 
 import { testTrial } from "./testTrial"
-import { trustMark, trustReasons } from "./trust"
+import { changeWarning, rateWarning, trustMark, trustReasons } from "./trust"
+
+const NOTHING_SHAKY = { stale_trials: [], uncertain_trials: [] }
+
+/** Trials of one task, the first `passes` of them passing. */
+const trialsOf = (count: number, passes: number) =>
+  Array.from({ length: count }, (_, i) =>
+    testTrial({ verdict: i < passes ? "pass" : "fail" })
+  )
 
 const threeTrials = [testTrial(), testTrial(), testTrial()]
 
@@ -77,10 +85,39 @@ describe("trustReasons", () => {
   })
 
   it("gives the number of graded trials when there are too few", () => {
-    const summary = { stale_trials: [], uncertain_trials: [] }
-    expect(trustReasons([testTrial()], summary)).toEqual([
+    expect(trustReasons([testTrial()], NOTHING_SHAKY)).toEqual([
       { reason: "few-trials", count: 1 },
     ])
-    expect(trustReasons(threeTrials, summary)).toEqual([])
+    expect(trustReasons(threeTrials, NOTHING_SHAKY)).toEqual([])
+  })
+})
+
+describe("rateWarning and changeWarning", () => {
+  // Three of four pass and one passing trial is stale, so the rate is 0.5 to 0.75.
+  const trials = trialsOf(4, 3)
+  const summary = { ...NOTHING_SHAKY, stale_trials: [trials[0]] }
+  const warningsAgainst = (rate: number) => ({
+    rate: rateWarning(trials, summary, { threshold: 0.05, comparedWith: rate }),
+    change: changeWarning(trials, { rate, trials: trialsOf(4, 1) }, summary),
+  })
+  const oneStale = { reasons: [{ reason: "stale", count: 1 }], shakyTrials: 1 }
+
+  it("warns about the rate when a wide range leaves the change as it is", () => {
+    expect(warningsAgainst(0.25)).toEqual({ rate: oneStale, change: null })
+  })
+
+  it("warns about the change instead when the range crosses the previous rate", () => {
+    expect(warningsAgainst(0.6)).toEqual({ rate: null, change: oneStale })
+  })
+
+  it("warns about a change when either batch has fewer than 3 graded trials", () => {
+    const change = (count: number, previousCount: number) => {
+      const previous = { rate: 0, trials: trialsOf(previousCount, 0) }
+      return changeWarning(trialsOf(count, count), previous, NOTHING_SHAKY)
+    }
+    expect(change(3, 3)).toBeNull()
+    expect(change(2, 3)?.reasons).toEqual([{ reason: "few-trials", count: 2 }])
+    expect(change(3, 2)?.reasons.map(({ count }) => count)).toEqual([2])
+    expect(change(1, 2)?.reasons.map(({ count }) => count)).toEqual([1, 2])
   })
 })

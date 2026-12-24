@@ -23,6 +23,12 @@ export function LinkRow({
     // React also reports clicks in a trust mark's popover here, though it is drawn elsewhere.
     const isInRow = event.currentTarget.contains(target)
     if (!isInRow || target.closest("a, button")) return
+    // The browser opens a new tab for the link in the row, not for a click beside it.
+    const hasModifier =
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+    // A drag that selects text in the row ends in a click too.
+    const hasSelection = !!window.getSelection()?.toString()
+    if (hasModifier || hasSelection) return
     navigate(to, { filters })
   }
   return (

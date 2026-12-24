@@ -1,5 +1,6 @@
-import { formatPercent } from "@/components/sift/format"
+import { formatPercent } from "./format"
 
+/** A pass rate in a table cell; its title says how many graded trials it covers. */
 export function PassRate({
   rate,
   gradedTrials,

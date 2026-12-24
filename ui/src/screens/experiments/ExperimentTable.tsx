@@ -1,5 +1,7 @@
 import { ChangeArrow } from "@/components/sift/ChangeArrow"
 import { batchLabel, formatDay } from "@/components/sift/format"
+import { LinkRow } from "@/components/sift/LinkRow"
+import { PassRate } from "@/components/sift/PassRate"
 import { SplitBar } from "@/components/sift/SplitBar"
 import { TrustMark } from "@/components/sift/TrustMark"
 import {
@@ -14,8 +16,6 @@ import { UNTRACKED } from "@/lib/data/batches"
 import { Link } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
-import { LinkRow } from "../agents/LinkRow"
-import { PassRate } from "../agents/PassRate"
 import type { BatchRow, ExperimentGroup } from "./experimentGroups"
 
 const HEAD = "h-10 text-xs font-normal text-muted"

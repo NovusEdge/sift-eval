@@ -2,22 +2,14 @@ import type { Summary, TrialListItem } from "@/lib/api"
 import { type Agent, distinctAgents } from "@/lib/data/agents"
 import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
 import { groupBy } from "@/lib/data/groupBy"
-import {
-  isGraded,
-  passRateRange,
-  type ShakyTrials,
-  shakyTrialIds,
-  suitePassRate,
-} from "@/lib/data/passRate"
-import { trustMark } from "@/lib/data/trust"
-
-import { changeWarning, type RowWarning, warningOver } from "./rowWarning"
+import { isGraded, type ShakyTrials, suitePassRate } from "@/lib/data/passRate"
+import { changeWarning, rateWarning, type TrustWarning } from "@/lib/data/trust"
 
 export type AgentRow = {
   agent: Agent
   gradedTrials: number
   /** About the agent's pass rate, over every trial shown. */
-  warning: RowWarning | null
+  rateWarning: TrustWarning | null
   /** Null without a graded batch and a graded one before it. */
   lastBatch: LastBatch | null
 }
@@ -25,9 +17,10 @@ export type AgentRow = {
 /** The agent's newest graded batch among the trials shown, against the one it ran before. */
 export type LastBatch = {
   rate: number
+  gradedTrials: number
+  rateWarning: TrustWarning | null
   previousRate: number
-  /** About the change between the two rates. */
-  warning: RowWarning | null
+  changeWarning: TrustWarning | null
 }
 
 /**
@@ -52,8 +45,11 @@ export function agentRows(
       return {
         agent,
         gradedTrials: own.filter(isGraded).length,
-        warning: rateWarning(own, summary, threshold),
-        lastBatch: lastBatchOf(own, ownBaseline, summary),
+        rateWarning: rateWarning(own, summary, {
+          threshold,
+          comparedWith: null,
+        }),
+        lastBatch: lastBatchOf(own, ownBaseline, summary, threshold),
       }
     })
     .sort((a, b) => compareNames(configNames(a), configNames(b)))
@@ -63,21 +59,11 @@ const configNames = ({ agent }: AgentRow) => agent.configs.join()
 
 const compareNames = (a: string, b: string) => (a === b ? 0 : a < b ? -1 : 1)
 
-function rateWarning(
-  own: readonly TrialListItem[],
-  summary: ShakyTrials,
-  threshold: number
-): RowWarning | null {
-  const range = passRateRange(own, shakyTrialIds(summary))
-  const mark =
-    range && trustMark({ range, trials: own, threshold, comparedWith: null })
-  return mark && warningOver(own, summary)
-}
-
 function lastBatchOf(
   own: readonly TrialListItem[],
   ownBaseline: readonly TrialListItem[],
-  summary: ShakyTrials
+  summary: ShakyTrials,
+  threshold: number
 ): LastBatch | null {
   const last = groupByBatch(own.filter(isGraded)).findLast(isTracked)
   if (!last) return null
@@ -89,8 +75,13 @@ function lastBatchOf(
   if (!previous || rate === null || previousRate === null) return null
   return {
     rate,
+    gradedTrials: last.trials.length,
+    rateWarning: rateWarning(last.trials, summary, {
+      threshold,
+      comparedWith: previousRate,
+    }),
     previousRate,
-    warning: changeWarning(
+    changeWarning: changeWarning(
       last.trials,
       { rate: previousRate, trials: previous.trials },
       summary

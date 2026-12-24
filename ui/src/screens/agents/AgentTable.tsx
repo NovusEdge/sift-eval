@@ -1,5 +1,6 @@
 import { ChangeArrow } from "@/components/sift/ChangeArrow"
-import { formatPercent } from "@/components/sift/format"
+import { LinkRow } from "@/components/sift/LinkRow"
+import { PassRate } from "@/components/sift/PassRate"
 import { TrustMark } from "@/components/sift/TrustMark"
 import {
   Table,
@@ -13,8 +14,6 @@ import { Link } from "@/lib/route"
 
 import type { AgentRow, LastBatch } from "./agentRows"
 import { CopyIdButton } from "./CopyIdButton"
-import { LinkRow } from "./LinkRow"
-import { PassRate } from "./PassRate"
 
 const HEAD = "h-10 text-xs font-normal text-muted"
 
@@ -31,7 +30,7 @@ export function AgentTable({ rows }: { rows: AgentRow[] }) {
             <TableHead className={HEAD}>pass rate</TableHead>
             <TableHead
               className={HEAD}
-              title="The agent's latest batch against its previous one"
+              title="The agent's latest graded batch against its previous one"
             >
               last batch
             </TableHead>
@@ -49,7 +48,7 @@ export function AgentTable({ rows }: { rows: AgentRow[] }) {
 }
 
 function Row({ row }: { row: AgentRow }) {
-  const { agent, gradedTrials, warning, lastBatch } = row
+  const { agent, gradedTrials, rateWarning, lastBatch } = row
   const program = agent.program ?? "unknown"
   const configs = agent.configs.join(", ")
   const destination = { to: "/", filters: { agent: agent.agentId } }
@@ -79,21 +78,28 @@ function Row({ row }: { row: AgentRow }) {
       <TableCell>
         <span className="flex items-center gap-1">
           <PassRate rate={agent.passRate} gradedTrials={gradedTrials} />
-          {warning && <TrustMark {...warning} />}
+          {rateWarning && <TrustMark {...rateWarning} />}
         </span>
       </TableCell>
-      <TableCell>{lastBatch && <LastBatchFigures {...lastBatch} />}</TableCell>
+      <TableCell>
+        {lastBatch && <LastBatchFigures lastBatch={lastBatch} />}
+      </TableCell>
       <TableCell className="text-right">{agent.trials}</TableCell>
     </LinkRow>
   )
 }
 
-function LastBatchFigures({ rate, previousRate, warning }: LastBatch) {
+function LastBatchFigures({ lastBatch }: { lastBatch: LastBatch }) {
+  const { rate, gradedTrials, rateWarning } = lastBatch
+  const { previousRate, changeWarning } = lastBatch
   return (
-    <span className="flex items-center gap-2">
-      {formatPercent(rate)}
-      <ChangeArrow rate={rate} previousRate={previousRate} />
-      {warning && <TrustMark {...warning} />}
+    <span className="flex items-center gap-1">
+      <PassRate rate={rate} gradedTrials={gradedTrials} />
+      {rateWarning && <TrustMark {...rateWarning} />}
+      <span className="ml-1 flex items-center gap-1">
+        <ChangeArrow rate={rate} previousRate={previousRate} />
+        {changeWarning && <TrustMark {...changeWarning} />}
+      </span>
     </span>
   )
 }

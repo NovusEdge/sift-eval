@@ -14,13 +14,7 @@ import {
   shakyTrialIds,
   suitePassRate,
 } from "@/lib/data/passRate"
-import { trustMark } from "@/lib/data/trust"
-
-import {
-  changeWarning,
-  type RowWarning,
-  warningOver,
-} from "../agents/rowWarning"
+import { changeWarning, rateWarning, type TrustWarning } from "@/lib/data/trust"
 
 export type ExperimentGroup = {
   /** `UNTRACKED` for the batches run without an experiment. */
@@ -37,10 +31,10 @@ export type BatchRow = {
   trials: number
   /** Null when nothing was graded. */
   passRate: PassRateRange | null
-  rateWarning: RowWarning | null
+  rateWarning: TrustWarning | null
   /** Null unless every config in the batch has a graded batch before this one. */
   previousRate: number | null
-  changeWarning: RowWarning | null
+  changeWarning: TrustWarning | null
   passed: number
   undecided: number
   failed: number
@@ -95,16 +89,7 @@ function batchRow(
 ): BatchRow {
   const passRate = passRateRange(trials, shakyTrialIds(summary))
   const previous = previousResult(id, trials, baselineBatches)
-  const mark =
-    passRate &&
-    trustMark({
-      range: passRate,
-      trials,
-      threshold,
-      comparedWith: previous?.rate ?? null,
-    })
-  // "change" says that the warning belongs beside the arrow instead.
-  const isRateShaky = mark === "rate" || mark === "few-trials"
+  const previousRate = previous?.rate ?? null
   const count = (verdict: TrialListItem["verdict"]) =>
     trials.filter((trial) => trial.verdict === verdict).length
   return {
@@ -112,8 +97,11 @@ function batchRow(
     startedAt,
     trials: trials.length,
     passRate,
-    rateWarning: isRateShaky ? warningOver(trials, summary) : null,
-    previousRate: previous?.rate ?? null,
+    rateWarning: rateWarning(trials, summary, {
+      threshold,
+      comparedWith: previousRate,
+    }),
+    previousRate,
     changeWarning: previous && changeWarning(trials, previous, summary),
     passed: count("pass"),
     undecided: count("uncertain"),
