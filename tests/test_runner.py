@@ -383,6 +383,37 @@ def test_a_trial_that_worked_outside_its_workspace_is_flagged(tmp_path: Path):
     assert run_suite(quiet, tasks=["t1"], n=1).warnings == []
 
 
+def test_a_check_that_opts_out_of_the_configs_sandbox_is_named_once(tmp_path: Path, capsys):
+    suite = _make_suite(tmp_path, "print('done')")
+    wrapper = suite / "sandbox.py"
+    wrapper.write_text(
+        f"#!{sys.executable}\n"
+        "import subprocess, sys\n"
+        "raise SystemExit(subprocess.call(sys.argv[sys.argv.index('--') + 1:]))\n"
+    )
+    wrapper.chmod(wrapper.stat().st_mode | stat.S_IEXEC)
+    config = suite / "configs" / "default.toml"
+    config.write_text(config.read_text() + 'sandbox = "../sandbox.py"\n')
+    grader = suite / "graders" / "default.toml"
+    grader.write_text(
+        grader.read_text()
+        + '[[checks]]\nname = "on_host"\ntype = "exec"\ncmd = "true"\nuse_sandbox = false\n'
+        + '[[checks]]\nname = "inside"\ntype = "exec"\ncmd = "true"\n'
+    )
+
+    summary = run_suite(suite, n=1)
+
+    (warning,) = summary.warnings
+    assert "on_host" in warning and "inside" not in warning
+    assert "sandbox of default" in warning
+
+    # The commands that run the checks say the same.
+    for command in ("selfcheck", "grade"):
+        capsys.readouterr()
+        main([command, str(suite), "--json"])
+        assert json.loads(capsys.readouterr().out)["warnings"] == [warning]
+
+
 def test_a_trial_started_from_an_agent_session_does_not_get_that_sessions_variables(
     tmp_path: Path, monkeypatch
 ):

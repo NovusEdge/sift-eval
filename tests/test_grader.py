@@ -1,6 +1,7 @@
 import json
 import os
 import stat
+import subprocess
 import sys
 import threading
 import urllib.request
@@ -1064,6 +1065,127 @@ def test_exec_respects_use_sandbox(tmp_path: Path):
     grade2, _ = grade_run(rdir, run, task, grader_unsandboxed, sandbox=sandbox_script)
     assert grade2.verdict == "pass"
     assert not sandbox_log.exists()
+
+
+def _sandbox_like_a_container(tmp_path: Path, *, without: Path | None = None) -> tuple[Path, Path]:
+    """A wrapper that starts the command in the workspace, as the Docker and Incus ones
+    do, and logs what the workspace held. ``without`` is a file the sandbox lacks."""
+    log = tmp_path / "sandbox_workspace.json"
+    wrapper = tmp_path / "container_sandbox.py"
+    wrapper.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, subprocess, sys\n"
+        "args = sys.argv[1:]\n"
+        "workspace = args[args.index('--workspace') + 1]\n"
+        f"with open({str(log)!r}, 'a') as f:\n"
+        "    f.write(json.dumps({'workspace': workspace, 'holds': os.listdir(workspace)}) + '\\n')\n"
+        f"without = {str(without) if without else None!r}\n"
+        "if without:\n"
+        "    os.rename(without, without + '.outside')\n"
+        "try:\n"
+        "    code = subprocess.call(\n"
+        "        args[args.index('--') + 1:],\n"
+        "        cwd=workspace,\n"
+        "        env={**os.environ, 'SIFT_WORKSPACE': workspace},\n"
+        "    )\n"
+        "finally:\n"
+        "    if without:\n"
+        "        os.rename(without + '.outside', without)\n"
+        "raise SystemExit(code)\n"
+    )
+    wrapper.chmod(wrapper.stat().st_mode | stat.S_IEXEC)
+    return wrapper, log
+
+
+@pytest.mark.parametrize("check_type", ["exec", "command"])
+def test_a_check_that_needs_no_workspace_still_runs_in_the_sandbox(
+    tmp_path: Path, check_type: str
+):
+    # No workspace is recorded, so nothing could be rebuilt for the sandbox.
+    rdir, run = _make_run(tmp_path)
+    wrapper, log = _sandbox_like_a_container(tmp_path)
+    # Reads a trial file by its name alone, as a check does outside a sandbox, and
+    # leaves a file and a folder tree too deep for Python 3.11 to remove.
+    leaves_a_file = (
+        f"{sys.executable} -c \"import os; open('output.txt').close(); "
+        "os.chdir(os.environ['SIFT_WORKSPACE']); open('left-behind', 'w').close(); "
+        "[(os.mkdir('d'), os.chdir('d')) for _ in range(1100)]\""
+    )
+    grader = GraderSpec(
+        name="g",
+        checks=tuple(
+            CheckSpec(
+                name=name,
+                type=check_type,
+                layer="outcome",
+                needs_workspace=False,
+                config={"cmd": leaves_a_file},
+            )
+            for name in ("first", "second")
+        ),
+    )
+
+    grade, _ = grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader, sandbox=wrapper)
+
+    assert grade.verdict == "pass", [check.notes for check in grade.checks]
+    first, second = (json.loads(line) for line in log.read_text().splitlines())
+    # The second check does not get the folder the first one wrote in.
+    assert first["holds"] == [] and second["holds"] == []
+    assert first["workspace"] != second["workspace"]
+    if sys.version_info >= (3, 12):
+        assert not Path(first["workspace"]).exists()
+    else:
+        # Python 3.11 cannot remove the tree, and sift leaves it without an error.
+        subprocess.run(["rm", "-rf", first["workspace"], second["workspace"]], check=True)
+
+
+@pytest.mark.parametrize("check_type", ["exec", "command"])
+def test_a_script_the_sandbox_does_not_hold_is_an_error_not_the_agents_failure(
+    tmp_path: Path, check_type: str
+):
+    rdir, run = _make_run(tmp_path)
+    script = tmp_path / "check_api.py"
+    script.write_text("raise SystemExit(0)\n")
+    wrapper, _ = _sandbox_like_a_container(tmp_path, without=script)
+    grader = GraderSpec(
+        name="g",
+        checks=(
+            CheckSpec(
+                name="mine",
+                type=check_type,
+                layer="outcome",
+                needs_workspace=False,
+                # Python exits 2 for a script that is not there: `uncertain` from an
+                # exec check, and a failure from a command check.
+                config={"cmd": f"{sys.executable} {script}"},
+            ),
+        ),
+    )
+
+    grade, _ = grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader, sandbox=wrapper)
+
+    (check,) = grade.checks
+    assert check.verdict == "error"
+    assert str(script) in check.notes and "use_sandbox = false" in check.notes
+
+
+def test_a_sandbox_that_cannot_start_the_checker_says_what_to_change(tmp_path: Path):
+    rdir, run = _make_run(tmp_path)
+    wrapper = tmp_path / "sandbox_without_the_script.py"
+    wrapper.write_text(f"#!{sys.executable}\nraise SystemExit(127)\n")
+    wrapper.chmod(wrapper.stat().st_mode | stat.S_IEXEC)
+    grader = GraderSpec(
+        name="g",
+        checks=(
+            CheckSpec(name="mine", type="exec", layer="outcome", config={"cmd": "checker.py"}),
+        ),
+    )
+
+    grade, _ = grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader, sandbox=wrapper)
+
+    (check,) = grade.checks
+    assert check.verdict == "error"
+    assert "use_sandbox = false" in check.notes
 
 
 def test_exec_error_handling_and_ambient_env_scrubbing(
