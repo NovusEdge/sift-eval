@@ -11,6 +11,13 @@ on:
 permissions:
   contents: read
 
+# A newer run for a branch stops the older one: each superseded head held nine queued
+# jobs, and 16 runs waited at once. The branch is named the same for a pull request's
+# run and for one update-prs.yml starts. Runs on main are never stopped.
+concurrency:
+  group: ci-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.ref_name != 'main' }}
+
 jobs:
   lint:
     runs-on: ubuntu-latest
