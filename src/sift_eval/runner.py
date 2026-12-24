@@ -658,29 +658,30 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
         trace_file = run_dir / "trace.jsonl"
         usage: dict[str, Any] | None = None
         trace_written_by: str | None = None
-        if parser == "none":
-            # With no parser the runner's own files are the only record there is. A link
-            # is not a file a runner wrote.
+        if cfg.trace_parser == "none":
+            # The config says the runner writes these files. Only the config can say
+            # so: with "auto" the program is read from agent.json in this same folder,
+            # and an agent that rewrote it got its own trace graded. A link is not a
+            # file a runner wrote.
             runner_files = [run_dir / name for name in _FILES_A_PARSER_REPLACES]
             links = [path.name for path in runner_files if path.is_symlink()]
             warnings.extend(_set_aside_found(run_dir, links))
             usage = _read_runner_json(run_dir / "usage.json", warnings)
             if trace_file.is_file():
                 trace_written_by = "runner"
-            if cfg.trace_parser != "none" and (trace_written_by or usage is not None):
-                # Which program ran is read from agent.json in this same folder, so an
-                # agent that rewrites it gets here.
-                warnings.append(
-                    "trace.jsonl or usage.json from the trial folder was used, because "
-                    "agent.json names no program sift can parse. The agent could have "
-                    'written them. Set trace_parser = "none" if the runner writes them, '
-                    "or name the parser"
-                )
         else:
             # What the program printed reaches sift through a pipe. A file in the folder
             # could be the agent's, so it never stands in for the parsed output.
-            warnings.extend(_set_aside_found(run_dir, _FILES_A_PARSER_REPLACES))
-            if output_text:
+            found = _set_aside_found(run_dir, _FILES_A_PARSER_REPLACES)
+            warnings.extend(found)
+            if parser == "none":
+                if found:
+                    warnings.append(
+                        "agent.json names no program sift can parse, so this trial has "
+                        'no trace from sift. Set trace_parser = "none" in the config if '
+                        "the runner writes trace.jsonl and usage.json itself"
+                    )
+            elif output_text:
                 output_text, events, usage, parse_warnings = parse_agent_output(
                     parser, output_text
                 )
