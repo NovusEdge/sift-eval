@@ -168,7 +168,11 @@ def _resolve_workspace_ref(raw: str, base_file: Path) -> str:
 
 def _load_toml(path: Path) -> dict[str, Any]:
     with path.open("rb") as f:
-        data = tomllib.load(f)
+        try:
+            data = tomllib.load(f)
+        except tomllib.TOMLDecodeError as exc:
+            # The parser's message has a line and a column but no file.
+            raise ValueError(f"{path} does not parse as TOML: {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError(f"Expected TOML table in {path}")
     return data
