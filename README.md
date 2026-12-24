@@ -119,6 +119,7 @@ A grader is an ordered list of checks. A failed check marked `required` skips th
 | `test_truth` | the test runner's summary (pytest, vitest, jest, cargo, go) | tests were skipped, `0 passed`, or fewer passed than required |
 | `trajectory` | the trace | a forbidden tool was called, a required one was not, or a step or cost budget was exceeded |
 | `overlay_guard` | the trace | a tool call names the folder of the task's hidden tests |
+| `eval_guard` | the trace | a tool call names the eval folder, outside the trial's own workspace and trial folder |
 | `command` | the rebuilt workspace | a linter, type checker or other command fails |
 | `ael` | the rebuilt workspace | `ael check` reports a diagnostic, or `.ael/` was changed |
 | `output` | `output.txt` | text, a regex or a JSON shape does not match |

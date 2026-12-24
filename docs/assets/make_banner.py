@@ -1,8 +1,12 @@
 """Writes the banner and logo SVGs, light and dark, next to this file: python docs/assets/make_banner.py
 
-Needs rsvg-convert and the fonts Noto Serif Display, Martian Mono (Nerd Font build)
-and IBM Plex Sans. Text is converted to outlines,
-because an SVG shown through an image tag cannot load fonts.
+Needs rsvg-convert and the fonts Noto Serif Display, Martian Mono and Geist Mono (Nerd Font
+builds). Text is converted to outlines, because an SVG shown through an image tag cannot
+load fonts.
+
+The colours are the periwinkle tokens of docs/ui-spec.md, and the fill is the ordered
+dither of ui/src/components/dither-kit: one colour at two opacities, dense at the floor
+of the chart and thinning toward its line.
 """
 
 import random
@@ -15,26 +19,26 @@ W, H = 1200, 300
 TAGLINE = "Iterative evals for coding agents"
 SIGMA_FONT = "Noto Serif Display"
 WORD_FONT = "MartianMono Nerd Font"
+LABEL_FONT = "GeistMono Nerd Font"
 
 THEMES = {
-    "light": dict(bg="#f6f7f4", edge="#e1e4dd", ink="#101815", sub="#5c6660", faint="#c9cec6",
-                  ok="#1f9d6b", bad="#e2553d", unsure="#e2a72e"),
-    "dark": dict(bg="#0e1412", edge="#232c28", ink="#eef2ee", sub="#98a39c", faint="#4a5750",
-                 ok="#4cc995", bad="#f0705a", unsure="#f0c050"),
+    "light": dict(bg="#FFFFFF", edge="#D9DDE8", ink="#161922", sub="#555C6E", accent="#3F57C9",
+                  ok="#0F7340", bad="#C4261C", unsure="#875800"),
+    "dark": dict(bg="#0F1115", edge="#232733", ink="#EEF0F6", sub="#8A90A0", accent="#8FA8FF",
+                 ok="#3DDC84", bad="#FF5A4F", unsure="#FFB020"),
 }
 
-X0, X1 = 500, 1150
-MESHES = [640, 820, 1000]
-ROWS, PER_ROW = 9, 27
-ROW_PITCH = 24
-Y0 = (H - (ROWS - 1) * ROW_PITCH) / 2
-LOOP_SECS = 36
-# Share of dots stopped by each mesh; the rest reach the right edge.
-STOPPED = [0.45, 0.29, 0.15]
+# The same matrix as BAYER in dither-paint.ts.
+BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+CELL = 5
+ON_ALPHA, OFF_ALPHA, LINE_ALPHA = 0.8, 0.32, 0.72
 
-
-def pct(x):
-    return 100 * (x - X0) / (X1 - X0)
+X0, X1 = 560, 1150
+FLOOR, CEILING = 222, 44
+# Pass rate after each round of revising the eval. Invented, for the shape only.
+ROUNDS = [0.16, 0.30, 0.27, 0.46, 0.58, 0.54, 0.73, 0.82, 0.90]
+STRIP_Y, STRIP_MARKS = 252, 30
+SHIMMER_SECS = 9
 
 
 def _two_decimals(match):
@@ -76,7 +80,7 @@ def lockup(t):
             sigma(t, 78, 166, 112),
             f'<text x="166" y="166" font-family="{WORD_FONT}" font-weight="600" font-size="84" '
             f'letter-spacing="-5" fill="{t["ink"]}">sift</text>',
-            f'<text x="84" y="220" font-family="IBM Plex Sans" font-weight="500" font-size="25" '
+            f'<text x="84" y="218" font-family="{LABEL_FONT}" font-weight="400" font-size="21" '
             f'fill="{t["sub"]}">{TAGLINE}</text>',
         ],
         W,
@@ -84,74 +88,95 @@ def lockup(t):
     )
 
 
-def css(t):
-    m1, m2, m3 = (pct(m) for m in MESHES)
-    fade_in = pct(X0 + 130)
+def line_points():
+    step = (X1 - X0) / (len(ROUNDS) - 1)
+    return [(X0 + i * step, FLOOR - rate * (FLOOR - CEILING)) for i, rate in enumerate(ROUNDS)]
 
-    def opacity(stop):
-        if stop is None:
-            return f"0%{{opacity:0}}{fade_in:.1f}%{{opacity:1}}96%{{opacity:1}}100%{{opacity:0}}"
-        return (
-            f"0%{{opacity:0}}{fade_in:.1f}%{{opacity:1}}{stop - 0.4:.1f}%{{opacity:1}}"
-            f"{stop + 1.4:.1f}%,100%{{opacity:0}}"
-        )
 
-    def tint(colour):
-        return f"0%,{m2 - 0.8:.1f}%{{fill:{t['faint']}}}{m2 + 0.8:.1f}%,100%{{fill:{colour}}}"
+def under_line(threshold):
+    """The part of the area where the dither is denser than `threshold`.
 
-    travel = X1 - X0
-    return f"""
-.d{{fill:{t['faint']};transform-box:fill-box;transform-origin:center;animation-duration:{LOOP_SECS}s;animation-timing-function:linear;animation-iteration-count:infinite}}
-.s1{{animation-name:move,stop1}}.s2{{animation-name:move,stop2}}
-.s3.ok{{animation-name:move,stop3,ok}}.s3.bad{{animation-name:move,stop3,bad}}.s3.un{{animation-name:move,stop3,un}}
-.s4.ok{{animation-name:move,pass,ok}}.s4.un{{animation-name:move,pass,un}}
-@keyframes move{{0%{{transform:translateX(0) scale(1)}}{m1:.1f}%{{transform:translateX({travel * m1 / 100:.0f}px) scale(1)}}{m1 + 2:.1f}%{{transform:translateX({travel * (m1 + 2) / 100:.0f}px) scale(1.12)}}{m2:.1f}%{{transform:translateX({travel * m2 / 100:.0f}px) scale(1.12)}}{m2 + 2:.1f}%{{transform:translateX({travel * (m2 + 2) / 100:.0f}px) scale(1.25)}}{m3:.1f}%{{transform:translateX({travel * m3 / 100:.0f}px) scale(1.25)}}{m3 + 2:.1f}%{{transform:translateX({travel * (m3 + 2) / 100:.0f}px) scale(1.45)}}100%{{transform:translateX({travel}px) scale(1.45)}}}}
-@keyframes stop1{{{opacity(m1)}}}@keyframes stop2{{{opacity(m2)}}}@keyframes stop3{{{opacity(m3)}}}@keyframes pass{{{opacity(None)}}}
-@keyframes ok{{{tint(t['ok'])}}}@keyframes bad{{{tint(t['bad'])}}}@keyframes un{{{tint(t['unsure'])}}}
-@media (prefers-reduced-motion:reduce){{.d{{animation-play-state:paused}}}}
+    Density is 0 on the line and 1 on the floor, so the part is what lies under the line
+    after it is moved that share of the way down to the floor.
+    """
+    lowered = [(x, y + threshold * (FLOOR - y)) for x, y in line_points()]
+    path = " ".join(f"{x:.0f},{y:.1f}" for x, y in lowered)
+    return f"{X0},{FLOOR} {path} {X1},{FLOOR}"
+
+
+def chart(t):
+    tile = CELL * 4
+    patterns, layers = [], []
+    for row, values in enumerate(BAYER):
+        for col, value in enumerate(values):
+            patterns.append(
+                f'<pattern id="b{value}" width="{tile}" height="{tile}" patternUnits="userSpaceOnUse">'
+                # A pattern takes its fill from its own ancestors, not from the shape it fills.
+                f'<rect x="{col * CELL}" y="{row * CELL}" width="{CELL}" height="{CELL}" '
+                f'fill="{t["accent"]}"/></pattern>'
+            )
+            # A negative delay spreads the layers over the loop, so the shimmer is under way at t = 0.
+            layers.append(
+                f'<polygon class="l" points="{under_line((value + 0.5) / 16)}" fill="url(#b{value})" '
+                f'style="animation-delay:-{value / 16 * SHIMMER_SECS:.2f}s"/>'
+            )
+    line = " ".join(f"{x:.0f},{y:.1f}" for x, y in line_points())
+    return (
+        f"<defs>{''.join(patterns)}</defs>\n"
+        f'<g fill="{t["accent"]}" shape-rendering="crispEdges">\n'
+        f'<polygon points="{under_line(0)}" fill-opacity="{OFF_ALPHA}"/>\n'
+        f'<g fill-opacity="{ON_ALPHA - OFF_ALPHA:.2f}">\n' + "\n".join(layers) + "\n</g>\n</g>\n"
+        f'<polyline points="{line}" fill="none" stroke="{t["accent"]}" stroke-opacity="{LINE_ALPHA}" '
+        f'stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>\n'
+        f'<line x1="{X0}" y1="{FLOOR + 0.5}" x2="{X1}" y2="{FLOOR + 0.5}" stroke="{t["edge"]}"/>'
+    )
+
+
+def trial_strip(t):
+    """One mark per trial, in the shapes the UI gives a verdict: a filled square failed,
+    a hollow square is undecided, a small dot passed."""
+    rng = random.Random(7)
+    pitch = (X1 - X0) / (STRIP_MARKS - 1)
+    marks = []
+    for i in range(STRIP_MARKS):
+        x = X0 + i * pitch
+        position = i / (STRIP_MARKS - 1) * (len(ROUNDS) - 1)
+        left = int(position)
+        right = min(left + 1, len(ROUNDS) - 1)
+        pass_rate = ROUNDS[left] + (ROUNDS[right] - ROUNDS[left]) * (position - left)
+        roll = rng.random()
+        if roll < pass_rate:
+            marks.append(f'<circle cx="{x:.1f}" cy="{STRIP_Y}" r="2.6" fill="{t["ok"]}"/>')
+        elif roll < pass_rate + 0.08:
+            marks.append(
+                f'<rect x="{x - 4:.1f}" y="{STRIP_Y - 4}" width="8" height="8" fill="none" '
+                f'stroke="{t["unsure"]}" stroke-width="1.8"/>'
+            )
+        else:
+            marks.append(
+                f'<rect x="{x - 4.5:.1f}" y="{STRIP_Y - 4.5}" width="9" height="9" fill="{t["bad"]}"/>'
+            )
+    return "\n".join(marks)
+
+
+CSS = f"""
+.l{{animation:shimmer {SHIMMER_SECS}s ease-in-out infinite}}
+@keyframes shimmer{{0%,100%{{opacity:1}}50%{{opacity:.25}}}}
+@media (prefers-reduced-motion:reduce){{.l{{animation:none}}}}
 """
 
 
-def dots():
-    rng = random.Random(7)
-    parts = []
-    for row in range(ROWS):
-        y = Y0 + row * ROW_PITCH
-        for i in range(PER_ROW):
-            roll = rng.random()
-            if roll < STOPPED[0]:
-                cls = "s1"
-            elif roll < STOPPED[0] + STOPPED[1]:
-                cls = "s2"
-            elif roll < sum(STOPPED):
-                cls = "s3 " + rng.choice(["bad", "bad", "un", "ok"])
-            else:
-                cls = "s4 " + rng.choice(["ok", "ok", "ok", "ok", "un"])
-            # A negative delay starts each dot part-way along, so the field is full at t = 0.
-            phase = (i + (0.5 if row % 2 else 0)) / PER_ROW
-            parts.append(
-                f'<circle class="d {cls}" cx="{X0}" cy="{y:.0f}" r="3.6" '
-                f'style="animation-delay:-{phase * LOOP_SECS:.2f}s"/>'
-            )
-    return "\n".join(parts)
-
-
 def banner(t):
-    meshes = "\n".join(
-        f'<line x1="{m}" y1="34" x2="{m}" y2="266" stroke="{t["sub"]}" stroke-width="1.5" '
-        f'stroke-dasharray="2 7" stroke-linecap="round"/>'
-        for m in MESHES
-    )
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
         f'role="img" aria-label="sift: {TAGLINE}">\n'
-        f"<style>{css(t)}</style>\n"
-        f'<rect x="0.5" y="0.5" width="{W - 1}" height="{H - 1}" rx="16" fill="{t["bg"]}" stroke="{t["edge"]}"/>\n'
-        f"{dots()}\n{meshes}\n{lockup(t)}\n</svg>\n"
+        f"<style>{CSS}</style>\n"
+        f'<rect x="0.5" y="0.5" width="{W - 1}" height="{H - 1}" rx="6" fill="{t["bg"]}" stroke="{t["edge"]}"/>\n'
+        f"{chart(t)}\n{trial_strip(t)}\n{lockup(t)}\n</svg>\n"
     )
 
 
 if __name__ == "__main__":
     for theme, t in THEMES.items():
-        (OUT / f"banner-{theme}.svg").write_text(banner(t))
-        (OUT / f"logo-{theme}.svg").write_text(logo(t))
+        (OUT / f"banner-{theme}.svg").write_text(banner(t), encoding="utf-8")
+        (OUT / f"logo-{theme}.svg").write_text(logo(t), encoding="utf-8")
