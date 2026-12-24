@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import json
 import sys
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
-from sift_eval import pretty
+from sift_eval import __version__, pretty
 from sift_eval.grader import grade_suite
 from sift_eval.metrics import (
     UNTRACKED,
@@ -18,7 +19,7 @@ from sift_eval.metrics import (
     format_report_text,
     report_tables,
 )
-from sift_eval.models import RunRecord
+from sift_eval.models import RunRecord, SuiteSpec
 from sift_eval.pairwise import compare_configs, format_pairwise_text
 from sift_eval.runner import run_suite
 from sift_eval.serve import serve_paths
@@ -224,11 +225,14 @@ _GATE_ARG_NAMES = (
 )
 
 
-def _build_suite_report(args: argparse.Namespace, **filters: Any) -> dict:
-    suite = load_suite(
+def _load_suite_arg(args: argparse.Namespace) -> SuiteSpec:
+    return load_suite(
         Path(args.suite),
         runs_dir_override=Path(args.runs_dir) if args.runs_dir else None,
     )
+
+
+def _build_suite_report(args: argparse.Namespace, suite: SuiteSpec, **filters: Any) -> dict:
     return build_report(suite, args.grader or suite.default_grader, k=args.k, **filters)
 
 
@@ -250,10 +254,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         if args.md or args.by_task:
             print("--undecided cannot be combined with --md or --by-task", file=sys.stderr)
             return 2
-        suite = load_suite(
-            Path(args.suite),
-            runs_dir_override=Path(args.runs_dir) if args.runs_dir else None,
-        )
+        suite = _load_suite_arg(args)
         try:
             undecided = build_undecided(suite, args.grader or suite.default_grader, **filters)
         except DecisionsFileError as exc:
@@ -264,7 +265,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         else:
             _print_encodable(format_undecided_text(undecided))
         return 0
-    rep = _build_suite_report(args, **filters)
+    rep = _build_suite_report(args, _load_suite_arg(args), **filters)
     if args.json:
         print(json.dumps(rep, indent=2, sort_keys=True))
         return 0
@@ -288,7 +289,23 @@ def _cmd_report(args: argparse.Namespace) -> int:
 
 
 def _cmd_gate(args: argparse.Namespace) -> int:
-    rep = _build_suite_report(args)
+    suite = _load_suite_arg(args)
+    rep = _build_suite_report(args, suite)
+
+    config_slug = args.config
+    configs = rep["configs"]
+    if config_slug is None and len(configs) != 1:
+        # With no runs at all this still gates, and fails, the default config.
+        if suite.default_config in configs or not configs:
+            config_slug = suite.default_config
+        else:
+            # Exit 2, not 1: CI must tell a wrong command from a missed threshold.
+            print(
+                f"sift gate: the report has several configs ({', '.join(sorted(configs))}) and "
+                f"default_config {suite.default_config!r} is not one of them; pass -c/--config",
+                file=sys.stderr,
+            )
+            return 2
 
     baseline_obj: dict | str | None = None
     if args.baseline:
@@ -300,7 +317,7 @@ def _cmd_gate(args: argparse.Namespace) -> int:
 
     res = evaluate_gate(
         rep,
-        config_slug=args.config,
+        config_slug=config_slug,
         k=args.k,
         baseline=baseline_obj,
         **{name: getattr(args, name) for name in _GATE_ARG_NAMES},
@@ -457,6 +474,17 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
         print(format_pairwise_text(report))
+    summary = report["summary"]
+    # Exit 0 would read as a finished comparison when the judge answered for no pair.
+    if summary["total_pairs"] == 0:
+        print("sift compare: the two configs have no trials of one task to pair", file=sys.stderr)
+        return 1
+    if summary["errors"] == summary["total_pairs"]:
+        print(
+            f"sift compare: no pair was judged (provider {report['provider']}); see --provider",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 
@@ -470,6 +498,20 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     )
 
 
+def _version_line() -> str:
+    line = f"sift {__version__}"
+    # Several commits on main share one version number. An install from git records its
+    # commit in direct_url.json (PEP 610); other installs record none.
+    try:
+        recorded = importlib.metadata.distribution("sift-eval").read_text("direct_url.json")
+        commit = json.loads(recorded or "{}")["vcs_info"]["commit_id"]
+    # The parser is built on every start, so a file that is absent or not as expected
+    # must cost the commit and nothing else.
+    except (importlib.metadata.PackageNotFoundError, ValueError, KeyError, TypeError):
+        return line
+    return f"{line} (commit {commit})"
+
+
 def build_parser() -> argparse.ArgumentParser:
     formatter = pretty.help_formatter()
     p = argparse.ArgumentParser(
@@ -477,6 +519,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Contract-first AI and agent evaluation CLI",
         formatter_class=formatter,
     )
+    p.add_argument("--version", action="version", version=_version_line())
     sub = p.add_subparsers(dest="command", required=True)
 
     p_init = sub.add_parser("init", help="Scaffold a starter evals/ directory")
@@ -572,12 +615,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_insp.add_argument("--json", action="store_true", help="Print the run record, full trace and grades as JSON")
     p_insp.set_defaults(func=_cmd_inspect)
 
-    p_cmp = sub.add_parser("compare", help="Order-swapped pairwise A/B comparison across two configs")
+    compare_help = (
+        "Order-swapped pairwise A/B comparison across two configs: "
+        "a judge model reads saved trials, no agent runs"
+    )
+    p_cmp = sub.add_parser("compare", help=compare_help, description=compare_help)
     p_cmp.add_argument("suite")
     p_cmp.add_argument("--config-a", required=True)
     p_cmp.add_argument("--config-b", required=True)
     p_cmp.add_argument("-t", "--task", action="append")
-    p_cmp.add_argument("--provider", choices=["vertex", "ollama", "system_one"], default="ollama")
+    p_cmp.add_argument(
+        "--provider",
+        choices=["vertex", "ollama", "system_one"],
+        default="ollama",
+        help="Who serves the judge model. Default: ollama, a server on this machine",
+    )
     p_cmp.add_argument("--model", default=None)
     p_cmp.add_argument("--project", default=None)
     p_cmp.add_argument("--location", default="global")

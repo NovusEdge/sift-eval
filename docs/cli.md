@@ -1,6 +1,6 @@
 # CLI reference
 
-Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by every command that reads or writes trials.
+Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by every command that reads or writes trials. `sift --version` prints the installed version, followed by the commit when sift was installed from git.
 
 | Command | Does |
 |---|---|
@@ -10,14 +10,14 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift report <suite> [-g GRADER] [--by-task] [--k K] [--uncertain] [--disagreements] [--undecided] [--batch ID] [--experiment NAME] [--agent ID] [--json\|--md]` | Pass rates, `pass@k` and `pass^k`, cost per successful task, p50/p95 duration, agreement with human reviews |
 | `sift gate <suite> [--min-pass-rate R] [--min-trials N] [--baseline FILE] [--max-regression R] [--json] ...` | Exit 1 if a CI threshold is not met |
 | `sift inspect <trial_dir> [--grader GRADER] [--json]` | Print one trial and its grades |
-| `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders |
+| `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders, by a judge model over saved trials; no agent runs. The judge is served by Ollama on this machine unless `--provider` says otherwise. Exits 1 when no pair was judged |
 | `sift serve [path ...] [--host HOST] [--port PORT] [-g GRADER] [--allow-remote-writes]` | Local web UI and JSON API for diffs, traces and human review. A path is an eval or a folder of evals; see [Serving several evals](#serving-several-evals) |
 
 With `rich` and `rich-argparse` installed, as they are by default, the plain `report` tables, `gate` results, the grades in `inspect`, `--help`, and the progress bar and summary line of `run` are styled on a terminal. Piped, `--json` and `--md` output are unchanged.
 
 ## JSON output
 
-`run`, `grade`, `report`, `gate`, `inspect` and `compare` take `--json` and print one JSON object on stdout. Exit codes are the same as without it. Warnings stay on stderr. When the command itself fails, for example on a missing suite, stdout is empty and the exit code is 1, so treat empty stdout as an error.
+`run`, `grade`, `report`, `gate`, `inspect` and `compare` take `--json` and print one JSON object on stdout. Exit codes are the same as without it. Warnings stay on stderr. When the command itself fails, for example on a missing suite, stdout is empty and the exit code is 1, or 2 for a wrong command line, so treat empty stdout as an error.
 
 | Command | Keys |
 |---|---|
@@ -248,7 +248,7 @@ With `--host` set to a non-loopback address, such as `0.0.0.0`, the `Host` check
 
 ## What `sift gate` checks
 
-`sift gate` checks one config; pass `-c` when the suite has more than one. It exits 0 only when all of these hold:
+`sift gate` checks one config, the one named by `-c`. Without `-c` it takes the only config with saved trials, or, when several have them, the eval's `default_config`. When several have trials and `default_config` is not one of them, it exits 2 with a message on stderr and nothing on stdout. It exits 0 only when all of these hold:
 
 - Every task has at least `--min-trials` graded trials (default 1).
 - No grade is `error`.
