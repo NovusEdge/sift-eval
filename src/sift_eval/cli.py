@@ -29,7 +29,7 @@ from sift_eval.store import (
     read_trace_jsonl,
 )
 from sift_eval.trajectory_file import TRAJECTORY_FILE, trajectory_available
-from sift_eval.undecided import build_undecided, format_undecided_text
+from sift_eval.undecided import DecisionsFileError, build_undecided, format_undecided_text
 
 _EVAL_NAME_SLOT = "<eval-name>"
 _DEFAULT_EVAL_NAMES = {"coding-agent": "my-coding-eval", "python-agent": "my-agent-eval"}
@@ -253,7 +253,11 @@ def _cmd_report(args: argparse.Namespace) -> int:
             Path(args.suite),
             runs_dir_override=Path(args.runs_dir) if args.runs_dir else None,
         )
-        undecided = build_undecided(suite, args.grader or suite.default_grader, **filters)
+        try:
+            undecided = build_undecided(suite, args.grader or suite.default_grader, **filters)
+        except DecisionsFileError as exc:
+            print(exc, file=sys.stderr)
+            return 2
         if args.json:
             _print_json(undecided)
         else:
@@ -594,7 +598,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument(
         "--allow-remote-writes",
         action="store_true",
-        help="With --host set to a non-loopback address, accept writes (saving a review). "
+        help="With --host set to a non-loopback address, accept writes (reviews and decisions). "
         "Without it such a server is read-only.",
     )
     p_srv.set_defaults(func=_cmd_serve)
