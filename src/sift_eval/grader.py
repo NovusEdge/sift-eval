@@ -187,7 +187,7 @@ def grade_run(
     ``counted=False``. Judge checks are the exception: they cost a model call, so after a
     required failure they are skipped unless ``all_checks`` is set.
     """
-    grader_hash, hash_inputs = compute_grader_hash(grader, task_overlay=task.overlay)
+    grader_hash, hash_inputs = compute_grader_hash(grader, task=task)
     existing = read_grade(run_dir, grader.name)
     if existing is not None and not regrade:
         if existing.grader_hash == grader_hash:
@@ -341,17 +341,7 @@ def grade_suite(
         if run.status == "infra_error":
             skipped_infra += 1
             continue
-        task = suite.tasks.get(run.task) or TaskSpec(
-            name=run.task,
-            prompt=str(run.task_snapshot.get("prompt", "")),
-            workspace=run.task_snapshot.get("workspace"),
-            immutable_paths=tuple(run.task_snapshot.get("immutable_paths", [])),
-            overlay=Path(run.task_snapshot["overlay"])
-            if run.task_snapshot.get("overlay")
-            else None,
-            tags=tuple(run.task_snapshot.get("tags", [])),
-            expected=dict(run.task_snapshot.get("expected", {})),
-        )
+        task = suite.tasks.get(run.task) or TaskSpec.from_snapshot(run.task, run.task_snapshot)
         to_grade.append((rdir, run, task))
 
     def _one(item: tuple[Path, RunRecord, TaskSpec]) -> tuple[Path, GradeRecord, str]:
