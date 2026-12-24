@@ -6,6 +6,7 @@ import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Button } from "@/components/ui/button"
 import { fetchSummary, fetchTrials, type TrialListItem } from "@/lib/api"
 import { startTimeRange } from "@/lib/data/dateRange"
+import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
 import { useFilters } from "@/lib/filters"
 import { combineAnswers, useApi } from "@/lib/useApi"
 import { useEvalData } from "@/shell/evalData"
@@ -37,7 +38,6 @@ export function Dashboards() {
     evalTrials,
     ...useFilteredData()
   )
-  const hasFilters = Object.keys(useFilters().filters).length > 0
   const defaults = useMemo(
     () => defaultTiles(configsOf(evalTrials.data ?? [])),
     [evalTrials.data]
@@ -71,55 +71,53 @@ export function Dashboards() {
   }
 
   return (
-    <ScreenFrame
-      // Which dashboards there are is known only once the eval's name is.
-      title={summary.data ? selected.name : "Dashboards"}
-      loading={loading && <DashboardSkeleton tiles={selected.tiles} />}
-      error={error}
-      data={data}
-      empty={
-        data?.[2].length === 0 &&
-        (hasFilters
-          ? "No trials match these filters."
-          : "No trials yet. sift run records them.")
-      }
-      // Before the eval's trials are here, saving would store a default without its configs.
-      actions={
-        summary.data &&
-        evalTrials.data && (
-          <DashboardSwitcher
-            saved={saved}
-            onSelect={(id) => change({ selectedId: id, dashboards })}
-            onAdd={addDashboard}
-            onRename={(name) => change(withSelected({ name }))}
-            onReset={() =>
-              change(
-                withSelected({ tiles: defaults }),
-                `Reset ${selected.name}`,
-                true
-              )
+    <>
+      <ScreenFrame
+        // Which dashboards there are is known only once the eval's name is.
+        title={summary.data ? selected.name : "Dashboards"}
+        loading={loading && <DashboardSkeleton tiles={selected.tiles} />}
+        error={error}
+        data={data}
+        empty={data && noTrialsMessage(data[1], data[2])}
+        // Before the eval's trials are here, saving would store a default without its configs.
+        actions={
+          summary.data &&
+          evalTrials.data && (
+            <DashboardSwitcher
+              saved={saved}
+              onSelect={(id) => change({ selectedId: id, dashboards })}
+              onAdd={addDashboard}
+              onRename={(name) => change(withSelected({ name }))}
+              onReset={() =>
+                change(
+                  withSelected({ tiles: defaults }),
+                  `Reset ${selected.name}`,
+                  true
+                )
+              }
+              onDelete={deleteDashboard}
+            />
+          )
+        }
+      >
+        {data && (
+          <DashboardBoard
+            key={selectedId}
+            tiles={selected.tiles}
+            answers={data}
+            onChange={(tiles, text, isUndoable) =>
+              change(withSelected({ tiles }), text, isUndoable)
             }
-            onDelete={deleteDashboard}
           />
-        )
-      }
-    >
-      {data && (
-        <DashboardBoard
-          key={selectedId}
-          tiles={selected.tiles}
-          answers={data}
-          onChange={(tiles, text, isUndoable) =>
-            change(withSelected({ tiles }), text, isUndoable)
-          }
-        />
-      )}
+        )}
+      </ScreenFrame>
+      {/* Outside the frame, which draws no children when the filters match nothing. */}
       <NoticeBar
         notice={notice}
         onUndo={(undoTo) => change(undoTo, "Undone")}
         onDismiss={() => setNotice(null)}
       />
-    </ScreenFrame>
+    </>
   )
 }
 
@@ -298,7 +296,8 @@ function NoticeBar({
       className={
         isShown
           ? "fixed bottom-6 left-1/2 z-40 w-max max-w-[80vw] -translate-x-1/2 outline-none"
-          : "sr-only"
+          : // Its own place is below the frame, where it would make the page scroll.
+            "sr-only top-0"
       }
     >
       <div className="flex items-center gap-3 rounded-sm border border-line bg-raised py-2 pr-2 pl-4 text-sm">
