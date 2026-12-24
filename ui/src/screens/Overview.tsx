@@ -9,7 +9,7 @@ import { useEvalData } from "@/shell/evalData"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
 import { ConsistencyTile, CostTile, PassRateTile } from "./overview/ChartTiles"
-import { ConfigTile } from "./overview/ConfigTile"
+import { ExpandingConfigTile } from "./overview/ConfigTile"
 import { useConfigFigures } from "./overview/useConfigFigures"
 
 const LINE_AREA = "col-span-4 col-start-1 row-span-3 row-start-1"
@@ -92,9 +92,12 @@ function OverviewTiles({
         className={LINE_AREA}
       />
       {figures.map((own) => (
-        <ConfigTile
+        <ExpandingConfigTile
           key={own.config}
           figures={own}
+          trials={trials}
+          summary={summary}
+          series={series}
           currency={currency}
           className={cn(CONFIG_AREA, "gap-1 px-6 py-3")}
         />

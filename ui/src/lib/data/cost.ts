@@ -13,6 +13,16 @@ export function averageCost(trials: readonly TrialListItem[]): number | null {
   return costs.reduce((sum, cost) => sum + cost, 0) / costs.length
 }
 
+/** Dollars over the trials that recorded a cost, and how many did; null when none did. */
+export function totalCost(
+  trials: readonly TrialListItem[]
+): { usd: number; recordedTrials: number } | null {
+  const costs = trials.flatMap((trial) => trial.cost_usd ?? [])
+  if (costs.length === 0) return null
+  const usd = costs.reduce((sum, cost) => sum + cost, 0)
+  return { usd, recordedTrials: costs.length }
+}
+
 export function formatCost(usd: number, { symbol, rate }: Currency): string {
   const amount = usd * rate
   if (amount > 0 && amount < 1) {
