@@ -18,7 +18,8 @@ export type ScatterDot = Pick<ChartSeries, "config" | "color"> & {
   x: number
   /** In the units of `yMeasure`. */
   y: number
-  trials: number
+  /** Leave out where a measure is the trial count already, or it is given twice. */
+  trials?: number
   /** Why the figures may not hold, as `rateWarning` gives it. */
   warning?: TrustWarning | null
 }
@@ -171,8 +172,11 @@ export function ScatterDots({
         })}
       </svg>
       {dots.map(({ config, x, y, trials, warning }) => {
-        const trialCount = `${trials} ${trials === 1 ? "trial" : "trials"}`
-        const values = `${yMeasure.name} ${yMeasure.format(y)}, ${xMeasure.name} ${xMeasure.format(x)}, ${trialCount}`
+        const trialCount =
+          trials === undefined
+            ? ""
+            : `, ${trials} ${trials === 1 ? "trial" : "trials"}`
+        const values = `${yMeasure.name} ${yMeasure.format(y)}, ${xMeasure.name} ${xMeasure.format(x)}${trialCount}`
         const caution = warning ? `. Warning: ${reasonsIn(warning)}` : ""
         const target = {
           // Move and not enter, so that a pointer already on the dot can take over again.
@@ -241,8 +245,12 @@ export function ScatterDots({
           <span className="text-right">{yMeasure.format(active.y)}</span>
           <span className="text-muted">{xMeasure.name}</span>
           <span className="text-right">{xMeasure.format(active.x)}</span>
-          <span className="text-muted">trials</span>
-          <span className="text-right">{active.trials}</span>
+          {active.trials !== undefined && (
+            <>
+              <span className="text-muted">trials</span>
+              <span className="text-right">{active.trials}</span>
+            </>
+          )}
           {active.warning && (
             // No width of its own, so that a long reason wraps and does not widen the panel.
             <span className="col-span-2 mt-1 flex w-0 min-w-full gap-2 border-t border-line pt-2 text-xs whitespace-normal">

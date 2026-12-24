@@ -88,23 +88,16 @@ const closeDots: ScatterDot[] = [
   { config: "hasty", color: "pink", x: 0.09, y: 0.02, trials: 24 },
 ]
 
-/** Names too long for a narrow tile, on either side of their dots. */
+/** Names too long for a narrow tile, on either side of their dots. No trial counts. */
 const longNames: ScatterDot[] = [
   {
     config: "careful-with-extended-thinking",
     color: "accent",
     x: 0.42,
     y: 0.8,
-    trials: 24,
   },
-  {
-    config: "default-with-repository-map",
-    color: "silver",
-    x: 0.2,
-    y: 0.6,
-    trials: 24,
-  },
-  { config: "fast", color: "grey", x: 0.06, y: 0.3, trials: 24 },
+  { config: "default-with-repository-map", color: "silver", x: 0.2, y: 0.6 },
+  { config: "fast", color: "grey", x: 0.06, y: 0.3 },
 ]
 
 /**
