@@ -4,6 +4,7 @@ import http.client
 import json
 import math
 import threading
+import urllib.parse
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -488,6 +489,144 @@ def test_trials_name_the_gaps_in_each_record(tmp_path: Path) -> None:
     # Seeded with a trace, and with none.
     assert gaps["20261221T000002Z-bbb222"] == []
     assert gaps["20261221T000001Z-aaa111"] == ["no steps recorded"]
+
+
+def _seed_behaving_trial(
+    eval_dir: Path,
+    trial_id: str,
+    *,
+    calls: list[tuple[str, dict[str, Any]]],
+    files: list[str] | None = None,
+    **seed_options: Any,
+) -> None:
+    """A trial of task t1 that made these tool calls and changed these files."""
+    suite = load_suite(eval_dir)
+    trace_events = [
+        {"type": "tool_call", "id": str(turn), "name": name, "args": args, "turn": turn}
+        for turn, (name, args) in enumerate(calls, 1)
+    ]
+    trial_dir = _seed_trial(
+        suite.runs_dir, suite.name, "t1", "base", "base", trial_id,
+        trace_events=trace_events, **seed_options,
+    )
+    run = json.loads((trial_dir / "run.json").read_text(encoding="utf-8"))
+    run["workspace"] = {"changed_files": {"added": [], "modified": files or [], "deleted": []}}
+    atomic_write_json(trial_dir / "run.json", run)
+
+
+def test_undecided_is_served_plain_and_with_the_verdicts_of_its_trials(tmp_path: Path) -> None:
+    eval_dir = tmp_path / "orders"
+    _make_eval(eval_dir, "orders", [])
+    _seed_behaving_trial(eval_dir, "a", verdict="pass", calls=[("search", {})])
+    _seed_behaving_trial(
+        eval_dir, "b", verdict="fail", calls=[("search", {}), ("delete", {})], batch_id="batch-1"
+    )
+    _seed_behaving_trial(eval_dir, "c", verdict="fail", calls=[])
+    _seed_behaving_trial(eval_dir, "d", verdict=None, calls=[("search", {})])
+
+    def counts(**verdicts: int) -> dict[str, int]:
+        return {"pass": 0, "fail": 0, "uncertain": 0, "error": 0, "ungraded": 0, **verdicts}
+
+    with _running_server(eval_dir) as addr:
+        _, plain = _get_json(addr, "/api/evals/orders/undecided")
+        assert plain["tasks"] == {
+            "t1": {
+                "trials": 4,
+                "undecided": [
+                    {"behaviour": "tool:search", "trials": 3},
+                    {"behaviour": "tool:delete", "trials": 1},
+                ],
+            }
+        }
+        _, one_batch = _get_json(addr, "/api/evals/orders/undecided?batch=batch-1")
+        assert one_batch["tasks"]["t1"]["trials"] == 1
+
+        _, graded = _get_json(addr, "/api/evals/orders/undecided/grades")
+        task = graded["tasks"]["t1"]
+        assert task["verdicts"] == counts(**{"pass": 1}, fail=2, ungraded=1)
+        assert {row["behaviour"]: row["verdicts"] for row in task["undecided"]} == {
+            "tool:search": counts(**{"pass": 1}, fail=1, ungraded=1),
+            "tool:delete": counts(fail=1),
+        }
+
+        decisions_file = eval_dir / "decisions" / "default.toml"
+        decisions_file.parent.mkdir()
+        decisions_file.write_text(
+            '[[decisions]]\nbehaviour = "tool:search"\nignored = true\n', encoding="utf-8"
+        )
+        _, decided = _get_json(addr, "/api/evals/orders/undecided/grades")
+        assert [row["behaviour"] for row in decided["tasks"]["t1"]["undecided"]] == ["tool:delete"]
+
+        # A file a person broke by hand is reported as such, not as a server fault.
+        decisions_file.write_text("[[decisions]]\nbehaviour = 5\n", encoding="utf-8")
+        for route in ("undecided", "undecided/grades"):
+            status, body = _get_json(addr, f"/api/evals/orders/{route}")
+            assert (status, body["code"]) == (500, "decisions_invalid")
+
+
+def test_evidence_shows_what_the_newest_trials_did(tmp_path: Path) -> None:
+    eval_dir = tmp_path / "orders"
+    _make_eval(eval_dir, "orders", [])
+    patch = (
+        "diff --git a/src/a.py b/src/a.py\nindex 1..2 100644\n--- a/src/a.py\n+++ b/src/a.py\n"
+        "@@ -1 +1 @@\n-old\n+new\n"
+        "diff --git a/src/b.py b/src/b.py\nnew file mode 100644\nindex 0000000..3\n"
+        "--- /dev/null\n+++ b/src/b.py\n@@ -0,0 +1,25 @@\n"
+        + "".join(f"+line {number}\n" for number in range(25))
+    )
+    _seed_behaving_trial(
+        eval_dir, "older", started_at="2026-12-20T00:00:00Z", calls=[("Bash", {"command": "ls"})]
+    )
+    _seed_behaving_trial(
+        eval_dir,
+        "newer",
+        started_at="2026-12-22T00:00:00Z",
+        verdict="fail",
+        calls=[
+            ("Bash", {"command": "x" * 3000}),
+            ("Read", {"path": "src/a.py"}),
+            ("Bash", {"command": "pwd"}),
+            ("Bash", {"command": "id"}),
+            ("Bash", {"command": "env"}),
+        ],
+        files=["src/a.py", "src/b.py", "src/not-in-the-patch.py"],
+        diff_text=patch,
+    )
+
+    def evidence(behaviour: str, **more: str) -> tuple[int, Any]:
+        query = urllib.parse.urlencode({"task": "t1", "behaviour": behaviour, **more})
+        return _get_json(addr, f"/api/evals/orders/undecided/evidence?{query}")
+
+    with _running_server(eval_dir) as addr:
+        _, shown = evidence("tool:Bash", limit="1")
+        assert (shown["trial_count"], [t["trial_id"] for t in shown["trials"]]) == (2, ["newer"])
+        newest = shown["trials"][0]
+        assert (newest["started_at"], newest["verdict"]) == ("2026-12-22T00:00:00Z", "fail")
+        # Some of the trial's calls of this tool, and how many there were.
+        assert newest["call_count"] == 4
+        assert [(c["name"], c["turn"], c["truncated"]) for c in newest["calls"]] == [
+            ("Bash", 1, True),
+            ("Bash", 3, False),
+            ("Bash", 4, False),
+        ]
+        assert len(newest["calls"][0]["args_json"]) == 2000
+        assert json.loads(newest["calls"][1]["args_json"]) == {"command": "pwd"}
+
+        _, shown = evidence("file:src/b.py")
+        diff = shown["trials"][0]["diff"]
+        assert diff["lines"][:2] == ["@@ -0,0 +1,25 @@", "+line 0"]
+        assert (len(diff["lines"]), diff["truncated"], diff["added"], diff["removed"]) == (
+            20, True, 25, 0,
+        )
+        _, shown = evidence("file:src/a.py")
+        assert shown["trials"][0]["diff"]["lines"] == ["@@ -1 +1 @@", "-old", "+new"]
+        _, shown = evidence("file:src/not-in-the-patch.py")
+        assert (shown["trial_count"], shown["trials"][0]["diff"]) == (1, None)
+
+        assert evidence("tool:never-called")[1]["trials"] == []
+        for bad_query in ("task=t1", "behaviour=tool:Bash", "task=t1&behaviour=x&limit=many"):
+            status, body = _get_json(addr, f"/api/evals/orders/undecided/evidence?{bad_query}")
+            assert (status, body["code"]) == (400, "invalid_request"), bad_query
 
 
 def test_index_returns_dashboard_html(tmp_path: Path) -> None:
