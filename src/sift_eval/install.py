@@ -25,6 +25,10 @@ from pathlib import Path
 DEFAULT_SOURCE = "https://github.com/NovusEdge/sift-eval/releases/download/rolling/latest.json"
 _SCRIPT_URL = "https://raw.githubusercontent.com/NovusEdge/sift-eval/main/src/sift_eval/install.py"
 _NETWORK_TIMEOUT_SECS = 30
+# Windows process creation flags, which `subprocess` names only on Windows.
+_CREATE_NEW_PROCESS_GROUP = 0x00000200
+_CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+_CREATE_NO_WINDOW = 0x08000000
 
 
 class InstallError(ValueError):
@@ -214,13 +218,85 @@ def with_packages(others: list) -> list[str]:
     return packages
 
 
-def tool_environment(sift: str) -> dict:
-    """The environment that makes uv install over this tool, wherever it was put."""
+def tool_folders(sift: str) -> dict:
+    """The variables that make uv install over this tool, wherever it was put."""
     return {
-        **os.environ,
         "UV_TOOL_DIR": str(Path(sys.prefix).parent),
         "UV_TOOL_BIN_DIR": str(Path(sift).parent),
     }
+
+
+def tool_environment(sift: str) -> dict:
+    return {**os.environ, **tool_folders(sift)}
+
+
+def update_runs_after_exit() -> bool:
+    # On Windows uv cannot remove a tool's folder while its sift.exe and python.exe run,
+    # and a failed attempt leaves the install partly removed.
+    return os.name == "nt"
+
+
+def _powershell_string(value: object) -> str:
+    # PowerShell also ends a single-quoted string at a typographic quote, U+2018 to U+201B.
+    # Escapes keep this file ASCII: PowerShell 5.1 pipes it into Python as README shows.
+    return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", str(value)) + "'"
+
+
+def update_script(pids: list[int], command: list[str], environment: dict, folder: Path) -> str:
+    """PowerShell that runs `command` once the processes `pids` have ended."""
+    log = _powershell_string(folder / "update.log")
+    append = f"Out-File -LiteralPath {log} -Append -Encoding utf8"
+    run = " ".join(_powershell_string(argument) for argument in command)
+    lines = [f"'Waiting for sift to end' | Out-File -LiteralPath {log} -Encoding utf8"]
+    # One call each, so that a process already gone does not end the wait for the other.
+    # The timeout covers a process id that Windows has given to another program.
+    lines += [f"Wait-Process -Id {pid} -Timeout 60 -ErrorAction SilentlyContinue" for pid in pids]
+    lines += [f"$env:{name} = {_powershell_string(value)}" for name, value in environment.items()]
+    lines += [
+        # The sift.exe launcher can outlive both processes for a moment.
+        "foreach ($attempt in 1..5) {",
+        # "$_" keeps PowerShell 5.1 from logging uv's stderr lines as PowerShell errors.
+        f'    & {run} 2>&1 | ForEach-Object {{ "$_" }} | {append}',
+        "    $code = $LASTEXITCODE",
+        "    if ($code -eq 0) { break }",
+        "    Start-Sleep -Seconds 2",
+        "}",
+        f'"uv exit code: $code" | {append}',
+        "if ($code -eq 0) {",
+        f"    Get-ChildItem -LiteralPath {_powershell_string(folder)} -Filter *.whl | Remove-Item",
+        "}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def start_update_after_exit(command: list[str], environment: dict, folder: Path) -> Path:
+    """Start a process that runs `command` after this sift has ended; return its log file."""
+    script = folder / "update.ps1"
+    # The parent is the launcher that started this Python.
+    pids = [os.getpid(), os.getppid()]
+    # PowerShell 5.1 reads a file without a BOM in the ANSI code page.
+    script.write_text(update_script(pids, command, environment, folder), encoding="utf-8-sig")
+    command_line = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)]
+    # PowerShell exits at once when it has no console at all (DETACHED_PROCESS), so it gets
+    # a hidden one. Leaving the launcher's job keeps the script alive when sift.exe ends.
+    flags = _CREATE_NO_WINDOW | _CREATE_NEW_PROCESS_GROUP
+    for creationflags in (flags | _CREATE_BREAKAWAY_FROM_JOB, flags):
+        try:
+            subprocess.Popen(
+                command_line,
+                creationflags=creationflags,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+            )
+        except PermissionError:
+            # A job that forbids leaving it refuses the first set of flags.
+            continue
+        break
+    else:
+        raise InstallError("Windows refused to start the process that finishes the update")
+    return folder / "update.log"
 
 
 def installed_state() -> dict:
