@@ -64,7 +64,7 @@ def _seed_trial(
     *,
     status: str,
     verdict: str | None,
-    cost: float = 0.01,
+    cost: float | None = 0.01,
     duration_ms: int = 100,
     grader_hash: str | None = None,
     checks: list[CheckResult] | None = None,
@@ -159,6 +159,13 @@ def test_report_rates_cost_and_regression_gate(tmp_path: Path):
     assert gate_res.passed is False
     assert any("infra_error" in r for r in gate_res.reasons)
     assert any("regressed" in r for r in gate_res.reasons)
+
+    # A program that prints no cost has no CPST, and the report says how many trials
+    # had one, so a missing figure is not read as a free run.
+    assert cand["cost_runs"] == {"reported": 6, "total": 6}
+    _seed_trial(suite.runs_dir, "demo", "t1", "silent", "s1", status="ok", verdict="pass", cost=None)
+    silent = build_report(suite, "default", k=2)["configs"]["silent"]
+    assert (silent["cpst_usd"], silent["cost_runs"]) == (None, {"reported": 0, "total": 1})
 
 
 def test_markdown_and_gate_thresholds(tmp_path: Path):

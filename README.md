@@ -34,13 +34,15 @@ $ sift run my-eval -n 3 -g
 executed=3 ok=3 agent_error=0 infra_error=0 graded=3
 $ sift report my-eval
 Suite: my-eval | Grader: default | k=1
+Note: 3 run(s) have no recorded steps (no trace.jsonl)
+Note: default reported a cost for 0 of 3 run(s), so its CPST is N/A
 
 Config   Suite Pass  Pooled  pass@1  pass^1  P/F/U/E  AgentErr  InfraErr  CPST  p50ms
 -------  ----------  ------  ------  ------  -------  --------  --------  ----  -----
 default  100.0%      100.0%  100.0%  100.0%  3/0/0/0  0         0         N/A   2
 ```
 
-`-n 3` runs three trials per task and `-g` grades each one as it finishes. `P/F/U/E` counts the trials graded pass, fail, uncertain and error.
+`-n 3` runs three trials per task and `-g` grades each one as it finishes. `P/F/U/E` counts the trials graded pass, fail, uncertain and error. The two notes come from the scaffold's runner, `echo`, which takes no steps and reports no cost.
 
 Now change what counts as correct. Add a check to `my-eval/graders/default.toml`:
 

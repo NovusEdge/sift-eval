@@ -351,6 +351,53 @@ def test_reported_model_uses_first_reply():
 OPENCODE_FIXTURES = Path(__file__).parent / "fixtures"
 
 
+def test_input_tokens_count_cached_input_for_every_program():
+    # Usage as claude 2.1.355 and codex-cli 0.179.0 printed it for a one-line question.
+    # Claude Code leaves cached input out of input_tokens and Codex counts it in.
+    claude = json.dumps(
+        {
+            "type": "result",
+            "result": "plover",
+            "total_cost_usd": 0.00491527,
+            "usage": {
+                "input_tokens": 6,
+                "cache_creation_input_tokens": 20377,
+                "cache_read_input_tokens": 67677,
+                "output_tokens": 325,
+            },
+        }
+    )
+    codex = json.dumps(
+        {
+            "type": "turn.completed",
+            "usage": {
+                "input_tokens": 17963,
+                "cached_input_tokens": 10112,
+                "cache_write_input_tokens": 0,
+                "output_tokens": 490,
+                "reasoning_output_tokens": 122,
+            },
+        }
+    )
+
+    assert parse_agent_output("claude", claude)[2] == {
+        "input_tokens": 88060,
+        "output_tokens": 325,
+        "cache_read_tokens": 67677,
+        "cache_write_tokens": 20377,
+        "cost_usd": 0.00491527,
+    }
+    assert parse_agent_output("codex", codex)[2] == {
+        "input_tokens": 17963,
+        "output_tokens": 490,
+        "cache_read_tokens": 10112,
+        "cache_write_tokens": 0,
+    }
+    # A program that prints no cache figures gets none, which differs from a cache of zero.
+    plain = json.dumps({"type": "turn.completed", "usage": {"input_tokens": 30, "output_tokens": 5}})
+    assert parse_agent_output("codex", plain)[2] == {"input_tokens": 30, "output_tokens": 5}
+
+
 def test_opencode_output_becomes_trace_events():
     raw = (OPENCODE_FIXTURES / "opencode_stream.jsonl").read_text(encoding="utf-8")
 
@@ -358,8 +405,15 @@ def test_opencode_output_becomes_trace_events():
 
     # The answer holds U+2028, which opencode prints raw and which must not cut the line.
     assert (text, warnings) == ("all\u2028done", [])
-    # Two model calls of 60 input, 20 output and 50 reasoning tokens: reasoning is output.
-    assert usage == {"input_tokens": 120, "output_tokens": 140, "cost_usd": 0.0}
+    # Two model calls of 60 new and 40 cached input, 20 output and 50 reasoning tokens:
+    # cached input is input, and reasoning is output.
+    assert usage == {
+        "input_tokens": 200,
+        "output_tokens": 140,
+        "cache_read_tokens": 80,
+        "cache_write_tokens": 0,
+        "cost_usd": 0.0,
+    }
     (call,) = [e for e in events if e["type"] == "tool_call"]
     (result,) = [e for e in events if e["type"] == "tool_result"]
     assert (call["name"], call["args"]["command"]) == ("bash", "echo rate-limit; echo hi")

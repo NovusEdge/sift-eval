@@ -341,6 +341,8 @@ def build_report(
             f"pass@{k}": suite_pk,
             f"pass^{k}": suite_ppk,
             "cpst_usd": cpst,
+            # How many of the trials that ran had a cost to add up. Codex prints none.
+            "cost_runs": {"reported": len(costs), "total": len(durations)},
             "duration_p50_ms": _percentile(durations, 0.50),
             "duration_p95_ms": _percentile(durations, 0.95),
             "agents": agents,
@@ -461,6 +463,14 @@ def report_tables(
     total_no_steps = sum(c["counts"].get("no_steps", 0) for c in report.get("configs", {}).values())
     if total_no_steps > 0:
         lines.append(f"Note: {total_no_steps} run(s) have no recorded steps (no trace.jsonl)")
+    for slug, c in report.get("configs", {}).items():
+        cost_runs = c.get("cost_runs", {"reported": 0, "total": 0})
+        if cost_runs["reported"] < cost_runs["total"]:
+            consequence = "CPST counts only those" if cost_runs["reported"] else "its CPST is N/A"
+            lines.append(
+                f"Note: {slug} reported a cost for {cost_runs['reported']} of "
+                f"{cost_runs['total']} run(s), so {consequence}"
+            )
     review_counts = report["human_review"]["counts"]
     if review_counts["reviewed"] > 0:
         summary = " | ".join(

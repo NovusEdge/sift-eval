@@ -23,6 +23,16 @@ An agent run is slow and costs money; a grader is a few checks and maybe one jud
 
 The cost is that the trial directory must hold everything a grader could ever need. That is why sift records the diff against a verified baseline rather than keeping the workspace around.
 
+### Token counts and cost
+
+`usage` in `run.json` holds what the agent program reported about the trial.
+
+- `input_tokens` is all input the model read, the part served from a cache included, and it means that for every program. Claude Code, pi and opencode print cached input apart from the rest, so sift adds it in; Codex already counts it in. A Claude Code session reads nearly all its input from the cache: for a one-line question it printed 6 input tokens beside 67,677 read from the cache and 20,377 written to it.
+- `cache_read_tokens` and `cache_write_tokens` are the cached part, present when the program printed cache figures. Input that was not read from a cache is `input_tokens` minus `cache_read_tokens`.
+- `cost_usd` is present when the program printed a cost. Codex prints none, so a Codex config has no cost per successful task. `sift report` says for how many trials a config reported a cost, and `cost_runs` in `--json` holds the two numbers.
+- A trial saved before sift added cached input has no `cache_read_tokens`, and its `input_tokens` is the program's own figure. For Claude Code, pi and opencode that figure leaves cached input out, so compare token counts only between trials that have the cache fields.
+- A runner that writes `usage.json` itself decides what the fields hold.
+
 ## A workspace is rebuilt from the baseline, never kept
 
 A task that declares `workspace` gets a fresh copy of the fixture (copy-on-write where the filesystem supports it), committed as a single-commit git repo. Sift records the baseline tree hash, lets the agent work, captures `diff.patch`, then deletes the copy.
