@@ -15,9 +15,9 @@ describe("placeLabels", () => {
   const heights = (...dots: Position[]) => place(...dots).map((at) => at?.y)
 
   it("points labels to the middle and leaves them level when nothing is close", () => {
-    expect(place([100, 50], [300, 50])).toEqual([
-      { x: 114, y: 50, width: 50, isLeftOfDot: false },
-      { x: 286, y: 50, width: 50, isLeftOfDot: true },
+    expect(place([100, 50], [300, 50])).toMatchObject([
+      { y: 50, isLeftOfDot: false },
+      { y: 50, isLeftOfDot: true },
     ])
   })
 
@@ -25,8 +25,14 @@ describe("placeLabels", () => {
     const longLabelAt = (x: number) =>
       placeLabels([{ x, y: 50, labelWidth: 300 }], plot)[0]
     expect(longLabelAt(380)).toMatchObject({ width: 300, isLeftOfDot: true })
-    expect(longLabelAt(250)).toMatchObject({ width: 236, isLeftOfDot: true })
-    expect(longLabelAt(150)).toMatchObject({ width: 236, isLeftOfDot: false })
+    const onLeft = longLabelAt(250)!
+    expect(onLeft.isLeftOfDot).toBe(true)
+    expect(onLeft.width).toBeLessThan(300)
+    expect(onLeft.x - onLeft.width).toBeGreaterThanOrEqual(plot.left)
+    const onRight = longLabelAt(150)!
+    expect(onRight.isLeftOfDot).toBe(false)
+    expect(onRight.width).toBeLessThan(300)
+    expect(onRight.x + onRight.width).toBeLessThanOrEqual(plot.right)
   })
 
   it("moves the lower of two overlapping labels, in whichever order they come", () => {

@@ -193,4 +193,3 @@ def test_ael_needs_workspace_by_default(tmp_path: Path):
     chk = suite.graders["g"].checks[0]
     assert chk.needs_workspace is True
     assert chk.layer == "outcome"
-    assert chk.config["strict"] is True

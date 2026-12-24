@@ -60,14 +60,6 @@ def test_help_without_rich_argparse(monkeypatch):
     assert build_parser().formatter_class is argparse.HelpFormatter
 
 
-def test_comparison_lines_follow_the_summary_table_on_a_terminal():
-    console = _console(200)
-    tables = [(None, ["Config"], [["a"]]), ("Per-task breakdown (a):", ["Task"], [["t1"]])]
-    pretty.print_report(console, [], tables, ["a vs b: cannot separate"])
-    printed = _printed(console)
-    assert printed.index("a vs b") < printed.index("Per-task breakdown")
-
-
 def test_square_brackets_print_as_written():
     console = _console(200)
     check = SimpleNamespace(

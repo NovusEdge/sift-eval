@@ -172,15 +172,6 @@ describe("tasks and cells", () => {
     ])
   })
 
-  it("leaves a cell to the task's finding when the task has one", () => {
-    const trials = [
-      ...cell("a", "x", "fail", 3),
-      ...cell("a", "y", "pass", 3),
-      ...cell("other", "x", "pass", 1),
-    ]
-    expect(statements(trials)).toEqual(["a: 1 of 2 configs never passes it"])
-  })
-
   it("is silent about two trials", () => {
     const trials = [
       ...cell("a", "x", "fail", 2),

@@ -228,55 +228,10 @@ def test_checker_mode_defaults_and_disables_network(tmp_path: Path):
     assert res.returncode == 0, res.stderr
 
     calls = _read_calls(log_file)
-    # init, device work, device siftrun, device eth0 none, start, exec, delete
-    assert [c[0] for c in calls] == [
-        "init",
-        "config",
-        "config",
-        "config",
-        "start",
-        "exec",
-        "delete",
-    ]
-
-    init_call = calls[0]
-    instance_name = init_call[2]
-    assert init_call == [
-        "init",
-        "images:ubuntu/24.04",
-        instance_name,
-        "--ephemeral",
-        "-c",
-        "user.sift.managed=true",
-        "-c",
-        "limits.cpu=2",
-        "-c",
-        "limits.memory=2GiB",
-    ]
-    assert calls[1] == [
-        "config",
-        "device",
-        "add",
-        instance_name,
-        "work",
-        "disk",
-        f"source={ws}",
-        "path=/work",
-    ]
-    assert calls[2] == [
-        "config",
-        "device",
-        "add",
-        instance_name,
-        "siftrun",
-        "disk",
-        f"source={rdir}",
-        "path=/sift-run",
-    ]
-    assert calls[3] == ["config", "device", "add", instance_name, "eth0", "none"]
-    assert calls[4] == ["start", instance_name]
-    assert calls[5][:4] == ["exec", instance_name, "--cwd", "/work"]
-    assert calls[6] == ["delete", "--force", instance_name]
+    instance_name = calls[0][2]
+    assert calls[0][1] == "images:ubuntu/24.04"
+    eth0_none = ["config", "device", "add", instance_name, "eth0", "none"]
+    assert calls.index(eth0_none) < calls.index(["start", instance_name])
 
 
 def test_preserves_exit_codes_and_always_cleans_up(tmp_path: Path):

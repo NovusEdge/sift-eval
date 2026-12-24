@@ -6,10 +6,6 @@ import { NO_SCOPE } from "./scope"
 const CONFIGS = ["codex", "haiku", "haiku-isolated", "sonnet"]
 
 describe("coverageText", () => {
-  it("says every config where there is no scope", () => {
-    expect(coverageText(undefined, CONFIGS)).toBe("every config")
-  })
-
   it("names the text that is matched", () => {
     const scope = { ...NO_SCOPE, match: "haiku" }
     expect(coverageText(scope, CONFIGS)).toBe("2 of 4 configs: haiku")

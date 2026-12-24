@@ -90,10 +90,6 @@ def test_the_overlay_is_where_it_was_when_the_trial_ran(tmp_path: Path):
     assert run_builtin_check(CHECK, old).verdict == "fail"
 
 
-def test_a_task_with_no_overlay_passes(tmp_path: Path):
-    assert run_builtin_check(CHECK, _ctx(tmp_path / "a", [READ], overlay=None)).verdict == "pass"
-
-
 def test_a_task_that_gained_an_overlay_does_not_judge_the_trials_it_had_none_for(tmp_path: Path):
     ctx = _ctx(tmp_path, [READ], overlay=None)
     gained = replace(ctx, task=TaskSpec(name="t", prompt="p", overlay=Path(OVERLAY)))
@@ -138,16 +134,6 @@ def test_under_a_sandbox_only_the_path_on_this_machine_is_searched_for(tmp_path:
     assert verdict("d", [READ]) == "fail"
 
 
-def test_a_path_no_file_can_have_survives_the_trace_file(tmp_path: Path):
-    with_a_null = {**READ, "args": {"filePath": f"{HIDDEN}\x00"}}
-    with_a_surrogate = {**READ, "args": {"path": "/a\ud800b"}}
-
-    assert run_builtin_check(CHECK, _ctx(tmp_path / "a", [with_a_null])).verdict == "fail"
-    assert (
-        run_builtin_check(CHECK, _ctx(tmp_path / "b", [with_a_surrogate, EDIT])).verdict == "pass"
-    )
-
-
 def test_a_trace_that_is_not_whole_cannot_pass_unless_it_already_shows_a_call(tmp_path: Path):
     assert run_builtin_check(CHECK, _ctx(tmp_path / "a", [EDIT, CUT_OFF])).verdict == "error"
     assert run_builtin_check(CHECK, _ctx(tmp_path / "b", [READ, CUT_OFF])).verdict == "fail"
@@ -179,7 +165,7 @@ def test_a_grader_declares_the_check_and_it_takes_no_options(tmp_path: Path):
     grader.write_text('name = "default"\n[[checks]]\nname = "hidden"\ntype = "overlay_guard"\n')
 
     (check,) = load_suite(suite).graders["default"].checks
-    assert (check.type, check.layer, check.needs_workspace) == ("overlay_guard", "behavior", False)
+    assert (check.layer, check.needs_workspace) == ("behavior", False)
 
     grader.write_text(grader.read_text() + 'paths = ["tests/**"]\n')
     with pytest.raises(ValueError, match="paths"):

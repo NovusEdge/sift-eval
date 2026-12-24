@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from collections.abc import Mapping
 
 EX_TEMPFAIL = 75
 TRANSIENT_RE = re.compile(
@@ -58,6 +59,13 @@ def _extract_terminal_errors(stdout: str) -> str:
     return "\n".join(out)
 
 
+def _without_sift_variables(env: Mapping[str, str]) -> dict[str, str]:
+    """The environment for the agent program. sift's variables hold the task file, the
+    config and where the trial's record is kept; a file an agent wrote there was once
+    graded as the trial's trace. Windows ignores the case of a name."""
+    return {name: value for name, value in env.items() if not name.upper().startswith("SIFT_")}
+
+
 def _write_agent_json(program: str, binary: str) -> None:
     """Tell sift which agent program and version ran, through agent.json in the run directory."""
     run_dir = os.environ.get("SIFT_RUN_DIR")
@@ -68,6 +76,7 @@ def _write_agent_json(program: str, binary: str) -> None:
         # stdin is closed so a CLI that reads it cannot hang here.
         res = subprocess.run(
             [binary, "--version"],
+            env=_without_sift_variables(os.environ),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -95,10 +104,7 @@ def _run_passing_output_on(
     """
     # The prompt goes on stdin: on Windows the CLI is an npm .cmd shim, and cmd.exe
     # re-parses argv, so quotes, % or & in a prompt would be mangled or executed.
-    # The agent is not told where the trial's record is kept. A file it wrote there was
-    # once graded as the trial's trace.
-    runner_env = os.environ if env is None else env
-    agent_env = {name: value for name, value in runner_env.items() if name != "SIFT_RUN_DIR"}
+    agent_env = _without_sift_variables(os.environ if env is None else env)
     proc = subprocess.Popen(
         args,
         stdin=subprocess.PIPE,

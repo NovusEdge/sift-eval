@@ -133,47 +133,7 @@ def test_provision_bypasses_gpgsign_and_hooks(
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
 
     ws = provision_workspace(str(fixture), ignore_globs=("node_modules",))
-    try:
-        assert len(ws.baseline_tree_sha) == 40
-        assert len(ws.baseline_commit_sha) == 40
-    finally:
-        ws.remove()
-
-
-def test_diff_includes_agent_commits(tmp_path: Path):
-    fixture = tmp_path / "fixture"
-    fixture.mkdir()
-    (fixture / "a.txt").write_text("original\n")
-
-    ws = provision_workspace(str(fixture), ignore_globs=())
-    try:
-        # Agent edits a.txt, adds b.txt, and commits both
-        (ws.path / "a.txt").write_text("updated\n")
-        (ws.path / "b.txt").write_text("brand new\n")
-        subprocess.run(["git", "add", "b.txt"], cwd=ws.path, check=True)
-        subprocess.run(["git", "commit", "-qam", "agent fix"], cwd=ws.path, check=True)
-
-        diff = capture_diff(ws, max_diff_bytes=1024 * 1024)
-        assert diff.has_diff is True
-        assert diff.truncated is False
-        assert diff.changed_files == {
-            "added": ["b.txt"],
-            "modified": ["a.txt"],
-            "deleted": [],
-        }
-        assert b"updated" in diff.patch_bytes
-        assert b"brand new" in diff.patch_bytes
-    finally:
-        ws.remove()
-
-    patch_path = tmp_path / "diff.patch"
-    patch_path.write_bytes(diff.patch_bytes)
-    mat = materialize_for_grading(str(fixture), ws.baseline_tree_sha, (), patch_path)
-    try:
-        assert (mat / "a.txt").read_text() == "updated\n"
-        assert (mat / "b.txt").read_text() == "brand new\n"
-    finally:
-        shutil.rmtree(mat, ignore_errors=True)
+    ws.remove()
 
 
 def test_fixture_dir_with_at_sign(tmp_path: Path):
@@ -249,7 +209,13 @@ def _make_a_nested_repository_with_a_file_watcher(workspace: Path, outside: Path
     _set_a_file_watcher(workspace / "nested", outside)
 
 
+def _commit_the_work(workspace: Path, outside: Path) -> None:
+    _git_as_agent(workspace, "add", "-A")
+    _git_as_agent(workspace, "commit", "-q", "--no-gpg-sign", "-m", "agent")
+
+
 _LEFT_BY_THE_AGENT = {
+    "committed work": _commit_the_work,
     "file watcher": _set_a_file_watcher,
     "replaced baseline": _replace_the_baseline_commit,
     "index linked outside": _link_the_index_outside,

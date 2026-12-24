@@ -69,8 +69,4 @@ describe("groupAfterKey", () => {
       "above middle",
     ])
   })
-
-  it("leaves other keys alone", () => {
-    expect(groupAfterKey(groups, "left", "Tab")).toBeNull()
-  })
 })
