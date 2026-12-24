@@ -2,7 +2,11 @@ import { useEffect, useState } from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { batchLabel, formatDayTime } from "@/components/sift/format"
-import { ModelName } from "@/components/sift/ModelName"
+import {
+  ModelBesideProgram,
+  ModelName,
+  ProgramName,
+} from "@/components/sift/ModelName"
 import { VERDICT_LABEL, VerdictMark } from "@/components/sift/VerdictMark"
 import type { CheckResult, TrialListItem } from "@/lib/api"
 import { UNTRACKED } from "@/lib/data/batches"
@@ -74,8 +78,18 @@ export function TrialCard({
         </p>
         {(agent?.program || agent?.model) && (
           <p className="flex flex-wrap items-center gap-x-2 text-muted">
-            {agent.program}
-            {agent.model && <ModelName model={agent.model} />}
+            {agent.program && (
+              <ProgramName program={agent.program} model={agent.model} />
+            )}
+            {agent.model &&
+              (agent.program ? (
+                <ModelBesideProgram
+                  program={agent.program}
+                  model={agent.model}
+                />
+              ) : (
+                <ModelName model={agent.model} />
+              ))}
           </p>
         )}
       </div>

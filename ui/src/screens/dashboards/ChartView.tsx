@@ -14,6 +14,8 @@ import {
   type ChartSeries,
   PassRateLine,
 } from "@/components/sift/charts/PassRateLine"
+import { radarChoice } from "@/components/sift/charts/radarData"
+import { RadarView } from "@/components/sift/charts/RadarView"
 import { ScatterDots } from "@/components/sift/charts/ScatterDots"
 import { NothingToDraw } from "@/components/sift/NothingToDraw"
 import type { Summary, TrialListItem } from "@/lib/api"
@@ -162,6 +164,7 @@ export function ChartView({
       return (
         <ScatterDots
           dots={dots}
+          trials={trials}
           itemsName={GROUPING_PLURALS[grouping]}
           xMeasure={measureIn(x, currency)}
           yMeasure={measure}
@@ -185,6 +188,14 @@ export function ChartView({
         <RangeDots
           {...{ name, groups, colorOf, summary, threshold }}
           onOpen={openGroup}
+        />
+      )
+    case "radar":
+      return (
+        <RadarView
+          trials={trials}
+          {...radarChoice(trials, series, null)}
+          onTaskOpen={openGroup}
         />
       )
     case "split":

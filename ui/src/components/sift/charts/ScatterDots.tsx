@@ -4,6 +4,8 @@ import { useState } from "react"
 
 import { rgb, usePalette } from "@/components/dither-kit/palette"
 import { useChartDimensions } from "@/components/dither-kit/use-chart-dimensions"
+import { ConfigLogo } from "@/components/sift/ModelName"
+import type { TrialListItem } from "@/lib/api"
 import type { TrustWarning } from "@/lib/data/trust"
 import { cn } from "@/lib/utils"
 
@@ -30,6 +32,8 @@ export type ScatterDot = Pick<ChartSeries, "config" | "color"> & {
 
 // Room for the largest dot at the edges of the plot.
 const INSET = 10
+/** Between an end value and the y axis. */
+const END_GAP = 6
 // Geist Mono's advance is 0.6em, and the labels are 12px.
 const LABEL_CHARACTER_WIDTH = 7.2
 const TARGET_SIZE = 24
@@ -45,6 +49,7 @@ const WRAPPING_NAME = "whitespace-normal wrap-anywhere"
  */
 export function ScatterDots({
   dots,
+  trials,
   itemsName = "configs",
   xMeasure,
   yMeasure = PASS_RATE,
@@ -52,6 +57,8 @@ export function ScatterDots({
   onDotClick,
 }: {
   dots: ScatterDot[]
+  /** Those the dots count, for the mark before a config's name. */
+  trials?: readonly TrialListItem[]
   /** What the dots stand for, for the number beside a shared one: "tasks" gives "3 tasks". */
   itemsName?: string
   xMeasure: Measure
@@ -72,26 +79,26 @@ export function ScatterDots({
     (id, key) => groupAfterKey(groups, id, key)
   )
 
+  const xDomain = domainOf(
+    xMeasure,
+    dots.map((dot) => dot.x)
+  )
+  const yDomain = domainOf(
+    yMeasure,
+    dots.map((dot) => dot.y)
+  )
+  // Without axes, the left margin holds the y axis's two end values and its name between.
+  const yEndWidth =
+    Math.max(...yDomain.map((end) => yMeasure.format(end).length)) *
+    LABEL_CHARACTER_WIDTH
   const margins = hasAxes
     ? { top: 28, right: 24, bottom: 48, left: 56 }
-    : { top: 0, right: 0, bottom: 1, left: 1 }
+    : { top: 0, right: 0, bottom: 18, left: Math.ceil(yEndWidth) + END_GAP }
   const axisX = margins.left
   const plotRight = size.width - margins.right
   const axisY = Math.max(size.height - margins.bottom, margins.top)
-  const xScale = scaleLinear(
-    domainOf(
-      xMeasure,
-      dots.map((dot) => dot.x)
-    ),
-    [axisX + INSET, plotRight - INSET]
-  )
-  const yScale = scaleLinear(
-    domainOf(
-      yMeasure,
-      dots.map((dot) => dot.y)
-    ),
-    [axisY - INSET, margins.top + INSET]
-  )
+  const xScale = scaleLinear(xDomain, [axisX + INSET, plotRight - INSET])
+  const yScale = scaleLinear(yDomain, [axisY - INSET, margins.top + INSET])
   const nameOf = (group: DotGroup) =>
     group.dots.length === 1 ? group.id : `${group.dots.length} ${itemsName}`
   const labels = placeLabels(
@@ -145,6 +152,45 @@ export function ScatterDots({
               {yMeasure.name}
             </text>
             <text x={plotRight} y={size.height - 4} textAnchor="end">
+              {xMeasure.name}
+            </text>
+          </>
+        )}
+        {!hasAxes && (
+          <>
+            {yDomain.map((end) => (
+              <text
+                key={end}
+                x={axisX - END_GAP}
+                y={yScale(end)}
+                textAnchor="end"
+                dominantBaseline="central"
+              >
+                {yMeasure.format(end)}
+              </text>
+            ))}
+            <text
+              transform={`translate(${(axisX - END_GAP) / 2},${axisY / 2}) rotate(-90)`}
+              textAnchor="middle"
+              dominantBaseline="central"
+            >
+              {yMeasure.name}
+            </text>
+            {xDomain.map((end, i) => (
+              <text
+                key={end}
+                x={i === 0 ? axisX : plotRight}
+                y={size.height - 2}
+                textAnchor={i === 0 ? "start" : "end"}
+              >
+                {xMeasure.format(end)}
+              </text>
+            ))}
+            <text
+              x={(axisX + plotRight) / 2}
+              y={size.height - 2}
+              textAnchor="middle"
+            >
               {xMeasure.name}
             </text>
           </>
@@ -258,6 +304,11 @@ export function ScatterDots({
             className={cn("col-span-2", WRAPPING_NAME)}
             style={{ color: rgb(palette[active.color].fill) }}
           >
+            <ConfigLogo
+              config={nameOf(active)}
+              trials={trials}
+              className="mr-2 inline-block align-middle"
+            />
             {nameOf(active)}
           </span>
           <span className="text-muted">{yMeasure.name}</span>
@@ -267,7 +318,11 @@ export function ScatterDots({
           {active.dots.length === 1 ? (
             <OwnDetails dot={active.dots[0]} />
           ) : (
-            <SharedDetails dots={active.dots} listsAll={hasAxes} />
+            <SharedDetails
+              dots={active.dots}
+              ownTrials={trials}
+              listsAll={hasAxes}
+            />
           )}
         </Readout>
       )}
@@ -303,9 +358,11 @@ function OwnDetails({ dot: { trials, graded, warning } }: { dot: ScatterDot }) {
 /** Each of the dots at one place, with what the figures above the list do not say. */
 function SharedDetails({
   dots,
+  ownTrials,
   listsAll,
 }: {
   dots: ScatterDot[]
+  ownTrials?: readonly TrialListItem[]
   /** False in a tile, which has room for one column. */
   listsAll: boolean
 }) {
@@ -325,6 +382,11 @@ function SharedDetails({
               className={WRAPPING_NAME}
               style={{ color: rgb(palette[color].fill) }}
             >
+              <ConfigLogo
+                config={config}
+                trials={ownTrials}
+                className="mr-2 inline-block align-middle"
+              />
               {config}
             </span>
             <span className="text-muted">

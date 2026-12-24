@@ -27,7 +27,10 @@ export function ExpandingTile({
   hasRange = true,
   className,
   chartOf,
+  "data-block": block,
 }: {
+  /** The name the prune panel hides the tile by. */
+  "data-block"?: string
   title: string
   trials: TrialListItem[]
   /** Stands in for the chart when the trials give it nothing to draw, and there is no dialog. */
@@ -51,6 +54,7 @@ export function ExpandingTile({
   }
   return (
     <Tile
+      data-block={block}
       ref={tileRef}
       title={title}
       actions={actions}

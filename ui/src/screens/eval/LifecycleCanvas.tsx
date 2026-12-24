@@ -1,28 +1,47 @@
 import {
   Background,
-  ControlButton,
-  Controls,
   type Edge,
   Handle,
   MarkerType,
   type Node,
   type NodeChangeset,
   type NodeProps,
+  Panel,
   Position,
   ReactFlow,
+  useNodesInitialized,
+  useReactFlow,
 } from "@xyflow/react"
 import {
   Bot,
   ChevronRight,
   Gavel,
   ListTodo,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Plus,
+  Scan,
   SlidersHorizontal,
   Undo2,
 } from "lucide-react"
-import { type ReactNode, useMemo, useState } from "react"
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { withoutGrade } from "@/components/sift/format"
+import {
+  ToolRail,
+  ToolRailButton,
+  ToolRailSeparator,
+} from "@/components/sift/ToolRail"
 import type { TaskDefinition, TrialListItem } from "@/lib/api"
 import { Link } from "@/lib/route"
 
@@ -48,12 +67,7 @@ type CheckNode = Node<
 type VerdictNode = Node<TrialsData, "verdict">
 type BlindSpotsNode = Node<{ toDecide: number }, "blindSpots">
 type LifecycleNode =
-  | TasksNode
-  | ConfigsNode
-  | RunNode
-  | CheckNode
-  | VerdictNode
-  | BlindSpotsNode
+  TasksNode | ConfigsNode | RunNode | CheckNode | VerdictNode | BlindSpotsNode
 
 // React Flow builds its node renderers again whenever this object is a new one.
 const NODE_TYPES = {
@@ -137,6 +151,7 @@ export function LifecycleCanvas({
   const [moved, setMoved] = useState(store.read)
   const [measured, setMeasured] = useState<Record<string, Node["measured"]>>({})
   const hasMoved = Object.keys(moved).length > 0
+  const [isFull, setIsFull] = useState(false)
 
   const nodes = useMemo<LifecycleNode[]>(() => {
     const at = (column: number, y = 0) => ({ x: column * COLUMN, y })
@@ -313,46 +328,44 @@ export function LifecycleCanvas({
   }, [checks, nodes])
 
   return (
-    <ReactFlow
-      aria-label="What a trial goes through, from the tasks to the verdict"
-      nodes={nodes}
-      edges={edges}
-      nodeTypes={NODE_TYPES}
-      // A node's y is its middle, so stages of different heights share a centre line.
-      nodeOrigin={[0, 0.5]}
-      fitView
-      // Below 0.7 the counts are too small to read, so a narrow window shows the
-      // middle of the row and the rest is a drag away.
-      fitViewOptions={{ padding: "4%", minZoom: 0.7, maxZoom: 1 }}
-      minZoom={0.3}
-      maxZoom={1.5}
-      onNodesChange={followChanges}
-      onNodeDragStop={(_event, _stage, dragged) =>
-        // From the stages themselves: `moved` can be one change behind here.
-        store.write({ ...moved, ...positionsOf(dragged) })
-      }
-      nodesConnectable={false}
-      elementsSelectable={false}
-      edgesFocusable={false}
-      ariaLabelConfig={ARIA_LABELS}
-      // Its default, Space, is cancelled for the whole window, drawer included.
-      panActivationKeyCode={null}
-    >
-      <Background gap={24} />
-      <Controls showInteractive={false}>
-        {/* Always there: unmounting it on click would drop keyboard focus. */}
-        <ControlButton
-          onClick={putBack}
-          aria-disabled={!hasMoved}
-          title="Put the stages back"
-          aria-label="Put the stages back"
-          // React Flow styles `:disabled` only, and by fill, which leaves this icon's lines.
-          className="aria-disabled:pointer-events-none aria-disabled:[&_svg]:opacity-40"
-        >
-          <Undo2 />
-        </ControlButton>
-      </Controls>
-    </ReactFlow>
+    // Full screen is a fixed box and not the browser's own: the tasks drawer and the page's
+    // dialogs are drawn outside this element, and the browser would hide them.
+    <div className={isFull ? "fixed inset-0 z-30 bg-background" : "size-full"}>
+      <ReactFlow
+        aria-label="What a trial goes through, from the tasks to the verdict"
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={NODE_TYPES}
+        // A node's y is its middle, so stages of different heights share a centre line.
+        nodeOrigin={[0, 0.5]}
+        fitView
+        fitViewOptions={FIT_VIEW}
+        minZoom={0.3}
+        maxZoom={1.5}
+        onNodesChange={followChanges}
+        onNodeDragStop={(_event, _stage, dragged) =>
+          // From the stages themselves: `moved` can be one change behind here.
+          store.write({ ...moved, ...positionsOf(dragged) })
+        }
+        nodesConnectable={false}
+        elementsSelectable={false}
+        edgesFocusable={false}
+        ariaLabelConfig={ARIA_LABELS}
+        // Its default, Space, is cancelled for the whole window, drawer included.
+        panActivationKeyCode={null}
+        proOptions={{ hideAttribution: true }}
+      >
+        <Background gap={24} />
+        <Panel position="center-left" className="m-4">
+          <CanvasTools
+            hasMoved={hasMoved}
+            onPutBack={putBack}
+            isFull={isFull}
+            onFullChange={setIsFull}
+          />
+        </Panel>
+      </ReactFlow>
+    </div>
   )
 }
 
@@ -370,6 +383,102 @@ const NO_BOX = { x: 0, y: 0, left: 0, right: 0, top: 0 }
  * Where a stage is, with `x` and `y` its middle. Its position's x is its left edge and the y
  * its middle, as `nodeOrigin` on the canvas sets. Before it is measured it counts as a check.
  */
+/** The tool rail's width with its margins: the first stage starts to the right of it. */
+const TOOLS_WIDTH = 80
+
+// Below 0.7 the counts are too small to read, so in a narrow window the end of the row is
+// a drag away.
+const FIT_VIEW = {
+  padding: { top: "4%", right: "4%", bottom: "4%", left: `${TOOLS_WIDTH}px` },
+  minZoom: 0.7,
+  maxZoom: 1,
+} as const
+
+/** The canvas's buttons: zoom, fit, put the stages back, and full screen. */
+function CanvasTools({
+  hasMoved,
+  onPutBack,
+  isFull,
+  onFullChange: onChange,
+}: {
+  hasMoved: boolean
+  onPutBack: () => void
+  isFull: boolean
+  onFullChange: (isFull: boolean) => void
+}) {
+  const flow = useReactFlow()
+  const { zoomIn, zoomOut } = flow
+  const fit = useCallback(async () => {
+    await flow.fitView(FIT_VIEW)
+    // A row too wide for the window is centred, which puts its first stage under the
+    // tools. The row is read from the left, so it starts there and its end is cut instead.
+    const { x, y, zoom } = flow.getViewport()
+    const left = flow.getNodesBounds(flow.getNodes()).x * zoom + x
+    if (left < TOOLS_WIDTH) {
+      void flow.setViewport({ x: x + TOOLS_WIDTH - left, y, zoom })
+    }
+  }, [flow])
+  const areStagesMeasured = useNodesInitialized()
+  // A stage that appears later, such as the blind spots pill, is unmeasured for a moment and
+  // flips `areStagesMeasured`. Fitting again then would drop the reader's pan and zoom.
+  const fittedAtFull = useRef<boolean>(null)
+  useEffect(() => {
+    if (!areStagesMeasured || fittedAtFull.current === isFull) return
+    // A frame later, when the canvas has its new size.
+    const frame = requestAnimationFrame(() => {
+      fittedAtFull.current = isFull
+      void fit()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [isFull, areStagesMeasured, fit])
+
+  const onEscape = useEffectEvent((event: KeyboardEvent) => {
+    // A drawer or dialog on top takes its own Escape first. Not `defaultPrevented`: a tool's
+    // tooltip prevents it too, and the canvas would then need a second Escape.
+    const isDialogOpen = document.querySelector(
+      '[role="dialog"]:not([data-closed])'
+    )
+    if (event.key === "Escape" && !isDialogOpen) onChange(false)
+  })
+  useEffect(() => {
+    if (!isFull) return
+    // Capture, because an open tooltip stops the event before it bubbles to the window.
+    window.addEventListener("keydown", onEscape, true)
+    return () => window.removeEventListener("keydown", onEscape, true)
+  }, [isFull])
+
+  return (
+    <ToolRail label="Canvas tools">
+      <ToolRailButton label="Zoom in" onClick={() => void zoomIn()}>
+        <Plus />
+      </ToolRailButton>
+      <ToolRailButton label="Zoom out" onClick={() => void zoomOut()}>
+        <Minus />
+      </ToolRailButton>
+      <ToolRailButton label="Fit to the window" onClick={() => void fit()}>
+        <Scan />
+      </ToolRailButton>
+      <ToolRailSeparator />
+      {/* Always there: unmounting it on click would drop keyboard focus. */}
+      <ToolRailButton
+        label="Put the stages back"
+        aria-disabled={!hasMoved}
+        onClick={onPutBack}
+      >
+        <Undo2 />
+      </ToolRailButton>
+      <ToolRailSeparator />
+      <ToolRailButton
+        label={isFull ? "Leave full screen" : "Full screen"}
+        shortcut={isFull ? "Esc" : undefined}
+        onClick={() => onChange(!isFull)}
+      >
+        {isFull ? <Minimize2 /> : <Maximize2 />}
+      </ToolRailButton>
+    </ToolRail>
+  )
+}
+
 function boxOf({ position, measured }: LifecycleNode) {
   const width = measured?.width ?? STAGE_WIDTH
   const height = measured?.height ?? CHECK_HEIGHT
@@ -527,7 +636,11 @@ function RunStage({ data: { trials, isLoading } }: NodeProps<RunNode>) {
 function BlindSpotsPill({ data: { toDecide } }: NodeProps<BlindSpotsNode>) {
   return (
     <>
-      <div style={{ width: STAGE_WIDTH }} className="flex justify-center">
+      <div
+        data-block="eval.lifecycle.pill"
+        style={{ width: STAGE_WIDTH }}
+        className="flex justify-center"
+      >
         <Link
           to="/eval/blind-spots"
           // Without `nopan` a press on the link starts to pan the canvas.

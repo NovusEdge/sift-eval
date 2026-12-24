@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 
 import { formatDayTime } from "@/components/sift/format"
-import { ModelName } from "@/components/sift/ModelName"
+import { ModelName, ProgramName } from "@/components/sift/ModelName"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { RunRecord, TrialDetail } from "@/lib/api"
 import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
@@ -140,15 +140,18 @@ function Reason({
 
 /** Which agent, model, experiment and batch the trial belongs to. */
 function Origin({ run }: { run: RunRecord }) {
-  const program = [run.agent?.program, run.agent?.version]
-    .filter(Boolean)
-    .join(" ")
   const model = run.agent?.model || run.model
   const batchStart = useBatchStart(run.batch_id)
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2">
+    <dl
+      data-block="trial.meta"
+      className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2"
+    >
       <Fact name="Agent" detail={run.agent_id}>
-        {program || "not recorded"}
+        <span className="flex items-center gap-2">
+          <ProgramName program={run.agent?.program ?? null} model={model} />
+          {run.agent?.version}
+        </span>
       </Fact>
       {model && (
         <Fact name="Model">

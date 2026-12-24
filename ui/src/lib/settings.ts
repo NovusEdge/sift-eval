@@ -12,6 +12,8 @@ export type Settings = {
   /** In points: 5 is 5%. `trustMark` takes a share, so divide by 100 there. */
   regressionThreshold: number
   currency: Currency
+  /** Whether a model's name is followed by the service it was run through. */
+  showProvider: boolean
 }
 
 const DEFAULTS: Settings = {
@@ -19,6 +21,7 @@ const DEFAULTS: Settings = {
   mode: "dark",
   regressionThreshold: 5,
   currency: { symbol: "$", rate: 1 },
+  showProvider: false,
 }
 
 /** `isSaved` is false while the browser refuses to store the settings: a reload loses them. */
@@ -94,6 +97,7 @@ type SavedSettings = {
   mode?: unknown
   regressionThreshold?: unknown
   currency?: { symbol?: unknown; rate?: unknown } | null
+  showProvider?: unknown
 } | null
 
 /** Any value that is missing or unusable falls back to its default. */
@@ -117,5 +121,6 @@ function withDefaults(saved: SavedSettings): Settings {
           ? rate
           : DEFAULTS.currency.rate,
     },
+    showProvider: saved?.showProvider === true,
   }
 }
