@@ -82,9 +82,9 @@ The bundled runners exit 75 for problems that are not the agent's fault: a missi
 
 ## The core has no runtime dependencies
 
-`sift_eval` uses only the Python 3.11 standard library: `tomllib` for configs, `urllib` for judge calls, `http.server` for `sift serve`. Heavy tools stay outside as commands. Test runners, linters and `ael` are invoked by the `test_truth`, `command` and `ael` checkers. Docker, Incus, Daytona and Nix sit behind small wrapper scripts in `snippets/sandboxes/`.
+To run, grade and report, `sift_eval` uses only the Python 3.11 standard library: `tomllib` for configs, `urllib` for judge calls, `http.server` for `sift serve`. Heavy tools stay outside as commands. Test runners, linters and `ael` are invoked by the `test_truth`, `command` and `ael` checkers. Docker, Incus, Daytona and Nix sit behind small wrapper scripts in `snippets/sandboxes/`.
 
-An optional `pretty` extra installs `rich` and `rich-argparse`. They are used only on a terminal, and all of the code that uses them is in `pretty.py`.
+The package's two dependencies, `rich` and `rich-argparse`, are for terminal styling only. They are used only on a terminal, all of the code that uses them is in `pretty.py`, and every import of them is guarded. An install with `--no-deps` leaves them out and prints plain text. The `pretty` extra from earlier versions is now empty and kept so old install commands still work.
 
 An optional `trajectory` extra installs `atif` with its pydantic models, and needs Python 3.12 or later. With it, a trial run by Claude Code, Codex or pi also gets `trajectory.atif.jsonl`, an [ATIF 2.0](https://github.com/harbor-framework/atif) file converted from what the program printed. All of the code that uses the package is in `trajectory_file.py`.
 
