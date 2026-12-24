@@ -19,7 +19,7 @@ export function ConfigTile({
   className?: string
 }) {
   const { config, averageCostUsd, passRate, warning, lastBatch } = figures
-  const { passed, undecided, failed } = figures
+  const { passed, undecided, failed, errored } = figures
   const graded = passed + undecided + failed
   const meaning = passRate
     ? `pass rate over ${graded} graded ${graded === 1 ? "trial" : "trials"}`
@@ -46,6 +46,11 @@ export function ConfigTile({
           <span className="self-end">
             <TrustMark {...warning} label="pass rate" />
           </span>
+        )}
+        {errored > 0 && (
+          <p className="ml-auto self-end text-right font-mono text-xs text-muted">
+            {errored} could not be graded
+          </p>
         )}
       </div>
       {/* The height stays without a last batch, so the bars of all tiles line up. */}

@@ -78,6 +78,12 @@ describe("figuresByConfig", () => {
     expect(figures.lastBatch?.batch.id).toBe("b2")
   })
 
+  it("counts the grading errors apart from trials that were not graded", () => {
+    const trials = trialsWith(["pass", "error", "error", "ungraded"])
+    const [figures] = figuresByConfig(trials, trials, NOTHING_SHAKY, THRESHOLD)
+    expect(figures.errored).toBe(2)
+  })
+
   it("finds the previous batch when a filter hides it", () => {
     const shown = batchOf("b2", 3)
     const baseline = [...batchOf("b1", 1), ...shown, ...batchOf("b3", 0)]

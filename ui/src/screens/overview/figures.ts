@@ -36,6 +36,8 @@ export type ConfigFigures = {
   passed: number
   undecided: number
   failed: number
+  /** Trials whose grading ended in an error, which are in no pass rate. */
+  errored: number
   /** About `passRate`, over every trial given. */
   warning: TrustWarning | null
   /** Null without a graded batch and a graded one before it. */
@@ -81,6 +83,7 @@ export function figuresByConfig(
         passed: count("pass"),
         undecided: count("uncertain"),
         failed: count("fail"),
+        errored: count("error"),
         warning: rateWarning(own, summary, { threshold, comparedWith: null }),
         lastBatch: lastBatchOf(
           config,

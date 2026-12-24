@@ -3,7 +3,12 @@ import type { CheckTally } from "@/lib/api"
 export type CheckCount = { name: string } & Pick<
   CheckTally,
   "fail" | "uncertain"
->
+> &
+  /** Trials the check could not grade: written beside the bar and not part of it. */
+  Partial<Pick<CheckTally, "error">>
+
+const errorText = (count: number) =>
+  `${count} grading ${count === 1 ? "error" : "errors"}`
 
 /**
  * One bar for each check, in the order given. Plain HTML, because dither-kit draws
@@ -32,8 +37,10 @@ export function CheckBars({
       {/* The padding keeps a focused bar's outline inside the scrolling box. */}
       <ul className="-m-1 flex min-h-0 flex-col gap-4 overflow-y-auto p-1 text-sm">
         {checks.map((check) => {
-          const { name, fail, uncertain } = check
-          const summary = `${fail} failed, ${uncertain} undecided`
+          const { name, fail, uncertain, error } = check
+          const counts = [`${fail} failed`, `${uncertain} undecided`]
+          if (error) counts.push(errorText(error))
+          const summary = counts.join(", ")
           if (!onBarClick) {
             return (
               <li key={name} title={`${name}: ${summary}`}>
@@ -63,7 +70,7 @@ export function CheckBars({
 }
 
 function CheckBar({
-  check: { name, fail, uncertain },
+  check: { name, fail, uncertain, error },
   longest,
 }: {
   check: CheckCount
@@ -73,9 +80,14 @@ function CheckBar({
   const widthOf = (count: number) => `${(count / longest) * 100}%`
   return (
     <span className="flex flex-col gap-2">
-      <span className="flex justify-between gap-4">
+      <span className="flex items-baseline gap-4">
         <span className="truncate">{name}</span>
-        <span className="whitespace-nowrap">
+        {!!error && (
+          <span className="text-xs whitespace-nowrap text-muted">
+            {errorText(error)}
+          </span>
+        )}
+        <span className="ml-auto whitespace-nowrap">
           {fail}
           <span className="sr-only"> failed</span>
           {uncertain > 0 && (
