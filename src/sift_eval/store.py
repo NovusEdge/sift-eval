@@ -144,6 +144,9 @@ def _parse_task(raw: dict[str, Any], source_path: Path) -> TaskSpec:
         if overlay_raw is not None
         else None
     )
+    if not isinstance(raw.get("immutable_paths", []), list):
+        # A string would be read one character at a time, and its "*" matches every path.
+        raise ValueError(f"'immutable_paths' in {source_path} must be a list of globs")
     known = {"name", "prompt", "workspace", "immutable_paths", "overlay", "tags", "expected"}
     extra = {k: v for k, v in raw.items() if k not in known}
     return TaskSpec(

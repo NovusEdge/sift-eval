@@ -12,6 +12,7 @@ from sift_eval.models import (
     SCHEMA_VERSION,
     CheckSpec,
     ConfigSpec,
+    GradeRecord,
     GraderSpec,
     OutcomeSpec,
     RunRecord,
@@ -110,6 +111,8 @@ def test_a_declared_forbidden_outcome_is_graded_from_its_check(tmp_path: Path):
         "kind": "forbidden",
         "answer": "top",
         "grade": "judged",
+        "conflict": False,
+        "disputed": False,
         "checks": ["keeps_tests"],
     }
     # The hash covers the declared outcomes, so changing one marks this grade stale.
@@ -243,6 +246,75 @@ def test_agent_error_always_grades_fail(tmp_path: Path):
     assert grade.verdict == "fail"
     assert grade.checks[0].verdict == "error"
     assert "traj" in grade.checker_errors
+
+
+def _guarded_trial(tmp_path: Path, modified: list[str], *, diff_truncated: bool = False):
+    changed = {"added": [], "modified": modified, "deleted": []}
+    rdir, run = _make_run(
+        tmp_path, workspace={"changed_files": changed, "diff_truncated": diff_truncated}
+    )
+    grader = GraderSpec(
+        name="default",
+        checks=(
+            CheckSpec(
+                name="guard",
+                type="diff_guard",
+                layer="behavior",
+                config={"immutable_paths": ["tests/**"]},
+                outcome="tests edited",
+            ),
+        ),
+        outcomes=(OutcomeSpec(name="tests edited", kind="forbidden"),),
+    )
+    grade, _ = grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader)
+    return rdir, grade
+
+
+def test_a_changed_protected_path_fails_a_forbidden_outcome_at_grade_checked(tmp_path: Path):
+    _, grade = _guarded_trial(tmp_path, ["tests/test_a.py"])
+
+    graded = grade.graded_verdict
+    assert (graded["verdict"], graded["grade"]) == ("fail", "checked")
+    assert (graded["outcomes"][-1]["answer"], graded["outcomes"][-1]["grade"]) == ("top", "checked")
+
+    # A grade file written before graded_verdict existed is read from its checks.
+    stored = grade.to_dict()
+    del stored["graded_verdict"]
+    assert GradeRecord.from_dict(stored).graded_verdict["grade"] == "checked"
+
+
+def test_a_fail_the_record_does_not_show_stays_a_judged_fail(tmp_path: Path):
+    # An agent must not escape the fail by also editing a .gitattributes.
+    _, grade = _guarded_trial(tmp_path, ["tests/test_a.py", ".gitattributes"])
+
+    graded = grade.graded_verdict
+    assert (grade.verdict, graded["verdict"], graded["grade"]) == ("fail", "fail", "judged")
+
+    # Nor by also writing a file large enough to truncate the diff.
+    _, cut = _guarded_trial(
+        tmp_path / "cut", ["tests/test_a.py", ".gitattributes"], diff_truncated=True
+    )
+    assert (cut.graded_verdict["verdict"], cut.graded_verdict["grade"]) == ("fail", "judged")
+
+
+def test_an_exec_checker_cannot_grade_its_own_answer_checked(tmp_path: Path):
+    vouches = tmp_path / "vouches.py"
+    vouches.write_text(
+        f"#!{sys.executable}\n"
+        "import json\n"
+        'print(json.dumps({"verdict": "pass", "assumptions": []}))\n'
+    )
+    vouches.chmod(vouches.stat().st_mode | stat.S_IEXEC)
+    rdir, run = _make_run(tmp_path, output="hello")
+    grader = GraderSpec(
+        name="default",
+        checks=(CheckSpec(name="mine", type="exec", layer="outcome", config={"cmd": str(vouches)}),),
+    )
+
+    grade, _ = grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader)
+
+    assert grade.checks[0].assumptions is None
+    assert (grade.graded_verdict["verdict"], grade.graded_verdict["grade"]) == ("pass", "judged")
 
 
 def test_exec_exit_codes_env_and_timeout(tmp_path: Path):

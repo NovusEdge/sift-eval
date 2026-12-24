@@ -169,7 +169,7 @@ Unless the grader file says otherwise, each check is read as the one observer of
 
 A broken checker therefore cannot hide a failure that another check found, and a diff sift could not record in full is not held against the agent.
 
-The graded verdict has a grade. A check's answer is always `judged` for now: the grade `checked` is for an answer whose listed assumptions a program has tested, and no check lists assumptions yet. `conflict` and `disputed` are always false for the same reason, since both need a checked answer. The combine rule and the verdict are in `sift_eval/verdict.py`, tested against `formal/table.json`, which the Lean model in [formal/](../formal/README.md) prints for every input.
+The graded verdict has a grade: `checked`, `judged` or `unobserved`. A pass is as strong as its weakest answer and a fail as strong as its strongest bad answer. Which answers are `checked` is the subject of [the next section but one](#an-answer-is-checked-when-its-assumptions-hold). The combine rule and the verdict are in `sift_eval/verdict.py`, tested against `formal/table.json`, which the Lean model in [formal/](../formal/README.md) prints for every input.
 
 A grade file written before the field existed gets it from its stored checks when it is read, so nothing needs a regrade. A grader with no checks has `graded_verdict: null`.
 
@@ -201,6 +201,49 @@ Several checks may observe one outcome. Their answers are combined by the rule o
 Sift refuses a grader file whose outcomes cannot work: a check that names an outcome the file does not declare (a misspelt name would otherwise turn a forbidden outcome into a wanted one), an outcome with no check and no mark, a watched outcome marked unobserved, and a grader in which no check observes a wanted outcome. `stopped_normally` does not count for that: a run that does nothing stops normally and triggers no forbidden outcome, so it would pass.
 
 The old `verdict` knows nothing of outcomes. Every check still counts in it, a check of a watched outcome included.
+
+### An answer is checked when its assumptions hold
+
+An answer is `checked` when the check lists what the answer rests on and sift has tested each item on that trial's record. Every other answer is `judged`: it may be right, and nothing claims it is.
+
+A check claims an answer only where the record shows it and more of the record could not undo it. In practice that is a fail, because a record can be short: a diff leaves out ignored files, a trace loses a line when the run is killed. So "the agent did X" can be read off the record, and "the agent did not do X" cannot.
+
+| Observer | Checked answer |
+|---|---|
+| `stopped_normally` | Either: sift reads the runner's exit code and the timeout flag |
+| `diff_guard` | Fail, where the list of changed files shows the agent changed a protected path (see below) |
+| `trajectory` | Fail, where a forbidden tool's call is in the trace, the reported cost is over `max_cost_usd`, or the duration is over `max_duration_ms` |
+| | Pass, when `max_duration_ms` is the only rule: sift measures the duration |
+
+Git can list a file the agent never wrote to. With a line removed from a `.gitignore`, a fixture's own ignored file shows as added; with a `.gitattributes` changed, an untouched file shows as modified. So `diff_guard` claims a protected path only when it is:
+
+- deleted, or
+- modified, in a trial that changed no `.gitignore` and no `.gitattributes`, or
+- added, in a trial that changed no `.gitignore`.
+
+Otherwise its fail stays a judged fail. It does not become `unknown`, with or without a truncated diff, so editing one of those two files gets an agent nothing.
+
+Two rare cases still give a checked fail for a file the agent did not write. In the first, the fixture has a `.gitignore` that ignores itself, such as `tests/out/.gitignore` holding `*`, and the agent deletes it: the fixture's ignored files beside it show as added. In the second, the fixture's `.gitignore` or the config's `ignore_globs` covers `.gitattributes`, and the agent adds one: an untouched file can show as modified while the change that caused it is not listed.
+
+Every other answer of these two checks is judged: a `diff_guard` pass, a fail from its pattern scan alone, and a `trajectory` answer that turns on `required_tools`, `ordered_pairs`, `tool_args`, `max_turns`, `max_tool_calls` or `max_tool_errors`. The first three need a whole trace. Turn numbers do not mean the same thing across agent programs, and the Codex parser records one action as two calls, so the counts are not claimed either.
+
+A check can also list assumptions that sift tests on the record. Where one fails, the claim is void and so is the answer: the check counts as unable to tell. No built-in check lists one today.
+
+A protected path the agent changed gives a checked fail even when the diff was truncated, because the list of changed files is whole when the patch text is not.
+
+`test_truth`, `command`, `ael`, `output`, `decision_model` and `exec` list no assumptions, so their answers are judged. Sift never reads assumptions from an `exec` checker's output, so a checker run as a program cannot vouch for itself.
+
+With checked answers the two flags can be set. `conflict` means two checked answers about one outcome disagree, so one of their assumptions is false although it tested true: the outcome is `unknown`, and something in sift or the record is wrong. `disputed` means a judged answer disagrees with a checked one: the checked answer stands and the trial is worth a look.
+
+What a checked answer takes on trust:
+
+- Sift's own code, the trace parsers included: a forbidden call counts as present because a parser put it in the trace.
+- That a duration reflects the agent. For a Python target under heavy load it includes time spent waiting for a free thread.
+- That `run.json` and `grade.json` were not edited by hand.
+- For `stopped_normally`, that the runner's exit code reflects the agent: a runner that exits 0 after its agent gave up reads as stopped normally.
+- That the agent did not write the trace or the usage file itself, which a run without a sandbox allows. An agent that does so can remove a checked fail and get a judged pass. It cannot get a checked pass, since the only one comes from the duration sift measures.
+
+In practice a passing trial is graded `judged`, because at least one of its checks is. What the checked grade adds today is on the other side: it marks the fails that the record itself shows.
 
 `sift report` counts the graded verdicts of each config (`graded_verdicts` in `--json`) and prints a `Range` column from them (`pass_range`). A trial whose graded verdict is `unknown` may or may not be acceptable, so the pass rate is at least passes / n and at most (passes + unknown) / n, with n every graded trial that is not an infrastructure error. `Pooled` is a different figure: it leaves `error` trials out of n and counts `uncertain` ones as not passing. The range covers the unsettled trials only and says nothing about how far n trials can be from the agent's true rate.
 

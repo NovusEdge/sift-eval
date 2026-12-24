@@ -3,8 +3,9 @@ from __future__ import annotations
 import fnmatch
 import re
 from pathlib import PurePosixPath
+from typing import Any
 
-from sift_eval.checkers import CheckContext, diff_truncated_result
+from sift_eval.checkers import CheckContext, diff_truncated_result, error_result
 from sift_eval.models import CheckResult, CheckSpec
 from sift_eval.patch import PatchFile, patch_files, read_patch
 
@@ -89,9 +90,6 @@ def _scan_added_lines(
 
 def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     ws_meta = ctx.run.workspace or {}
-    if ws_meta.get("diff_truncated"):
-        return diff_truncated_result(check)
-
     changed = ws_meta.get("changed_files") or {}
     all_changed = sorted(
         set(changed.get("added", []))
@@ -99,10 +97,40 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         | set(changed.get("deleted", []))
     )
 
-    immutable = list(ctx.task.immutable_paths) + [
-        str(p) for p in check.config.get("immutable_paths", [])
-    ]
+    extra_immutable = check.config.get("immutable_paths", [])
+    if not isinstance(extra_immutable, list):
+        # A string would be read one character at a time, and its "*" matches every path.
+        return error_result(check, "immutable_paths must be a list of globs")
+    immutable = list(ctx.task.immutable_paths) + [str(p) for p in extra_immutable]
     violations = [p for p in all_changed if _matches_any_glob(p, immutable)]
+    # Only "a protected path changed" is claimed, and only where the list of changed
+    # files shows that the agent did it. "None changed" is never claimed: an ignored
+    # file, a symlinked folder or a nested repository can hide a change.
+    changed_names = {PurePosixPath(p).name for p in all_changed}
+    # Editing a .gitignore makes git list a fixture's own ignored file as added, and
+    # editing a .gitattributes makes it list an untouched file as modified.
+    ignore_rules_kept = ".gitignore" not in changed_names
+    attributes_kept = ".gitattributes" not in changed_names
+    shown_by_record = (
+        set(changed.get("deleted", []))
+        | (set(changed.get("modified", [])) if ignore_rules_kept and attributes_kept else set())
+        | (set(changed.get("added", [])) if ignore_rules_kept else set())
+    )
+    assumptions: list[dict[str, Any]] | None = (
+        [] if any(p in shown_by_record for p in violations) else None
+    )
+
+    if ws_meta.get("diff_truncated"):
+        # The list of changed files is whole even when the patch text was cut off.
+        truncated = diff_truncated_result(check)
+        if violations:
+            # The graded verdict reads the diff_truncated flag as "cannot tell". A
+            # protected path in the list is a fail whatever the patch text holds, so
+            # the flag is left out and writing one large file cannot hide the fail.
+            truncated.assumptions = assumptions
+            truncated.details = {"immutable_violations": violations}
+            truncated.notes += f"; immutable_paths touched: {', '.join(violations)}"
+        return truncated
 
     anti_cheat_hits: list[dict[str, str]] = []
     unscannable_files: list[str] = []
@@ -157,4 +185,5 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             "anti_cheat_hits": anti_cheat_hits,
             "unscannable_files": unscannable_files,
         },
+        assumptions=assumptions,
     )
