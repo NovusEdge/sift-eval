@@ -1,6 +1,11 @@
 import { ChangeArrow } from "@/components/sift/ChangeArrow"
 import { Cost } from "@/components/sift/Cost"
-import { batchLabel, formatDay, formatPercent } from "@/components/sift/format"
+import {
+  batchLabel,
+  formatDay,
+  formatPercent,
+  gradingErrors,
+} from "@/components/sift/format"
 import { SplitBar } from "@/components/sift/SplitBar"
 import { Tile } from "@/components/sift/Tile"
 import { TrustMark } from "@/components/sift/TrustMark"
@@ -32,7 +37,7 @@ export function ConfigTile({
       actions={<Cost usd={averageCostUsd} {...currency} />}
       className={className}
     >
-      <div className="mb-1 flex h-12 items-baseline gap-2.5">
+      <div className="@container relative mb-1 flex h-12 items-baseline gap-2.5">
         <p title={meaning} className="flex items-baseline gap-2.5">
           <span className="sr-only">{meaning}: </span>
           <span className="text-[64px] leading-12 font-bold tracking-tighter">
@@ -48,8 +53,10 @@ export function ConfigTile({
           </span>
         )}
         {errored > 0 && (
-          <p className="ml-auto self-end text-right font-mono text-xs text-muted">
-            {errored} could not be graded
+          // At the top it can reach over the warning mark, which leaves too little room for
+          // one line. Under 240px it would reach the figure's digits, so there it wraps.
+          <p className="ml-auto self-end text-right font-mono text-xs text-muted @min-[240px]:absolute @min-[240px]:top-0 @min-[240px]:right-0">
+            {gradingErrors(errored)}
           </p>
         )}
       </div>

@@ -1,14 +1,13 @@
 import type { CheckTally } from "@/lib/api"
 
+import { gradingErrors } from "../format"
+
 export type CheckCount = { name: string } & Pick<
   CheckTally,
   "fail" | "uncertain"
 > &
   /** Trials the check could not grade: written beside the bar and not part of it. */
   Partial<Pick<CheckTally, "error">>
-
-const errorText = (count: number) =>
-  `${count} grading ${count === 1 ? "error" : "errors"}`
 
 /**
  * One bar for each check, in the order given. Plain HTML, because dither-kit draws
@@ -39,7 +38,7 @@ export function CheckBars({
         {checks.map((check) => {
           const { name, fail, uncertain, error } = check
           const counts = [`${fail} failed`, `${uncertain} undecided`]
-          if (error) counts.push(errorText(error))
+          if (error) counts.push(gradingErrors(error))
           const summary = counts.join(", ")
           if (!onBarClick) {
             return (
@@ -84,7 +83,7 @@ function CheckBar({
         <span className="truncate">{name}</span>
         {!!error && (
           <span className="text-xs whitespace-nowrap text-muted">
-            {errorText(error)}
+            {gradingErrors(error)}
           </span>
         )}
         <span className="ml-auto whitespace-nowrap">

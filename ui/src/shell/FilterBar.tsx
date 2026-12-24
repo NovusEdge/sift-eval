@@ -1,5 +1,6 @@
 import { X } from "lucide-react"
 
+import { shortBatchId } from "@/components/sift/format"
 import { Button } from "@/components/ui/button"
 import {
   Combobox,
@@ -192,7 +193,7 @@ function filterOptions(
     experiment: namedOptions(trials.flatMap((trial) => trial.experiment ?? [])),
     batch: batches.reverse().map(({ id, startedAt }) => ({
       value: id,
-      label: `${startedAt.slice(0, "YYYY-MM-DDTHH:MM".length).replace("T", " ")} UTC · ${id.split("-").at(-1)}`,
+      label: `${startedAt.slice(0, "YYYY-MM-DDTHH:MM".length).replace("T", " ")} UTC · ${shortBatchId(id)}`,
     })),
     agent: distinctAgents(trials, summary ?? { configs: {} }).map((agent) => ({
       value: agent.agentId,
