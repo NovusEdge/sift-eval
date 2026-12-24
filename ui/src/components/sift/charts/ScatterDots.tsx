@@ -140,7 +140,8 @@ export function ScatterDots({
             y={labels[i].y}
             textAnchor={labels[i].isLeftOfDot ? "end" : "start"}
             dominantBaseline="central"
-            className={color === "accent" ? "fill-text" : undefined}
+            // In a tight cluster a label can be nearer to another config's dot.
+            fill={rgb(palette[color].fill)}
           >
             {config}
           </text>
@@ -149,9 +150,14 @@ export function ScatterDots({
       {dots.map(({ config, x, y, trials }) => {
         const values = `${yMeasure.name} ${yMeasure.format(y)}, ${xMeasure.name} ${xMeasure.format(x)}, ${trials} trials`
         const target = {
-          onPointerEnter: () => setHoveredConfig(config),
+          // Move and not enter, so that a pointer already on the dot can take over again.
+          onPointerMove: () => setHoveredConfig(config),
           onPointerLeave: () => setHoveredConfig(null),
-          onFocus: () => setFocusedConfig(config),
+          onFocus: () => {
+            setFocusedConfig(config)
+            // Otherwise a resting pointer hides where the keyboard went.
+            setHoveredConfig(null)
+          },
           onBlur: () => setFocusedConfig(null),
           className:
             "absolute -translate-x-1/2 -translate-y-1/2 rounded-full outline-ring focus-visible:outline-2",

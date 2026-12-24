@@ -26,11 +26,14 @@ export function VerdictMark({
   size = 18,
   subject,
   onClick,
+  tabIndex,
 }: {
   verdict: TrialVerdict
   size?: 10 | 18
   subject?: string
   onClick?: () => void
+  /** For a grid of marks that is one tab stop. No effect without `onClick`. */
+  tabIndex?: number
 }) {
   const verdictLabel = VERDICT_LABEL[verdict]
   const label = subject ? `${subject}: ${verdictLabel}` : verdictLabel
@@ -59,6 +62,7 @@ export function VerdictMark({
       title={label}
       aria-label={label}
       onClick={onClick}
+      tabIndex={tabIndex}
       className={cn(
         box,
         "cursor-pointer rounded-[2px] outline-offset-2 outline-ring hover:outline-1 focus-visible:outline-2"

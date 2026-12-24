@@ -239,6 +239,8 @@ function ClickableMarks() {
           verdict={verdict}
           subject={`trial ${i + 1}`}
           onClick={() => setOpened(`opened trial ${i + 1}`)}
+          // One tab stop; a real grid adds the arrow keys.
+          tabIndex={i === 0 ? 0 : -1}
         />
       ))}
       <span className="text-xs text-muted">{opened}</span>

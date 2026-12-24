@@ -381,7 +381,7 @@ function PointButtons({
   /** Called with null when focus leaves a point. */
   onFocusChange: (focused: PointPosition | null) => void
 }) {
-  const { xCenter, y, plot, margins, ready } = useChart()
+  const { xCenter, y, plot, margins, ready, setHoverIndex } = useChart()
   const buttons = useRef(new Map<string, HTMLButtonElement>())
   const [lastFocused, setLastFocused] = useState<PointPosition | null>(null)
   if (!ready) return null
@@ -420,6 +420,8 @@ function PointButtons({
           onFocus={() => {
             setLastFocused(position)
             onFocusChange(position)
+            // Otherwise a resting pointer hides where the keyboard went.
+            setHoverIndex(null)
           }}
           onBlur={() => onFocusChange(null)}
           className="absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full outline-ring focus-visible:outline-2"

@@ -15,7 +15,7 @@ export type ConsistencySegment =
 
 type Segment = {
   key: ConsistencySegment
-  /** Reads after "tasks that". */
+  /** Reads after "3 of 8 tasks". */
   label: string
   tasks: number
   fill: string
@@ -77,7 +77,7 @@ export function ConsistencyBars({
                         />
                       )
                     }
-                    const action = `Open the ${config} tasks that ${segment.label}: ${segment.tasks} of ${tasks}`
+                    const action = `Show only ${config}: ${segment.tasks} of ${tasks} tasks ${segment.label}`
                     return (
                       <button
                         key={segment.key}
