@@ -658,7 +658,11 @@ def saved_trials_fingerprint(runs_dir: Path, suite: str, grader_name: str) -> tu
 
 def remove_whatever_is_at(path: Path) -> None:
     """Remove a file, a link or a folder with what is in it. A link is never followed."""
-    if path.is_dir() and not path.is_symlink():
+    try:
+        is_folder = stat.S_ISDIR(os.lstat(path).st_mode)
+    except FileNotFoundError:
+        return
+    if is_folder:
         shutil.rmtree(path)
     else:
         path.unlink(missing_ok=True)
@@ -672,7 +676,7 @@ def set_aside(found: Path) -> Path:
     """
     kept_as = found.with_name(f"{found.name}.found")
     taken = 1
-    while kept_as.is_symlink() or kept_as.exists():
+    while os.path.lexists(kept_as):
         taken += 1
         kept_as = found.with_name(f"{found.name}.found.{taken}")
     found.rename(kept_as)

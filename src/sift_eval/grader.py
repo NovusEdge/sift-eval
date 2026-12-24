@@ -181,7 +181,12 @@ _NOT_AS_SAVED = object()
 
 
 def _is_real_folder(path: Path) -> bool:
-    return path.is_dir() and not path.is_symlink()
+    # By lstat, and False on any error: up to Python 3.13, Path.is_dir() raises for a
+    # link to a path the user may not look at, which a check's command can leave.
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode)
+    except OSError:
+        return False
 
 
 def _read_grades_tree(
@@ -245,7 +250,12 @@ _MOST_CHANGES_NAMED = 20
 
 
 def _make_writable(folder: Path) -> None:
-    folder.chmod(stat.S_IMODE(folder.stat().st_mode) | stat.S_IRWXU)
+    """Give the user every right on a folder, where sift can. A command can hand the
+    folder to another user id through a user namespace, and then it cannot."""
+    try:
+        folder.chmod(stat.S_IMODE(folder.stat().st_mode) | stat.S_IRWXU)
+    except OSError:
+        pass
 
 
 def _move_what_checks_wrote(left_in: Path, into: Path) -> None:
@@ -291,14 +301,18 @@ def _restore_grades(
     the command left is renamed as a whole, to a name nothing is read from, and the
     folder is written again from `saved`. Renaming also keeps a review that someone
     saved meanwhile without taking sift's lock.
+
+    Nothing that a command can make fail runs before the rename: three ways to raise an
+    error ahead of it each left a planted grade to be read as current.
     """
     grades_root = staging_dir.parent
     artifacts_dir = staging_dir / "artifacts"
     # Without the right to write these, sift cannot save the grade, nor a later check
-    # its log.
+    # its log. Only as far as the folders are real: past a link, they are not the trial's.
     for folder in (grades_root, staging_dir, artifacts_dir):
-        if _is_real_folder(folder):
-            _make_writable(folder)
+        if not _is_real_folder(folder):
+            break
+        _make_writable(folder)
     found = (
         _read_grades_tree(grades_root, staging_dir.name, saved)
         if _is_real_folder(grades_root)
@@ -320,26 +334,22 @@ def _restore_grades(
         more = len(changed) - _MOST_CHANGES_NAMED
         changed = [*changed[:_MOST_CHANGES_NAMED], f"{more} more under grades"]
 
-    # Written in full under another name first, so that stopping sift here leaves
-    # either the folder the command left or the whole one.
-    rebuilt = grades_root.with_name(f".grades.rebuilt-{secrets.token_hex(4)}")
-    rebuilt.mkdir()
+    # The command's folder goes first. Whatever fails after this, a full disk included,
+    # no planted grade is where a grade is read, and what was there is in the kept folder.
+    kept_as = set_aside(grades_root) if os.path.lexists(grades_root) else None
+    grades_root.mkdir()
     for below, state in sorted(saved.items()):
         if state is _A_FOLDER:
-            (rebuilt / below).mkdir()
+            (grades_root / below).mkdir()
         elif isinstance(state, bytes):
-            (rebuilt / below).write_bytes(state)
+            (grades_root / below).write_bytes(state)
         elif isinstance(state, str):
-            (rebuilt / below).symlink_to(state)
+            (grades_root / below).symlink_to(state)
         else:
             # A special file or an unreadable entry from before the grading stays with
             # what is set aside: sift writes neither, and could not write it again.
             del saved[below]
-    (rebuilt / staging_dir.name).mkdir()
-    kept_as = None
-    if grades_root.is_symlink() or grades_root.exists():
-        kept_as = set_aside(grades_root)
-    rebuilt.rename(grades_root)
+    staging_dir.mkdir()
     if kept_as is not None and _is_real_folder(kept_as):
         _move_what_checks_wrote(kept_as / staging_dir.name, staging_dir)
     if not _is_real_folder(artifacts_dir):

@@ -794,6 +794,14 @@ _STRICT_GRADER = GraderSpec(
             "with open(grades / 'huge', 'wb') as huge:\n    huge.truncate(1 << 42)\n",
             id="leaves a file too large to read",
         ),
+        pytest.param(
+            # Up to Python 3.13, Path.is_dir() raises for a link into a folder the
+            # user may not look at.
+            "staging = pathlib.Path(os.environ['SIFT_GRADE_DIR'])\n"
+            "shutil.rmtree(staging)\n"
+            "staging.symlink_to('/root/x')\n",
+            id="links its staging folder to a path sift may not look at",
+        ),
     ],
 )
 def test_a_check_command_cannot_plant_another_graders_grade_or_a_review(
@@ -840,8 +848,12 @@ def test_a_check_command_cannot_change_a_saved_review_or_another_graders_grade(t
     grade_run(rdir, run, task, _STRICT_GRADER)
     review = {"reviewer": "alice", "verdict": "fail", "notes": "stopped early"}
     atomic_write_json(rdir / "grades" / "_human" / "alice.json", review)
+    strict_latest = rdir / "grades" / "strict" / "artifacts" / "latest"
+    strict_latest.symlink_to("run1")
     tampers = _grader_whose_command_runs(
         tmp_path,
+        "own_log = pathlib.Path(os.environ['SIFT_GRADE_DIR']) / 'artifacts' / 'own.log'\n"
+        "own_log.write_text('ran')\n"
         "shutil.rmtree(grades / 'strict')\n"
         "(grades / '_human' / 'alice.json').write_text('{\"reviewer\": \"alice\", \"verdict\": \"pass\"}')\n",
     )
@@ -855,8 +867,11 @@ def test_a_check_command_cannot_change_a_saved_review_or_another_graders_grade(t
     assert read_human_annotations(rdir) == {"alice": review}
     strict_grade, action = grade_run(rdir, run, task, _STRICT_GRADER)
     assert (action, strict_grade.verdict) == ("current", "fail")
-    # The command's own check still has its grade, written after the folder was put back.
+    assert os.readlink(strict_latest) == "run1"
+    # The command's own check still has its grade and its log, written after the folder
+    # was put back.
     assert read_grade(rdir, "default").verdict == "pass"
+    assert (rdir / "grades" / "default" / "artifacts" / "own.log").read_text() == "ran"
 
 
 def test_a_grades_folder_swapped_for_a_link_is_put_back_without_touching_the_link_target(
@@ -913,7 +928,10 @@ def test_a_grading_keeps_what_a_checker_wrote_and_leaves_other_graders_artifacts
         "staging = pathlib.Path(os.environ['SIFT_GRADE_DIR'])\n"
         "(staging / 'report.html').write_text('<p>ok</p>')\n"
         "(staging / 'artifacts' / 'run1.log').write_text('first')\n"
-        "(staging / 'artifacts' / 'latest.log').symlink_to('run1.log')\n",
+        "(staging / 'artifacts' / 'latest.log').symlink_to('run1.log')\n"
+        # A test suite that tidies up after itself, and takes sift's right to write along.
+        "os.chmod(staging / 'artifacts', 0o555)\n"
+        "os.chmod(grades, 0o555)\n",
     )
     grade_run(rdir, run, task, writes_a_report)
     other_grader = GraderSpec(name="other", checks=writes_a_report.checks)
