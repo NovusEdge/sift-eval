@@ -58,6 +58,22 @@ describe("trustReasons", () => {
     ])
   })
 
+  it("names each record gap with the trials that have it", () => {
+    const timedOut = "run stopped at its timeout"
+    const trials = [
+      testTrial({ record_gaps: ["no steps recorded", timedOut] }),
+      testTrial({ record_gaps: [timedOut] }),
+      testTrial(),
+      testTrial({ verdict: "ungraded", record_gaps: ["no steps recorded"] }),
+    ]
+    const summary = { stale_trials: [trials[2]], uncertain_trials: [] }
+    expect(trustReasons(trials, summary)).toEqual([
+      { reason: "stale", count: 1 },
+      { reason: "no steps recorded", count: 1 },
+      { reason: timedOut, count: 2 },
+    ])
+  })
+
   it("gives the number of graded trials when there are too few", () => {
     const summary = { stale_trials: [], uncertain_trials: [] }
     expect(trustReasons([testTrial()], summary)).toEqual([

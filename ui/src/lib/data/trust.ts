@@ -1,10 +1,20 @@
 import type { TrialListItem } from "../api"
-import { isGraded, type PassRateRange, type ShakyTrials } from "./passRate"
+import { groupBy } from "./groupBy"
+import {
+  countedGaps,
+  isGraded,
+  type PassRateRange,
+  type ShakyTrials,
+} from "./passRate"
 
 export type TrustMark = "rate" | "change" | "few-trials"
 
 export type TrustReason = {
-  reason: "stale" | "undecided" | "few-trials"
+  /**
+   * "stale", "undecided", "few-trials", or a phrase from `record_gaps` as the server words
+   * it, such as "no steps recorded". Show a phrase as it is.
+   */
+  reason: string
   count: number
 }
 
@@ -39,8 +49,8 @@ export function trustMark({
 }
 
 /**
- * Why a number built on these trials is shaky. A trial that is both stale and undecided
- * counts under each reason, so the counts can add up to more than the shaky trials.
+ * Why a number built on these trials is shaky. A trial with several reasons counts under
+ * each, so the counts can add up to more than the shaky trials.
  */
 export function trustReasons(
   trials: readonly TrialListItem[],
@@ -57,6 +67,9 @@ export function trustReasons(
   const reasons: TrustReason[] = []
   if (stale > 0) reasons.push({ reason: "stale", count: stale })
   if (undecided > 0) reasons.push({ reason: "undecided", count: undecided })
+  for (const [gap, own] of groupBy(trials.flatMap(countedGaps), (gap) => gap)) {
+    reasons.push({ reason: gap, count: own.length })
+  }
   if (graded < MIN_TRIALS) reasons.push({ reason: "few-trials", count: graded })
   return reasons
 }

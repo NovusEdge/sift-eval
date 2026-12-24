@@ -26,7 +26,7 @@ export function consistencyByConfig(
 ): Consistency[] {
   return [...groupBy(trials.filter(isGraded), (trial) => trial.config_slug)]
     .map(([config, own]) => configConsistency(config, own))
-    .sort((a, b) => a.config.localeCompare(b.config))
+    .sort((a, b) => (a.config < b.config ? -1 : 1))
 }
 
 function configConsistency(

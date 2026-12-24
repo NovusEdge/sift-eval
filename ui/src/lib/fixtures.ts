@@ -4,6 +4,7 @@ import type {
   CheckTally,
   CheckVerdict,
   ConfigReport,
+  EvalDefinition,
   GradeVerdict,
   StaleTrial,
   Summary,
@@ -46,7 +47,7 @@ const TASKS: TaskFixture[] = [
 -        return session.query(cls).filter_by(user_id=user_id, closed_at=None).all()
 +        stmt = select(cls).where(cls.user_id == user_id, cls.closed_at.is_(None))
 +        return list(session.scalars(stmt))`,
-    hasHiddenTests: true,
+    hasHiddenTests: false,
     ease: -0.85,
   },
   {
@@ -61,7 +62,7 @@ const TASKS: TaskFixture[] = [
 +from app.billing.invoices import Invoice, issue_invoice
 +from app.billing.refunds import refund
 +from app.billing.tax import tax_for`,
-    hasHiddenTests: true,
+    hasHiddenTests: false,
     ease: -0.55,
   },
   {
@@ -108,7 +109,7 @@ const TASKS: TaskFixture[] = [
 +def list_orders(limit: int = 50, cursor: str | None = None):
 +    page = Order.page(limit=min(limit, 200), after=cursor)
 +    return {"items": page.items, "next": page.next_cursor}`,
-    hasHiddenTests: true,
+    hasHiddenTests: false,
     ease: 0.2,
   },
   {
@@ -305,7 +306,38 @@ export function fixtureTrial(
   return found ?? null
 }
 
+export function fixtureDefinition(evalName: string): EvalDefinition | null {
+  if (evalName !== SUITE) return null
+  return {
+    name: SUITE,
+    description: "Everyday changes to a small web shop",
+    default_config: "default",
+    default_grader: GRADER,
+    configs: CONFIGS.map((config) => config.name),
+    tasks: TASKS.map(({ name, prompt, tags, hasHiddenTests }) => ({
+      name,
+      prompt,
+      tags,
+      has_hidden_tests: hasHiddenTests,
+    })).sort((a, b) => (a.name < b.name ? -1 : 1)),
+    graders: [
+      {
+        name: GRADER,
+        checks: CHECKS.map(({ name, type, layer, required }) => ({
+          name,
+          type,
+          layer,
+          required,
+        })),
+      },
+    ],
+  }
+}
+
 function matches({ run, grade }: TrialDetail, filters: TrialFilters): boolean {
+  const startedAt = Date.parse(run.started_at)
+  if (filters.since && startedAt < Date.parse(filters.since)) return false
+  if (filters.until && startedAt >= Date.parse(filters.until)) return false
   const wanted: [string | undefined, string | null | undefined][] = [
     [filters.batch, run.batch_id],
     [filters.experiment, run.experiment],
@@ -704,7 +736,10 @@ function finalTestRun(name: string, failedCheck: string | null): ToolUse {
   }
 }
 
-function listItem({ run, grade }: TrialDetail): TrialListItem {
+function listItem({ run, grade, trace }: TrialDetail): TrialListItem {
+  const recordGaps: string[] = []
+  if (trace.length === 0) recordGaps.push("no steps recorded")
+  if (run.timed_out) recordGaps.push("run stopped at its timeout")
   return {
     task: run.task,
     config: run.config,
@@ -719,6 +754,7 @@ function listItem({ run, grade }: TrialDetail): TrialListItem {
     cost_usd: run.usage?.cost_usd ?? null,
     started_at: run.started_at,
     human_annotations_count: 0,
+    record_gaps: recordGaps,
   }
 }
 

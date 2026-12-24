@@ -10,6 +10,10 @@ export type SummaryFilters = {
   experiment?: string
   /** The 12-character agent id. */
   agent?: string
+  /** An ISO time; keeps trials that started then or later. */
+  since?: string
+  /** An ISO time; keeps trials that started before it. */
+  until?: string
 }
 
 export type TrialFilters = SummaryFilters & {
@@ -135,6 +139,36 @@ export type TrialListItem = {
   cost_usd: number | null
   started_at: string
   human_annotations_count: number
+  /**
+   * How the saved record is incomplete, empty when it is whole: "no steps recorded",
+   * "run stopped at its timeout", "diff truncated", "diff capture failed".
+   */
+  record_gaps: string[]
+}
+
+export type TaskDefinition = {
+  name: string
+  prompt: string
+  tags: string[]
+  has_hidden_tests: boolean
+}
+
+export type GraderDefinition = {
+  name: string
+  /** In the order the grader runs them. */
+  checks: Pick<CheckSpec, "name" | "type" | "layer" | "required">[]
+}
+
+/** What the eval's files define, whether or not a trial has run. */
+export type EvalDefinition = {
+  name: string
+  description: string
+  /** Can name a config or a grader that the eval does not define. */
+  default_config: string
+  default_grader: string
+  configs: string[]
+  tasks: TaskDefinition[]
+  graders: GraderDefinition[]
 }
 
 export type MessageEvent = {
@@ -158,7 +192,8 @@ export type ToolResultEvent = {
   /** Empty for Claude Code, whose results carry only the call id. */
   name: string
   output: unknown
-  is_error: boolean
+  /** A trace the runner wrote itself can leave it out. */
+  is_error?: boolean
   turn: number
   ms?: number
 }
@@ -297,11 +332,14 @@ export type TrialDetail = {
 
 export class ApiError extends Error {
   readonly status: number
+  /** The server's name for the error, such as "eval_not_found"; docs/cli.md lists them. */
+  readonly code: string | null
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code: string | null = null) {
     super(message)
     this.name = "ApiError"
     this.status = status
+    this.code = code
   }
 }
 
@@ -333,11 +371,30 @@ export async function fetchTrial(
   if (usesFixtures()) {
     const { fixtureTrial } = await import("./fixtures")
     const detail = fixtureTrial(task, configSlug, trialId)
-    if (detail === null) throw new ApiError(404, "Trial not found")
+    if (detail === null) {
+      throw new ApiError(404, "Trial not found", "trial_not_found")
+    }
     return detail
   }
   const path = [task, configSlug, trialId].map(encodeURIComponent).join("/")
   return getJson<TrialDetail>(`/api/trial/${path}`)
+}
+
+/** `evalName` is the summary's `suite`. */
+export async function fetchDefinition(
+  evalName: string
+): Promise<EvalDefinition> {
+  if (usesFixtures()) {
+    const { fixtureDefinition } = await import("./fixtures")
+    const definition = fixtureDefinition(evalName)
+    if (definition === null) {
+      const message = `No eval named '${evalName}'`
+      throw new ApiError(404, message, "eval_not_found")
+    }
+    return definition
+  }
+  const name = encodeURIComponent(evalName)
+  return getJson<EvalDefinition>(`/api/evals/${name}/definition`)
 }
 
 function usesFixtures(): boolean {
@@ -355,16 +412,14 @@ function queryString(filters: TrialFilters): string {
 
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url)
-  if (!response.ok) {
-    throw new ApiError(response.status, await errorMessage(response))
-  }
+  if (!response.ok) throw await errorFrom(response)
   return response.json()
 }
 
-async function errorMessage(response: Response): Promise<string> {
+async function errorFrom(response: Response): Promise<ApiError> {
   // The dev proxy answers without JSON when `sift serve` is not running.
   const body = await response.json().catch(() => null)
-  return typeof body?.error === "string"
-    ? body.error
-    : `The server answered ${response.status}`
+  const { status } = response
+  const message = body?.error ?? `The server answered ${status}`
+  return new ApiError(status, message, body?.code)
 }

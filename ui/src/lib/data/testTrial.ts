@@ -20,6 +20,7 @@ export function testTrial(fields: Partial<TrialListItem> = {}): TrialListItem {
     cost_usd: 0.1,
     started_at: "2026-12-01T10:00:00Z",
     human_annotations_count: 0,
+    record_gaps: [],
     ...fields,
   }
 }

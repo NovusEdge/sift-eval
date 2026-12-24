@@ -29,6 +29,13 @@ describe("groupByBatch", () => {
       ["m-third", 2],
     ])
   })
+
+  it("orders batches that started in the same second the same way every time", () => {
+    const trials = ["b", "a"].map((batch_id) => testTrial({ batch_id }))
+    const ids = (list: typeof trials) => groupByBatch(list).map((b) => b.id)
+    expect(ids(trials)).toEqual(["a", "b"])
+    expect(ids(trials.reverse())).toEqual(["a", "b"])
+  })
 })
 
 describe("previousBatch", () => {

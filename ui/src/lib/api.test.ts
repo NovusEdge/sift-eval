@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { fetchSummary, fetchTrial, fetchTrials } from "./api"
+import { fetchDefinition, fetchSummary, fetchTrial, fetchTrials } from "./api"
 
 function serverAnswers(response: Response) {
   const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(response)
@@ -12,12 +12,14 @@ function serverAnswers(response: Response) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe("requests to the server", () => {
-  it("throws the server's own error message", async () => {
-    serverAnswers(Response.json({ error: "Trial not found" }, { status: 404 }))
-    await expect(fetchTrial("t", "c", "id")).rejects.toMatchObject({
+  it("throws the server's own error message and code", async () => {
+    const body = { error: "No eval named 'x'", code: "eval_not_found" }
+    serverAnswers(Response.json(body, { status: 404 }))
+    await expect(fetchDefinition("x")).rejects.toMatchObject({
       name: "ApiError",
       status: 404,
-      message: "Trial not found",
+      message: "No eval named 'x'",
+      code: "eval_not_found",
     })
   })
 
@@ -26,6 +28,7 @@ describe("requests to the server", () => {
     await expect(fetchSummary()).rejects.toMatchObject({
       name: "ApiError",
       status: 500,
+      code: null,
     })
   })
 
@@ -52,9 +55,14 @@ describe("with ?fixtures=1", () => {
       trial.trial_id
     )
     const summary = await fetchSummary()
+    const definition = await fetchDefinition(summary.suite)
 
     expect(detail.grade?.verdict).toBe("fail")
     expect(summary.tasks).toContain(trial.task)
+    expect(definition.configs).toContain(trial.config)
     expect(fetchMock).not.toHaveBeenCalled()
+    await expect(fetchDefinition("another-eval")).rejects.toMatchObject({
+      code: "eval_not_found",
+    })
   })
 })

@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest"
 
 import type { TrialListItem } from "./api"
-import { fixtureSummary, fixtureTrial, fixtureTrials } from "./fixtures"
+import {
+  fixtureDefinition,
+  fixtureSummary,
+  fixtureTrial,
+  fixtureTrials,
+} from "./fixtures"
 
 const trials = fixtureTrials()
 const summary = fixtureSummary()
@@ -67,6 +72,13 @@ describe("fixture eval", () => {
     expect(trials.filter((t) => t.cost_usd === null)).toHaveLength(1)
     expect(details.filter((d) => d.trace.length === 0)).toHaveLength(1)
     expect(details.filter((d) => d.run.timed_out)).toHaveLength(1)
+    for (const trial of trials) {
+      const { run, trace } = detailOf(trial)
+      const gaps = []
+      if (trace.length === 0) gaps.push("no steps recorded")
+      if (run.timed_out) gaps.push("run stopped at its timeout")
+      expect(trial.record_gaps).toEqual(gaps)
+    }
 
     const undecided = summary.uncertain_trials.map((t) => t.trial_id)
     const stale = summary.stale_trials.map((t) => t.trial_id)
@@ -86,7 +98,41 @@ describe("fixture eval", () => {
   })
 })
 
+describe("fixture definition", () => {
+  const definition = fixtureDefinition("my-coding-eval")!
+
+  it("defines what the trials ran", () => {
+    expect(definition.tasks.map((task) => task.name)).toEqual(summary.tasks)
+    expect(definition.configs).toEqual(Object.keys(summary.configs).sort())
+    const [grader] = definition.graders
+    expect(grader.name).toBe(definition.default_grader)
+    const graded = detailOf(trials[0]).grade?.checks.map((check) => check.name)
+    expect(grader.checks.map((check) => check.name)).toEqual(graded)
+  })
+
+  it("has hidden tests on two tasks, as their trials record", () => {
+    const hidden = definition.tasks.filter((task) => task.has_hidden_tests)
+    expect(hidden).toHaveLength(2)
+    for (const task of definition.tasks) {
+      const [trial] = fixtureTrials({ task: task.name })
+      const { overlay } = detailOf(trial).run.task_snapshot
+      expect(overlay !== null).toBe(task.has_hidden_tests)
+    }
+  })
+})
+
 describe("fixture filters", () => {
+  it("includes a trial that started at since and leaves out one at until", () => {
+    const [last, , , earlier] = trials
+    const range = { since: earlier.started_at, until: last.started_at }
+    expect(fixtureTrials(range)).toEqual(trials.slice(1, 4))
+    const counted = Object.values(fixtureSummary(range).configs).map(
+      (config) => config.counts.pass + config.counts.fail
+    )
+    const decided = trials.slice(1, 4).filter((t) => t.verdict !== "uncertain")
+    expect(counted.reduce((a, b) => a + b, 0)).toBe(decided.length)
+  })
+
   it("narrows the summary and the trial list to the same trials", () => {
     const { batch_id, agent_id } = trials[0]
     const filters = { batch: batch_id ?? "", agent: agent_id }

@@ -28,7 +28,12 @@ export function groupByBatch(trials: readonly TrialListItem[]): Batch[] {
       startedAt: own.map((trial) => trial.started_at).sort()[0],
       trials: own,
     }))
-    .sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1))
+    .sort((a, b) => (runOrder(a) < runOrder(b) ? -1 : 1))
+}
+
+/** The id settles the order of batches that started in the same second. */
+function runOrder(batch: Batch): string {
+  return `${batch.startedAt} ${batch.id}`
 }
 
 /**

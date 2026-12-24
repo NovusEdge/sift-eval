@@ -47,7 +47,7 @@ export function pairSteps(trace: readonly TraceEvent[]): Step[] {
       const step = unanswered.get(event.id)?.shift()
       if (!step) continue
       step.result = event
-      step.failed = event.is_error
+      step.failed = event.is_error ?? false
     }
   }
   return steps

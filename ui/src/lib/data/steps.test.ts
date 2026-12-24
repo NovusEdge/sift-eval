@@ -43,6 +43,15 @@ describe("pairSteps", () => {
     expect(step.failed).toBe(false)
   })
 
+  it("takes a result that does not say whether it failed as a success", () => {
+    // A runner can write its own trace, and sift serves the lines as they are.
+    const [step] = pairSteps([
+      call("1", "read"),
+      { type: "tool_result", id: "1", name: "read", output: "old", turn: 1 },
+    ])
+    expect(step.failed).toBe(false)
+  })
+
   it("answers calls that share an id in order, and drops a result with no call", () => {
     // The trace parsers write an empty id when the agent printed none.
     const steps = pairSteps([

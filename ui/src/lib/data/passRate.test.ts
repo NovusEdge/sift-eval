@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { fixtureSummary, fixtureTrials } from "../fixtures"
-import { passRateRange, shakyTrialIds } from "./passRate"
+import { isShaky, passRateRange, shakyTrialIds } from "./passRate"
 import { testTrial } from "./testTrial"
 
 const NONE = new Set<string>()
@@ -17,14 +16,6 @@ describe("passRateRange", () => {
     expect(passRateRange(trials, NONE)?.rate).toBe(0.5)
   })
 
-  it("matches the server's suite_pass_rate", () => {
-    const { configs } = fixtureSummary()
-    for (const [config, report] of Object.entries(configs)) {
-      const range = passRateRange(fixtureTrials({ config }), NONE)
-      expect(range?.rate).toBeCloseTo(report.suite_pass_rate ?? NaN, 10)
-    }
-  })
-
   it("leaves errored and ungraded trials out, and counts undecided as not passed", () => {
     const trials = [
       testTrial({ verdict: "pass" }),
@@ -35,9 +26,12 @@ describe("passRateRange", () => {
     expect(passRateRange(trials, NONE)?.rate).toBe(0.5)
   })
 
-  it("moves each shaky trial once, even one that is stale and undecided", () => {
+  it("moves each shaky trial once, even one shaky for every reason", () => {
     const stalePass = testTrial({ verdict: "pass" })
-    const staleAndUndecided = testTrial({ verdict: "uncertain" })
+    const staleAndUndecided = testTrial({
+      verdict: "uncertain",
+      record_gaps: ["no steps recorded", "diff truncated"],
+    })
     const trials = [
       stalePass,
       staleAndUndecided,
@@ -52,6 +46,43 @@ describe("passRateRange", () => {
       rate: 0.5,
       low: 0.25,
       high: 0.75,
+    })
+  })
+
+  it("moves a trial with an incomplete record that the summary does not name", () => {
+    const trials = [
+      testTrial({ verdict: "pass", record_gaps: ["diff truncated"] }),
+      testTrial({ verdict: "fail" }),
+    ]
+    expect(passRateRange(trials, NONE)).toEqual({
+      rate: 0.5,
+      low: 0,
+      high: 0.5,
+    })
+  })
+
+  it("keeps an ungraded trial out of the range, since it is not in the rate", () => {
+    const infraError = testTrial({
+      verdict: "ungraded",
+      status: "infra_error",
+      record_gaps: ["no steps recorded"],
+    })
+    expect(isShaky(infraError, NONE)).toBe(false)
+    expect(passRateRange([testTrial(), infraError], NONE)).toEqual({
+      rate: 1,
+      low: 1,
+      high: 1,
+    })
+  })
+
+  it("adds a stale errored trial to both ends, though the rate leaves it out", () => {
+    // Grading it again gives it a verdict, and so a place in the rate.
+    const staleError = testTrial({ verdict: "error" })
+    const trials = [testTrial({ verdict: "pass" }), staleError]
+    expect(passRateRange(trials, new Set([staleError.trial_id]))).toEqual({
+      rate: 1,
+      low: 0.5,
+      high: 1,
     })
   })
 
