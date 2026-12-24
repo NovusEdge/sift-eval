@@ -242,7 +242,12 @@ export function GradedSplit({
   return (
     <div className="min-w-32">
       <div style={{ width: `${(line.trials / trialCount) * 100}%` }}>
-        <SplitBar passed={pass} undecided={uncertain} failed={fail} isPlain />
+        <SplitBar
+          passed={pass}
+          undecided={uncertain}
+          failed={fail}
+          isInLongList
+        />
       </div>
       <OtherVerdicts verdicts={line.verdicts} />
     </div>

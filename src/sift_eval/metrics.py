@@ -73,7 +73,10 @@ UNTRACKED = "untracked"
 
 
 def _new_check_tally() -> dict[str, int]:
-    return {"ran": 0, "fail": 0, "uncertain": 0, "error": 0}
+    # `fail` counts every trial the check failed. `failed_trials` counts those of them that
+    # were graded fail: a trial graded error can hold a failed check too, so only this one
+    # is a share of the failed trials.
+    return {"ran": 0, "fail": 0, "uncertain": 0, "error": 0, "failed_trials": 0}
 
 
 def current_grader_hash(
@@ -294,6 +297,8 @@ def build_report(
                     tally["ran"] += 1
                     if chk.verdict in ("fail", "uncertain", "error"):
                         tally[chk.verdict] += 1
+                    if chk.verdict == "fail" and grade.verdict == "fail":
+                        tally["failed_trials"] += 1
 
         task_metrics: dict[str, Any] = {}
         task_rates: list[float] = []
@@ -341,6 +346,8 @@ def build_report(
             f"pass@{k}": suite_pk,
             f"pass^{k}": suite_ppk,
             "cpst_usd": cpst,
+            # How many of the trials that ran had a cost to add up. Codex prints none.
+            "cost_runs": {"reported": len(costs), "total": len(durations)},
             "duration_p50_ms": _percentile(durations, 0.50),
             "duration_p95_ms": _percentile(durations, 0.95),
             "agents": agents,
@@ -383,10 +390,23 @@ def _fmt_cost(val: float | None) -> str:
     return f"${val:.4f}" if val is not None else "N/A"
 
 
+# Characters that str.isprintable accepts and a terminal draws as nothing or as a blank:
+# the rest of Unicode's Default_Ignorable_Code_Point, and the blank braille pattern.
+_DRAWN_AS_NOTHING = frozenset(
+    [0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0]
+    + [*range(0x180B, 0x1810), *range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0)]
+)
+
+
 def escape_unprintable(text: str) -> str:
-    """Escape newlines, terminal control codes and bidi overrides, keeping readable non-ASCII."""
+    """Escape newlines, terminal control codes, bidi overrides and characters that are
+    drawn as nothing, keeping readable non-ASCII. Two different names then never print
+    alike because one holds a character that cannot be seen."""
     return "".join(
-        c if c.isprintable() and c not in '"\\' else json.dumps(c)[1:-1] for c in text
+        c
+        if c.isprintable() and c not in '"\\' and ord(c) not in _DRAWN_AS_NOTHING
+        else json.dumps(c)[1:-1]
+        for c in text
     )
 
 
@@ -461,6 +481,14 @@ def report_tables(
     total_no_steps = sum(c["counts"].get("no_steps", 0) for c in report.get("configs", {}).values())
     if total_no_steps > 0:
         lines.append(f"Note: {total_no_steps} run(s) have no recorded steps (no trace.jsonl)")
+    for slug, c in report.get("configs", {}).items():
+        cost_runs = c.get("cost_runs", {"reported": 0, "total": 0})
+        if cost_runs["reported"] < cost_runs["total"]:
+            consequence = "CPST counts only those" if cost_runs["reported"] else "its CPST is N/A"
+            lines.append(
+                f"Note: {slug} reported a cost for {cost_runs['reported']} of "
+                f"{cost_runs['total']} run(s), so {consequence}"
+            )
     review_counts = report["human_review"]["counts"]
     if review_counts["reviewed"] > 0:
         summary = " | ".join(

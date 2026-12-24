@@ -3,11 +3,11 @@ import type { CSSProperties } from "react"
 import { Progress, type ProgressProps } from "@/components/fabricui/progress"
 import { cn } from "@/lib/utils"
 
-/** The heights and corners of progress.css, whose radius is 0.4 of the height. */
+/** The heights index.css gives the kit's bars, and the kit's corners: 0.4 of the height. */
 const PLAIN_SHAPE = {
-  sm: "h-1 rounded-[1.6px]",
-  md: "h-1.5 rounded-[2.4px]",
-  lg: "h-2 rounded-[3.2px]",
+  sm: "h-1.5 rounded-[2.4px]",
+  md: "h-2 rounded-[3.2px]",
+  lg: "h-3 rounded-[4.8px]",
 }
 
 /** One thin bar filled to a share of its width. Whatever surrounds it says what it shows. */
@@ -22,10 +22,7 @@ export function ShareBar({
   /** Must be hex or rgb(): the bar's canvas misreads color-mix() and relative colours. */
   color: string
   size?: ProgressProps["size"]
-  /**
-   * Draws the same bar without a canvas, for a list that can run to hundreds of rows: each
-   * canvas costs about 3 ms to mount, so 200 rows of three froze the page for two seconds.
-   */
+  /** Draws the same bar without a canvas, which costs about 3 ms to mount. */
   isPlain?: boolean
 }) {
   if (isPlain) {

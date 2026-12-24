@@ -58,7 +58,7 @@ export function FilterBar() {
         max={filters.to}
         onChange={(from) => setFilters({ from })}
       />
-      <span aria-hidden className="text-xs text-muted">
+      <span aria-hidden className="text-sm text-muted">
         to
       </span>
       <DateInput
@@ -118,7 +118,7 @@ function FilterChoice({
         title={description}
         aria-label={description}
         disabled={options.length === 0}
-        render={<Button variant="outline" size="sm" />}
+        render={<Button variant="outline" />}
         className={cn("font-normal", value ? "text-text" : "text-muted")}
       >
         <span
@@ -174,7 +174,7 @@ function DateInput({
       value={value}
       onChange={(event) => onChange(event.target.value || undefined)}
       className={cn(
-        "h-7 w-32 px-2 font-mono text-xs md:text-xs",
+        "h-8 w-36 px-2 font-mono text-sm md:text-sm",
         !value && "text-muted"
       )}
       {...limits}

@@ -78,6 +78,12 @@
   --fabric-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
+/* The kit's bars are 4, 6 and 8px, too thin to read a share from. Two classes, to
+   outrank the kit's own rule. ShareBar's plain form repeats these heights. */
+.fui-progress.progress { --h: 8px; }
+.fui-progress.progress--sm { --h: 6px; }
+.fui-progress.progress--lg { --h: 12px; }
+
 [data-theme="lavender"] {
   --color-surface: #0A0A0A;
   --color-raised: #1A1A1A;
