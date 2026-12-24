@@ -37,12 +37,20 @@ class OutsideWorkspace:
         return found
 
 
+@dataclass(frozen=True)
+class OverlayCall:
+    turn: int
+    tool: str
+    paths: list[str]
+
+
 def _listed(paths: list[str], shown: int = 5) -> str:
     more = f" and {len(paths) - shown} more" if len(paths) > shown else ""
     return ", ".join(paths[:shown]) + more
 
 
-def _written_paths(tool_input: dict[str, Any]) -> Iterable[str]:
+def _path_arguments(tool_input: dict[str, Any]) -> Iterable[str]:
+    """The paths a tool call names in its path arguments."""
     for key in _PATH_KEYS:
         if isinstance(tool_input.get(key), str):
             yield tool_input[key]
@@ -66,6 +74,18 @@ def _command_text(tool_input: dict[str, Any]) -> str:
     return ""
 
 
+def _strings(value: Any) -> Iterable[str]:
+    """Every string in a tool call's arguments, at any depth."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+
+
 def outside_workspace(events: Iterable[dict[str, Any]], workspace: Path) -> OutsideWorkspace:
     """The files the agent's tools wrote, and the folders its commands changed to, that lie
     outside ``workspace``.
@@ -86,8 +106,63 @@ def outside_workspace(events: Iterable[dict[str, Any]], workspace: Path) -> Outs
         if event.get("type") != "tool_call" or not isinstance(tool_input, dict):
             continue
         if str(event.get("name", "")).lower() in _WRITING_TOOLS:
-            written.update(path for path in _written_paths(tool_input) if is_outside(path))
+            written.update(path for path in _path_arguments(tool_input) if is_outside(path))
         for _quote, folder in _CD_TO_ABSOLUTE.findall(_command_text(tool_input)):
             if is_outside(folder):
                 command_folders.add(os.path.normpath(folder))
     return OutsideWorkspace(written=sorted(written), command_folders=sorted(command_folders))
+
+
+def overlay_reads(
+    events: Iterable[dict[str, Any]], overlay: Path, workspace: Path | None = None
+) -> list[OverlayCall]:
+    """The tool calls that name the overlay folder, where a task's hidden tests are, or a
+    path inside it.
+
+    Any tool counts: the file path of a read tool, or a path in the text of a shell
+    command. A path argument is normalised first, and a relative one is read from
+    ``workspace``, the folder the agent worked in, when that is known. A relative path or
+    one with ``..`` inside a command's text, and a path a command builds itself, leave
+    nothing here.
+    """
+    roots = {os.path.normpath(str(overlay)), os.path.realpath(overlay)}
+    # Not after a character that could belong to a longer path, nor before one that could
+    # continue the folder's name: /x/overlays/t is neither /backup/x/overlays/t nor
+    # /x/overlays/t-2. Then the rest of the path, up to what ends one in a shell command.
+    named = [
+        re.compile(r"(?<![\w./-])" + re.escape(root) + r"(?![\w.-])(?:/[^\s\"'`;|&()<>\\]*)?")
+        for root in roots
+    ]
+
+    def is_inside(path: str) -> bool:
+        return any(path == root or path.startswith(root + os.sep) for root in roots)
+
+    calls: list[OverlayCall] = []
+    for event in events:
+        tool_input = event.get("args")
+        if event.get("type") != "tool_call" or not isinstance(tool_input, dict):
+            continue
+        paths = {
+            match.group(0)
+            for text in _strings(tool_input)
+            for pattern in named
+            for match in pattern.finditer(text)
+        }
+        for path in _path_arguments(tool_input):
+            if os.path.isabs(path):
+                placed = os.path.normpath(path)
+            elif workspace is not None:
+                placed = os.path.normpath(os.path.join(str(workspace), path))
+            else:
+                continue
+            if is_inside(placed):
+                paths.add(placed)
+        if paths:
+            calls.append(
+                OverlayCall(
+                    turn=int(event.get("turn", 0) or 0),
+                    tool=str(event.get("name", "")),
+                    paths=sorted(paths),
+                )
+            )
+    return calls
