@@ -1,4 +1,4 @@
-import { coveredConfigs, NO_SCOPE, type Scope } from "./scope"
+import { coveredConfigs, hasTerm, NO_SCOPE, type Scope } from "./scope"
 import type { TemplateChoice } from "./templates"
 
 /** Which configs a dashboard is about, as its row says it. */
@@ -25,7 +25,7 @@ export function createBlocker(
   if (choice.template === "family") {
     const match = choice.match.trim()
     // A scope of commas alone has no term, and so would cover every config.
-    if (!match.replaceAll(",", "").trim()) return "Type part of a config name"
+    if (!hasTerm(match)) return "Type part of a config name"
     if (coveredConfigs({ ...NO_SCOPE, match }, configs).length === 0) {
       return `No config name contains "${match}"`
     }

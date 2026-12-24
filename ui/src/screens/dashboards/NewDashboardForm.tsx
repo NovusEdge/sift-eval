@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 
 import { ConfigPicker } from "./ConfigPicker"
 import { createBlocker } from "./dashboardList"
-import { coveredConfigs, NO_SCOPE, shownTiles } from "./scope"
+import { coveredConfigs, hasTerm, NO_SCOPE, shownTiles } from "./scope"
 import { fromTemplate, TEMPLATE_NAMES, type TemplateChoice } from "./templates"
 
 type Template = keyof typeof TEMPLATE_NAMES
@@ -160,8 +160,10 @@ function FamilyInput({
 }) {
   const id = useId()
   // An empty scope covers every config, which is not what an empty field means here.
-  const hasTerm = match.replaceAll(",", "").trim() !== ""
-  const matched = hasTerm ? coveredConfigs({ ...NO_SCOPE, match }, configs) : []
+  const isNarrowed = hasTerm(match)
+  const matched = isNarrowed
+    ? coveredConfigs({ ...NO_SCOPE, match }, configs)
+    : []
   return (
     <div className="flex flex-col gap-2">
       <label htmlFor={id} className="text-muted">
@@ -177,7 +179,7 @@ function FamilyInput({
           className="w-56 font-mono"
         />
         <span role="status" className="text-muted">
-          {hasTerm && `${matched.length} of ${configs.length} configs`}
+          {isNarrowed && `${matched.length} of ${configs.length} configs`}
         </span>
       </div>
       {matched.length > 0 && (

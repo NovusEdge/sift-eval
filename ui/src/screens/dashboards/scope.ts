@@ -56,6 +56,43 @@ export const include = (scope: Scope, config: string): Scope => ({
   included: [...scope.included, config],
 })
 
+/** False for a text of commas and spaces, which narrows nothing. */
+export const hasTerm = (match: string) =>
+  match.replaceAll(",", "").trim() !== ""
+
+/**
+ * The scope with the config moved on or off the dashboard. An added config that is moved off
+ * stays in `included`: without a text, emptying that list would cover every config.
+ */
+export function toggle(
+  scope: Scope,
+  config: string,
+  configs: readonly string[]
+): Scope {
+  if (coveredConfigs(scope, configs).includes(config)) {
+    return leaveOut(scope, config)
+  }
+  const restored = putBack(scope, config)
+  return listedConfigs(restored, configs).includes(config)
+    ? restored
+    : include(restored, config)
+}
+
+/** Why a config is on the dashboard or off it, where the text does not already say. */
+export function scopeNote(
+  scope: Scope,
+  config: string,
+  configs: readonly string[]
+): "added" | "left out" | null {
+  if (!coveredConfigs(scope, configs).includes(config)) {
+    return listedConfigs(scope, configs).includes(config) ? "left out" : null
+  }
+  const isMatched =
+    hasTerm(scope.match) &&
+    listedConfigs({ ...NO_SCOPE, match: scope.match }, configs).includes(config)
+  return scope.included.includes(config) && !isMatched ? "added" : null
+}
+
 const configOf = ({ content }: DashboardTile) =>
   content.kind === "config" ? content.config : null
 
