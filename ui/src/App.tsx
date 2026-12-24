@@ -1,51 +1,81 @@
-import { useState } from "react"
 import { Agentation } from "agentation"
 
-import { cn } from "@/lib/utils"
-
-import { UndecidedList } from "./undecided"
-
-const VARIANTS = {
-  a: { label: "A · Decide here", canSave: true },
-  b: { label: "B · Read only", canSave: false },
-}
-type VariantKey = keyof typeof VARIANTS
-
-function variantFromUrl(): VariantKey {
-  const key = new URLSearchParams(location.search).get("variant")
-  return key && key in VARIANTS ? (key as VariantKey) : "a"
-}
+import { ThemeProvider } from "@/components/theme-provider"
+import { fetchSummary, fetchTrials } from "@/lib/api"
+import { type Route, useRoute } from "@/lib/route"
+import { useSettings } from "@/lib/settings"
+import { useApi } from "@/lib/useApi"
+import { Agents } from "@/screens/Agents"
+import { Dashboards } from "@/screens/Dashboards"
+import { Eval } from "@/screens/Eval"
+import { Experiments } from "@/screens/Experiments"
+import { Failures } from "@/screens/Failures"
+import { Overview } from "@/screens/Overview"
+import { Settings } from "@/screens/Settings"
+import { TrialPanel } from "@/screens/TrialPanel"
+import { EvalDataContext } from "@/shell/evalData"
+import { ScreenFrame } from "@/shell/ScreenFrame"
+import { Sidebar } from "@/shell/Sidebar"
 
 export function App() {
-  const [active, setActive] = useState(variantFromUrl)
-
-  function show(key: VariantKey) {
-    // The URL carries the variant so an annotation records which one it is about.
-    history.replaceState(null, "", `?variant=${key}`)
-    setActive(key)
-  }
+  const route = useRoute()
+  const { settings } = useSettings()
+  const summary = useApi(() => fetchSummary(), [])
+  const trials = useApi(() => fetchTrials(), [])
 
   return (
-    <>
-      <UndecidedList key={active} canSave={VARIANTS[active].canSave} />
-      <div className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 gap-1 rounded-full border bg-background p-1 shadow-md">
-        {(Object.keys(VARIANTS) as VariantKey[]).map((key) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => show(key)}
-            className={cn(
-              "rounded-full px-3 py-1 text-sm",
-              key === active && "bg-foreground text-background"
-            )}
-          >
-            {VARIANTS[key].label}
-          </button>
-        ))}
-      </div>
+    <ThemeProvider theme={settings.theme}>
+      <EvalDataContext value={{ summary, trials }}>
+        <div className="flex">
+          <Sidebar />
+          <main className="min-w-0 flex-1">
+            <Screen route={route} />
+          </main>
+        </div>
+      </EvalDataContext>
       {import.meta.env.DEV && <Agentation endpoint="http://localhost:4747" />}
-    </>
+    </ThemeProvider>
   )
+}
+
+function Screen({ route }: { route: Route }) {
+  switch (route.screen) {
+    case "overview":
+      return <Overview />
+    // One branch for both, so Failures stays mounted while a trial opens and closes.
+    case "failures":
+    case "trial":
+      return (
+        <>
+          <Failures />
+          {route.screen === "trial" && (
+            <TrialPanel
+              task={route.task}
+              configSlug={route.configSlug}
+              trialId={route.trialId}
+            />
+          )}
+        </>
+      )
+    case "eval":
+      return <Eval />
+    case "agents":
+      return <Agents />
+    case "experiments":
+      return <Experiments />
+    case "dashboards":
+      return <Dashboards />
+    case "settings":
+      return <Settings />
+    case "not-found":
+      return (
+        <ScreenFrame
+          title="Not found"
+          showFilters={false}
+          empty={`There is no screen at ${location.pathname}.`}
+        />
+      )
+  }
 }
 
 export default App

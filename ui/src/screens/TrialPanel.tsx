@@ -1,0 +1,29 @@
+import { Skeleton } from "@/components/fabricui/skeleton"
+import { fetchTrial } from "@/lib/api"
+import { useApi } from "@/lib/useApi"
+import { ScreenFrame } from "@/shell/ScreenFrame"
+
+export function TrialPanel({
+  task,
+  configSlug,
+  trialId,
+}: {
+  task: string
+  configSlug: string
+  trialId: string
+}) {
+  const { loading, error } = useApi(
+    () => fetchTrial(task, configSlug, trialId),
+    [task, configSlug, trialId]
+  )
+  return (
+    <aside className="fixed inset-y-0 right-0 z-40 w-[560px] max-w-full border-l border-line bg-surface">
+      <ScreenFrame
+        title="Trial"
+        showFilters={false}
+        loading={loading && <Skeleton shape="block" height={320} />}
+        error={error}
+      />
+    </aside>
+  )
+}

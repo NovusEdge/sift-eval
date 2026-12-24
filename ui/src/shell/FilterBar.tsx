@@ -1,0 +1,196 @@
+import { X } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxTrigger,
+} from "@/components/ui/combobox"
+import { Input } from "@/components/ui/input"
+import type { Summary, TrialListItem } from "@/lib/api"
+import { type Agent, distinctAgents } from "@/lib/data/agents"
+import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
+import { type FilterName, useFilters } from "@/lib/filters"
+import { cn } from "@/lib/utils"
+
+import { useEvalData } from "./evalData"
+
+type Option = { value: string; label: string }
+type ChoiceName = Exclude<FilterName, "from" | "to">
+
+const CHOICES: ChoiceName[] = ["experiment", "batch", "agent", "config", "task"]
+
+export function FilterBar() {
+  const { summary, trials } = useEvalData()
+  const { filters, setFilters, clearFilters } = useFilters()
+  const options = filterOptions(trials.data ?? [], summary.data)
+
+  return (
+    <div
+      role="group"
+      aria-label="Filters"
+      className="flex flex-wrap items-center gap-2"
+    >
+      {CHOICES.map((name) => (
+        <FilterChoice
+          key={name}
+          name={name}
+          value={filters[name]}
+          options={options[name]}
+          onChange={(value) => setFilters({ [name]: value })}
+        />
+      ))}
+      <DateInput
+        label="From date (UTC)"
+        value={filters.from}
+        max={filters.to}
+        onChange={(from) => setFilters({ from })}
+      />
+      <span aria-hidden className="text-xs text-muted">
+        to
+      </span>
+      <DateInput
+        label="To date (UTC)"
+        value={filters.to}
+        min={filters.from}
+        onChange={(to) => setFilters({ to })}
+      />
+      {Object.keys(filters).length > 0 && (
+        <Button
+          variant="secondary"
+          size="icon-sm"
+          title="Clear filters"
+          aria-label="Clear filters"
+          onClick={clearFilters}
+        >
+          <X aria-hidden />
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function FilterChoice({
+  name,
+  value,
+  options,
+  onChange,
+}: {
+  name: ChoiceName
+  value: string | undefined
+  options: Option[]
+  onChange: (value: string | undefined) => void
+}) {
+  const any: Option = { value: "", label: `Any ${name}` }
+  // A link can carry a value this eval has no trial for.
+  const selected = value
+    ? (options.find((option) => option.value === value) ?? {
+        value,
+        label: value,
+      })
+    : any
+  const description = `Filter by ${name}: ${selected.label}`
+
+  return (
+    <Combobox
+      items={[any, ...options]}
+      value={selected}
+      onValueChange={(option) => onChange(option?.value || undefined)}
+      isItemEqualToValue={(item, current) => item.value === current.value}
+    >
+      <ComboboxTrigger
+        title={description}
+        aria-label={description}
+        disabled={options.length === 0}
+        render={<Button variant="outline" size="sm" />}
+        className={cn("font-normal", value ? "text-text" : "text-muted")}
+      >
+        <span className={cn("max-w-32 truncate", value && "font-mono")}>
+          {value ? selected.label : name}
+        </span>
+      </ComboboxTrigger>
+      <ComboboxContent align="end" className="w-64">
+        <ComboboxInput
+          showTrigger={false}
+          placeholder={`Find ${name}`}
+          aria-label={`Find ${name}`}
+        />
+        <ComboboxEmpty>No match</ComboboxEmpty>
+        <ComboboxList>
+          {(option: Option) => (
+            <ComboboxItem key={option.value} value={option}>
+              <span className="min-w-0 break-words">{option.label}</span>
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
+  )
+}
+
+function DateInput({
+  label,
+  value = "",
+  onChange,
+  ...limits
+}: {
+  label: string
+  value: string | undefined
+  onChange: (day: string | undefined) => void
+  min?: string
+  max?: string
+}) {
+  return (
+    <Input
+      type="date"
+      title={label}
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value || undefined)}
+      className={cn(
+        "h-7 w-32 px-2 font-mono text-xs md:text-xs",
+        !value && "text-muted"
+      )}
+      {...limits}
+    />
+  )
+}
+
+/**
+ * Untracked trials have no batch or experiment option: the server matches both filters
+ * against the recorded value and has no name for a missing one.
+ */
+function filterOptions(
+  trials: readonly TrialListItem[],
+  summary: Summary | null
+): Record<ChoiceName, Option[]> {
+  const batches = groupByBatch(trials).filter(({ id }) => id !== UNTRACKED)
+  return {
+    experiment: namedOptions(trials.flatMap((trial) => trial.experiment ?? [])),
+    batch: batches.reverse().map(({ id, startedAt }) => ({
+      value: id,
+      label: startedAt.slice(0, "YYYY-MM-DDTHH:MM".length).replace("T", " "),
+    })),
+    agent: distinctAgents(trials, summary ?? { configs: {} }).map((agent) => ({
+      value: agent.agentId,
+      label: agentLabel(agent),
+    })),
+    config: namedOptions(trials.map((trial) => trial.config_slug)),
+    task: namedOptions(trials.map((trial) => trial.task)),
+  }
+}
+
+function namedOptions(names: string[]): Option[] {
+  return [...new Set(names)]
+    .sort()
+    .map((name) => ({ value: name, label: name }))
+}
+
+/** Ends in the id because two agents can share a program, version and model. */
+function agentLabel({ program, version, model, agentId }: Agent): string {
+  return [program, version, model, agentId].filter(Boolean).join(" ")
+}
