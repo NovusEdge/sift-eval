@@ -4,7 +4,7 @@ sift runs an agent on tasks, saves what it did, and grades the saved trials. Thi
 
 ## Whose files are whose
 
-The eval folder (`eval.toml`, `tasks/`, `configs/`, `graders/`, `decisions/`, `runs/`) belongs to whoever runs the eval. sift gives the agent under test the prompt and, for a task with a workspace, a copy of it. It does not hand over the grader, the hidden tests or earlier trials, but without a sandbox the agent can still read any file you can. The runner also gets the task file in `SIFT_TASK_JSON`, without the overlay's path or what `expected` holds, and the bundled runners start the agent with no `SIFT_*` variable. A runner of your own must do the same, or your own task keys are in the agent's reach.
+The eval folder (`eval.toml`, `tasks/`, `configs/`, `graders/`, `decisions/`, `runs/`) belongs to whoever runs the eval. sift gives the agent under test the prompt and, for a task with a workspace, a copy of it. It does not hand over the grader, the hidden tests or earlier trials, but without a sandbox the agent can still read any file you can. The runner also gets the task file in `SIFT_TASK_JSON`, without the overlay's path or what `expected` holds, and the bundled runners start the agent with no `SIFT_*` variable. A runner of your own must do the same. Never put an answer in a key of your own: on Linux the agent can still read the runner's environment. Keep it in `expected` or the overlay.
 
 - Keep the eval folder outside every task's workspace.
 - Give every task that `sift run <folder>` runs a `workspace`. Without one the agent runs in its trial folder, inside the eval folder, and an agent program that loads `AGENTS.md` from the folders above it can read this file.
