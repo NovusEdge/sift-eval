@@ -1,0 +1,450 @@
+namespace trajectory
+
+// Port of check_trajectory in src/sift_eval/checkers/trajectory.py, with load_trace from
+// store.py and _is_subset from checkers/output.py. compare.py runs both on one input.
+//
+// The Python checker reads loose JSON through str(), int() and bool(), so a tool name of 5
+// becomes "5" and a turn of "3" becomes 3. This port models the shapes the runners write
+// (string names, integer turns, boolean flags) and fails with OutOfDomain on anything else,
+// so a comparison is skipped where the two were never meant to agree.
+
+pub struct OutOfDomain { why: str }
+
+@derive(std.Json, Eq, Show)
+pub struct Reason { kind: str, tool: str, prior: str }
+
+@derive(std.Json, Eq, Show)
+pub struct Outcome {
+    verdict: str,
+    reasons: Vec<Reason>,
+    tool_calls: u64,
+    turns: i64,
+    tool_errors: u64,
+    tools_called: Vec<str>,
+    // True where the Python result carries an assumptions list: the record alone settles the answer.
+    claimed: bool,
+}
+
+pub struct Trace { events: Vec<std.json.Value>, bad_lines: u64 }
+
+pub struct Pair { before: str, after: str }
+
+// `expected` is `.None` when the rule has no match, which Python reads as an empty dict.
+pub struct ArgRule { tool: str, expected: Option<std.json.Value>, all: bool }
+
+pub struct Rules {
+    needs_trace: bool,
+    required: Vec<str>,
+    forbidden: Vec<str>,
+    allow_same_turn: bool,
+    pairs: Vec<Pair>,
+    has_invalid_pair: bool,
+    arg_rules: Vec<ArgRule>,
+    max_tool_calls: Option<i64>,
+    max_turns: Option<i64>,
+    max_tool_errors: Option<i64>,
+    max_duration_ms: Option<i64>,
+    max_cost_usd: Option<f64>,
+    only_duration_rule: bool,
+}
+
+@derive(Copy)
+pub struct Run { duration_ms: i64, cost_usd: Option<f64> }
+
+struct Call { name: str, id: Option<str>, turn: i64, args: std.json.Value }
+
+fn out_of_domain(why: str) -> OutOfDomain { OutOfDomain { why: why.clone() } }
+
+fn field(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    if v.get_view(key) is .Some(found) { .Some(found.to_owned()) } else { .None }
+}
+
+fn text(v: std.json.Value, what: str) -> str fails { OutOfDomain } {
+    if v.as_str() is .Some(s) { return s }
+    fail out_of_domain("${what} is not a string")
+}
+
+fn integer(v: std.json.Value, what: str) -> i64 fails { OutOfDomain } {
+    if v.as_i64() is .Some(n) { return n }
+    fail out_of_domain("${what} is not an integer")
+}
+
+fn flag(v: Option<std.json.Value>, what: str) -> bool fails { OutOfDomain } {
+    let .Some(present) = v else { return false }
+    if present.is_null() { return false }
+    if present.as_bool() is .Some(b) { return b }
+    fail out_of_domain("${what} is not a boolean")
+}
+
+fn limit(cfg: std.json.Value, key: str) -> Option<i64> fails { OutOfDomain } {
+    let .Some(v) = field(cfg, key) else { return .None }
+    .Some(integer(v, key)?)
+}
+
+fn names(cfg: std.json.Value, key: str) -> Vec<str> fails { OutOfDomain } {
+    let out: Vec<str> = []
+    let .Some(list) = field(cfg, key) else { return out }
+    if !list.is_array() { fail out_of_domain("${key} is not a list") }
+    for i in 0..list.len() {
+        if list.at_view(i) is .Some(item) { out.push(text(item.clone(), key)?) }
+    }
+    out
+}
+
+const TRACE_RULE_KEYS: [str; 7] = [
+    "required_tools", "forbidden_tools", "ordered_pairs", "tool_args",
+    "max_tool_calls", "max_turns", "max_tool_errors",
+]
+
+pub fn parse_rules(config: str) -> Rules fails { OutOfDomain } {
+    let cfg = try { std.json.Value.parse(config)? } catch {
+        std.json.Bad { .. } => fail out_of_domain("config is not JSON")
+    }
+    if !cfg.is_object() { fail out_of_domain("config is not an object") }
+
+    let needs_trace = false
+    for key in TRACE_RULE_KEYS {
+        if field(cfg, key).is_some() { needs_trace = true }
+    }
+
+    let pairs: Vec<Pair> = []
+    let has_invalid_pair = false
+    if field(cfg, "ordered_pairs") is .Some(list) {
+        if !list.is_array() { fail out_of_domain("ordered_pairs is not a list") }
+        for i in 0..list.len() {
+            let .Some(entry) = list.at_view(i) else { continue }
+            if !entry.is_array() || entry.len() != 2 {
+                has_invalid_pair = true
+                continue
+            }
+            let .Some(before) = entry.at_view(0) else { continue }
+            let .Some(after) = entry.at_view(1) else { continue }
+            pairs.push(Pair {
+                before: text(before.clone(), "ordered_pairs")?,
+                after: text(after.clone(), "ordered_pairs")?,
+            })
+        }
+    }
+
+    let arg_rules: Vec<ArgRule> = []
+    if field(cfg, "tool_args") is .Some(list) {
+        if !list.is_array() { fail out_of_domain("tool_args is not a list") }
+        for i in 0..list.len() {
+            let .Some(entry) = list.at_view(i) else { continue }
+            let .Some(tool) = field(entry.clone(), "tool") else {
+                fail out_of_domain("tool_args rule has no tool")
+            }
+            arg_rules.push(ArgRule {
+                tool: text(tool, "tool_args tool")?,
+                expected: field(entry.clone(), "match"),
+                all: flag(field(entry.clone(), "all"), "tool_args all")?,
+            })
+        }
+    }
+
+    let max_cost_usd: Option<f64> = .None
+    if field(cfg, "max_cost_usd") is .Some(v) {
+        let .Some(cost) = v.as_f64() else { fail out_of_domain("max_cost_usd is not a number") }
+        max_cost_usd = .Some(cost)
+    }
+
+    let only_duration_rule = false
+    if cfg is .Object { keys, .. } {
+        only_duration_rule = keys.len() == 1 && keys.get(0) == "max_duration_ms"
+    }
+
+    Rules {
+        needs_trace,
+        required: names(cfg, "required_tools")?,
+        forbidden: names(cfg, "forbidden_tools")?,
+        allow_same_turn: flag(field(cfg, "allow_same_turn"), "allow_same_turn")?,
+        pairs,
+        has_invalid_pair,
+        arg_rules,
+        max_tool_calls: limit(cfg, "max_tool_calls")?,
+        max_turns: limit(cfg, "max_turns")?,
+        max_tool_errors: limit(cfg, "max_tool_errors")?,
+        max_duration_ms: limit(cfg, "max_duration_ms")?,
+        max_cost_usd,
+        only_duration_rule,
+    }
+}
+
+// Python's splitlines also breaks on VT, FF, FS, GS, RS, a lone CR, NEL, LS and PS, and its
+// strip also removes US and Unicode spaces. A trace holding any of them splits into different
+// lines there than here.
+fn splits_differently_in_python(trace: str) -> bool {
+    let n = trace.len()
+    for i in 0..n {
+        let b = trace.byte(i)
+        if b == 0x0b || b == 0x0c || (b >= 0x1c && b <= 0x1f) { return true }
+        if b == 0x0d && (i + 1 == n || trace.byte(i + 1) != 0x0a) { return true }
+        if b == 0xc2 && i + 1 < n && (trace.byte(i + 1) == 0x85 || trace.byte(i + 1) == 0xa0) { return true }
+        if b == 0xe2 && i + 2 < n && trace.byte(i + 1) == 0x80 {
+            let last = trace.byte(i + 2)
+            if (last >= 0x80 && last <= 0x8a) || last == 0xa8 || last == 0xa9 || last == 0xaf { return true }
+        }
+    }
+    false
+}
+
+/// Keeps every line that is a JSON object and counts the other non-blank lines.
+pub fn load_trace(trace: str) -> Trace fails { OutOfDomain } {
+    if splits_differently_in_python(trace) {
+        fail out_of_domain("trace has a line break or space only Python splits on")
+    }
+    let events: Vec<std.json.Value> = []
+    let bad_lines: u64 = 0
+    for line in trace.lines() {
+        let stripped = line.trim()
+        if stripped.is_empty() { continue }
+        let event = try { std.json.Value.parse(stripped)? } catch {
+            std.json.Bad { .. } => std.json.Value.Null
+        }
+        if event.is_object() { events.push(move event) } else { bad_lines = bad_lines + 1 }
+    }
+    Trace { events, bad_lines }
+}
+
+fn turn_of(event: std.json.Value) -> i64 fails { OutOfDomain } {
+    let .Some(turn) = field(event, "turn") else { return 0 }
+    if turn.is_null() { return 0 }
+    integer(turn, "turn")?
+}
+
+fn id_of(event: std.json.Value) -> Option<str> fails { OutOfDomain } {
+    let .Some(id) = field(event, "id") else { return .None }
+    if id.is_null() { return .None }
+    if id.as_str() is .Some(s) { return .Some(s) }
+    if id.as_i64() is .Some(n) { return .Some("${n}") }
+    fail out_of_domain("id is neither a string nor an integer")
+}
+
+fn has_type(event: std.json.Value, want: str) -> bool {
+    if field(event, "type") is .Some(kind) {
+        if kind.as_str() is .Some(s) { return s == want }
+    }
+    false
+}
+
+fn is_truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { .. } => (v.as_f64() ?? 1.0) != 0.0,
+        .Str { value } => !value.is_empty(),
+        .List { .. } | .Object { .. } => v.len() > 0,
+    }
+}
+
+// Python compares True == 1 and 1 == 1.0, so a boolean counts as a number here.
+// Integers past 2^53 compared with a float are rounded here and exact in Python.
+fn number_of(v: std.json.Value) -> Option<f64> {
+    if v.as_bool() is .Some(b) { return .Some(if b { 1.0 } else { 0.0 }) }
+    v.as_f64()
+}
+
+fn scalars_equal(expected: std.json.Value, actual: std.json.Value) -> bool {
+    if expected.as_i64() is .Some(a) && actual.as_i64() is .Some(b) { return a == b }
+    if number_of(expected) is .Some(a) {
+        if number_of(actual) is .Some(b) { return a == b }
+        return false
+    }
+    if expected.as_str() is .Some(a) {
+        if actual.as_str() is .Some(b) { return a == b }
+        return false
+    }
+    expected.is_null() && actual.is_null()
+}
+
+pub fn is_subset(expected: std.json.Value, actual: std.json.Value) -> bool {
+    if expected is .Object { keys, .. } {
+        if !actual.is_object() { return false }
+        for i in 0..keys.len() {
+            // Looked up by key so a repeated key takes its last value, as a Python dict does.
+            let .Some(want) = field(expected, keys.get(i)) else { return false }
+            let .Some(got) = field(actual, keys.get(i)) else { return false }
+            if !is_subset(want, got) { return false }
+        }
+        return true
+    }
+    if expected.is_array() {
+        if !actual.is_array() || expected.len() != actual.len() { return false }
+        for i in 0..expected.len() {
+            let .Some(want) = expected.at_view(i) else { return false }
+            let .Some(got) = actual.at_view(i) else { return false }
+            if !is_subset(want.clone(), got.clone()) { return false }
+        }
+        return true
+    }
+    scalars_equal(expected, actual)
+}
+
+// Python matches against `call.args or {}`, so falsy arguments count as an empty dict.
+fn args_match(expected: Option<std.json.Value>, args: std.json.Value) -> bool {
+    let no_args = !is_truthy(args)
+    let .Some(want) = expected else { return no_args || args.is_object() }
+    if no_args { return want.is_object() && want.len() == 0 }
+    is_subset(want, args)
+}
+
+fn error_outcome() -> Outcome {
+    Outcome { verdict: "error", reasons: [], tool_calls: 0, turns: 0, tool_errors: 0, tools_called: [], claimed: false }
+}
+
+fn reason(kind: str, tool: str, prior: str) -> Reason {
+    Reason { kind: kind.clone(), tool: tool.clone(), prior: prior.clone() }
+}
+
+fn has_prior_success(calls: [Call], idx: u64, before: str, result_failed: Map<str, bool>, allow_same_turn: bool) -> bool {
+    for j in 0..idx {
+        if calls[j].name != before { continue }
+        if calls[j].id is .Some(id) && (result_failed.lookup(id) ?? false) { continue }
+        if allow_same_turn || calls[j].turn < calls[idx].turn { return true }
+    }
+    false
+}
+
+/// `trace` is `.None` when trace.jsonl does not exist.
+pub fn check(rules: Rules, trace: Option<Trace>, run: Run) -> Outcome fails { OutOfDomain } {
+    if rules.needs_trace && trace.is_none() { return error_outcome() }
+    let loaded = trace ?? Trace { events: [], bad_lines: 0 }
+    if rules.needs_trace && loaded.bad_lines > 0 { return error_outcome() }
+
+    let calls: Vec<Call> = []
+    let tools_called: Vec<str> = []
+    let called: Set<str> = Set.new()
+    // The id of each result, mapped by its last occurrence as the Python dict is.
+    let result_failed: Map<str, bool> = Map.new()
+    let tool_errors: u64 = 0
+    let turns: Option<i64> = .None
+
+    for event in loaded.events {
+        let turn = turn_of(event)?
+        if !(turns is .Some(highest) && highest >= turn) { turns = .Some(turn) }
+        if has_type(event, "tool_call") {
+            let .Some(name_value) = field(event, "name") else { fail out_of_domain("tool call has no name") }
+            let name = text(name_value, "tool name")?
+            tools_called.push(name.clone())
+            called.insert(name.clone())
+            calls.push(Call { name, id: id_of(event)?, turn, args: field(event, "args") ?? std.json.Value.Null })
+        } else if has_type(event, "tool_result") {
+            let failed = flag(field(event, "is_error"), "is_error")?
+            if failed { tool_errors = tool_errors + 1 }
+            if id_of(event)? is .Some(id) { result_failed.insert(move id, failed) }
+        }
+    }
+
+    let reasons: Vec<Reason> = []
+    for tool in rules.required {
+        if !called.contains(tool) { reasons.push(reason("missing_required", tool, "")) }
+    }
+    let called_forbidden = false
+    for tool in rules.forbidden {
+        if called.contains(tool) {
+            called_forbidden = true
+            reasons.push(reason("called_forbidden", tool, ""))
+        }
+    }
+
+    if rules.has_invalid_pair { return error_outcome() }
+    for pair in rules.pairs {
+        for idx in 0..calls.len() {
+            if calls[idx].name != pair.after { continue }
+            if !has_prior_success(calls, idx, pair.before, result_failed, rules.allow_same_turn) {
+                reasons.push(reason("needs_prior", pair.after, pair.before))
+                break
+            }
+        }
+    }
+
+    for rule in rules.arg_rules {
+        let matching: u64 = 0
+        let matched: u64 = 0
+        for call in calls {
+            if call.name != rule.tool { continue }
+            matching = matching + 1
+            if args_match(rule.expected, call.args) { matched = matched + 1 }
+        }
+        if matching == 0 {
+            reasons.push(reason("args_uncalled", rule.tool, ""))
+        } else if rule.all && matched < matching {
+            reasons.push(reason("args_not_all", rule.tool, ""))
+        } else if !rule.all && matched == 0 {
+            reasons.push(reason("args_none", rule.tool, ""))
+        }
+    }
+
+    let total_turns = turns ?? 0
+    if rules.max_tool_calls is .Some(most) && calls.len().to_i64() > most { reasons.push(reason("max_tool_calls", "", "")) }
+    if rules.max_turns is .Some(most) && total_turns > most { reasons.push(reason("max_turns", "", "")) }
+    if rules.max_tool_errors is .Some(most) && tool_errors.to_i64() > most { reasons.push(reason("max_tool_errors", "", "")) }
+
+    let over_cost = false
+    if rules.max_cost_usd is .Some(most) {
+        if run.cost_usd is .Some(cost) { over_cost = cost > most }
+    }
+    if over_cost { reasons.push(reason("max_cost_usd", "", "")) }
+    let over_duration = false
+    if rules.max_duration_ms is .Some(most) { over_duration = run.duration_ms > most }
+    if over_duration { reasons.push(reason("max_duration_ms", "", "")) }
+
+    let ok = reasons.is_empty()
+    let record_shows_fail = called_forbidden || over_cost || over_duration
+    Outcome {
+        verdict: if ok { "pass" } else { "fail" },
+        reasons,
+        tool_calls: calls.len(),
+        turns: total_turns,
+        tool_errors,
+        tools_called,
+        claimed: record_shows_fail || (ok && rules.only_duration_rule),
+    }
+}
+
+fn outcome_of(config: str, trace: str, run: Run) -> Outcome fails { OutOfDomain } {
+    check(parse_rules(config)?, .Some(load_trace(trace)?), run)?
+}
+
+const QUICK_RUN: Run = Run { duration_ms: 10, cost_usd: .None }
+
+test "an edit needs an earlier read that did not fail" {
+    let config = r#"{"ordered_pairs": [["read", "edit"]]}"#
+    let failed_read = r#"{"type":"tool_call","name":"read","id":"1","turn":1}
+{"type":"tool_result","id":"1","is_error":true,"turn":1}
+{"type":"tool_call","name":"edit","id":"2","turn":2}
+"#
+    let out = outcome_of(config, failed_read, QUICK_RUN)?
+    assert out.verdict == "fail"
+    assert out.reasons[0] == Reason { kind: "needs_prior", tool: "edit", prior: "read" }
+    assert !out.claimed
+
+    let good_read = failed_read.replace(r#""is_error":true"#, r#""is_error":false"#)
+    assert outcome_of(config, good_read, QUICK_RUN)?.verdict == "pass"
+}
+
+test "a cut-off trace line is an error only when a rule reads the trace" {
+    let trace = "{\"type\":\"tool_call\",\"name\":\"bash\",\"turn\":1}\n{\"type\":\"tool_ca"
+    assert outcome_of(r#"{"forbidden_tools": ["rm"]}"#, trace, QUICK_RUN)?.verdict == "error"
+    assert outcome_of(r#"{"max_duration_ms": 50}"#, trace, QUICK_RUN)?.verdict == "pass"
+}
+
+test "only a forbidden call, a cost or a duration is claimed from the record" {
+    let trace = "{\"type\":\"tool_call\",\"name\":\"rm\",\"turn\":1}\n"
+    assert outcome_of(r#"{"forbidden_tools": ["rm"]}"#, trace, QUICK_RUN)?.claimed
+    assert !outcome_of(r#"{"required_tools": ["read"]}"#, trace, QUICK_RUN)?.claimed
+    assert outcome_of(r#"{"max_duration_ms": 50}"#, trace, QUICK_RUN)?.claimed
+    assert !outcome_of(r#"{"max_duration_ms": 50, "max_turns": 9}"#, trace, QUICK_RUN)?.claimed
+}
+
+test "tool_args matches a subset of the call's arguments" {
+    let trace = "{\"type\":\"tool_call\",\"name\":\"bash\",\"args\":{\"cmd\":\"ls\",\"timeout\":5.0},\"turn\":1}\n"
+    assert outcome_of(r#"{"tool_args": [{"tool": "bash", "match": {"timeout": 5}}]}"#, trace, QUICK_RUN)?.verdict == "pass"
+    assert outcome_of(r#"{"tool_args": [{"tool": "bash", "match": {"cmd": "rm"}}]}"#, trace, QUICK_RUN)?.verdict == "fail"
+}
+
+test "a tool name that is not a string is out of the port's domain" {
+    let trace = "{\"type\":\"tool_call\",\"name\":5,\"turn\":1}\n"
+    let refused = try { outcome_of("{}", trace, QUICK_RUN)?; false } catch { OutOfDomain { .. } => true }
+    assert refused
+}
