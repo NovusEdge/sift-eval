@@ -576,6 +576,8 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
                 batch=_query_value(query, "batch"),
                 experiment=_query_value(query, "experiment"),
                 agent=_query_value(query, "agent"),
+                since=_query_time(query, "since"),
+                until=_query_time(query, "until"),
                 with_verdicts=with_verdicts,
             )
         except DecisionsFileError as exc:
@@ -603,6 +605,8 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             batch=_query_value(query, "batch"),
             experiment=_query_value(query, "experiment"),
             agent=_query_value(query, "agent"),
+            since=_query_time(query, "since"),
+            until=_query_time(query, "until"),
         )
         self._send_json(200, evidence)
 

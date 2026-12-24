@@ -98,7 +98,7 @@ The list shows only what the record holds:
 - Changed files come from `git` in the workspace. A file the agent hides from git, for example with a line in `.gitignore`, is not listed. The edit to `.gitignore` itself is, unless the pattern hides that too.
 - Tool names are whatever the agent program prints.
 
-`--json` prints the same data: `tasks` (each with `trials` and `undecided`), `unused_decisions` (`null` under `-t` or `-c`), `stale_decisions` (each skipped entry's `behaviour` and `check`), `incomplete_dirs`, `custom_ignore_globs` and `decisions_file`. `--undecided` cannot be combined with `--uncertain`, `--disagreements`, `--md` or `--by-task`.
+`--json` prints the same data: `tasks` (each with `trials` and `undecided`), `unused_decisions` (`null` under `-t` or `-c`), `stale_decisions` (each skipped entry's `behaviour`, its `check`, and `gone`, which says what it names that the eval lacks, such as `check no_delete` or `task t1`), `incomplete_dirs`, `custom_ignore_globs` and `decisions_file`. `--undecided` cannot be combined with `--uncertain`, `--disagreements`, `--md` or `--by-task`.
 
 ## Serving several evals
 
@@ -155,10 +155,10 @@ An entry's `error` names a problem with that eval, and the other entries are lis
 | `GET /api/evals/<name>/trials` | `{"trials": [...]}`, newest first. Filters: `task`, `config`, `config_slug`, `verdict`, `status`, `batch`, `experiment`, `agent`, `since`, `until` |
 | `GET /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>` | One trial with its diff, output, trace, grade and reviews, and `stale`: true when the grader or the task's hidden tests changed after the grade was made |
 | `POST /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>/annotate` | Saves a review |
-| `GET /api/evals/<name>/undecided` | The undecided list, as `sift report --undecided --json`. Filters: `task`, `config`, `config_slug`, `batch`, `experiment`, `agent` |
+| `GET /api/evals/<name>/undecided` | The undecided list, as `sift report --undecided --json`. Filters: `task`, `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
 | `GET /api/evals/<name>/undecided/grades` | The same list with `verdicts` on each task and each line. Same filters |
-| `GET /api/evals/<name>/undecided/evidence?task=<task>&behaviour=<behaviour>` | The newest trials of the task that show the behaviour, with what each shows of it. `limit` sets how many, 5 by default and at most 50. Filters: `config`, `config_slug`, `batch`, `experiment`, `agent` |
-| `GET /api/evals/<name>/decisions` | Every decision of the grader, from both files. Each has `source` (`file` for the hand-edited TOML, `saved` for the JSON file) and `stale`, true when its check is no longer in the grader |
+| `GET /api/evals/<name>/undecided/evidence?task=<task>&behaviour=<behaviour>` | The newest trials of the task that show the behaviour, with what each shows of it. `limit` sets how many, 5 by default and at most 50. Filters: `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
+| `GET /api/evals/<name>/decisions` | Every decision of the grader, from both files. Each has `source` (`file` for the hand-edited TOML, `saved` for the JSON file) and `stale`, true when its check is no longer in the grader or, for a saved one, when none of its tasks is in the eval any more |
 | `POST /api/evals/<name>/decisions` | Saves a decision and returns it as saved |
 | `POST /api/evals/<name>/decisions/coverage` | For the decision in the body, the undecided lines it would cover: `{"covered": [{"task", "behaviour", "trials"}]}`. Saves nothing |
 | `POST /api/evals/<name>/decisions/remove` | Removes a saved decision |
@@ -197,7 +197,7 @@ A trial whose `grade.json` cannot be read fails `undecided/grades` and `undecide
 
 `summary`, `trials`, `trial/...` and the `undecided` routes read grades and accept `?grader=<name>`, which must be a grader the eval defines. Without it the server uses `-g`, then the eval's `default_grader`. `-g` is not checked against each eval: an eval without that grader shows every trial as `ungraded`.
 
-Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`, `/api/definition`, `/api/undecided` and the two routes under it. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
+Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`, `/api/definition`, `/api/undecided` and the two routes under it, and `/api/decisions` with `/api/decisions/coverage` and `/api/decisions/remove`. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
 
 An error from a `GET` or `POST` is a JSON body with a message and a `code` that does not change between versions. Any other method gets the Python standard library's 501 page.
 
