@@ -156,6 +156,8 @@ A trial whose `grade.json` cannot be read fails `undecided/grades` and `undecide
 
 Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`, `/api/definition`, `/api/settings`, `/api/undecided` and the two routes under it, and `/api/decisions` with `/api/decisions/coverage` and `/api/decisions/remove`. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
 
+When the installed package carries the built web UI (`sift_eval/ui/`), a server started on one eval serves that UI at `/` in place of the built-in page. A `GET` for any other path outside `/api` returns the UI's file of that name, or its `index.html` for a screen's path, so a reload on any screen works. A package without the UI serves the built-in page.
+
 ## Errors
 
 An error from a `GET`, `POST` or `PUT` is a JSON body with a message and a `code` that does not change between versions. Any other method gets the Python standard library's 501 page.

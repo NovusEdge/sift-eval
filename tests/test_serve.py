@@ -890,7 +890,108 @@ def test_evidence_shows_what_the_newest_trials_did(tmp_path: Path) -> None:
             assert (status, body["code"]) == (400, "invalid_request"), bad_query
 
 
-def test_index_returns_dashboard_html(tmp_path: Path) -> None:
+def _package_ui_at(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
+    """Make the server find the package's UI in `folder`, whatever this checkout has built."""
+    monkeypatch.setattr("sift_eval.serve._packaged_ui_dir", lambda: folder)
+
+
+def _make_ui(folder: Path) -> Path:
+    (folder / "assets").mkdir(parents=True)
+    (folder / "index.html").write_bytes(b"<!doctype html><title>stand-in ui</title>")
+    (folder / "assets" / "app-abc123.js").write_bytes(b"console.log(1)")
+    (folder / "favicon.svg").write_bytes(b"<svg/>")
+    return folder
+
+
+def test_a_packaged_ui_is_served_with_its_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ui = _make_ui(tmp_path / "ui")
+    _package_ui_at(monkeypatch, ui)
+    index = (ui / "index.html").read_bytes()
+
+    with _running_server(_make_suite(tmp_path)) as addr:
+        for path in ("/", "/index.html", "/failures/trial/task.v2/config.fast/abc"):
+            status, headers, raw = _request(addr, path)
+            assert (status, raw) == (200, index), path
+            assert headers["Content-Type"].startswith("text/html"), path
+            assert headers["Cache-Control"] == "no-store", path
+
+        status, headers, raw = _request(addr, "/assets/app-abc123.js")
+        assert (status, raw) == (200, b"console.log(1)")
+        assert headers["Content-Type"] == "text/javascript"
+        assert headers["Cache-Control"] == "public, max-age=31536000, immutable"
+        assert headers["X-Content-Type-Options"] == "nosniff"
+
+        status, headers, raw = _request(addr, "/favicon.svg")
+        assert (status, raw) == (200, b"<svg/>")
+        assert headers["Content-Type"] == "image/svg+xml"
+        assert "Cache-Control" not in headers
+
+        status, _, raw = _request(addr, "/api/nope")
+        assert (status, json.loads(raw)["code"]) == (404, "not_found")
+        status, _, raw = _request(addr, "/api/summary")
+        assert (status, json.loads(raw)["suite"]) == (200, "demo_suite")
+        # The UI's files are held to the same Host rule as the trials.
+        status, _, _ = _request(addr, "/", host=f"evil.example:{addr[1]}")
+        assert status == 403
+
+
+def test_a_request_cannot_read_a_file_outside_the_packaged_ui(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ui = _make_ui(tmp_path / "ui")
+    _package_ui_at(monkeypatch, ui)
+    secret = tmp_path / "secret.txt"
+    secret.write_bytes(b"outside the ui folder")
+    index = (ui / "index.html").read_bytes()
+
+    with _running_server(_make_suite(tmp_path)) as addr:
+        for path in (
+            "/../secret.txt",
+            "/assets/../../secret.txt",
+            "/%2e%2e/secret.txt",
+            "/assets/..%2F..%2Fsecret.txt",
+            "/..%5Csecret.txt",
+            "/" + urllib.parse.quote(str(secret), safe=""),
+            "/%00",
+            "/" + "a" * 5000,
+        ):
+            status, _, raw = _request(addr, path)
+            assert (status, raw) == (200, index), path
+
+
+def test_a_link_in_the_packaged_ui_is_not_followed_out_of_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ui = _make_ui(tmp_path / "ui")
+    _package_ui_at(monkeypatch, ui)
+    secret = tmp_path / "secret.txt"
+    secret.write_bytes(b"outside the ui folder")
+    try:
+        (ui / "link.txt").symlink_to(secret)
+    except OSError:
+        pytest.skip("this system does not permit symlinks")
+
+    with _running_server(_make_suite(tmp_path)) as addr:
+        status, _, raw = _request(addr, "/link.txt")
+        assert (status, raw) == (200, (ui / "index.html").read_bytes())
+
+
+def test_a_folder_of_evals_does_not_serve_the_packaged_ui(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _package_ui_at(monkeypatch, _make_ui(tmp_path / "ui"))
+    _make_eval(tmp_path / "evals" / "orders", "orders", ["20261221T000001Z-aaa111"])
+
+    with _running_server(tmp_path / "evals") as addr:
+        for path in ("/", "/favicon.svg"):
+            status, _, _ = _request(addr, path)
+            assert status == 404, path
+
+
+def test_index_returns_dashboard_html(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _package_ui_at(monkeypatch, tmp_path / "no-ui")
     sdir = _make_suite(tmp_path)
     with _running_server(sdir) as base_url:
         status, headers, raw = _request(base_url, "/")

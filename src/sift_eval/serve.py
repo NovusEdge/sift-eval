@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import html
+import importlib.resources
 import ipaddress
 import json
+import mimetypes
 import urllib.parse
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -65,6 +67,38 @@ _MAX_EVIDENCE_TRIALS = 50
 
 _MAX_BODY_BYTES = 64 * 1024
 _REVIEW_SAVE_WAIT_SECS = 1.0
+
+# Windows takes these from the registry, where another program can have changed them, and a
+# browser refuses to run a module script that does not come as JavaScript.
+_UI_CONTENT_TYPES = {
+    ".css": "text/css",
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript",
+    ".svg": "image/svg+xml",
+}
+
+
+def _packaged_ui_dir() -> Path:
+    """Where the installed package carries the web UI. A build without it has no such folder."""
+    return Path(str(importlib.resources.files("sift_eval") / "ui"))
+
+
+def _ui_file(ui_dir: Path, segments: list[str]) -> Path:
+    """The file in `ui_dir` that a request path names, or index.html for a screen's path."""
+    index = ui_dir / "index.html"
+    # Refused before the filesystem is asked: on Windows, resolving `\\host\share` connects
+    # to that host, and a drive letter replaces `ui_dir`.
+    if any(s == ".." or any(char in s for char in "/\\:\0") for s in segments):
+        return index
+    try:
+        root = ui_dir.resolve()
+        named = root.joinpath(*segments).resolve()
+        if named.is_relative_to(root) and named.is_file():
+            return named
+    except OSError:
+        # Such as a name longer than the filesystem allows.
+        pass
+    return index
 
 
 def _validate_config_slug(slug: str) -> str:
@@ -391,6 +425,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         *,
         no_store: bool = False,
         etag: str | None = None,
+        extra_headers: Mapping[str, str] | None = None,
     ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
@@ -399,6 +434,8 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
         if etag is not None:
             self.send_header("ETag", f'"{etag}"')
+        for name, value in (extra_headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(payload)
 
@@ -521,7 +558,30 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             # Whatever a handler raised, the client gets an answer and the server lives on.
             self._send_error_json(500, f"Internal server error: {exc}")
 
+    def _send_ui_file(self, ui_dir: Path, segments: list[str]) -> None:
+        file = _ui_file(ui_dir, segments)
+        content_type = (
+            _UI_CONTENT_TYPES.get(file.suffix)
+            or mimetypes.guess_type(file.name)[0]
+            or "application/octet-stream"
+        )
+        headers = {"X-Content-Type-Options": "nosniff"}
+        # index.html names the hashed assets of one build, so it must be asked for again.
+        is_index = file.name == "index.html"
+        if not is_index and segments[0] == "assets":
+            headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        self._send_bytes(
+            200, content_type, file.read_bytes(), no_store=is_index, extra_headers=headers
+        )
+
     def _route(self, method: str, segments: list[str], query: dict[str, list[str]]) -> None:
+        if method == "GET" and segments[0] != "api":
+            # The UI calls the routes without an eval name, as the built-in page does.
+            ui_dir = _packaged_ui_dir()
+            is_single_eval = cast(_SiftHTTPServer, self.server).single_eval_dir is not None
+            if is_single_eval and (ui_dir / "index.html").is_file():
+                self._send_ui_file(ui_dir, segments)
+                return
         if method == "GET" and segments == [""]:
             suite = self._load_eval(None)
             body = _render_dashboard_html(suite.name).encode("utf-8")
