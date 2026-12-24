@@ -9,19 +9,35 @@ const LEGEND = {
   failures: ["always fails", "sometimes"],
 }
 
-type Segment = { label: string; tasks: number; fill: string }
+/** Which of a config's tasks a segment stands for. No task is in both segments of a bar. */
+export type ConsistencySegment =
+  "passEvery" | "passSometimes" | "alwaysFail" | "sometimesFail"
 
-/** How evenly each config's repeats of a task agree: on passing, or on failing. */
+type Segment = {
+  key: ConsistencySegment
+  /** Reads after "tasks that". */
+  label: string
+  tasks: number
+  fill: string
+}
+
+/**
+ * How evenly each config's repeats of a task agree: on passing, or on failing. Draws
+ * nothing without rows.
+ */
 export function ConsistencyBars({
   rows,
   show,
   leadConfig,
+  onSegmentClick,
 }: {
   rows: Consistency[]
   show: "passes" | "failures"
   /** Drawn in the accent when `show` is "passes". */
   leadConfig?: string
+  onSegmentClick?: (config: string, segment: ConsistencySegment) => void
 }) {
+  if (rows.length === 0) return null
   const bars = rows.map((row) => ({
     ...row,
     segments: segmentsOf(row, show, row.config === leadConfig),
@@ -29,7 +45,8 @@ export function ConsistencyBars({
 
   return (
     <div className="flex h-full flex-col justify-between gap-4 font-mono">
-      <ul className="grid min-h-0 grid-cols-[minmax(0,auto)_minmax(50%,1fr)] gap-x-3 gap-y-3.5 overflow-y-auto text-sm">
+      {/* The padding keeps a focused segment's outline inside the scrolling box. */}
+      <ul className="-m-1 grid min-h-0 grid-cols-[minmax(0,auto)_minmax(50%,1fr)] gap-x-3 gap-y-3.5 overflow-y-auto p-1 text-sm">
         {bars.map(({ config, tasks, segments }) => {
           const label = segments
             .map((segment) => `${segment.tasks} ${segment.label}`)
@@ -42,17 +59,41 @@ export function ConsistencyBars({
             >
               <span className="truncate">{config}</span>
               <span
-                role="img"
-                aria-label={`${tasks} tasks: ${label}`}
+                // An image hides its content from a screen reader, buttons included.
+                role={onSegmentClick ? "group" : "img"}
+                aria-label={`${config}, ${tasks} tasks: ${label}`}
                 className="flex h-3.5 bg-line"
               >
-                {segments.map((segment) => (
-                  <span
-                    key={segment.label}
-                    className={segment.fill}
-                    style={{ width: `${(segment.tasks / tasks) * 100}%` }}
-                  />
-                ))}
+                {segments
+                  .filter((segment) => segment.tasks > 0)
+                  .map((segment) => {
+                    const style = { width: `${(segment.tasks / tasks) * 100}%` }
+                    if (!onSegmentClick) {
+                      return (
+                        <span
+                          key={segment.key}
+                          className={segment.fill}
+                          style={style}
+                        />
+                      )
+                    }
+                    const action = `Open the ${config} tasks that ${segment.label}: ${segment.tasks} of ${tasks}`
+                    return (
+                      <button
+                        key={segment.key}
+                        type="button"
+                        title={action}
+                        aria-label={action}
+                        onClick={() => onSegmentClick(config, segment.key)}
+                        className={cn(
+                          // The pseudo-element makes the 14px bar a 24px target.
+                          "outline-ringbefore:absolute relative cursor-pointer outline-offset-2 before:inset-x-0 before:-inset-y-[5px] focus-visible:z-10 focus-visible:outline-2",
+                          segment.fill
+                        )}
+                        style={style}
+                      />
+                    )
+                  })}
               </span>
             </li>
           )
@@ -88,17 +129,29 @@ function segmentsOf(
 ): Segment[] {
   if (show === "failures") {
     return [
-      { label: "always fail", tasks: row.alwaysFail, fill: "bg-fail" },
-      { label: "sometimes fail", tasks: row.sometimesFail, fill: HATCH },
+      {
+        key: "alwaysFail",
+        label: "always fail",
+        tasks: row.alwaysFail,
+        fill: "bg-fail",
+      },
+      {
+        key: "sometimesFail",
+        label: "sometimes fail",
+        tasks: row.sometimesFail,
+        fill: HATCH,
+      },
     ]
   }
   return [
     {
+      key: "passEvery",
       label: "pass every repeat",
       tasks: row.passEvery,
       fill: isLead ? "bg-primary" : "bg-text",
     },
     {
+      key: "passSometimes",
       label: "pass only sometimes",
       // `passAtLeastOnce` includes the tasks of the first segment.
       tasks: row.passAtLeastOnce - row.passEvery,

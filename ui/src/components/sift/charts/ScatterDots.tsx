@@ -3,6 +3,7 @@ import { useState } from "react"
 
 import { rgb, usePalette } from "@/components/dither-kit/palette"
 import { useChartDimensions } from "@/components/dither-kit/use-chart-dimensions"
+import { cn } from "@/lib/utils"
 
 import { type Measure, PASS_RATE } from "./measure"
 import type { ChartSeries } from "./PassRateLine"
@@ -19,7 +20,7 @@ export type ScatterDot = Pick<ChartSeries, "config" | "color"> & {
 // Room for the largest dot at the edges of the plot.
 const INSET = 10
 const LABEL_GAP = 14
-const FOCUS_TARGET = 24
+const TARGET_SIZE = 24
 
 /** Two measures against each other, one dot per config. dither-kit has no scatter chart. */
 export function ScatterDots({
@@ -27,27 +28,33 @@ export function ScatterDots({
   xMeasure,
   yMeasure = PASS_RATE,
   hasAxes = false,
+  onDotClick,
 }: {
   dots: ScatterDot[]
   xMeasure: Measure
   yMeasure?: Measure
   hasAxes?: boolean
+  /** `key` is the dot's `config`. */
+  onDotClick?: (key: string) => void
 }) {
   const { ref, size } = useChartDimensions<HTMLDivElement>()
   const palette = usePalette()
-  const [activeConfig, setActiveConfig] = useState<string | null>(null)
+  // Apart, so that the pointer leaving a dot keeps the readout of one still in focus.
+  const [hoveredConfig, setHoveredConfig] = useState<string | null>(null)
+  const [focusedConfig, setFocusedConfig] = useState<string | null>(null)
 
   const margins = hasAxes
-    ? { top: 28, bottom: 48, left: 56 }
-    : { top: 0, bottom: 1, left: 1 }
+    ? { top: 28, right: 24, bottom: 48, left: 56 }
+    : { top: 0, right: 0, bottom: 1, left: 1 }
   const axisX = margins.left
+  const plotRight = size.width - margins.right
   const axisY = Math.max(size.height - margins.bottom, margins.top)
   const xScale = scaleLinear(
     domainOf(
       xMeasure,
       dots.map((dot) => dot.x)
     ),
-    [axisX + INSET, size.width - INSET]
+    [axisX + INSET, plotRight - INSET]
   )
   const yScale = scaleLinear(
     domainOf(
@@ -56,7 +63,9 @@ export function ScatterDots({
     ),
     [axisY - INSET, margins.top + INSET]
   )
-  const active = dots.find(({ config }) => config === activeConfig)
+  const active =
+    dots.find(({ config }) => config === hoveredConfig) ??
+    dots.find(({ config }) => config === focusedConfig)
 
   return (
     <div
@@ -75,7 +84,7 @@ export function ScatterDots({
           <>
             {yScale.ticks(5).map((tick) => (
               <g key={tick} transform={`translate(0,${yScale(tick)})`}>
-                <path d={`M${axisX} 0H${size.width}`} className="stroke-line" />
+                <path d={`M${axisX} 0H${plotRight}`} className="stroke-line" />
                 <text x={axisX - 8} textAnchor="end" dominantBaseline="central">
                   {yMeasure.format(tick)}
                 </text>
@@ -94,13 +103,13 @@ export function ScatterDots({
             <text x={axisX} y={12}>
               {yMeasure.name}
             </text>
-            <text x={size.width} y={size.height - 4} textAnchor="end">
+            <text x={plotRight} y={size.height - 4} textAnchor="end">
               {xMeasure.name}
             </text>
           </>
         )}
         <path
-          d={`M${axisX - 0.5} ${margins.top}V${axisY + 0.5}H${size.width}`}
+          d={`M${axisX - 0.5} ${margins.top}V${axisY + 0.5}H${plotRight}`}
           fill="none"
           className="stroke-line"
         />
@@ -122,25 +131,45 @@ export function ScatterDots({
           )
         })}
       </svg>
-      {dots.map(({ config, x, y, trials }) => (
-        <span
-          key={config}
-          role="img"
-          tabIndex={0}
-          aria-label={`${config}: ${yMeasure.name} ${yMeasure.format(y)}, ${xMeasure.name} ${xMeasure.format(x)}, ${trials} trials`}
-          onPointerEnter={() => setActiveConfig(config)}
-          onPointerLeave={() => setActiveConfig(null)}
-          onFocus={() => setActiveConfig(config)}
-          onBlur={() => setActiveConfig(null)}
-          className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full outline-ring focus-visible:outline-2"
-          style={{
+      {dots.map(({ config, x, y, trials }) => {
+        const values = `${yMeasure.name} ${yMeasure.format(y)}, ${xMeasure.name} ${xMeasure.format(x)}, ${trials} trials`
+        const target = {
+          onPointerEnter: () => setHoveredConfig(config),
+          onPointerLeave: () => setHoveredConfig(null),
+          onFocus: () => setFocusedConfig(config),
+          onBlur: () => setFocusedConfig(null),
+          className:
+            "absolute -translate-x-1/2 -translate-y-1/2 rounded-full outline-ring focus-visible:outline-2",
+          style: {
             left: xScale(x),
             top: yScale(y),
-            width: FOCUS_TARGET,
-            height: FOCUS_TARGET,
-          }}
-        />
-      ))}
+            width: TARGET_SIZE,
+            height: TARGET_SIZE,
+          },
+        }
+        if (!onDotClick) {
+          return (
+            <span
+              key={config}
+              role="img"
+              tabIndex={0}
+              aria-label={`${config}: ${values}`}
+              {...target}
+            />
+          )
+        }
+        return (
+          <button
+            key={config}
+            type="button"
+            title="Open these trials"
+            aria-label={`Open the ${config} trials: ${values}`}
+            onClick={() => onDotClick(config)}
+            {...target}
+            className={cn(target.className, "cursor-pointer")}
+          />
+        )
+      })}
       {active && (
         <Readout
           x={xScale(active.x)}
@@ -148,8 +177,8 @@ export function ScatterDots({
           // Clear of the dot's label, which is on the same side.
           vertical={
             yScale(active.y) > size.height / 2
-              ? { bottom: size.height - yScale(active.y) + FOCUS_TARGET / 2 }
-              : { top: yScale(active.y) + FOCUS_TARGET / 2 }
+              ? { bottom: size.height - yScale(active.y) + TARGET_SIZE / 2 }
+              : { top: yScale(active.y) + TARGET_SIZE / 2 }
           }
           className="grid-cols-[1fr_auto]"
         >
