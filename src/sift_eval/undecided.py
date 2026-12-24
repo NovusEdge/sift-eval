@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import tomllib
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
@@ -19,7 +20,7 @@ from typing import Any
 
 from sift_eval.metrics import escape_unprintable
 from sift_eval.models import DEFAULT_IGNORE_GLOBS, RunRecord, SuiteSpec
-from sift_eval.patch import patch_files
+from sift_eval.patch import patch_files, read_patch
 from sift_eval.store import discover_runs, load_trace, read_grade
 
 INCOMPLETE_PREFIX = "incomplete record: "
@@ -72,7 +73,7 @@ def load_decisions(suite: SuiteSpec, grader_name: str) -> tuple[list[Decision], 
     check_names = {check.name for check in grader.checks} if grader else set()
     try:
         entries = tomllib.loads(path.read_text(encoding="utf-8")).get("decisions", [])
-    except tomllib.TOMLDecodeError as exc:
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         raise DecisionsFileError(f"{path}: {exc}") from exc
     if not isinstance(entries, list):
         raise DecisionsFileError(f"{path}: 'decisions' must be a list of tables")
@@ -177,10 +178,12 @@ def _tool_call_evidence(trial_dir: Path, tool_name: str) -> dict[str, Any]:
     shown: list[dict[str, Any]] = []
     for event in calls[:_EVIDENCE_CALLS_PER_TRIAL]:
         args_json = json.dumps(event.get("args"), ensure_ascii=False)
+        turn = event.get("turn")
         shown.append(
             {
                 "name": tool_name,
-                "turn": event.get("turn"),
+                # The runner's parser writes a count; anything else came from elsewhere.
+                "turn": turn if type(turn) is int else None,
                 "args_json": args_json[:_EVIDENCE_ARGS_CHARS],
                 "truncated": len(args_json) > _EVIDENCE_ARGS_CHARS,
             }
@@ -197,22 +200,23 @@ def _file_diff_evidence(trial_dir: Path, path: str) -> dict[str, Any] | None:
     patch_path = trial_dir / "diff.patch"
     if not patch_path.is_file():
         return None
-    patch_text = patch_path.read_text(encoding="utf-8", errors="replace")
-    for changed in patch_files(patch_text):
-        # A renamed file is listed as its old path deleted and its new path added.
-        if path not in (changed.path, changed.renamed_from):
-            continue
-        lines = changed.hunk_lines[:_EVIDENCE_DIFF_LINES]
-        return {
-            "lines": [line[:_EVIDENCE_LINE_CHARS] for line in lines],
-            "truncated": len(changed.hunk_lines) > len(lines)
-            or any(len(line) > _EVIDENCE_LINE_CHARS for line in lines),
-            "added": changed.added,
-            "removed": changed.removed,
-            "binary": changed.is_binary,
-            "renamed_from": changed.renamed_from,
-        }
-    return None
+    # A renamed file is listed as its old path deleted and its new path added, and is
+    # found under either. A file swapped for a symlink is two changes of one path.
+    changes = patch_files(read_patch(patch_path), only_paths={path})
+    if not changes:
+        return None
+    hunk_text = "\n".join(change.hunk_text for change in changes if change.hunk_text)
+    lines = hunk_text.split("\n", _EVIDENCE_DIFF_LINES) if hunk_text else []
+    shown = lines[:_EVIDENCE_DIFF_LINES]
+    return {
+        "lines": [line[:_EVIDENCE_LINE_CHARS] for line in shown],
+        "truncated": len(lines) > len(shown)
+        or any(len(line) > _EVIDENCE_LINE_CHARS for line in shown),
+        "added": sum(change.added for change in changes),
+        "removed": sum(change.removed for change in changes),
+        "binary": any(change.is_binary for change in changes),
+        "renamed_from": next((c.renamed_from for c in changes if c.renamed_from), None),
+    }
 
 
 def behaviour_evidence(
@@ -327,7 +331,9 @@ def build_undecided(
     def counted(verdicts: list[str]) -> dict[str, Any]:
         entry: dict[str, Any] = {"trials": len(verdicts)}
         if with_verdicts:
-            entry["verdicts"] = {name: verdicts.count(name) for name in _VERDICTS}
+            # A grade written by something other than sift can hold any verdict; it is
+            # counted under its own name, so the counts always add up to `trials`.
+            entry["verdicts"] = {**dict.fromkeys(_VERDICTS, 0), **Counter(verdicts)}
         return entry
 
     return {

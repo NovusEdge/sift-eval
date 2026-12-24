@@ -491,12 +491,13 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         self, suite: SuiteSpec, grader_name: str, query: dict[str, list[str]]
     ) -> None:
         task = _query_value(query, "task")
-        behaviour = _query_value(query, "behaviour")
-        if task is None or behaviour is None:
+        # Not trimmed: `src/b.py ` with a space after it is another file than `src/b.py`.
+        behaviour = (query.get("behaviour") or [""])[0]
+        if task is None or not behaviour:
             raise _ApiError(400, "invalid_request", "Evidence needs ?task= and ?behaviour=")
         raw_limit = _query_value(query, "limit") or str(_DEFAULT_EVIDENCE_TRIALS)
-        if not raw_limit.isascii() or not raw_limit.isdigit():
-            raise _ApiError(400, "invalid_request", f"?limit= is not a count: {raw_limit!r}")
+        if not raw_limit.isascii() or not raw_limit.isdigit() or len(raw_limit) > 9:
+            raise _ApiError(400, "invalid_request", "?limit= is not a count of trials")
         config = _query_value(query, "config")
         evidence = behaviour_evidence(
             suite,

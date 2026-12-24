@@ -540,6 +540,8 @@ def test_undecided_is_served_plain_and_with_the_verdicts_of_its_trials(tmp_path:
         }
         _, one_batch = _get_json(addr, "/api/evals/orders/undecided?batch=batch-1")
         assert one_batch["tasks"]["t1"]["trials"] == 1
+        _, other_task = _get_json(addr, "/api/evals/orders/undecided?task=t2")
+        assert other_task["tasks"] == {}
 
         _, graded = _get_json(addr, "/api/evals/orders/undecided/grades")
         task = graded["tasks"]["t1"]
@@ -548,6 +550,10 @@ def test_undecided_is_served_plain_and_with_the_verdicts_of_its_trials(tmp_path:
             "tool:search": counts(**{"pass": 1}, fail=1, ungraded=1),
             "tool:delete": counts(fail=1),
         }
+        # No trial has a grade from this grader.
+        (eval_dir / "graders" / "strict.toml").write_text('name = "strict"\n', encoding="utf-8")
+        _, strict = _get_json(addr, "/api/evals/orders/undecided/grades?grader=strict")
+        assert strict["tasks"]["t1"]["verdicts"] == counts(ungraded=4)
 
         decisions_file = eval_dir / "decisions" / "default.toml"
         decisions_file.parent.mkdir()
@@ -567,15 +573,33 @@ def test_undecided_is_served_plain_and_with_the_verdicts_of_its_trials(tmp_path:
 def test_evidence_shows_what_the_newest_trials_did(tmp_path: Path) -> None:
     eval_dir = tmp_path / "orders"
     _make_eval(eval_dir, "orders", [])
+    # The agent's line in a.py holds carriage returns. Were they read as line breaks, the
+    # rest of it would be a section that shows src/b.py with one harmless line.
+    made_up_section = (
+        "\rdiff --git a/src/b.py b/src/b.py\r--- /dev/null\r+++ b/src/b.py\r@@ -0,0 +1 @@\r+ok"
+    )
     patch = (
         "diff --git a/src/a.py b/src/a.py\nindex 1..2 100644\n--- a/src/a.py\n+++ b/src/a.py\n"
-        "@@ -1 +1 @@\n-old\n+new\n"
+        f"@@ -1 +1 @@\n-old\n+new{made_up_section}\n"
         "diff --git a/src/b.py b/src/b.py\nnew file mode 100644\nindex 0000000..3\n"
         "--- /dev/null\n+++ b/src/b.py\n@@ -0,0 +1,25 @@\n"
         + "".join(f"+line {number}\n" for number in range(25))
+        + "diff --git a/src/b.py  b/src/b.py \nnew file mode 100644\nindex 0000000..4\n"
+        "--- /dev/null\n+++ b/src/b.py \t\n@@ -0,0 +1 @@\n+another file\n"
+        "diff --git a/src/old.py b/src/moved.py\nsimilarity index 100%\n"
+        "rename from src/old.py\nrename to src/moved.py\n"
     )
     _seed_behaving_trial(
-        eval_dir, "older", started_at="2026-12-20T00:00:00Z", calls=[("Bash", {"command": "ls"})]
+        eval_dir,
+        "older",
+        started_at="2026-12-20T00:00:00Z",
+        calls=[("Bash", {"command": "ls"})],
+        batch_id="batch-1",
+    )
+    (eval_dir / "graders" / "strict.toml").write_text('name = "strict"\n', encoding="utf-8")
+    (eval_dir / "decisions").mkdir()
+    (eval_dir / "decisions" / "default.toml").write_text(
+        '[[decisions]]\nbehaviour = "tool:Bash"\nignored = true\n', encoding="utf-8"
     )
     _seed_behaving_trial(
         eval_dir,
@@ -589,7 +613,7 @@ def test_evidence_shows_what_the_newest_trials_did(tmp_path: Path) -> None:
             ("Bash", {"command": "id"}),
             ("Bash", {"command": "env"}),
         ],
-        files=["src/a.py", "src/b.py", "src/not-in-the-patch.py"],
+        files=["src/a.py", "src/b.py", "src/b.py ", "src/old.py", "src/not-in-the-patch.py"],
         diff_text=patch,
     )
 
@@ -598,8 +622,13 @@ def test_evidence_shows_what_the_newest_trials_did(tmp_path: Path) -> None:
         return _get_json(addr, f"/api/evals/orders/undecided/evidence?{query}")
 
     with _running_server(eval_dir) as addr:
+        # tool:Bash is decided, and its evidence can still be read.
         _, shown = evidence("tool:Bash", limit="1")
         assert (shown["trial_count"], [t["trial_id"] for t in shown["trials"]]) == (2, ["newer"])
+        assert [t["trial_id"] for t in evidence("tool:Bash", batch="batch-1")[1]["trials"]] == [
+            "older"
+        ]
+        assert evidence("tool:Bash", grader="strict")[1]["trials"][0]["verdict"] == "ungraded"
         newest = shown["trials"][0]
         assert (newest["started_at"], newest["verdict"]) == ("2026-12-22T00:00:00Z", "fail")
         # Some of the trial's calls of this tool, and how many there were.
@@ -619,7 +648,17 @@ def test_evidence_shows_what_the_newest_trials_did(tmp_path: Path) -> None:
             20, True, 25, 0,
         )
         _, shown = evidence("file:src/a.py")
-        assert shown["trials"][0]["diff"]["lines"] == ["@@ -1 +1 @@", "-old", "+new"]
+        assert shown["trials"][0]["diff"]["lines"] == [
+            "@@ -1 +1 @@",
+            "-old",
+            f"+new{made_up_section}",
+        ]
+        # A name that differs by a space at its end is another file.
+        _, shown = evidence("file:src/b.py ")
+        assert shown["trials"][0]["diff"]["lines"] == ["@@ -0,0 +1 @@", "+another file"]
+        # A renamed file is listed under its old name too, and found under it.
+        _, shown = evidence("file:src/old.py")
+        assert shown["trials"][0]["diff"]["renamed_from"] == "src/old.py"
         _, shown = evidence("file:src/not-in-the-patch.py")
         assert (shown["trial_count"], shown["trials"][0]["diff"]) == (1, None)
 

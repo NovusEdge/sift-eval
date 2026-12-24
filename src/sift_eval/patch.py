@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from collections.abc import Container
+from dataclasses import dataclass
+from pathlib import Path
 
-_HUNK_HEADER = re.compile(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+_SECTION_START = re.compile(r"^(?=diff --git )", re.MULTILINE)
+_FIRST_HUNK = re.compile(r"^@@ ", re.MULTILINE)
 # `a/` and `b/`, or the letters git picks under diff.mnemonicPrefix.
-_SIDE_PREFIX = re.compile(r"[a-z]/")
+_SIDE_PREFIX = re.compile(r"^[a-z]/")
 
 
 @dataclass
@@ -15,11 +18,22 @@ class PatchFile:
     path: str = ""
     """The file's path after the change, or before it when the change deletes the file."""
     renamed_from: str | None = None
-    hunk_lines: list[str] = field(default_factory=list)
-    """Each hunk's header and lines, as git wrote them."""
+    hunk_text: str = ""
+    """Each hunk's header and lines, as git wrote them, without the last line's newline."""
     added: int = 0
     removed: int = 0
     is_binary: bool = False
+
+
+def read_patch(path: Path) -> str:
+    """A saved patch's text, with every line ending as git wrote it.
+
+    `Path.read_text` would turn a lone carriage return into a line break. A file the agent
+    wrote can hold one inside a line, and the rest of that line would then read as lines
+    of the patch itself: a made-up section for another file, or an added line without
+    its `+`.
+    """
+    return path.read_bytes().decode("utf-8", "replace")
 
 
 def _unquoted(text: str) -> str:
@@ -53,50 +67,51 @@ def _path_named_twice(both_sides: str) -> str:
     return new if old == new else ""
 
 
-def patch_files(patch_text: str) -> list[PatchFile]:
+def _read_header(header: str) -> PatchFile:
+    lines = header.split("\n")
+    changed = PatchFile(path=_path_named_twice(lines[0].removeprefix("diff --git ")))
+    for line in lines[1:]:
+        if line.startswith(("--- ", "+++ ")):
+            if _unquoted(line[4:]) != "/dev/null":
+                changed.path = _without_side(line[4:])
+        elif line.startswith("rename from "):
+            changed.renamed_from = _unquoted(line.removeprefix("rename from "))
+        elif line.startswith(("rename to ", "copy to ")):
+            changed.path = _unquoted(line.partition(" to ")[2])
+        elif line.startswith(("Binary files ", "GIT binary patch")):
+            changed.is_binary = True
+    return changed
+
+
+def patch_files(patch_text: str, only_paths: Container[str] | None = None) -> list[PatchFile]:
     """The files a `git diff` patch changes, in the patch's order.
 
-    Hunk lines are counted off against their hunk's header, so a changed line that looks
-    like a header is never read as one: the added line `++ b/x` is written `+++ b/x`.
-    """
-    files: list[PatchFile] = []
-    old_left = new_left = 0
-    for line in patch_text.split("\n"):
-        # No line of a hunk starts with a `d`, so this is a new file wherever it appears.
-        if line.startswith("diff --git "):
-            files.append(PatchFile(path=_path_named_twice(line[len("diff --git ") :])))
-            old_left = new_left = 0
-            continue
-        if not files:
-            continue
-        current = files[-1]
-        if old_left > 0 or new_left > 0:
-            if line.startswith("+"):
-                new_left -= 1
-                current.added += 1
-            elif line.startswith("-"):
-                old_left -= 1
-                current.removed += 1
-            elif not line.startswith("\\"):
-                old_left -= 1
-                new_left -= 1
-            current.hunk_lines.append(line)
-            continue
+    With `only_paths`, only the files that have one of them as their path or as the path
+    they were renamed from. A change of a file's type is two entries with one path.
 
-        hunk = _HUNK_HEADER.match(line)
-        if hunk:
-            old_left, new_left = int(hunk[1] or 1), int(hunk[2] or 1)
-            current.hunk_lines.append(line)
-        elif line.startswith("\\"):
-            # "\ No newline at end of file" after a hunk's last line.
-            current.hunk_lines.append(line)
-        elif line.startswith(("--- ", "+++ ")):
-            if _unquoted(line[4:]) != "/dev/null":
-                current.path = _without_side(line[4:])
-        elif line.startswith("rename from "):
-            current.renamed_from = _unquoted(line[len("rename from ") :])
-        elif line.startswith("rename to "):
-            current.path = _unquoted(line[len("rename to ") :])
-        elif line.startswith(("Binary files ", "GIT binary patch")):
-            current.is_binary = True
+    What a line is follows from where it stands, never from how it reads. Every line of a
+    hunk starts with a space, `+`, `-` or a backslash, so a line starting `diff --git `
+    opens a file wherever it stands, and after a file's first `@@` line nothing is a
+    header: the added line `++ b/x`, written `+++ b/x`, stays an added line.
+    """
+    # A patch cut off at max_diff_bytes ends inside a line; half a line is not shown as one.
+    whole_lines = patch_text.rpartition("\n")[0]
+    files: list[PatchFile] = []
+    for section in _SECTION_START.split(whole_lines):
+        if not section.startswith("diff --git "):
+            continue
+        first_hunk = _FIRST_HUNK.search(section)
+        header_end = first_hunk.start() if first_hunk else len(section)
+        changed = _read_header(section[:header_end].removesuffix("\n"))
+        is_wanted = only_paths is None or (
+            changed.path in only_paths or changed.renamed_from in only_paths
+        )
+        if not is_wanted:
+            continue
+        hunk_text = section[header_end:].removesuffix("\n")
+        changed.hunk_text = hunk_text
+        # The text starts with a hunk header, so each `+` or `-` counted starts a later line.
+        changed.added = hunk_text.count("\n+")
+        changed.removed = hunk_text.count("\n-")
+        files.append(changed)
     return files

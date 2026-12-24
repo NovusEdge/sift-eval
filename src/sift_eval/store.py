@@ -358,7 +358,8 @@ def load_trace(path: Path) -> tuple[list[dict[str, Any]], int]:
             continue
         try:
             event = json.loads(stripped)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
+            # Besides bad JSON: a number of thousands of digits, or nesting too deep to read.
             event = None
         if isinstance(event, dict):
             events.append(event)
