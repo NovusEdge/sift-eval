@@ -199,8 +199,21 @@ def test_a_runner_passes_on_what_the_agent_prints_while_it_still_runs(tmp_path: 
             runner.wait()
 
 
-def test_a_runner_does_not_tell_the_agent_where_the_trial_folder_is(tmp_path: Path):
+@pytest.mark.parametrize("name", ["claude", "codex", "pi", "opencode"])
+def test_a_runner_starts_the_agent_program_without_sift_variables(tmp_path: Path, name: str):
+    """They hold the task file, the config and where the trial's record is kept."""
     fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    seen = tmp_path / "seen.txt"
+    program = fake_bin / name
+    # Every start is recorded, the one for --version included.
+    program.write_text(
+        "#!/usr/bin/env bash\n"
+        f"env >> {str(seen)!r}\n"
+        f'if [[ "$1" == "--version" ]]; then echo "{name} 9.9.9"; exit 0; fi\n'
+        "cat > /dev/null\necho ran\n"
+    )
+    program.chmod(0o755)
     trial_dir = tmp_path / "trial"
     trial_dir.mkdir()
     env = dict(
@@ -208,21 +221,29 @@ def test_a_runner_does_not_tell_the_agent_where_the_trial_folder_is(tmp_path: Pa
         PATH=f"{fake_bin}:{os.environ.get('PATH', '')}",
         ANTHROPIC_API_KEY="dummy",
         OPENAI_API_KEY="dummy",
+        KEEP_ME="yes",
         SIFT_PROMPT="fix it",
         SIFT_RUN_DIR=str(trial_dir),
+        SIFT_TASK_JSON="{}",
+        SIFT_CONFIG_JSON="{}",
+        # Windows does not tell names apart by case.
+        sift_lower_case="x",
     )
-    for name in ("claude", "codex", "pi", "opencode"):
-        _fake_agent_program(fake_bin, name, 'echo "trial folder: [${SIFT_RUN_DIR}]"')
-        runner = subprocess.run(
-            [sys.executable, str(REPO_ROOT / "snippets" / "runners" / f"run-{name}.py")],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        assert "trial folder: []" in runner.stdout, name
-        # The runner itself still knows the folder: it reports the agent program there.
-        assert json.loads((trial_dir / "agent.json").read_text())["program"] == name
+
+    runner = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "snippets" / "runners" / f"run-{name}.py")],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert runner.stdout == "ran\n", runner.stderr
+    given = seen.read_text().splitlines()
+    assert given.count("KEEP_ME=yes") == 2
+    assert [line for line in given if line.upper().startswith("SIFT_")] == []
+    # The runner itself still knows the folder: it reports the agent program there.
+    assert json.loads((trial_dir / "agent.json").read_text())["program"] == name
 
 
 def test_isolated_agent_settings_reach_claude_code_and_the_record(tmp_path: Path, monkeypatch, capsys):

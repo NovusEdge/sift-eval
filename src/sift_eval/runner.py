@@ -208,9 +208,11 @@ def _build_runner_env(
         env["SIFT_PASSTHROUGH_ENV"] = ",".join(forward_keys)
     else:
         env.pop("SIFT_PASSTHROUGH_ENV", None)
-    # Without the overlay's path: the runner starts the agent, and what is in its
-    # environment the agent can read. The folder holds the task's hidden tests.
-    env["SIFT_TASK_JSON"] = json.dumps({**task.to_dict(), "overlay": None}, sort_keys=True)
+    # Without the overlay's path and the expected answer: the runner starts the agent, and
+    # what is in its environment the agent can read. The overlay holds the hidden tests,
+    # and `expected` is what a decision_model check shows its judge.
+    task_for_runner = {**task.to_dict(), "overlay": None, "expected": {}}
+    env["SIFT_TASK_JSON"] = json.dumps(task_for_runner, sort_keys=True)
     env["SIFT_CONFIG_JSON"] = json.dumps(cfg.to_dict(), sort_keys=True)
     return env
 
