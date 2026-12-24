@@ -42,6 +42,7 @@ def test_run_record_roundtrip():
         env_kept_out=["GIT_DIR"],
         agent_env=["ANTHROPIC_MODEL"],
         trace_written_by="runner",
+        trace_from={"sift_version": "0.1.3", "parser": "codex", "parser_revision": 1},
     )
     # A field added to RunRecord later has to be given a value here, so it is round-tripped too.
     at_default = [

@@ -7,6 +7,12 @@ from sift_eval.models import TraceRecorder
 
 KNOWN_PARSERS = ("claude", "codex", "pi", "opencode")
 
+# Goes up by one with every change to what a parser makes of the same output. Each trial
+# saves the number its trace was written with, so a report can say which trials an
+# earlier parser read. tests/test_reparse.py fails when the parsers' output changes and
+# this number does not.
+PARSER_REVISION = 1
+
 
 def resolve_parser(configured: str, agent: dict[str, Any] | None) -> str:
     """The parser for a trial: the configured one, or for "auto" the program the runner reported."""

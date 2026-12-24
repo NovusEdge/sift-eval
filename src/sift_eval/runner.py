@@ -17,6 +17,7 @@ from typing import Any
 
 from sift_eval import __version__
 from sift_eval.adapters.trace_parsers import (
+    PARSER_REVISION,
     parse_agent_output,
     reported_model,
     reported_setup,
@@ -527,6 +528,33 @@ def _with_cost_from_prices(
     return {**usage, "cost_usd": round(cost, 10), "cost_from": "prices"}
 
 
+def usage_with_cost(
+    usage: dict[str, Any] | None,
+    prices: dict[str, float],
+    *,
+    config_model: str | None,
+    trial_model: str | None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """`usage` with a cost from the config's prices where they apply, and a warning
+    where they do not: `sift run --model` runs one config with several models, and the
+    config's one price table is right for at most one of them."""
+    if prices and trial_model != config_model:
+        return usage, (
+            f"the config's prices were not applied: they are for its own model "
+            f"({config_model or 'none set'}), and this trial ran with {trial_model}"
+        )
+    return _with_cost_from_prices(usage, prices), None
+
+
+def trace_origin(parser: str | None) -> dict[str, Any]:
+    """What a trial saves about a trace sift wrote. `parser` is None for a Python
+    target, whose trace comes from its own recorder."""
+    origin: dict[str, Any] = {"sift_version": __version__}
+    if parser is not None:
+        origin.update(parser=parser, parser_revision=PARSER_REVISION)
+    return origin
+
+
 def _finalize_trial(
     start: _TrialStart,
     *,
@@ -543,18 +571,14 @@ def _finalize_trial(
     env_kept_out: list[str] | None = None,
     agent_env: list[str] | None = None,
     trace_written_by: str | None = None,
+    trace_parser: str | None = None,
 ) -> tuple[Path, RunRecord]:
     suite, task, cfg, run_dir = start.suite, start.task, start.cfg, start.run_dir
-    if cfg.prices and start.model != cfg.model:
-        # `sift run --model` runs one config with several models, and the config's one
-        # price table is right for at most one of them.
-        warnings = [
-            *(warnings or []),
-            f"the config's prices were not applied: they are for its own model "
-            f"({cfg.model or 'none set'}), and this trial ran with {start.model}",
-        ]
-    else:
-        usage = _with_cost_from_prices(usage, cfg.prices)
+    usage, prices_warning = usage_with_cost(
+        usage, cfg.prices, config_model=cfg.model, trial_model=start.model
+    )
+    if prices_warning:
+        warnings = [*(warnings or []), prices_warning]
     rec = RunRecord(
         schema_version=SCHEMA_VERSION,
         suite=suite.name,
@@ -582,6 +606,7 @@ def _finalize_trial(
         env_kept_out=env_kept_out or [],
         agent_env=agent_env,
         trace_written_by=trace_written_by,
+        trace_from=trace_origin(trace_parser) if trace_written_by == "sift" else None,
     )
     atomic_write_json(run_dir / "run.json", rec.to_dict())
     return run_dir, rec
@@ -872,6 +897,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             env_kept_out=env_kept_out,
             agent_env=agent_env,
             trace_written_by=trace_written_by,
+            trace_parser=parser,
         )
     finally:
         if ws is not None:

@@ -364,6 +364,10 @@ class RunRecord:
     # a file the runner left in the trial folder, which the agent could have written too.
     # None when the trial has no trace, and on trials saved before this was recorded.
     trace_written_by: str | None = None
+    # What wrote a trace sift made: `sift_version`, and for a trace parsed from the
+    # program's output `parser` and `parser_revision`. None on a runner's trace and on
+    # trials saved before this was recorded.
+    trace_from: dict[str, Any] | None = None
 
     @property
     def agent_id(self) -> str:
@@ -395,6 +399,7 @@ class RunRecord:
             "env_kept_out": list(self.env_kept_out),
             "agent_env": None if self.agent_env is None else list(self.agent_env),
             "trace_written_by": self.trace_written_by,
+            "trace_from": self.trace_from,
             "suite": self.suite,
             "task": self.task,
             "config": self.config,
@@ -448,6 +453,7 @@ class RunRecord:
                 else None
             ),
             trace_written_by=data.get("trace_written_by"),
+            trace_from=data.get("trace_from"),
         )
 
 

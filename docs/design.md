@@ -28,7 +28,13 @@ What this does not cover: a process that a command leaves running, which can cha
 
 In a Codex trace, one command or file change is one call. Codex prints an `exec` call around the commands and file changes one piece of code makes; sift leaves that wrapper out, gives the calls inside it one turn, and keeps an `exec` that wraps nothing. A finished call always has a `tool_result`, with empty output where Codex printed none, as for a file change. A call with no `tool_result` was cut off before it finished. A call whose arguments Codex did not print has `"args_recorded": false`, and a `tool_args` rule on it answers `uncertain`. An item of a type sift does not know is saved as an `unknown_item` event, which no check counts.
 
-A trace saved by an earlier sift keeps its turn numbers and its doubled Codex calls. `sift grade --regrade` reads `trace.jsonl`, and no command rebuilds it from `stdout.txt`.
+A trace saved by an earlier sift keeps its turn numbers and its doubled Codex calls, and `sift grade --regrade` reads `trace.jsonl` as it is. `sift reparse` rebuilds it from `stdout.txt`:
+
+- Each trial whose output sift parsed saves `trace_from` in `run.json`: the parser, the parser's revision and the sift version. The revision is a number in sift's source that goes up with every change to what a parser makes of the same output, and a test fails when the output for the fixtures changes and the number does not. The sift version alone would not do: trials are run from a checkout between releases.
+- `sift report` notes for each config how many trials have a trace from another revision than the current one, a trial from before the revision was saved included.
+- `sift reparse` parses each such trial's `stdout.txt` again. Where the trace or the token counts come out different, the old trace is kept as `trace.jsonl.before-reparse`, the new one is written, the usage in `run.json` is replaced (with the cost worked out again from the prices saved with the trial, where those apply), and each of the trial's grades is marked stale, so that the report says so and `sift grade --regrade` replaces it. A review a person saved is left as it is.
+- It does not redo what else a trial derived from its output when it ran: `output.txt`, the warnings about work outside the workspace, the trajectory file, and the decision that a trial failed before any model call.
+- A trial without `stdout.txt` is skipped: a trial whose runner wrote the trace, a Python target, or a trial whose output the parser kept whole.
 
 `run.json` also says what produced the trial, so later analysis can leave out trials from an older agent or model:
 
