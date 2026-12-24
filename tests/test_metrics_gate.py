@@ -528,6 +528,8 @@ def test_undecided_marks_trials_whose_record_is_incomplete(tmp_path: Path):
         trace.write('{"type": "tool_ca')
     _seed_trial_with_behaviours(suite, "truncated", tools=[], files=[], diff_truncated=True)
     _seed_trial_with_behaviours(suite, "no-diff", tools=[], files=[], diff_capture_failed=True)
+    _seed_trial_with_behaviours(suite, "ignored", tools=[], files=[], ignored_paths_count=2)
+    _seed_trial_with_behaviours(suite, "refused", tools=[], files=[], uncaptured_paths_count=1)
     _seed_trial_with_behaviours(suite, "complete-and-empty", tools=[], files=[])
     (suite.root_dir / "decisions").mkdir()
     (suite.root_dir / "decisions" / "default.toml").write_text(
@@ -539,6 +541,8 @@ def test_undecided_marks_trials_whose_record_is_incomplete(tmp_path: Path):
         "incomplete record: unreadable line in trace.jsonl": 1,
         "incomplete record: diff truncated": 1,
         "incomplete record: diff capture failed": 1,
+        "incomplete record: files left out of the diff by a .gitignore": 1,
+        "incomplete record: files git could not record": 1,
     }
 
 

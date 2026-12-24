@@ -6,8 +6,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
 
@@ -44,6 +45,10 @@ class CapturedDiff:
     patch_bytes: bytes
     has_diff: bool
     truncated: bool
+    ignored: list[str] = field(default_factory=list)
+    """Paths a `.gitignore` in the workspace kept out of the diff, a folder for all in it."""
+    not_captured: list[str] = field(default_factory=list)
+    """Paths git could not take into the diff."""
 
 
 def _git(
@@ -213,6 +218,88 @@ def _nested_repositories_in(tree_listing: bytes) -> list[str]:
     return paths
 
 
+def _listed_paths(listing: bytes) -> list[str]:
+    """The paths in the output of a git command run with `-z`."""
+    return [path.decode("utf-8", "replace") for path in listing.split(b"\x00") if path]
+
+
+_GitCall = Callable[..., "subprocess.CompletedProcess[bytes]"]
+
+# How many repositories deep, one inside the other, sift looks before it stops.
+_MAX_REPOSITORY_DEPTH = 16
+
+
+@contextmanager
+def _agent_repositories_set_aside(
+    ws: ProvisionedWorkspace, git: _GitCall, excludes: Sequence[str]
+) -> Iterator[list[str]]:
+    """Take the `.git` out of each repository the agent made in the workspace, until exit.
+
+    git records a repository it meets inside another as one entry that names a commit,
+    with none of its files, and fails on one that has no commit. Without its `.git` such
+    a folder is an ordinary one. Nothing in that `.git` is read: it is moved into sift's
+    own git folder, which is outside the workspace, and moved back afterwards.
+
+    Yields the repositories whose `.git` could not be moved.
+    """
+    aside_root = ws.baseline_git_dir / "sift-aside"
+    moved: list[tuple[Path, Path]] = []
+    stuck: list[str] = []
+    try:
+        # A repository inside one just set aside shows only on the next listing.
+        for depth in range(_MAX_REPOSITORY_DEPTH + 1):
+            skip_stuck = [f":(exclude,top,literal){path}" for path in stuck]
+            listing = git(
+                "ls-files", "-o", "--exclude-standard", "-z", "--", ".", *excludes, *skip_stuck
+            ).stdout
+            # Without --directory, git names a folder only when it is a repository.
+            repositories = [
+                os.fsdecode(entry[:-1]) for entry in listing.split(b"\x00") if entry.endswith(b"/")
+            ]
+            if not repositories:
+                break
+            if depth == _MAX_REPOSITORY_DEPTH:
+                stuck.extend(repositories)
+                break
+            for repository in repositories:
+                agents_git = ws.path / repository / ".git"
+                kept_at = aside_root / str(len(moved))
+                try:
+                    aside_root.mkdir(exist_ok=True)
+                    os.rename(agents_git, kept_at)
+                except OSError:
+                    stuck.append(repository)
+                else:
+                    moved.append((agents_git, kept_at))
+        yield stuck
+    finally:
+        for agents_git, kept_at in reversed(moved):
+            # The trial is over and the diff is what counts: a `.git` that will not go
+            # back stays in sift's folder and is removed with it.
+            with suppress(OSError):
+                os.rename(kept_at, agents_git)
+
+
+def _left_out_by_gitignore(git: _GitCall, git_dir: Path) -> list[str]:
+    """Paths a `.gitignore` in the workspace keeps out of the diff, a folder for all in it.
+
+    Paths under the config's own `ignore_globs` are not among them: the eval's author
+    chose to leave those out.
+    """
+
+    def ignored(*rules: str) -> list[str]:
+        return _listed_paths(git("ls-files", "-o", "-i", "--directory", "-z", *rules).stdout)
+
+    by_any_rule = ignored("--exclude-standard")
+    by_config = ignored(f"--exclude-from={git_dir / 'info' / 'exclude'}")
+    config_folders = tuple(path for path in by_config if path.endswith("/"))
+    return [
+        path
+        for path in by_any_rule
+        if path not in by_config and not path.startswith(config_folders)
+    ]
+
+
 def capture_diff(ws: ProvisionedWorkspace, *, max_diff_bytes: int) -> CapturedDiff:
     """What the workspace holds that its baseline commit does not.
 
@@ -240,9 +327,27 @@ def capture_diff(ws: ProvisionedWorkspace, *, max_diff_bytes: int) -> CapturedDi
         # of a repository it cannot reach.
         if not any((ws.path / parent).is_symlink() for parent in Path(path).parents)
     ]
-    git("add", "-N", "--", ".", *excludes)
     diff = ("diff", "--ignore-submodules=dirty")
-    status_res = git(*diff, "--name-status", "-z", ref)
+    with _agent_repositories_set_aside(ws, git, excludes) as stuck:
+        excludes += [f":(exclude,top,literal){path}" for path in stuck]
+        # With --ignore-errors a path git refuses, such as one through a folder named
+        # `.GIT`, is left out and the rest are still added.
+        add_res = _git(
+            ["add", "-N", "--ignore-errors", "--", ".", *excludes],
+            cwd=ws.path,
+            check=False,
+            git_dir=ws.baseline_git_dir,
+            timeout_secs=_CAPTURE_TIMEOUT_SECS,
+        )
+        untracked = ("ls-files", "-o", "--exclude-standard", "-z")
+        not_added = _listed_paths(git(*untracked, "--", ".", *excludes).stdout)
+        if add_res.returncode != 0 and not not_added:
+            raise subprocess.CalledProcessError(
+                add_res.returncode, add_res.args, add_res.stdout, add_res.stderr
+            )
+        status_res = git(*diff, "--name-status", "-z", ref)
+        diff_res = git(*diff, "--binary", ref)
+        ignored = _left_out_by_gitignore(git, ws.baseline_git_dir)
 
     added: list[str] = []
     modified: list[str] = []
@@ -277,7 +382,6 @@ def capture_diff(ws: ProvisionedWorkspace, *, max_diff_bytes: int) -> CapturedDi
         else:
             modified.append(path_str)
 
-    diff_res = git(*diff, "--binary", ref)
     raw_patch = diff_res.stdout
     truncated = len(raw_patch) > max_diff_bytes
     patch_bytes = raw_patch[:max_diff_bytes] if truncated else raw_patch
@@ -291,6 +395,8 @@ def capture_diff(ws: ProvisionedWorkspace, *, max_diff_bytes: int) -> CapturedDi
         patch_bytes=patch_bytes,
         has_diff=has_diff,
         truncated=truncated,
+        ignored=ignored,
+        not_captured=sorted([*not_added, *(f"{path}/" for path in stuck)]),
     )
 
 

@@ -12,6 +12,7 @@ from sift_eval.grader import grade_suite
 from sift_eval.metrics import (
     UNTRACKED,
     build_report,
+    escape_unprintable,
     evaluate_gate,
     format_disagreements_text,
     format_report_text,
@@ -365,6 +366,12 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
             f"Changed files: +{len(cf.get('added', []))} ~{len(cf.get('modified', []))} -{len(cf.get('deleted', []))} "
             f"(truncated={run.workspace.get('diff_truncated', False)})"
         )
+        for label, key in (("Ignored", "ignored_paths"), ("Not recorded", "uncaptured_paths")):
+            count = run.workspace.get(f"{key}_count", 0)
+            if count:
+                listed = [escape_unprintable(path) for path in run.workspace.get(key, [])]
+                more = f" and {count - len(listed)} more" if count > len(listed) else ""
+                print(f"{label}, not in the diff: {', '.join(listed)}{more}")
 
     trace = read_trace_jsonl(trial_dir / "trace.jsonl")
     if trace:
