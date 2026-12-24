@@ -320,23 +320,26 @@ def _restore_grades(
     )
     if found == saved:
         return [], None
-    # Sorted, a folder comes before what is in it, and only the folder is named.
+    # The command's folder goes first. Whatever fails or is stopped after this, a full
+    # disk included, no planted grade is where a grade is read, and what was there is
+    # in the kept folder.
+    kept_as = set_aside(grades_root) if os.path.lexists(grades_root) else None
+
+    # Sorted by path parts, a folder comes right before what is in it, and only the
+    # folder is named.
     changed: list[str] = []
-    named: set[str] = set()
-    for below in sorted(saved.keys() | found.keys()):
+    last_named: str | None = None
+    for below in sorted(saved.keys() | found.keys(), key=lambda path: path.split("/")):
         if saved.get(below) == found.get(below):
             continue
-        folders_above = {below[:cut] for cut, char in enumerate(below) if char == "/"} | {""}
-        if named.isdisjoint(folders_above):
-            named.add(below)
-            changed.append(f"grades/{below}".rstrip("/"))
-    if len(changed) > _MOST_CHANGES_NAMED:
-        more = len(changed) - _MOST_CHANGES_NAMED
-        changed = [*changed[:_MOST_CHANGES_NAMED], f"{more} more under grades"]
+        if last_named is not None and (last_named == "" or below.startswith(f"{last_named}/")):
+            continue
+        if len(changed) == _MOST_CHANGES_NAMED:
+            changed.append("more under grades")
+            break
+        last_named = below
+        changed.append(f"grades/{below}".rstrip("/"))
 
-    # The command's folder goes first. Whatever fails after this, a full disk included,
-    # no planted grade is where a grade is read, and what was there is in the kept folder.
-    kept_as = set_aside(grades_root) if os.path.lexists(grades_root) else None
     grades_root.mkdir()
     for below, state in sorted(saved.items()):
         if state is _A_FOLDER:
