@@ -21,6 +21,8 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - `run.json` sets `workspace.diff_capture_failed` when the diff could not be captured, for example after the agent deleted `.git`. Such a trial used to look like one that changed no file.
 
 ### Fixed
+- A trial whose diff could not be captured is `agent_error` in `run.json`, but its trajectory file said `completed`. The trajectory now says `failed`.
+- Writing the trajectory file takes 10 to 30% less time. The steps no longer go through a temporary file.
 - A `trace.jsonl` with an unreadable line, such as a last line cut off when the runner was killed, no longer stops `sift grade` for the whole suite. The readable events are kept, `sift inspect` warns, and a `trajectory` check with tool rules returns `error` for that trial.
 
 ## [0.1.3] - 2026-12-24
