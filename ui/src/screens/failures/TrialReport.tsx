@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 
 import { formatDay } from "@/components/sift/format"
 import { VerdictMark } from "@/components/sift/VerdictMark"
-import type { GradeVerdict, RunRecord, TrialDetail } from "@/lib/api"
+import type { RunRecord, TrialDetail } from "@/lib/api"
 import { UNTRACKED } from "@/lib/data/batches"
 import { formatCost } from "@/lib/data/cost"
 import { useSettings } from "@/lib/settings"
@@ -99,13 +99,6 @@ function Outcome({ detail: { run, grade } }: { detail: TrialDetail }) {
   )
 }
 
-const REASON_EDGE: Record<GradeVerdict, string> = {
-  pass: "border-l-line",
-  fail: "border-l-fail",
-  uncertain: "border-l-undecided",
-  error: "border-l-muted-foreground",
-}
-
 function Reason({
   reason: { verdict, title, isCheck, isRequired, note },
 }: {
@@ -114,15 +107,17 @@ function Reason({
   return (
     <section
       aria-label="What decided the verdict"
-      className={cn(
-        "flex flex-col gap-2 rounded-sm border border-l-2 border-line px-5 py-4",
-        REASON_EDGE[verdict]
-      )}
+      className="flex flex-col gap-2 rounded-sm border border-line px-5 py-4"
     >
-      <h3 className={cn("text-base", isCheck && "font-mono")}>
-        {title}
+      <h3 className="flex items-center gap-2.5 text-base">
+        <span aria-hidden className="flex">
+          <VerdictMark verdict={verdict} size={10} />
+        </span>
+        <span className={cn("min-w-0 break-words", isCheck && "font-mono")}>
+          {title}
+        </span>
         {isRequired && (
-          <span className="pl-2.5 text-xs text-muted">required</span>
+          <span className="font-mono text-xs text-muted">required</span>
         )}
       </h3>
       {note && <p className="break-words whitespace-pre-wrap">{note}</p>}
