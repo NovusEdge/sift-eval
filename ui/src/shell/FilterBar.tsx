@@ -34,7 +34,7 @@ export function FilterBar() {
       role="group"
       aria-label="Filters"
       title={
-        trials.error
+        trials.error && !trials.data
           ? `Could not load the choices: ${trials.error.message}`
           : undefined
       }

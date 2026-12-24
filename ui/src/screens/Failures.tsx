@@ -9,6 +9,7 @@ export function Failures() {
       title="Failures"
       loading={summary.loading && <Skeleton shape="block" height={320} />}
       error={summary.error}
+      data={summary.data}
     />
   )
 }

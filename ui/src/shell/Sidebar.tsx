@@ -106,10 +106,17 @@ export function Sidebar() {
 }
 
 function EvalName({ isHidden }: { isHidden: boolean }) {
-  const { summary } = useEvalData()
+  const { summary, trials } = useEvalData()
   const isLoading = useIsAnyRequestLoading()
-  const activity = isLoading ? "Loading" : "Idle"
+  const failedRefetch = [summary, trials].find(
+    ({ data, error }) => data && error
+  )
   const name = summary.data?.suite
+
+  let activity = "Idle"
+  if (isLoading) activity = "Loading"
+  else if (failedRefetch)
+    activity = `Could not refresh: ${failedRefetch.error?.message}`
 
   return (
     <div className="flex h-6 items-center gap-3 overflow-hidden px-2.5">

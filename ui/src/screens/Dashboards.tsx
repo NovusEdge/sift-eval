@@ -9,6 +9,7 @@ export function Dashboards() {
       title="Dashboards"
       loading={summary.loading && <Skeleton shape="block" height={320} />}
       error={summary.error}
+      data={summary.data}
     />
   )
 }

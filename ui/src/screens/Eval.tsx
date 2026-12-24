@@ -9,6 +9,7 @@ export function Eval() {
       title="Eval"
       loading={summary.loading && <Skeleton shape="block" height={320} />}
       error={summary.error}
+      data={summary.data}
     />
   )
 }

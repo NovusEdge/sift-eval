@@ -2,10 +2,14 @@ import type { ReactNode } from "react"
 
 import { FilterBar } from "./FilterBar"
 
-type ScreenStates = {
+/** Both from `useApi`. Data that is there outranks an error, so an error cannot come alone. */
+type RequestResult =
+  | { error: Error | null; data: unknown }
+  | { error?: undefined; data?: undefined }
+
+type ScreenStates = RequestResult & {
   /** The screen's skeleton while it loads, and nothing otherwise: `loading && <Skeleton />`. */
   loading?: ReactNode
-  error?: Error | null
   /** The sentence that says what is missing, or nothing when there is something to show. */
   empty?: string | false | null
   children?: ReactNode
@@ -41,11 +45,18 @@ export function ScreenFrame({
 }
 
 /**
- * The content, or the state that stands in for it: an error wins over loading, and loading
- * over empty. The messages centre themselves in a flex column parent.
+ * The content, or the state that stands in for it: an error without data wins over loading,
+ * and loading over empty. An error with data is a failed refetch, and the content stays. The
+ * messages centre themselves in a flex column parent.
  */
-export function ScreenBody({ loading, error, empty, children }: ScreenStates) {
-  if (error) {
+export function ScreenBody({
+  loading,
+  error,
+  data,
+  empty,
+  children,
+}: ScreenStates) {
+  if (error && data == null) {
     return (
       <div role="alert" className="m-auto max-w-lg text-center">
         <p>Could not load this screen</p>

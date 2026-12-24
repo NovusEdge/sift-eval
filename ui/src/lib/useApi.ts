@@ -14,15 +14,26 @@ export type ApiState<T> = {
 
 type Answer<T> = { key: string; data: T | null; error: Error | null }
 
+/** The data already held for the same key outlives a failure; data for another key does not. */
+export function answerAfterFailure<T>(
+  previous: Answer<T> | null,
+  key: string,
+  error: Error
+): Answer<T> {
+  return { key, data: previous?.key === key ? previous.data : null, error }
+}
+
 /**
  * Runs the fetcher on mount and whenever `deps` change. They are compared as JSON, so an
  * object built during render, such as the filters, is a fine dependency.
  *
- * `data` is always the answer for the current deps: it goes back to null while the next one
- * loads, and an answer that arrives for earlier deps is dropped.
+ * `data` is always for the current deps: it goes back to null while the first answer for new
+ * deps loads, and an answer that arrives for earlier deps is dropped.
  *
- * With `refetchOnFocus` it also asks again when the window regains focus. The deps are the
- * same then, so the previous answer stays, without `loading`, until the new one replaces it.
+ * With `refetchOnFocus` it also asks again when the window regains focus. The previous data
+ * stays, without `loading`, until new data replaces it. If the refetch fails, `data` and
+ * `error` are both set: the data is the last that loaded. An `error` with null `data` means
+ * nothing has loaded for these deps.
  */
 export function useApi<T>(
   fetcher: () => Promise<T>,
@@ -48,7 +59,8 @@ export function useApi<T>(
         if (!isStale) setAnswer({ key, data, error: null })
       },
       (error: Error) => {
-        if (!isStale) setAnswer({ key, data: null, error })
+        if (isStale) return
+        setAnswer((previous) => answerAfterFailure(previous, key, error))
       }
     )
     return () => {

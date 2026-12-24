@@ -14,7 +14,7 @@ export function TrialPanel({
   configSlug: string
   trialId: string
 }) {
-  const { loading, error } = useApi(
+  const { data, loading, error } = useApi(
     () => fetchTrial(task, configSlug, trialId),
     [task, configSlug, trialId]
   )
@@ -36,6 +36,7 @@ export function TrialPanel({
         showFilters={false}
         loading={loading && <Skeleton shape="block" height={320} />}
         error={error}
+        data={data}
       />
     </motion.aside>
   )
