@@ -18,6 +18,7 @@ Version 1 covers the single eval that `sift serve` loads.
 - Vite, React 19, Tailwind v4, shadcn on Base UI, in `ui/`. Package manager: pnpm.
 - Charts: the local copy of dither-kit in `ui/src/components/dither-kit`.
 - Loading placeholders: Fabric Kit's Skeleton, installed through the shadcn CLI.
+- Bars that show a share: Fabric Kit's Progress, installed the same way. It draws one value, so a bar with several parts is drawn as one thin bar per part.
 - Motion: the `motion` package and transition-kit, both already available.
 - No router dependency and no data-fetching dependency: a route table over `location` and plain `fetch`.
 - In development the Vite server proxies `/api` to `sift serve` on port 8765.
@@ -65,13 +66,13 @@ A tile grid.
 - The previous batch is the last earlier batch that has a graded trial of the config. It is looked up under the task filter only, so a filter on batch or dates cannot remove the batch a change compares with. The Agents screen also stays within one agent: an agent's change compares it with its own earlier batch.
 - Pass rate against cost: one dot per config.
 - A trial whose grading errored is in no pass rate. A config tile says how many there are ("5 grading errors") in muted text, and the Failures by-check bars say the same per check.
-- Consistency: per config, the share of tasks passing every repeat and at least once.
+- Consistency: per config, the share of tasks passing every repeat and at least once, as two bars.
 
 ### Failures
 
 - By task: a grid of tasks against configs, worst task first. Each cell shows one mark per trial and passed over trials. A click on a mark opens that trial. A cell with more than 20 trials draws the newest 20 and counts the earlier ones as `+N`; a batch or date filter brings them into view.
 - By check: a ranked list, one line per check, the most failed first, with a rule between lines. The name is at the left, then the count of trials it failed and that count's share of the failed trials under the filters. A trial counts under each check it failed, so the shares can add up to more than 100%. A check with no failed trial shows a dash for its share. Undecided trials follow the count in amber ("2 + 11"). The lines start at the top of the tile and the footnote sits at the bottom. Only checks that counted toward the verdict are tallied, so a check that ran after a required check had already failed the trial adds nothing. The lines do not open trials in v1: no route lists the trials a check failed.
-- Consistency: per config, tasks that always fail against tasks that sometimes fail. A click on a config's bar sets the config filter. The other configs stay in the tile, greyed, and a second click clears the filter.
+- Consistency: per config, tasks that always fail against tasks that sometimes fail, as two bars. A click on either of a config's bars sets the config filter. The other configs stay in the tile, greyed, and a second click clears the filter.
 
 ### Trial panel
 
