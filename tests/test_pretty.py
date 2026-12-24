@@ -85,6 +85,25 @@ def test_square_brackets_print_as_written():
     assert "output missing [bold]fixed[/bold]" in _printed(console)
 
 
+def test_a_note_the_terminal_cannot_encode_prints_escaped():
+    written = io.BytesIO()
+    console = Console(file=io.TextIOWrapper(written, encoding="utf-8"), width=200)
+    check = SimpleNamespace(
+        verdict="fail",
+        name="hidden",
+        type="overlay_guard",
+        layer="behavior",
+        score=0.0,
+        counted=True,
+        notes="read /overlays/t/a\ud800",
+    )
+
+    pretty.print_grade(console, "default", SimpleNamespace(verdict="fail", grader_hash="8391cbb4c60b", checks=[check], graded_verdict=None))
+    console.file.flush()
+
+    assert b"\\ud800" in written.getvalue()
+
+
 def test_styled_run_summary_is_the_plain_line_unwrapped():
     summary = SimpleNamespace(
         executed=3, ok=2, agent_error=1, infra_error=0, graded=3, batch_id="20261224T000000Z-ab12"

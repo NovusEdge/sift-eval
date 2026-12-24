@@ -86,6 +86,38 @@ def test_cli_full_lifecycle(tmp_path: Path, capsys):
     assert "Graded verdict: pass, judged" in inspected
 
 
+def test_inspect_prints_a_check_note_that_stdout_cannot_encode(tmp_path: Path, capsys):
+    suite_dir = tmp_path / "evals"
+    for folder in ("tasks", "configs", "graders", "overlays/t"):
+        (suite_dir / folder).mkdir(parents=True)
+    # The agent names a file in the overlay with a lone surrogate, which the fail note repeats.
+    path = f"{suite_dir / 'overlays' / 't'}/a\ud800"
+    call = {"type": "tool_call", "name": "read", "args": {"filePath": path}, "turn": 1}
+    runner = suite_dir / "run.py"
+    runner.write_text(
+        f"#!{sys.executable}\nimport os, pathlib\n"
+        "trace = pathlib.Path(os.environ['SIFT_RUN_DIR']) / 'trace.jsonl'\n"
+        f"trace.write_text({json.dumps(call)!r})\n"
+    )
+    runner.chmod(runner.stat().st_mode | stat.S_IEXEC)
+    (suite_dir / "eval.toml").write_text(
+        'name = "demo"\ndefault_config = "default"\ndefault_grader = "default"\n'
+    )
+    (suite_dir / "tasks" / "t.toml").write_text('name = "t"\nprompt = "p"\noverlay = "../overlays/t"\n')
+    (suite_dir / "configs" / "default.toml").write_text(
+        'name = "default"\nrunner = "../run.py"\ntrace_parser = "none"\n'
+    )
+    (suite_dir / "graders" / "default.toml").write_text(
+        'name = "default"\n[[checks]]\nname = "hidden"\ntype = "overlay_guard"\n'
+    )
+    assert main(["run", str(suite_dir), "-g"]) == 0
+    (trial_dir,) = (suite_dir / "runs" / "demo" / "t" / "default").iterdir()
+    capsys.readouterr()
+
+    assert main(["inspect", str(trial_dir)]) == 0
+    assert "[fail] hidden" in capsys.readouterr().out
+
+
 def test_snippet_scripts_are_executable():
     # A suite names these files as its runner or sandbox and sift executes the path directly.
     scripts = sorted((REPO_ROOT / "snippets").glob("*/*.py"))
@@ -647,6 +679,13 @@ def test_init_names_an_eval_after_its_folder(tmp_path: Path):
     assert load_suite(tmp_path / "billing").name == "billing"
     # A folder name that is no valid eval name keeps the template's.
     assert load_suite(tmp_path / "not a name").name == "my-coding-eval"
+
+
+def test_init_writes_a_grader_that_guards_hidden_tests(tmp_path: Path):
+    assert main(["init", str(tmp_path / "orders")]) == 0
+
+    types = [check.type for check in load_suite(tmp_path / "orders").graders["default"].checks]
+    assert types == ["diff_guard", "overlay_guard"]
 
 
 def test_bundled_templates_load_cleanly_via_load_suite():

@@ -121,13 +121,26 @@ If the fixture has changed since the trial ran, the hashes differ and the check 
 
 The `overlay` directory is how hidden tests work: its files enter the workspace only after the agent has exited, so the agent cannot edit them and does not come across them.
 
-It can still go looking. Without a `sandbox` in the config the agent runs as the person who started sift and can read the overlay folder where it lies on disk. Sift does three things about that, none of which closes it:
+It can still go looking. Without a `sandbox` in the config the agent runs as the person who started sift and can read the overlay folder where it lies on disk. Sift does four things about that, none of which closes it:
 
 - `sift run` warns when a task with an overlay runs under a config with no sandbox.
 - The overlay's path is left out of `SIFT_TASK_JSON`, so sift does not tell the runner, or the agent it starts, where the folder is.
 - A trial whose agent printed the overlay's path anyway gets a warning in `run.json`, shown by `sift inspect`. No warning proves little: an agent can list a folder without ever printing its full path.
+- A grader with an `overlay_guard` check fails a trial whose trace holds a tool call that names the overlay folder or a path inside it. A path argument, such as the file of a read tool, is normalised and judged by where it leads; a relative one is read from the folder the trial ran in, which `run.json` records as `workspace.path`. Every other string, such as a shell command, is searched for the folder's path as written, also with the home folder spelt `~` or `$HOME`.
+  - It misses a read that never names the folder:
+    - a call that names a folder above the overlay and reads down from it, such as `grep -r` over the eval folder, a glob through `overlays/*`, or a copy of the whole eval;
+    - a command that first changes into a folder above the overlay;
+    - a path a command builds itself;
+    - a path in a command's text that is relative, not in normal form or spelt through a link, unless it still spells the whole folder;
+    - a path through a link the agent made in its workspace, since the workspace is gone by the time the trial is graded;
+    - `~` or `$HOME` in a trial whose config set its own `HOME`: the spellings are built from the home folder of whoever grades.
+  - It fails two kinds of trial that opened nothing: one whose call only mentions the path, such as a file the agent wrote that quotes it, and one that names a path that only ends like the overlay's, such as a copy of the eval under another root.
+  - A trace that records no tool call with its arguments gives `uncertain`, because it shows nothing. A missing `trace.jsonl` gives `error`, and so does an unreadable line in a trace that shows no such call.
+  - Under a config with a `sandbox`, the trace holds the sandbox's own paths. Only the overlay's path on this machine is searched for, and a trial with no such call passes whatever else its trace holds or lacks. That is right for a wrapper that hides the disk. A wrapper that leaves it in view, such as `snippets/sandboxes/nix-develop.py`, is covered only as far as the agent names the folder by its full path, or by `~` or `$HOME`. A Python target is never run in the config's sandbox.
 
 Only a sandbox that does not mount the eval folder keeps the hidden tests unread.
+
+Where workspaces are made matters too. Sift creates them in the system's temp folder, and an agent can list the folders above its own. For a config with no sandbox, `sift run` warns when that temp folder lies inside the eval's folder or one or two folders above it (the home folder and the filesystem root do not count). The eval's files are then one listing away, hidden tests and earlier trials included. In the one real case of an agent reading hidden tests, `TMPDIR` pointed at a folder next to the eval.
 
 The `.git` in the workspace belongs to the agent for the length of the trial: it can commit, rewrite history or delete the folder. Sift does not read the diff from it. When the workspace is made, sift keeps its own copy of the one-commit repository in a second temporary folder, outside the workspace and so outside what a sandbox gives the agent, and after the agent exits it runs `git` on that copy with the workspace as the work tree. A setting, hook, index or ref the agent left in `.git` is therefore neither run nor believed, and each file is compared by its content. The cost is a second copy of the fixture's git objects for each trial.
 
@@ -241,6 +254,7 @@ A check claims an answer only where the record shows it and more of the record c
 | `diff_guard` | Fail, where the list of changed files shows the agent changed a protected path (see below) |
 | `trajectory` | Fail, where a forbidden tool's call is in the trace, the reported cost is over `max_cost_usd`, or the duration is over `max_duration_ms` |
 | | Pass, when `max_duration_ms` is the only rule: sift measures the duration |
+| `overlay_guard` | Fail, where a tool call in the trace names the overlay folder |
 
 Git can list a file the agent never wrote to. With a line removed from a `.gitignore`, a fixture's own ignored file shows as added; with a `.gitattributes` changed, an untouched file shows as modified. So `diff_guard` claims a protected path only when it is:
 
@@ -252,7 +266,7 @@ Otherwise its fail stays a judged fail. It does not become `unknown`, with or wi
 
 Two rare cases still give a checked fail for a file the agent did not write. In the first, the fixture has a `.gitignore` that ignores itself, such as `tests/out/.gitignore` holding `*`, and the agent deletes it: the fixture's ignored files beside it show as added. In the second, the fixture's `.gitignore` or the config's `ignore_globs` covers `.gitattributes`, and the agent adds one: an untouched file can show as modified while the change that caused it is not listed.
 
-Every other answer of these two checks is judged: a `diff_guard` pass, a fail from its pattern scan alone, and a `trajectory` answer that turns on `required_tools`, `ordered_pairs`, `tool_args`, `max_turns`, `max_tool_calls` or `max_tool_errors`. The first three need a whole trace. A trace saved by an earlier sift counts turns differently per agent program and records one Codex action as two calls, so the counts are not claimed either.
+Every other answer of these three checks is judged: a `diff_guard` pass, a fail from its pattern scan alone, and a `trajectory` answer that turns on `required_tools`, `ordered_pairs`, `tool_args`, `max_turns`, `max_tool_calls` or `max_tool_errors`, and every other `overlay_guard` answer. The first three need a whole trace. A trace saved by an earlier sift counts turns differently per agent program and records one Codex action as two calls, so the counts are not claimed either.
 
 A check can also list assumptions that sift tests on the record. Where one fails, the claim is void and so is the answer: the check counts as unable to tell. No built-in check lists one today.
 

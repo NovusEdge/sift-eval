@@ -151,7 +151,7 @@ _TRIAL_RECORD_FILES = (
     "stderr.txt",
 )
 _CHECK_TYPES_THAT_RUN_NO_COMMAND = frozenset(
-    {"diff_guard", "trajectory", "output", "decision_model"}
+    {"diff_guard", "trajectory", "output", "decision_model", "overlay_guard"}
 )
 _NOT_A_READABLE_FILE = object()
 

@@ -127,7 +127,7 @@ The screen scrolls as one column: Findings, then By task, then By check and Cons
 
 A 560px panel over the Failures screen, with its own URL. In order:
 
-- Task, config, which repeat, previous and next. They go through a cell's repeats, then the next cell of By task, or through a finding's trials when the panel was opened by its "Open N trials". Closing returns the focus to the mark of the trial shown, in the finding it was opened from, or to the cell of By task that opened it.
+- Task, config, a counter, previous and next. They go through a cell's repeats, then the next cell of By task, or through a finding's trials when the panel was opened by its "Open N trials". The counter is the trial's repeat in its cell, or during a finding's walk its place in the finding's trials ("2 / 19"), and is left out until those are known. Closing returns the focus to the mark of the trial shown, in the finding it was opened from, or to the cell of By task that opened it.
 - Verdict, duration, cost.
 - The check that decided the verdict, with its note.
 - When the agent itself failed (crashed, timed out, diff not captured), that is the reason shown, with the run's error and exit code, and any failed check named after it.
@@ -269,6 +269,7 @@ A number gets a warning mark only when shaky trials could change the conclusion.
 - The range runs from the pass rate if every shaky trial failed to the pass rate if every one passed.
 - Mark the rate when the range is wider than the threshold.
 - Mark the change arrow instead when the range crosses the value it is compared with.
+- Also mark the change arrow when the two batches graded different sets of tasks. The figure stays as computed. The mark's reason reads "8 tasks before, 3 other tasks now" when none are shared, "8 tasks before, 3 of them now" when the last ran a subset, and "3 tasks before, 11 now, 3 shared" otherwise. A task counts when it has a graded trial. On Experiments the sets are those of all the batch's configs against all their previous batches. A change marked for this and another reason has one mark that lists both.
 - Mark any number built on fewer than 3 trials. A change is built on two batches, so either one being that small marks it.
 - When a rate and a change on one tile cover different trials (a config tile's large figure against its last-batch line), each carries its own mark, with reasons counted over its own trials.
 - Below those lines there is no mark; the range still shows as a faint band on a bar.

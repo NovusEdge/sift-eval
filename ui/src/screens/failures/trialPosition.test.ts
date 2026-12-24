@@ -19,6 +19,7 @@ it("goes through a cell's repeats, then on to the next cell", () => {
   expect(trialPosition(trials, second.trial_id)).toEqual({
     repeat: 1,
     repeats: 2,
+    inWalk: null,
     previous: first,
     next: third,
   })
@@ -39,6 +40,15 @@ it("walks only the given trials, and the grid's order from a trial outside them"
   expect(trialPosition(trials, last.trial_id, walk)?.previous).toBe(first)
   expect(trialPosition(trials, last.trial_id, walk)?.next).toBeNull()
   expect(trialPosition(trials, second.trial_id, walk)?.next).toBe(third)
+})
+
+it("counts the trial's place in the walk, and not from outside it", () => {
+  const walk = [first, third, last]
+  expect(trialPosition(trials, third.trial_id, walk)?.inWalk).toEqual({
+    step: 2,
+    steps: 3,
+  })
+  expect(trialPosition(trials, second.trial_id, walk)?.inWalk).toBeNull()
 })
 
 it("has no position for a trial the filters left out", () => {
