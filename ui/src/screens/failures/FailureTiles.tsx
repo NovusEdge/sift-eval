@@ -24,7 +24,7 @@ export function ByCheckTile({ summary }: { summary: Summary }) {
     checks.length > 0 ? (
       <CheckBars
         checks={checks}
-        note="a trial can count under more than one check"
+        note="a trial counts under each check it failed"
       />
     ) : (
       <p className="text-muted">No check has a result.</p>
@@ -32,12 +32,9 @@ export function ByCheckTile({ summary }: { summary: Summary }) {
 
   return (
     <Tile ref={tileRef} title="By check" onExpand={() => setIsOpen(true)}>
-      <div className="flex h-full flex-col gap-4">
-        {/* Below the grid the tile is as high as its bars, and a cap would make them scroll. */}
-        <div className="flex min-h-0 flex-1 flex-col justify-center @max-[1080px]:*:max-h-none">
-          {bars}
-        </div>
-        <p className="font-mono text-xs text-muted">trials each check failed</p>
+      {/* Below the grid the tile is as high as its bars, and a cap would make them scroll. */}
+      <div className="flex h-full flex-col justify-center @max-[1080px]:*:max-h-none">
+        {bars}
       </div>
       <ChartDialog
         open={isOpen}
