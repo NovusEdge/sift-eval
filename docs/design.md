@@ -121,7 +121,7 @@ Each `git` call after the agent has 10 minutes, so a FIFO left where git reads a
 
 ## A grade knows when it is out of date
 
-Every `grade.json` stores a `grader_hash`: a SHA-256 over the resolved grader spec, the sift version, the contents of every `exec` checker script it calls, and a manifest of the task's overlay files. If any of those change, the stored grade no longer matches and `sift grade` reports it as stale instead of reusing it. `sift gate` counts stale grades against `--allow-stale` (default 0) and fails when there are more.
+Every `grade.json` stores a `grader_hash`: a SHA-256 over the resolved grader spec, the sift version, the contents of every `exec` checker script it calls, a manifest of the task's overlay files, and the parts of the task file that a check reads: `immutable_paths` for `diff_guard`, `prompt` and `expected` for `decision_model`, and the whole task for an `exec` checker, which gets it in `SIFT_TASK_JSON`. If any of those change, the stored grade no longer matches and `sift grade` reports it as stale instead of reusing it. `sift gate` counts stale grades against `--allow-stale` (default 0) and fails when there are more.
 
 Without this, editing a checker script would leave old grades looking current, and a gate could pass on results the current grader never produced.
 
@@ -246,6 +246,22 @@ What a checked answer takes on trust:
 In practice a passing trial is graded `judged`, because at least one of its checks is. What the checked grade adds today is on the other side: it marks the fails that the record itself shows.
 
 `sift report` counts the graded verdicts of each config (`graded_verdicts` in `--json`) and prints a `Range` column from them (`pass_range`). A trial whose graded verdict is `unknown` may or may not be acceptable, so the pass rate is at least passes / n and at most (passes + unknown) / n, with n every graded trial that is not an infrastructure error. `Pooled` is a different figure: it leaves `error` trials out of n and counts `uncertain` ones as not passing. The range covers the unsettled trials only and says nothing about how far n trials can be from the agent's true rate.
+
+## Intervals and comparisons
+
+`95% CI` is the Clopper-Pearson interval for the pooled pass rate, over the same trials `Pooled` counts. It treats each of them as an independent draw with one pass probability. Trials of one task tend to pass or fail together, so across several tasks the interval is narrower than the evidence supports. It covers sampling only; unsettled trials are what `Range` covers.
+
+`sift report` also says, for each pair of configs, whether the trials can tell them apart at p below 0.05. `--compare` picks the test.
+
+| Mode | Test | Assumes |
+|---|---|---|
+| `per-task` (default) | Two-sided sign test on the tasks both configs have graded trials for and pass at different rates | Tasks are independent. It counts which config did better on each task, not by how much |
+| `pooled` | Two-sided Fisher's exact test on passes and not-passes | Every trial is independent |
+| `none` | No comparison | |
+
+With `per-task`, fewer than 6 differing tasks cannot reach 0.05 however large the gap on each is, so two configs can have intervals that do not overlap and still not be separated. Not separated means the trials do not show which is better; it does not show the two are equal.
+
+No correction is made for testing several pairs. With many configs, some pair can come out separated by chance.
 
 ## A timeout counts as a failure, a broken harness does not
 

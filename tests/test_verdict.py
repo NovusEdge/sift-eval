@@ -194,6 +194,55 @@ def _outcome(result, name):
     return next(o for o in result["outcomes"] if o["name"] == name)
 
 
+def _checks_voting(outcome):
+    """One check per vote of a formal spec case, answering that vote at its grade."""
+    # A check's "pass" is the outcome's good answer, or "it holds" for a watched one.
+    pass_answer = "bot" if outcome["kind"] == "forbidden" else "top"
+    checks = []
+    for position, vote in enumerate(outcome["votes"], start=1):
+        answer, _, grade = vote.partition(":")
+        check_verdict = "error" if answer == "unknown" else "fail"
+        if answer == pass_answer:
+            check_verdict = "pass"
+        check = _check(f"{outcome['name']}.k{position}", check_verdict)
+        if grade == "checked":
+            check.assumptions = []
+        checks.append(check)
+    return checks
+
+
+def _spec_case_id(row):
+    return ";".join(
+        f"{o['kind']}{'-unobserved' if o['unobserved'] else ''}[{','.join(o['votes'])}]"
+        for o in row["outcomes"]
+    )
+
+
+@pytest.mark.parametrize("row", TABLE["spec"], ids=_spec_case_id)
+def test_graded_verdict_matches_the_formal_spec_cases(row):
+    checks_of = {o["name"]: _checks_voting(o) for o in row["outcomes"]}
+    checks = [check for checks in checks_of.values() for check in checks]
+    result = graded_verdict(
+        "ok",
+        checks,
+        outcome_of={check.name: name for name, checks in checks_of.items() for check in checks},
+        outcomes={
+            o["name"]: {"kind": o["kind"], "unobserved": o["unobserved"]} for o in row["outcomes"]
+        },
+    )
+    if not checks:
+        # Lean gives a spec with no observer a verdict; sift grades nothing without a check.
+        assert result is None
+        return
+
+    for key in ("verdict", "grade", "conflict", "disputed"):
+        assert result[key] == row[key], key
+    for expected in row["outcomes"]:
+        entry = _outcome(result, expected["name"])
+        for key in ("answer", "grade", "conflict", "disputed"):
+            assert entry[key] == expected[key], (expected["name"], key)
+
+
 def test_a_passing_check_of_a_forbidden_outcome_says_it_did_not_happen():
     declared = {"tests edited": {"kind": "forbidden"}}
     outcome_of = {"diff_guard": "tests edited"}
