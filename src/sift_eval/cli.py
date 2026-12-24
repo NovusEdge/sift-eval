@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import importlib.metadata
 import json
 import os
@@ -38,6 +39,7 @@ from sift_eval.store import (
 )
 from sift_eval.trajectory_file import TRAJECTORY_FILE, trajectory_available
 from sift_eval.undecided import build_undecided, format_undecided_text
+from sift_eval.validate import validate_suite
 from sift_eval.verdict import describe
 
 _EVAL_NAME_SLOT = "<eval-name>"
@@ -338,6 +340,24 @@ def _cmd_report(args: argparse.Namespace) -> int:
         return 0
     pretty.print_report(console, *report_tables(rep, by_task=args.by_task))
     return 0
+
+
+def _cmd_validate(args: argparse.Namespace) -> int:
+    problems = validate_suite(Path(args.suite))
+    errors = [problem for problem in problems if problem.severity == "error"]
+    if args.json:
+        _print_json(
+            {"ok": not errors, "problems": [dataclasses.asdict(problem) for problem in problems]}
+        )
+        return 1 if errors else 0
+    for problem in problems:
+        label = "" if problem.severity == "error" else "warning: "
+        _print_encodable(f"{problem.file}: {label}{problem.message}\n")
+    if problems:
+        print(f"{len(errors)} error(s), {len(problems) - len(errors)} warning(s)")
+    else:
+        print("No problems found.")
+    return 1 if errors else 0
 
 
 def _selfcheck_line(row: dict[str, Any]) -> str:
@@ -759,6 +779,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_self.add_argument("-t", "--task", action="append", default=None)
     p_self.add_argument("--json", action="store_true", help="Print the result as JSON on stdout")
     p_self.set_defaults(func=_cmd_selfcheck)
+
+    p_val = sub.add_parser(
+        "validate", help="Check an eval's files for problems without starting a trial"
+    )
+    p_val.add_argument("suite")
+    p_val.add_argument("--json", action="store_true", help="Print the problems as JSON on stdout")
+    p_val.set_defaults(func=_cmd_validate)
 
     p_insp = sub.add_parser("inspect", help="Inspect a single trial directory")
     p_insp.add_argument("trial_dir")
