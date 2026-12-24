@@ -18,6 +18,7 @@ import { type FilterName, useFilters } from "@/lib/filters"
 import { cn } from "@/lib/utils"
 
 import { useEvalData } from "./evalData"
+import { filterControlId } from "./filterControl"
 
 type Option = { value: string; label: string }
 type ChoiceName = Exclude<FilterName, "from" | "to">
@@ -50,6 +51,7 @@ export function FilterBar() {
         />
       ))}
       <DateInput
+        name="from"
         label="From date (UTC)"
         value={filters.from}
         max={filters.to}
@@ -59,6 +61,7 @@ export function FilterBar() {
         to
       </span>
       <DateInput
+        name="to"
         label="To date (UTC)"
         value={filters.to}
         min={filters.from}
@@ -108,6 +111,7 @@ function FilterChoice({
       isItemEqualToValue={(item, current) => item.value === current.value}
     >
       <ComboboxTrigger
+        id={filterControlId(name)}
         title={description}
         aria-label={description}
         disabled={options.length === 0}
@@ -138,11 +142,13 @@ function FilterChoice({
 }
 
 function DateInput({
+  name,
   label,
   value = "",
   onChange,
   ...limits
 }: {
+  name: "from" | "to"
   label: string
   value: string | undefined
   onChange: (day: string | undefined) => void
@@ -151,6 +157,7 @@ function DateInput({
 }) {
   return (
     <Input
+      id={filterControlId(name)}
       type="date"
       title={label}
       aria-label={label}

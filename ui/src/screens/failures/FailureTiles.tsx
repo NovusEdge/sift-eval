@@ -11,6 +11,7 @@ import { Tile } from "@/components/sift/Tile"
 import type { Summary, TrialListItem } from "@/lib/api"
 import { consistencyByConfig } from "@/lib/data/consistency"
 import { useFilters } from "@/lib/filters"
+import { focusFilter } from "@/shell/filterControl"
 
 import { checkCounts } from "./checkCounts"
 
@@ -63,9 +64,7 @@ export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
   function filterByConfig(config: string) {
     setFilters({ config })
     // The screen loads again, which removes the segment that had the focus.
-    document
-      .querySelector<HTMLElement>('[aria-label^="Filter by config"]')
-      ?.focus()
+    focusFilter("config")
   }
 
   // Set while the dialog closes: filtering at once would remove it in the middle of its motion.
