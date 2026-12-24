@@ -28,6 +28,7 @@ from sift_eval.models import (
     RunRecord,
     SuiteSpec,
     TaskSpec,
+    UnknownNameError,
 )
 from sift_eval.proc import run_process
 from sift_eval.store import (
@@ -685,7 +686,7 @@ def grade_suite(
 ) -> GradeSummary:
     gname = grader_name or suite.default_grader
     if gname not in suite.graders:
-        raise KeyError(f"Unknown grader {gname!r} in suite {suite.name!r}")
+        raise UnknownNameError(f"Unknown grader {gname!r} in suite {suite.name!r}")
     grader = suite.graders[gname]
 
     runs, _ = discover_runs(suite.runs_dir, suite.name, tasks=tasks, configs=configs)

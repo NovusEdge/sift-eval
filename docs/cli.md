@@ -20,7 +20,7 @@ With `rich` and `rich-argparse` installed, as they are by default, the plain `re
 
 ## JSON output
 
-`run`, `grade`, `report`, `selfcheck`, `gate`, `inspect` and `compare` take `--json` and print one JSON object on stdout. Exit codes are the same as without it. Warnings stay on stderr. When the command itself fails, for example on a missing suite, stdout is empty and the exit code is 1, or 2 for a wrong command line, so treat empty stdout as an error.
+`run`, `grade`, `report`, `selfcheck`, `gate`, `inspect` and `compare` take `--json` and print one JSON object on stdout. Exit codes are the same as without it. Warnings stay on stderr. When the command cannot run, stdout holds one object, `{"error": {"kind": "...", "message": "..."}}`, and stderr one line, `sift <command>: <message>`.
 
 | Command | Keys |
 |---|---|
@@ -36,6 +36,28 @@ A `dir` from `run --json` is the argument `inspect` takes:
 ```bash
 sift run evals -n 3 -g --json | jq -r '.trials[] | select(.status != "ok") | .dir'
 ```
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | The command ran. Where it answers a question, the answer is yes |
+| 1 | The command ran and the answer is no: `sift gate` missed a threshold, `sift selfcheck` found a task that does not fail a run that changes nothing, `sift run` had a trial with an infra error, `sift compare` found no trials to pair or the judge answered for no pair |
+| 2 | The command could not run because of what it was given |
+| 3 | sift itself failed. The traceback is on stderr |
+
+The `kind` of a JSON error says which, and a caller can branch on it:
+
+| `kind` | Exit code | When |
+|---|---|---|
+| `not_found` | 2 | A folder or file is not there: an eval with no `eval.toml`, a trial folder with no `run.json` |
+| `unknown_name` | 2 | A task, config or grader name the eval does not have, given to `sift run`, to `sift grade -g` or to `sift selfcheck`. Elsewhere a name filters the saved trials, and one that matches nothing gives an empty result |
+| `invalid` | 2 | A file that does not parse or holds a key sift does not read, options that cannot be combined, or something the operating system refused: a file that cannot be read, a port already in use |
+| `internal` | 3 | sift failed in a way it does not explain: a bug, or a value in a file that it does not check |
+
+A wrong command line, such as a flag that does not exist, is reported by the argument parser: usage on stderr, exit 2, and no JSON. `SIFT_DEBUG=1` adds the traceback to an exit 2.
+
+A reader that closes the pipe early, as `head` does, ends the command with exit code 141 and no message.
 
 ## Comparing grades with human reviews
 

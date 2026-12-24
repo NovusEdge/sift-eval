@@ -35,6 +35,17 @@ class InfraError(Exception):
     """Raised by Python targets or setup steps to mark a trial as infra_error."""
 
 
+class UnknownNameError(KeyError):
+    """A task, config or grader name that the eval does not have.
+
+    A KeyError, so a caller that catches one around `run_suite` keeps working. Its text
+    is the message as written: `str()` of a plain KeyError adds quotes.
+    """
+
+    def __str__(self) -> str:
+        return str(self.args[0]) if self.args else ""
+
+
 @dataclass(frozen=True)
 class TaskSpec:
     name: str
