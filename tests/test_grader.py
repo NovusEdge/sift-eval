@@ -225,6 +225,32 @@ def test_stale_grade_is_detected_and_regraded(tmp_path: Path):
     assert grade4.verdict == "pass"
 
 
+def test_a_grade_is_stale_once_the_task_protects_another_path(tmp_path: Path):
+    changed = {"added": [], "modified": ["tests/test_a.py"], "deleted": []}
+    rdir, run = _make_run(tmp_path, workspace={"changed_files": changed, "diff_truncated": False})
+    grader = GraderSpec(
+        name="default", checks=(CheckSpec(name="guard", type="diff_guard", layer="behavior"),)
+    )
+    protects_docs = TaskSpec(name="t1", prompt="p", immutable_paths=("docs/**",))
+    grade, _ = grade_run(rdir, run, protects_docs, grader)
+    assert grade.verdict == "pass"
+
+    # The task file now protects what this trial edited.
+    protects_tests = TaskSpec(name="t1", prompt="p", immutable_paths=("tests/**",))
+    _, action = grade_run(rdir, run, protects_tests, grader)
+    assert action == "stale"
+    regraded, _ = grade_run(rdir, run, protects_tests, grader, regrade=True)
+    assert regraded.verdict == "fail"
+
+    # A grader that reads nothing from the task is not disturbed by the task file.
+    output_only = GraderSpec(
+        name="output",
+        checks=(CheckSpec(name="hi", type="output", layer="outcome", config={"contains": "h"}),),
+    )
+    grade_run(rdir, run, protects_docs, output_only)
+    assert grade_run(rdir, run, protects_tests, output_only)[1] == "current"
+
+
 def test_agent_error_always_grades_fail(tmp_path: Path):
     rdir, run = _make_run(tmp_path, status="agent_error", output="timed out")
     task = TaskSpec(name="t1", prompt="p")
