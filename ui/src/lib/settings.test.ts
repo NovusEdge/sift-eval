@@ -2,13 +2,6 @@ import { expect, it } from "vitest"
 
 import { parseSettings, textStore } from "./settings"
 
-const DEFAULTS = {
-  theme: "periwinkle",
-  mode: "dark",
-  regressionThreshold: 5,
-  currency: { symbol: "$", rate: 1 },
-  showProvider: false,
-}
 const parse = (saved: unknown) => parseSettings(JSON.stringify(saved))
 
 it("keeps every value that can be used, the limits of the threshold included", () => {
@@ -42,7 +35,7 @@ it.each(["", "  ", 3])(
 
 it("reads an empty or broken store as the defaults", () => {
   for (const stored of [null, "{", "null", "[]", '{"currency":null}']) {
-    expect(parseSettings(stored)).toEqual(DEFAULTS)
+    expect(parseSettings(stored)).toEqual(parseSettings(null))
   }
 })
 

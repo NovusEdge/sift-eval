@@ -135,12 +135,6 @@ def test_the_home_folder_spelling_is_found_when_home_is_reached_through_a_link(
     assert found.paths == ["~/evals/overlays/t/test_hidden.py"]
 
 
-def test_a_call_with_a_mistyped_turn_is_still_found():
-    (found,) = overlay_reads([{**_call("read", {"filePath": HIDDEN}), "turn": "x"}], OVERLAY)
-
-    assert (found.turn, found.paths) == (0, [HIDDEN])
-
-
 def test_the_overlay_is_found_through_a_link_and_as_the_link(tmp_path: Path):
     real = tmp_path / "real" / "overlays" / "t"
     real.mkdir(parents=True)

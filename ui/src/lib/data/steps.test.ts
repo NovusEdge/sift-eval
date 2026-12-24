@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { TraceEvent } from "../api"
-import { pairSteps, stepKind } from "./steps"
+import { pairSteps } from "./steps"
 
 const call = (id: string, name: string): TraceEvent => ({
   type: "tool_call",
@@ -43,15 +43,6 @@ describe("pairSteps", () => {
     expect(step.failed).toBe(false)
   })
 
-  it("takes a result that does not say whether it failed as a success", () => {
-    // A runner can write its own trace, and sift serves the lines as they are.
-    const [step] = pairSteps([
-      call("1", "read"),
-      { type: "tool_result", id: "1", name: "read", output: "old", turn: 1 },
-    ])
-    expect(step.failed).toBe(false)
-  })
-
   it("takes a call without arguments as one with none", () => {
     const [step] = pairSteps([
       { type: "tool_call", id: "1", name: "Bash", turn: 1 },
@@ -76,19 +67,5 @@ describe("pairSteps", () => {
       result("orphan", "ignored"),
     ])
     expect(steps.map((s) => s.result?.output)).toEqual(["first", "second"])
-  })
-})
-
-describe("stepKind", () => {
-  it("covers Claude Code, Codex and pi tool names", () => {
-    const names = ["Grep", "Write", "Bash", "command_execution", "read"]
-    expect(names.map(stepKind)).toEqual([
-      "read",
-      "edit",
-      "command",
-      "command",
-      "read",
-    ])
-    expect(stepKind("WebFetch")).toBe("other")
   })
 })

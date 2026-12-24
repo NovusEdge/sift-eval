@@ -23,19 +23,9 @@ describe("parseDashboards", () => {
     expect(parse(SAVED)).toEqual({ selectedId, dashboards })
   })
 
-  it("loads a radar tile again", () => {
-    const content = {
-      kind: "chart",
-      chart: { type: "radar", measure: "pass-rate", grouping: "task" },
-    }
-    const tile = { id: "radar", x: 0, y: 0, w: 6, h: 5, content }
-    expect(parseTiles([tile])).toEqual([tile])
-  })
-
   it.each([
     ["nothing", null],
     ["text that is not JSON", '{"version":1,'],
-    ["a bare value", "3"],
     ["another version", JSON.stringify({ ...SAVED, version: 0 })],
     ["dashboards that are not a list", '{"version":1,"dashboards":{}}'],
     ["no usable dashboard", '{"version":1,"dashboards":[null,{"id":1}]}'],

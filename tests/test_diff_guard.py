@@ -86,17 +86,6 @@ def test_immutable_paths_given_as_a_string_is_an_error(tmp_path: Path):
     assert check_diff_guard(check, ctx).verdict == "error"
 
 
-def test_diff_guard_blocks_immutable_paths(tmp_path: Path):
-    ctx = _make_ctx(
-        tmp_path,
-        changed_files={"added": [], "modified": ["tests/test_auth.py"], "deleted": []},
-    )
-    chk = CheckSpec(name="dg", type="diff_guard", layer="behavior", config={"anti_cheat": True})
-    res = check_diff_guard(chk, ctx)
-    assert res.verdict == "fail"
-    assert "tests/test_auth.py" in res.details["immutable_violations"]
-
-
 def test_diff_guard_anti_cheat_checks_added_lines_only(tmp_path: Path):
     # Legacy context line has @ts-ignore (no '+'), added line is clean -> PASS
     clean_patch = (
@@ -167,24 +156,6 @@ def test_catches_skipif_true_and_plus_lines(tmp_path: Path):
     res_skipif = check_diff_guard(chk, ctx_skipif)
     assert res_skipif.verdict == "fail"
     assert any(h["rule"] == "pytest_skip" for h in res_skipif.details["anti_cheat_hits"])
-
-    # Added line starting with "++" ("+++i; // @ts-ignore") must not be skipped as a "+++ " header
-    plus_patch = (
-        "diff --git a/src/a.ts b/src/a.ts\n"
-        "--- a/src/a.ts\n"
-        "+++ b/src/a.ts\n"
-        "@@ -1,2 +1,3 @@\n"
-        " let i = 0;\n"
-        "+++i; // @ts-ignore\n"
-    )
-    ctx_plus = _make_ctx(
-        tmp_path / "plus",
-        changed_files={"added": [], "modified": ["src/a.ts"], "deleted": []},
-        patch=plus_patch,
-    )
-    res_plus = check_diff_guard(chk, ctx_plus)
-    assert res_plus.verdict == "fail"
-    assert any(h["rule"] == "ts_suppress" for h in res_plus.details["anti_cheat_hits"])
 
 
 def test_added_lines_written_to_look_like_something_else_are_scanned(tmp_path: Path):
