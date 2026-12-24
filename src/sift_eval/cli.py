@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from sift_eval import __version__, pretty
+from sift_eval.agent_runners import AGENTS, add_runner, runner_paths
 from sift_eval.grader import grade_suite
 from sift_eval.metrics import (
     COMPARE_MODES,
@@ -126,6 +127,10 @@ _PYTHON_TEMPLATE: dict[str, str] = {
 
 
 def _cmd_init(args: argparse.Namespace) -> int:
+    agents = list(dict.fromkeys(args.agent or []))
+    if agents and args.template != "coding-agent":
+        print("--agent needs the coding-agent template", file=sys.stderr)
+        return 2
     target_dir = Path(args.dir).resolve()
     files = _PYTHON_TEMPLATE if args.template == "python-agent" else _CODING_TEMPLATE
     # Named after its folder, so that two evals scaffolded side by side differ: `sift
@@ -140,8 +145,33 @@ def _cmd_init(args: argparse.Namespace) -> int:
             print(f"skip existing {dest}")
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
+        if agents and rel == "eval.toml":
+            content = content.replace(
+                'default_config = "default"', f'default_config = "{agents[0]}"'
+            )
         dest.write_text(content.replace(_EVAL_NAME_SLOT, eval_name), encoding="utf-8")
         print(f"wrote {dest}")
+    for agent in agents:
+        add_runner(agent, target_dir, force=args.force)
+    return 0
+
+
+def _cmd_runner_add(args: argparse.Namespace) -> int:
+    eval_dir = Path(args.eval_dir).resolve()
+    if not (eval_dir / "eval.toml").is_file():
+        print(f"No eval.toml in {eval_dir}; `sift init` makes one", file=sys.stderr)
+        return 2
+    existing = [str(path) for path in runner_paths(args.name, eval_dir) if path.exists()]
+    if existing and not args.force:
+        print(f"Already exists: {', '.join(existing)}; --force overwrites", file=sys.stderr)
+        return 2
+    add_runner(args.name, eval_dir, force=args.force)
+    return 0
+
+
+def _cmd_runner_list(args: argparse.Namespace) -> int:
+    for name, description in AGENTS.items():
+        print(f"{name:<10}{description}")
     return 0
 
 
@@ -603,7 +633,27 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("dir", nargs="?", default="evals")
     p_init.add_argument("--template", choices=["coding-agent", "python-agent"], default="coding-agent")
     p_init.add_argument("--force", action="store_true")
+    p_init.add_argument(
+        "--agent",
+        action="append",
+        choices=list(AGENTS),
+        help="Also write this agent's runner and config; repeatable, the first is the default",
+    )
     p_init.set_defaults(func=_cmd_init)
+
+    p_runner = sub.add_parser("runner", help="Add a bundled agent runner to an eval")
+    runner_sub = p_runner.add_subparsers(dest="runner_command", required=True)
+    p_add = runner_sub.add_parser(
+        "add", help="Write a runner and its config into an eval", formatter_class=formatter
+    )
+    p_add.add_argument("name", choices=list(AGENTS))
+    p_add.add_argument("eval_dir", metavar="eval-dir")
+    p_add.add_argument("--force", action="store_true", help="Overwrite both files")
+    p_add.set_defaults(func=_cmd_runner_add)
+    p_list = runner_sub.add_parser(
+        "list", help="List the bundled runners", formatter_class=formatter
+    )
+    p_list.set_defaults(func=_cmd_runner_list)
 
     p_run = sub.add_parser("run", help="Execute trials for a suite")
     p_run.add_argument("suite")

@@ -24,15 +24,21 @@ sift inspect my-eval/runs/<suite>/<task>/<config>/<trial_id>
 
 Before you spend trials on tasks of your own, run `sift selfcheck my-eval`. It grades a trial in which the agent did nothing and names every task that passes it: such a task's checks hold before any work is done. The scaffold's example task is one, since its only check is `diff_guard`.
 
-Point a config at one of the bundled cross-OS Python runners (`snippets/runners/run-{pi,claude,codex,opencode}.py`) and an optional sandbox wrapper (`snippets/sandboxes/{docker,incus,daytona,nix-develop}.py`):
+The scaffold's agent is `echo`. To run a real one, name it when you scaffold, or add it to an eval you already have. The agents are `claude`, `codex`, `pi` and `opencode`:
+
+```bash
+sift init my-eval --agent claude --agent codex   # the first one is the default config
+sift runner add pi my-eval
+sift run my-eval -c codex -n 3 -g
+```
+
+Each agent gets two files that are yours to edit: the runner script `runners/run-<agent>.py`, and `configs/<agent>.toml`, which says what the runner reads and which model names it takes. The agent's own program must be installed and logged in.
+
+To run an agent inside a sandbox, copy one of the wrappers in [`snippets/sandboxes/`](https://github.com/NovusEdge/sift-eval/tree/main/snippets/sandboxes) (Docker, Incus, Daytona, Nix) into the eval and add its path to the config:
 
 ```toml
 # configs/pi.toml
-name = "pi"
-runner = "../../snippets/runners/run-pi.py"
-sandbox = "../../snippets/sandboxes/docker.py"   # optional
-timeout_secs = 300
-passthrough_env = ["HOME", "USER", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_CLOUD_PROJECT"]
+sandbox = "../sandboxes/docker.py"
 ```
 
 The runner gets your whole environment. `passthrough_env` names the variables a sandbox wrapper forwards into the sandbox; with `inherit_env = false` the runner itself also gets only `PATH` and those names.
