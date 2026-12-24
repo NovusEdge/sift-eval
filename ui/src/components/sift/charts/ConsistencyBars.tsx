@@ -46,7 +46,7 @@ export function ConsistencyBars({
   return (
     <div className="@container flex h-full flex-col justify-between gap-4 font-mono">
       {/* The padding keeps a focused segment's outline inside the scrolling box. */}
-      <ul className="-m-1 grid min-h-0 grid-cols-[minmax(0,auto)_minmax(50%,1fr)] gap-x-3 gap-y-3.5 overflow-y-auto p-1 text-sm @min-[400px]:grid-cols-[minmax(0,auto)_minmax(50%,1fr)_auto]">
+      <ul className="-m-1 grid min-h-0 grid-cols-[minmax(0,auto)_minmax(50%,1fr)] gap-x-3 gap-y-3.5 overflow-y-auto p-1 text-sm @min-[400px]:grid-cols-[minmax(0,auto)_minmax(50%,1fr)_auto] @min-[800px]:grid-cols-[minmax(0,auto)_minmax(20%,1fr)_auto]">
         {bars.map(({ config, tasks, segments }) => {
           const label = segments
             .map((segment) => `${segment.tasks} ${segment.label}`)
