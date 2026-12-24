@@ -1,0 +1,149 @@
+import { useMemo } from "react"
+
+import { VerdictMark } from "@/components/sift/VerdictMark"
+import type { TrialListItem, TrialVerdict } from "@/lib/api"
+import { failuresGrid, type GridCell } from "@/lib/data/grid"
+import { isGraded } from "@/lib/data/passRate"
+import { navigate, trialPath, useRoute } from "@/lib/route"
+import { cn } from "@/lib/utils"
+
+const LEGEND: { verdict: TrialVerdict; label: string }[] = [
+  { verdict: "fail", label: "failed" },
+  { verdict: "uncertain", label: "undecided" },
+  { verdict: "pass", label: "passed" },
+]
+const NO_VERDICT = { verdict: "ungraded", label: "no verdict" } as const
+
+/** Tasks against configs, one mark for each trial. A mark opens its trial. */
+export function TaskGrid({ trials }: { trials: TrialListItem[] }) {
+  const { configs, rows } = useMemo(() => failuresGrid(trials), [trials])
+  const route = useRoute()
+  const openTrialId = route.screen === "trial" ? route.trialId : null
+  const legend = trials.every(isGraded) ? LEGEND : [...LEGEND, NO_VERDICT]
+
+  return (
+    <section
+      aria-label="By task"
+      className="flex min-h-0 min-w-0 flex-col gap-4 rounded-sm border border-line bg-surface px-3 pt-3 pb-5 text-sm"
+    >
+      <div className="min-h-0 flex-1 [scrollbar-width:thin] overflow-auto px-3">
+        <table className="w-full border-separate border-spacing-0">
+          <thead className="sticky top-0 z-10 bg-surface">
+            <tr className="text-left [&>th]:h-12 [&>th]:border-b [&>th]:border-line">
+              <th scope="col" className="font-normal text-muted">
+                By task
+              </th>
+              {configs.map((config) => (
+                <th
+                  key={config}
+                  scope="col"
+                  className="px-3 font-mono text-base font-normal whitespace-nowrap"
+                >
+                  {config} <FailedCount config={config} trials={trials} />
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ task, passRate, cells }) => (
+              <tr
+                key={task}
+                className="h-[clamp(56px,9svh,80px)] [&:not(:last-child)>*]:border-b [&>*]:border-line"
+              >
+                <th
+                  scope="row"
+                  className={cn(
+                    "pr-3 text-left font-mono font-normal whitespace-nowrap",
+                    passRate === 1 && "text-muted"
+                  )}
+                >
+                  {task}
+                </th>
+                {cells.map((cell) => (
+                  <td key={cell.config}>
+                    <Cell task={task} cell={cell} openTrialId={openTrialId} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <footer className="mx-3 flex flex-wrap justify-between gap-x-6 gap-y-2 border-t border-line pt-4 font-mono text-xs text-muted">
+        <ul className="flex flex-wrap gap-x-6 gap-y-2">
+          {legend.map(({ verdict, label }) => (
+            <li key={verdict} className="flex items-center gap-2">
+              <span aria-hidden className="flex">
+                <VerdictMark verdict={verdict} size={10} />
+              </span>
+              {label}
+            </li>
+          ))}
+        </ul>
+        <span>one mark per trial · passed / trials</span>
+      </footer>
+    </section>
+  )
+}
+
+function FailedCount({
+  config,
+  trials,
+}: {
+  config: string
+  trials: TrialListItem[]
+}) {
+  const failed = trials.filter(
+    (trial) => trial.config_slug === config && trial.verdict === "fail"
+  ).length
+  if (failed === 0) return null
+  return (
+    <span title={`${failed} failed`} className="pl-1 text-sm text-fail">
+      {failed}
+      <span className="sr-only"> failed</span>
+    </span>
+  )
+}
+
+function Cell({
+  task,
+  cell: { config, trials, passed },
+  openTrialId,
+}: {
+  task: string
+  cell: GridCell
+  openTrialId: string | null
+}) {
+  if (trials.length === 0) return null
+  const isOpen = trials.some((trial) => trial.trial_id === openTrialId)
+  return (
+    <div
+      className={cn(
+        "flex w-fit items-center gap-4 rounded-sm border border-transparent px-[11px] py-2",
+        isOpen && "border-accent bg-raised"
+      )}
+    >
+      <ul className="flex min-w-28 flex-wrap gap-[5px]">
+        {trials.map((trial, index) => (
+          <li
+            key={trial.trial_id}
+            data-trial-id={trial.trial_id}
+            className="flex"
+          >
+            <VerdictMark
+              verdict={trial.verdict}
+              subject={`${task}, ${config}, repeat ${index + 1}`}
+              onClick={() => navigate(trialPath(task, config, trial.trial_id))}
+            />
+          </li>
+        ))}
+      </ul>
+      <span
+        title={`${passed} of ${trials.length} passed`}
+        className="font-mono text-xs text-muted"
+      >
+        {passed}/{trials.length}
+      </span>
+    </div>
+  )
+}
