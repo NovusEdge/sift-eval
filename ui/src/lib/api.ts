@@ -465,7 +465,7 @@ export type DecisionCoverage = {
 
 export class ApiError extends Error {
   readonly status: number
-  /** The server's name for the error, such as "eval_not_found"; docs/cli.md lists them. */
+  /** The server's name for the error, such as "eval_not_found"; docs/api.md lists them. */
   readonly code: string | null
 
   constructor(status: number, message: string, code: string | null = null) {

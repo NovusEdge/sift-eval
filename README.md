@@ -118,7 +118,9 @@ A grader is an ordered list of checks. A failed check marked `required` skips th
 | `diff_guard` | the diff | protected paths were edited, or a line such as `@pytest.mark.skip`, `@ts-ignore` or `except: pass` was added |
 | `test_truth` | the test runner's summary (pytest, vitest, jest, cargo, go) | tests were skipped, `0 passed`, or fewer passed than required |
 | `trajectory` | the trace | a forbidden tool was called, a required one was not, or a step or cost budget was exceeded |
+| `overlay_guard` | the trace | a tool call names the folder of the task's hidden tests |
 | `command` | the rebuilt workspace | a linter, type checker or other command fails |
+| `ael` | the rebuilt workspace | `ael check` reports a diagnostic, or `.ael/` was changed |
 | `output` | `output.txt` | text, a regex or a JSON shape does not match |
 | `decision_model` | a judge model's probabilities | the probability is at or below `fail_below`. Between `fail_below` and `pass_above` the check is `uncertain` |
 | `exec` | anything | your own script says so |
@@ -153,4 +155,5 @@ The goal is an eval that improves in rounds: a person writes down what they want
 - [Why sift](docs/why.md): the problems it addresses, other tools, and when to use one of them instead
 - [Design](docs/design.md): the reason for each decision
 - [CLI](docs/cli.md): every command and what `sift gate` checks
+- [HTTP API](docs/api.md): the routes of `sift serve`
 - [File reference](docs/reference.md): every key of `eval.toml`, a task, a config and a grader
