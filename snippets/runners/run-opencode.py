@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Portable sift runner for the opencode CLI (cross-OS).
 
-Written against the output format of opencode 1.18.33 and not yet run against a live
-session. Report a mismatch with a later version as a bug.
+Written against opencode 1.18.33, and run with that version against a stand-in model
+provider, not a real one. Report a mismatch with a later version as a bug.
 
 WARNING: --auto approves every permission request opencode's own config does not deny,
 which gives the agent shell and file access on the host. Pair with a sandbox wrapper
 (e.g. snippets/sandboxes/docker.py) for untrusted repos, or set SIFT_OPENCODE_AUTO=0 to
-have opencode reject what it would otherwise ask about.
+have opencode reject what it would otherwise ask about. opencode then stops the session
+at the first rejected request and still exits 0, so the trial is recorded as ok with
+whatever the agent had said so far.
 Exits 75 (EX_TEMPFAIL) on missing binary or transient auth/rate-limit/network errors.
 """
 
@@ -21,23 +23,27 @@ import subprocess
 import sys
 
 EX_TEMPFAIL = 75
-TRANSIENT_STATUS_CODES = {401, 403, 429, 502, 503}
+TRANSIENT_STATUS_CODES = {401, 403, 429, 502, 503, 529}
 TRANSIENT_RE = re.compile(
     r"((HTTP[/ ]+(1\.[01] )?|status[_ ]?(code)?[ :=]+|error[_ ]?(code)?[ :=]+)"
     r"(401|403|429|502|503)\b|rate[_ -]?limit|too many requests|overloaded_error|"
-    r"invalid[_ -]?api[_ -]?key|authentication[_ -]?error|unauthorized|"
-    r"oauth.{0,20}(expired|invalid|failed)|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|"
-    r"could not resolve host)",
+    r"invalid[_ -]?api[_ -]?key|api key not valid|authentication[_ -]?error|unauthorized|"
+    r"ProviderAuthError|oauth.{0,20}(expired|invalid|failed)|ECONNREFUSED|ENOTFOUND|"
+    r"ETIMEDOUT|could not resolve host)",
     re.IGNORECASE,
 )
+# opencode prints this line for each request it rejects, with the agent's command in it.
+PERMISSION_LINE = "permission requested:"
 
 
 def _has_transient_error_event(stdout: str) -> bool:
     """Whether opencode printed an error event for a failure worth retrying.
 
-    An error event carries the provider's HTTP status in `error.data.statusCode`.
+    An error event carries the provider's HTTP status in `error.data.statusCode`, and
+    `error.data.isRetryable` is true for a failure to connect.
     """
-    for line in stdout.splitlines():
+    # Not splitlines: opencode prints U+2028 raw inside a string, and that would cut the line.
+    for line in stdout.split("\n"):
         s = line.strip()
         if not s.startswith("{"):
             continue
@@ -50,7 +56,10 @@ def _has_transient_error_event(stdout: str) -> bool:
             continue
         data = error.get("data")
         data = data if isinstance(data, dict) else {}
-        if data.get("statusCode") in TRANSIENT_STATUS_CODES:
+        status = data.get("statusCode")
+        if data.get("isRetryable") is True:
+            return True
+        if isinstance(status, int) and status in TRANSIENT_STATUS_CODES:
             return True
         if TRANSIENT_RE.search(f"{error.get('name', '')} {data.get('message', '')}"):
             return True
@@ -128,7 +137,11 @@ def main() -> int:
         sys.stderr.flush()
 
     if res.returncode != 0:
-        if TRANSIENT_RE.search(res.stderr) or _has_transient_error_event(res.stdout):
+        # A rejected command's own text must not read as a provider failure.
+        own_stderr = "\n".join(
+            line for line in res.stderr.split("\n") if PERMISSION_LINE not in line
+        )
+        if TRANSIENT_RE.search(own_stderr) or _has_transient_error_event(res.stdout):
             return EX_TEMPFAIL
     return res.returncode
 

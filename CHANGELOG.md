@@ -14,7 +14,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - A `trajectory` extra (`sift-eval[trajectory]`, Python 3.12 or later) that saves each Claude Code, Codex or pi trial as `trajectory.atif.jsonl`, an [ATIF 2.0](https://github.com/harbor-framework/atif) file beside `trace.jsonl`: session id, model, token counts, each step with its tool calls and results, and each Claude Code subagent as its own trajectory. No check reads it, and without the extra nothing changes. See [docs/design.md](docs/design.md).
 - With a trajectory file, `agent` in `run.json` gains `session_id`, `provider`, `models`, `reasoning_effort` and `subagents`, and `sift inspect` prints a `Trajectory:` line. The agent id is unchanged by them.
 - A config key `reasoning_effort`. The bundled runners pass it to Claude Code (`--effort`), Codex (`-c model_reasoning_effort=`) and pi (`--thinking`), and a custom runner reads it from `SIFT_REASONING_EFFORT`. It changes the agent id; configs without the key keep theirs. The trajectory file records it.
-- A bundled runner for opencode, `snippets/runners/run-opencode.py`, with a trace parser (`trace_parser = "opencode"`, or `auto`) and a trajectory file. It passes `--auto` unless `SIFT_OPENCODE_AUTO=0`, the model as `--model` and `reasoning_effort` as `--variant`. Written against the output format of opencode 1.18.33 and not yet run against a live session.
+- A bundled runner for opencode, `snippets/runners/run-opencode.py`, with a trace parser (`trace_parser = "opencode"`, or `auto`) and a trajectory file. It passes `--auto` unless `SIFT_OPENCODE_AUTO=0`, the model as `--model` and `reasoning_effort` as `--variant`. With `SIFT_OPENCODE_AUTO=0` opencode stops at the first request it rejects and still exits 0. Written against opencode 1.18.33 and run with it against a stand-in model provider, not a real one.
 
 ### Changed
 - An entry in a decisions file that names a check the grader no longer has is skipped with a warning, and listed under `stale_decisions` in `sift report --undecided --json`. It used to stop the whole file from loading.
@@ -25,6 +25,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ### Fixed
 - A trial whose diff could not be captured is `agent_error` in `run.json`, but its trajectory file said `completed`. The trajectory now says `failed`.
 - Writing the trajectory file takes 10 to 30% less time. The steps no longer go through a temporary file.
+- An agent message containing a Unicode line separator (U+2028, U+2029 or U+0085) was dropped from `trace.jsonl`, and when it was the final answer, an earlier message was saved as `output.txt`. This affected every trace parser.
 - A `trace.jsonl` with an unreadable line, such as a last line cut off when the runner was killed, no longer stops `sift grade` for the whole suite. The readable events are kept, `sift inspect` warns, and a `trajectory` check with tool rules returns `error` for that trial.
 
 ## [0.1.3] - 2026-12-24

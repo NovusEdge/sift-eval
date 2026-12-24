@@ -84,38 +84,63 @@ def test_codex_output_becomes_a_trajectory(tmp_path: Path):
 
 
 def test_opencode_output_becomes_a_trajectory(tmp_path: Path):
-    # The fixture is built from opencode 1.18.33's part schemas, not copied from a run.
-    output = (FIXTURES / "opencode_stream.jsonl").read_text()
+    # The opencode fixtures are real output of opencode 1.18.33 against a stand-in provider.
+    output = (FIXTURES / "opencode_stream.jsonl").read_text(encoding="utf-8")
 
     warnings = _record(tmp_path, "opencode", output, requested_model="google/gemini-x")
 
     assert warnings == []
     (session,) = _records(tmp_path, "session")
-    assert session["session_id"] == "ses_d5a84505bffeo13btmkLSaYtyv"
+    assert session["session_id"] == "ses_d5a7c6031ffeM2US5xTjQz9on3"
     totals = session["session"]["final_metrics"]
-    # opencode reports cached tokens apart from input; ATIF counts them inside the input total.
-    assert totals["total_input_tokens"] == (1000 + 8000 + 100) + (200 + 9000)
-    assert totals["total_output_tokens"] == 60 + 25
+    # Two model calls of 60 input, 40 cached, 20 output and 50 reasoning tokens. opencode
+    # reports cached apart from input and reasoning apart from output; ATIF counts them inside.
+    assert totals["total_input_tokens"] == 2 * (60 + 40)
+    assert totals["total_output_tokens"] == 2 * (20 + 50)
     (root,) = _records(tmp_path, "trajectory")
     # opencode prints no model name, so the config's stands in.
     assert root["trajectory"]["agent"]["model"]["name"] == "google/gemini-x"
     call_step, answer_step = _records(tmp_path, "step")
-    read, failed_command = call_step["step"]["actions"]
-    assert (read["name"], read["output"][0]["text"], read["errored"]) == ("read", "hello\n", False)
-    assert (failed_command["name"], failed_command["errored"]) == ("bash", True)
-    assert [part["type"] for part in answer_step["step"]["content"]] == ["reasoning", "text"]
+    assert [part["type"] for part in call_step["step"]["content"]] == ["reasoning", "text", "action"]
+    (command,) = call_step["step"]["actions"]
+    assert (command["name"], command["errored"]) == ("bash", False)
+    assert command["output"][0]["text"] == "rate-limit\nhi\n"
+    assert answer_step["step"]["content"][0]["text"] == "all\u2028done"
+
+
+def test_opencode_steps_after_a_compaction_keep_their_own_token_counts(tmp_path: Path):
+    output = (FIXTURES / "opencode_compaction.jsonl").read_text(encoding="utf-8")
+
+    warnings = _record(tmp_path, "opencode", output)
+
+    assert warnings == []
+    steps = _records(tmp_path, "step")
+    # Three model calls with no tool call between them stay three steps.
+    assert [step["step"]["metrics"]["input_tokens"] for step in steps] == [99000, 100, 100]
+    # The "Continue if you have next steps" text opencode adds is not the agent's.
+    assert "Continue" not in json.dumps(steps)
+
+
+def test_a_tool_call_opencode_rejected_is_an_errored_action(tmp_path: Path):
+    output = (FIXTURES / "opencode_rejected.jsonl").read_text(encoding="utf-8")
+
+    _record(tmp_path, "opencode", output)
+
+    (action,) = [a for step in _records(tmp_path, "step") for a in step["step"]["actions"]]
+    assert action["errored"] is True
+    assert "rejected permission" in action["output"][0]["text"]
 
 
 def test_an_opencode_run_cut_off_inside_a_step_keeps_that_steps_parts(tmp_path: Path):
-    lines = (FIXTURES / "opencode_stream.jsonl").read_text().splitlines()
-    # Through the first tool call: the step never reached its step_finish line.
-    cut_off = "\n".join(lines[:2]) + "\n" + lines[2][:40]
+    lines = (FIXTURES / "opencode_stream.jsonl").read_text(encoding="utf-8").split("\n")
+    # Through the tool call: the step never reached its step_finish line.
+    cut_off = "\n".join(lines[:4]) + "\n" + lines[4][:40]
 
     warnings = _record(tmp_path, "opencode", cut_off, succeeded=False, timed_out=True)
 
     assert warnings == []
     (step,) = _records(tmp_path, "step")
-    assert [action["name"] for action in step["step"]["actions"]] == ["read"]
+    assert [action["name"] for action in step["step"]["actions"]] == ["bash"]
 
 
 @pytest.mark.parametrize("program", ["claude", "codex"])

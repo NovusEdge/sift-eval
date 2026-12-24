@@ -21,7 +21,7 @@ def _as_int(v: Any, default: int = 0) -> int:
         return default
     try:
         return int(v)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         return default
 
 
@@ -36,7 +36,9 @@ def _as_float(v: Any) -> float | None:
 
 def _parse_json_lines(raw_text: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for line in raw_text.splitlines():
+    # Not splitlines: it also breaks on U+2028 and U+0085, which JSON allows raw inside a
+    # string, so a message holding one would be cut in two and dropped.
+    for line in raw_text.split("\n"):
         s = line.strip()
         if not s or not s.startswith("{"):
             continue
@@ -229,9 +231,11 @@ def parse_agent_output(
             part: dict[str, Any] = raw_part if isinstance(raw_part, dict) else {}
             if rtype == "step_start":
                 turn += 1
-            elif rtype == "text":
-                txt = str(part.get("text", ""))
-                if txt:
+            # A synthetic part is text opencode wrote itself, such as the "Continue if you
+            # have next steps" prompt after it compacts the context. It is not the agent's.
+            elif rtype == "text" and part.get("synthetic") is not True:
+                txt = part.get("text")
+                if isinstance(txt, str) and txt:
                     last_text = txt
                     rec.message("assistant", txt, turn=max(turn, 1))
             elif rtype == "tool_use":
@@ -255,7 +259,8 @@ def parse_agent_output(
                 raw_tokens = part.get("tokens")
                 tokens = raw_tokens if isinstance(raw_tokens, dict) else {}
                 in_tok += _as_int(tokens.get("input"))
-                out_tok += _as_int(tokens.get("output"))
+                # opencode reports reasoning tokens apart from output; they are billed as output.
+                out_tok += _as_int(tokens.get("output")) + _as_int(tokens.get("reasoning"))
                 cost_val = _as_float(part.get("cost"))
                 if cost_val is not None:
                     total_cost = (total_cost or 0.0) + cost_val

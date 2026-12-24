@@ -120,7 +120,7 @@ A grader is an ordered list of checks. A failed check marked `required` skips th
 
 ## Agents and sandboxes
 
-- **Agents:** `pi`, `claude`, `codex`, `opencode` (not yet run against a live session), any executable, or a Python function called in-process (a Pydantic AI adapter is included).
+- **Agents:** `pi`, `claude`, `codex`, `opencode` (run only against a stand-in model provider so far), any executable, or a Python function called in-process (a Pydantic AI adapter is included).
 - **Sandboxes:** a local copy of the workspace, Docker, Incus, Daytona or Nix.
 
 Runners and sandboxes are single scripts in `snippets/`. Copy one into your repo and edit it.

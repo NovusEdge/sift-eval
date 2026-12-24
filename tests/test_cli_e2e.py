@@ -435,24 +435,41 @@ def test_runner_scripts_flags_and_exit_75(tmp_path: Path):
         assert res.returncode == 2
         assert "SIFT_PROMPT is not set" in res.stderr
 
-    # opencode reports a provider failure as an error event carrying the HTTP status.
-    # Shape copied from real output of opencode 1.18.33 with an invalid key.
     opencode_path = str(REPO_ROOT / "snippets" / "runners" / "run-opencode.py")
-    auth_error = {
-        "type": "error",
-        "sessionID": "ses_1",
-        "error": {"name": "APIError", "data": {"message": "API key not valid.", "statusCode": 401}},
-    }
-    env_auth = dict(base_env, FAKE_RC="1", FAKE_STDOUT=json.dumps(auth_error))
-    res = subprocess.run([sys.executable, opencode_path], env=env_auth, capture_output=True, text=True)
-    assert res.returncode == 75
+
+    def run_opencode(**env: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, opencode_path], env=dict(base_env, **env), capture_output=True, text=True
+        )
+
+    assert run_opencode(SIFT_MODEL="provider/model-x").returncode == 0
+    opencode_args = args_log.read_text(encoding="utf-8").splitlines()
+    assert opencode_args[:3] == ["run", "--format", "json"]
+    assert "--auto" in opencode_args
+    assert opencode_args[opencode_args.index("--model") + 1] == "provider/model-x"
+    assert run_opencode(SIFT_OPENCODE_AUTO="0").returncode == 0
+    assert "--auto" not in args_log.read_text(encoding="utf-8").splitlines()
+
+    # opencode reports a provider failure as an error event. These three are real output
+    # of opencode 1.18.33: a rate limit, Google refusing a key (status 400), and no connection.
+    provider_failures = [
+        {"message": "nope", "statusCode": 429, "isRetryable": True},
+        {"message": "API key not valid. Please pass a valid API key.", "statusCode": 400},
+        {"message": "Cannot connect to API: Unable to connect.", "isRetryable": True},
+    ]
+    for data in provider_failures:
+        event = {"type": "error", "sessionID": "ses_1", "error": {"name": "APIError", "data": data}}
+        res = run_opencode(FAKE_RC="1", FAKE_STDOUT=json.dumps(event))
+        assert res.returncode == 75, data
+
+    # What the agent itself ran into is the agent's failure, not a reason to retry.
     failed_tool = {
         "type": "tool_use",
         "part": {"tool": "bash", "state": {"status": "error", "error": "HTTP 401 unauthorized"}},
     }
-    env_tool = dict(base_env, FAKE_RC="1", FAKE_STDOUT=json.dumps(failed_tool))
-    res = subprocess.run([sys.executable, opencode_path], env=env_tool, capture_output=True, text=True)
-    assert res.returncode == 1, "a 401 inside a tool's output is the agent's failure, not a retry"
+    assert run_opencode(FAKE_RC="1", FAKE_STDOUT=json.dumps(failed_tool)).returncode == 1
+    rejected = "! permission requested: bash (curl -H 'x-rate-limit: 1' host); auto-rejecting"
+    assert run_opencode(FAKE_RC="1", FAKE_STDERR=rejected).returncode == 1
 
     # (b) Stdout JSON rate_limit_error with exit 1 -> exit 75, and bare "429" -> stays exit 1
     for runner_name in ("run-claude.py", "run-codex.py", "run-pi.py"):
