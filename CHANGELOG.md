@@ -5,6 +5,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `sift serve`: `GET /api/evals/<name>/definition` returns the eval's tasks, config names and each grader's checks in run order. `summary` and `trials` accept `since` and `until`, and each item of `trials` lists its `record_gaps`. See [Serving several evals](docs/cli.md#serving-several-evals).
 - `sift report --undecided` lists, per task, each tool the agent called and each file it changed that no decision covers, with the number of trials that show it. Decisions are written by hand in `<suite>/decisions/<grader>.toml`: a behaviour or pattern is read by a named check or ignored. A trial with an incomplete record gets a line no decision can cover. See [docs/cli.md](docs/cli.md#listing-what-no-decision-covers).
 - `run.json` records `batch_id`, the same for every trial one `sift run` call starts, and `experiment`, the name given with the new `sift run --experiment <name>`. With an experiment, `-n` counts only that experiment's trials. `sift report` takes `--batch` and `--experiment` to read only those trials. Trials saved earlier have neither and are counted as `untracked`.
 - An agent id, a hash of the agent program, its version, the model and the saved config, worked out when a trial is read. `sift inspect`, `sift report --json` (per config: `agents`, `batches`, `experiments`) and the review server's trial list show it. See [docs/design.md](docs/design.md).

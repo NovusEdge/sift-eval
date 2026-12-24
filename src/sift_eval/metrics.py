@@ -4,6 +4,7 @@ import json
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -85,6 +86,8 @@ def build_report(
     batch: str | None = None,
     experiment: str | None = None,
     agent: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
 ) -> dict[str, Any]:
     runs, incomplete_dirs = discover_runs(
         suite.runs_dir,
@@ -94,6 +97,8 @@ def build_report(
         batch=batch,
         experiment=experiment,
         agent=agent,
+        since=since,
+        until=until,
     )
     grouped: dict[str, list[tuple[Any, Any, Any]]] = {}
     for rdir, run in runs:
