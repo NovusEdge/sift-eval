@@ -61,7 +61,7 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 A tile grid.
 
 - Pass rate over time, one line per config, the lead config in the accent with a dithered fill.
-- One tile per config: name, average cost of one trial, pass rate as the large figure, outcome split. The split names each of its bars at the left and gives its count at the right, because three unnamed bars did not say what they stood for. The large figure covers every trial the filters select. A small line beside it gives the last batch's own rate and its change against the previous batch ("last batch 69% ▲ 19"), so the arrow never reads as the large figure's change.
+- One tile per config: name, average cost of one trial, pass rate as the large figure, outcome split. The split names each of its bars at the left, because three unnamed bars did not say what they stood for; hovering a bar gives its count out of the split's trials ("9 / 40 failed"). The large figure covers every trial the filters select. Two small lines beside it give the last batch's own rate and its change against the previous batch ("last batch 69% ▲ 19"), so the arrow never reads as the large figure's change.
 - The lead config is the one with the highest pass rate among configs with at least 3 graded trials. It is chosen from all of the eval's trials, not the filtered ones, so a config keeps its colour when a filter changes.
 - The previous batch is the last earlier batch that has a graded trial of the config. It is looked up under the task filter only, so a filter on batch or dates cannot remove the batch a change compares with. The Agents screen also stays within one agent: an agent's change compares it with its own earlier batch.
 - Pass rate against cost: one dot per config.

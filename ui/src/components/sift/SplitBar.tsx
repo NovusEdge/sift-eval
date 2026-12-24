@@ -28,7 +28,7 @@ export function SplitBar({
   failed: number
   /** The pass rates shaky trials could lead to, as shares; drawn as a faint band. */
   range?: { low: number; high: number }
-  /** Names each bar at its left and gives its count at its right. */
+  /** Names each bar at its left. */
   isLabelled?: boolean
   /**
    * Draws the bars' canvases only while the split is on screen, and plain boxes otherwise:
@@ -46,7 +46,7 @@ export function SplitBar({
     low === high
       ? inWords
       : `${inWords}. The pass rate could be ${low} to ${high}`
-  const total = passed + undecided + failed || 1
+  const total = passed + undecided + failed
   // The passed bar ends at the pass rate, so the range lies along it.
   const band = range && (
     <span
@@ -65,15 +65,24 @@ export function SplitBar({
       aria-label={label}
       className={cn(
         "grid items-center gap-y-0.5 py-px",
-        isLabelled && "grid-cols-[auto_1fr_auto] gap-x-2"
+        isLabelled && "grid-cols-[auto_1fr] gap-x-2"
       )}
     >
       {OUTCOMES.map(({ outcome, color }) => (
-        <div key={outcome} className="contents font-mono text-xs leading-3">
+        <div
+          key={outcome}
+          // The hover text of one bar; the split's own says all three.
+          title={
+            outcome === "passed" && low !== high
+              ? `${passed} / ${total} passed. The pass rate could be ${low} to ${high}`
+              : `${counts[outcome]} / ${total} ${outcome}`
+          }
+          className="contents font-mono text-xs leading-3"
+        >
           {isLabelled && <span className="text-muted">{outcome}</span>}
           <div className="relative">
             <ShareBar
-              share={counts[outcome] / total}
+              share={total ? counts[outcome] / total : 0}
               color={color}
               size="md"
               isPlain={isPlain}
@@ -81,9 +90,6 @@ export function SplitBar({
             {/* After the bar, whose track is opaque and would hide it. */}
             {outcome === "passed" && band}
           </div>
-          {isLabelled && (
-            <span className="text-right tabular-nums">{counts[outcome]}</span>
-          )}
         </div>
       ))}
     </div>
