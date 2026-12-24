@@ -151,7 +151,7 @@ _TRIAL_RECORD_FILES = (
     "stderr.txt",
 )
 _CHECK_TYPES_THAT_RUN_NO_COMMAND = frozenset(
-    {"diff_guard", "trajectory", "output", "decision_model", "overlay_guard"}
+    {"diff_guard", "trajectory", "output", "decision_model", "overlay_guard", "eval_guard"}
 )
 _NOT_A_READABLE_FILE = object()
 
@@ -506,6 +506,7 @@ def grade_run(
     config_env: Mapping[str, str] | None = None,
     regrade: bool = False,
     all_checks: bool = False,
+    suite_dir: Path | None = None,
 ) -> tuple[GradeRecord, str]:
     """Grade one trial and write grade.json.
 
@@ -532,6 +533,7 @@ def grade_run(
             passthrough_env=passthrough_env,
             config_env=config_env,
             all_checks=all_checks,
+            suite_dir=suite_dir,
         )
 
 
@@ -547,6 +549,7 @@ def _grade_locked_trial(
     passthrough_env: Sequence[str],
     config_env: Mapping[str, str] | None,
     all_checks: bool,
+    suite_dir: Path | None,
 ) -> tuple[GradeRecord, str]:
     grades_root = run_dir / "grades"
     grades_root.mkdir(parents=True, exist_ok=True)
@@ -640,6 +643,7 @@ def _grade_locked_trial(
                     sandbox=sandbox,
                     passthrough_env=passthrough_env,
                     config_env=config_env,
+                    suite_dir=suite_dir,
                 )
                 changed: list[str] = []
                 grades_kept_as: str | None = None
@@ -777,6 +781,7 @@ def grade_suite(
             config_env=cfg_env,
             regrade=regrade,
             all_checks=all_checks,
+            suite_dir=suite.root_dir,
         )
         return rdir, grade, action
 
