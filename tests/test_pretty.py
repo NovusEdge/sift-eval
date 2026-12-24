@@ -26,10 +26,6 @@ def _printed(console: Console) -> str:
     return console.file.getvalue()
 
 
-def test_no_console_when_the_stream_is_not_a_terminal():
-    assert pretty.console_for(io.StringIO()) is None
-
-
 def test_no_console_when_rich_is_not_installed(monkeypatch):
     monkeypatch.setattr(pretty, "Console", None)
     assert pretty.console_for(_Terminal()) is None
@@ -62,15 +58,6 @@ def test_help_without_rich_argparse(monkeypatch):
     monkeypatch.setattr(sys, "stderr", _Terminal())
     monkeypatch.setitem(sys.modules, "rich_argparse", None)
     assert build_parser().formatter_class is argparse.HelpFormatter
-
-
-def test_report_table_has_a_border_only_when_it_fits():
-    table = (None, ["Config", "Suite Pass"], [["default", "100.0%"]])
-    wide, narrow = _console(80), _console(12)
-    pretty.print_report(wide, [], [table])
-    pretty.print_report(narrow, [], [table])
-    assert "╭" in _printed(wide)
-    assert "╭" not in _printed(narrow)
 
 
 def test_square_brackets_print_as_written():

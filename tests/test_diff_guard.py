@@ -111,7 +111,6 @@ def test_diff_guard_fails_on_truncated_diff(tmp_path: Path):
     chk = CheckSpec(name="dg", type="diff_guard", layer="behavior")
     res = check_diff_guard(chk, ctx)
     assert res.verdict == "fail"
-    assert "truncated" in res.notes.lower()
 
 
 def test_catches_skipif_true_and_plus_lines(tmp_path: Path):

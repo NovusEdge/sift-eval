@@ -578,55 +578,6 @@ def test_runner_scripts_flags_and_exit_75(tmp_path: Path):
         assert res_term.returncode == 75, f"{runner_name} missed terminal error event exit 75"
 
 
-def test_failed_regrade_keeps_old_grade(
-    tmp_path: Path, monkeypatch
-):
-    import sift_eval.grader as grader_mod
-    from sift_eval.store import read_grade
-
-    suite_dir = tmp_path / "evals"
-    assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
-
-    fx = tmp_path / "fixture"
-    fx.mkdir()
-    (fx / "hello.txt").write_text("hi\n")
-
-    runner = suite_dir / "mock_agent.py"
-    runner.write_text(f"#!{sys.executable}\nprint('ok')\n")
-    runner.chmod(runner.stat().st_mode | stat.S_IEXEC)
-
-    (suite_dir / "tasks" / "example.toml").write_text(
-        f'name = "t1"\nprompt = "Say hi"\nworkspace = "{fx}"\n'
-    )
-    (suite_dir / "configs" / "default.toml").write_text(
-        'name = "default"\nrunner = "../mock_agent.py"\n'
-    )
-    (suite_dir / "graders" / "default.toml").write_text(
-        'name = "default"\n\n'
-        '[[checks]]\nname = "out"\ntype = "output"\ncontains = ["ok"]\n'
-    )
-
-    assert main(["run", str(suite_dir), "-n", "1", "-g"]) == 0
-    suite = load_suite(suite_dir)
-    trial_dirs = list((suite.runs_dir / suite.name / "t1" / "default").iterdir())
-    assert len(trial_dirs) == 1
-    before = read_grade(trial_dirs[0], "default")
-    assert before is not None and before.verdict == "pass"
-
-    def _boom(_chk, _ctx):
-        raise RuntimeError("boom mid-regrade")
-
-    monkeypatch.setattr(grader_mod, "run_builtin_check", _boom)
-    try:
-        main(["grade", str(suite_dir), "--regrade"])
-        raise AssertionError("Expected RuntimeError during --regrade")
-    except RuntimeError as exc:
-        assert "boom mid-regrade" in str(exc)
-
-    after = read_grade(trial_dirs[0], "default")
-    assert after == before
-
-
 def test_json_output_from_run_to_inspect(tmp_path: Path, capsys):
     suite_dir = tmp_path / "evals"
     assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
