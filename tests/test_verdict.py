@@ -155,6 +155,17 @@ def test_checked_answers_that_disagree_raise_the_conflict_flag():
     assert (result["verdict"], result["conflict"]) == ("unknown", True)
     assert _outcome(result, "clean")["conflict"] is True
 
+    # A watched outcome shows its own conflict and leaves the verdict alone.
+    watched = graded_verdict(
+        "ok",
+        [_sound("a", "pass"), _sound("b", "fail"), _check("tests", "pass")],
+        outcome_of={"a": "clean", "b": "clean"},
+        outcomes={"clean": {"kind": "watched"}},
+        exit_code=0,
+    )
+    assert (watched["verdict"], watched["conflict"]) == ("pass", False)
+    assert _outcome(watched, "clean")["conflict"] is True
+
 
 def test_a_judge_that_disagrees_with_a_checked_answer_disputes_it():
     result = graded_verdict(

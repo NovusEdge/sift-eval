@@ -5,7 +5,7 @@ import re
 from pathlib import PurePosixPath
 from typing import Any
 
-from sift_eval.checkers import CheckContext, diff_is_complete, diff_truncated_result
+from sift_eval.checkers import CheckContext, diff_truncated_result
 from sift_eval.models import CheckResult, CheckSpec
 from sift_eval.patch import PatchFile, patch_files, read_patch
 
@@ -90,9 +90,6 @@ def _scan_added_lines(
 
 def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     ws_meta = ctx.run.workspace or {}
-    if ws_meta.get("diff_truncated"):
-        return diff_truncated_result(check)
-
     changed = ws_meta.get("changed_files") or {}
     all_changed = sorted(
         set(changed.get("added", []))
@@ -104,6 +101,23 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         str(p) for p in check.config.get("immutable_paths", [])
     ]
     violations = [p for p in all_changed if _matches_any_glob(p, immutable)]
+    # Only "a protected path changed" is claimed, because the list of changed files
+    # shows it and nothing missing from the record undoes it. "None changed" is not:
+    # an ignored file, a symlinked folder or a nested repository can hide a change.
+    # Removing a .gitattributes makes git list files the agent never wrote to.
+    attributes_untouched = not any(PurePosixPath(p).name == ".gitattributes" for p in all_changed)
+    assumptions: list[dict[str, Any]] | None = (
+        [{"name": "no_gitattributes_changed", "holds": attributes_untouched}]
+        if violations
+        else None
+    )
+
+    if ws_meta.get("diff_truncated"):
+        # The list of changed files is whole even when the patch text was cut off.
+        truncated = diff_truncated_result(check)
+        truncated.assumptions = assumptions
+        truncated.details["immutable_violations"] = violations
+        return truncated
 
     anti_cheat_hits: list[dict[str, str]] = []
     unscannable_files: list[str] = []
@@ -130,16 +144,6 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             )
 
     ok = not violations and not anti_cheat_hits and not unscannable_files
-    assumptions: list[dict[str, Any]] | None
-    if violations:
-        # The diff shows a protected path changed, and nothing missing from it undoes that.
-        assumptions = []
-    elif bool(check.config.get("anti_cheat", False)):
-        # The pattern scan is a fixed list: a hit may be innocent and a clean scan proves
-        # nothing, so neither answer is claimed to be sound.
-        assumptions = None
-    else:
-        assumptions = diff_is_complete(ctx.run)
     notes_parts: list[str] = []
     if violations:
         notes_parts.append(f"immutable_paths touched: {', '.join(violations)}")

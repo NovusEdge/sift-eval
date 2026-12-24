@@ -7,11 +7,13 @@ from pathlib import Path
 import pytest
 
 from sift_eval.checkers import CheckContext, run_builtin_check
+from sift_eval.cli import main
 from sift_eval.grader import grade_run, grade_suite
 from sift_eval.models import (
     SCHEMA_VERSION,
     CheckSpec,
     ConfigSpec,
+    GradeRecord,
     GraderSpec,
     OutcomeSpec,
     RunRecord,
@@ -245,6 +247,47 @@ def test_agent_error_always_grades_fail(tmp_path: Path):
     assert grade.verdict == "fail"
     assert grade.checks[0].verdict == "error"
     assert "traj" in grade.checker_errors
+
+
+def _guarded_trial(tmp_path: Path, modified: list[str]):
+    changed = {"added": [], "modified": modified, "deleted": []}
+    rdir, run = _make_run(tmp_path, workspace={"changed_files": changed})
+    grader = GraderSpec(
+        name="default",
+        checks=(
+            CheckSpec(
+                name="guard",
+                type="diff_guard",
+                layer="behavior",
+                config={"immutable_paths": ["tests/**"]},
+                outcome="tests edited",
+            ),
+        ),
+        outcomes=(OutcomeSpec(name="tests edited", kind="forbidden"),),
+    )
+    grade, _ = grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader)
+    return rdir, grade
+
+
+def test_a_changed_protected_path_fails_a_forbidden_outcome_at_grade_checked(tmp_path: Path):
+    _, grade = _guarded_trial(tmp_path, ["tests/test_a.py"])
+
+    graded = grade.graded_verdict
+    assert (graded["verdict"], graded["grade"]) == ("fail", "checked")
+    assert (graded["outcomes"][-1]["answer"], graded["outcomes"][-1]["grade"]) == ("top", "checked")
+
+    # A grade file written before graded_verdict existed is read from its checks.
+    stored = grade.to_dict()
+    del stored["graded_verdict"]
+    assert GradeRecord.from_dict(stored).graded_verdict["grade"] == "checked"
+
+
+def test_inspect_names_the_assumption_that_does_not_hold(tmp_path: Path, capsys):
+    rdir, grade = _guarded_trial(tmp_path, ["tests/win.txt", ".gitattributes"])
+
+    assert (grade.verdict, grade.graded_verdict["verdict"]) == ("fail", "unknown")
+    assert main(["inspect", str(rdir)]) == 0
+    assert "does not hold: no_gitattributes_changed" in capsys.readouterr().out
 
 
 def test_an_exec_checker_cannot_grade_its_own_answer_checked(tmp_path: Path):

@@ -181,24 +181,35 @@ The old `verdict` knows nothing of outcomes. Every check still counts in it, a c
 
 ### An answer is checked when its assumptions hold
 
-An answer is `checked` when the check lists what the answer rests on and sift has tested each item on that trial's record. Every other answer is `judged`: it may be right, and nothing claims it is. Three observers list assumptions:
+An answer is `checked` when the check lists what the answer rests on and sift has tested each item on that trial's record. Every other answer is `judged`: it may be right, and nothing claims it is.
 
-| Observer | Answer | Rests on |
+A check claims an answer only where the record shows it and more of the record could not undo it. In practice that is a fail, because a record can be short: a diff leaves out ignored files, a trace loses a line when the run is killed. So "the agent did X" can be read off the record, and "the agent did not do X" cannot.
+
+| Observer | Checked answer | Rests on |
 |---|---|---|
-| `stopped_normally` | Either | Nothing: sift reads the exit code and the timeout flag from `run.json` |
-| `diff_guard` without `anti_cheat` | A protected path was touched | Nothing: the diff shows it |
-| | No protected path was touched | A complete diff: not truncated, captured, no file left out by a `.gitignore`, no file git could not record |
-| `trajectory` | Either | A whole trace when a tool rule is set (the run did not time out, every tool call has a name), and a reported cost when `max_cost_usd` is set |
+| `stopped_normally` | Either | Nothing: sift reads the runner's exit code and the timeout flag |
+| `diff_guard` | Fail: a protected path is in the list of changed files | No `.gitattributes` was added, changed or removed, since that makes git list files the agent never wrote to |
+| `trajectory` | Fail: a forbidden tool's call is in the trace, or `max_tool_calls`, `max_tool_errors`, `max_cost_usd` or `max_duration_ms` is exceeded | Nothing |
+| | Pass, when `max_duration_ms` is the only rule | Nothing: sift measures the duration |
 
-Where an assumption fails, the claim is void and so is the answer: the check counts as unable to tell, and `sift inspect` prints `does not hold:` with the assumption's name under the check. A `diff_guard` that passed on a trial with files left out of the diff therefore gives `unknown` in the graded verdict, where `verdict` still says `pass`. The same happens to a trial recorded before sift counted those files, because its record says nothing about them.
+Every other answer of these two checks is judged: a `diff_guard` pass, a fail from its pattern scan alone, and a `trajectory` answer that turns on `required_tools`, `ordered_pairs`, `tool_args` or `max_turns`. The first three need a whole trace. Turn numbers do not mean the same thing across agent programs, so `max_turns` is not claimed either way.
 
-`diff_guard` with `anti_cheat` claims nothing for a pass, since its patterns are a fixed list that a new trick gets past, and nothing for a fail caused by a pattern alone, since a matching line can be innocent. It still claims a fail caused by a protected path. To get a checked answer about protected paths and keep the scan, use two `diff_guard` checks.
+Where an assumption fails, the claim is void and so is the answer: the check counts as unable to tell, and `sift inspect` prints `does not hold:` with the assumption's name under the check.
 
-`test_truth`, `command`, `ael`, `output`, `decision_model` and `exec` list no assumptions, so their answers are judged. A checker cannot vouch for itself: sift never reads assumptions from an `exec` checker's output.
+A protected path that changed gives a checked fail even when the diff was truncated, because the list of changed files is whole when the patch text is not. Without this an agent could turn the fail into `unknown` by writing one large file.
+
+`test_truth`, `command`, `ael`, `output`, `decision_model` and `exec` list no assumptions, so their answers are judged. Sift never reads assumptions from an `exec` checker's output, so a checker run as a program cannot vouch for itself.
 
 With checked answers the two flags can be set. `conflict` means two checked answers about one outcome disagree, so one of their assumptions is false although it tested true: the outcome is `unknown`, and something in sift or the record is wrong. `disputed` means a judged answer disagrees with a checked one: the checked answer stands and the trial is worth a look.
 
-What a checked answer still takes on trust: that `run.json`, the diff and the trace are what really happened, and that sift's own code is right.
+What a checked answer takes on trust:
+
+- Sift's own code, the trace parsers included.
+- That `run.json` and `grade.json` were not edited by hand.
+- For `stopped_normally`, that the runner's exit code reflects the agent: a runner that exits 0 after its agent gave up reads as stopped normally.
+- That the agent did not write the trace or the usage file itself, which a run without a sandbox allows. An agent that does so can remove a checked fail and get a judged pass. It cannot get a checked pass, since the only one comes from the duration sift measures.
+
+In practice a passing trial is graded `judged`, because at least one of its checks is. What the checked grade adds today is on the other side: it marks the fails that the record itself shows.
 
 `sift report` counts the graded verdicts of each config (`graded_verdicts` in `--json`) and prints a `Range` column from them (`pass_range`). A trial whose graded verdict is `unknown` may or may not be acceptable, so the pass rate is at least passes / n and at most (passes + unknown) / n, with n every graded trial that is not an infrastructure error. `Pooled` is a different figure: it leaves `error` trials out of n and counts `uncertain` ones as not passing. The range covers the unsettled trials only and says nothing about how far n trials can be from the agent's true rate.
 

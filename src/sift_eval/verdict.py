@@ -93,7 +93,8 @@ def describe(graded: dict[str, Any]) -> str:
 def failed_assumptions(check: Any) -> list[str]:
     """The names of the assumptions that do not hold for a check's answer."""
     assumptions = getattr(check, "assumptions", None) or []
-    return [assumption["name"] for assumption in assumptions if not assumption["holds"]]
+    # A grade file can be edited by hand, so an entry may lack either key.
+    return [str(a.get("name")) for a in assumptions if a.get("holds") is not True]
 
 
 def _check_vote(check: Any) -> tuple[str, str]:
@@ -104,12 +105,13 @@ def _check_vote(check: Any) -> tuple[str, str]:
     they hold. Where one fails the claim is void, and so is the answer: the check cannot
     tell. A check that lists none claims nothing, and its answer is "judged".
     """
-    # The grader reports "fail" for a check that needs the workspace when the diff was
-    # cut off. That record cannot settle the outcome either way.
-    if check.verdict == "fail" and check.details.get("diff_truncated") is True:
-        return UNKNOWN, "judged"
     answer = _CHECK_ANSWER.get(check.verdict, UNKNOWN)
     if getattr(check, "assumptions", None) is None:
+        # The grader reports "fail" for a check that needs the workspace when the diff
+        # was cut off. That record cannot settle the outcome either way, unless the
+        # check claims its fail from a part of the record that is whole.
+        if check.verdict == "fail" and check.details.get("diff_truncated") is True:
+            return UNKNOWN, "judged"
         return answer, "judged"
     if failed_assumptions(check):
         return UNKNOWN, "judged"

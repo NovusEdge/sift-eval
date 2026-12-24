@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sift_eval.checkers import CheckContext, error_result, trace_is_complete
+from sift_eval.checkers import CheckContext, error_result
 from sift_eval.checkers.output import _is_subset
 from sift_eval.models import CheckResult, CheckSpec
 from sift_eval.store import load_trace
@@ -117,11 +117,25 @@ def check_trajectory(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     if cost is not None:
         metrics["cost_usd"] = float(cost)
 
-    # Every rule here is a count or a lookup over the trace and run.json, so both answers
-    # are sound once the trace is known to be whole.
-    assumptions = trace_is_complete(ctx.run, events) if needs_trace else []
-    if "max_cost_usd" in cfg:
-        assumptions.append({"name": "cost_reported", "holds": cost is not None})
+    # A fail is claimed only for what the record shows: a forbidden call that is in the
+    # trace, or a count, cost or duration over its limit. A trace can lack calls (a line
+    # cut off by a kill, an item a parser drops) and a cost can be partial, so more of the
+    # record could only raise those. Every other rule, and a pass, could flip with the
+    # missing part. The duration is sift's own measurement, so a pass on it alone stands.
+    over_tool_calls = "max_tool_calls" in cfg and len(calls) > int(cfg["max_tool_calls"])
+    over_tool_errors = "max_tool_errors" in cfg and tool_errors > int(cfg["max_tool_errors"])
+    over_cost = (
+        "max_cost_usd" in cfg and cost is not None and float(cost) > float(cfg["max_cost_usd"])
+    )
+    over_duration = "max_duration_ms" in cfg and ctx.run.duration_ms > int(cfg["max_duration_ms"])
+    called_forbidden = any(str(tool) in called_set for tool in cfg.get("forbidden_tools", []))
+    record_shows_fail = (
+        called_forbidden or over_tool_calls or over_tool_errors or over_cost or over_duration
+    )
+    only_duration_rule = set(cfg) == {"max_duration_ms"}
+    assumptions: list[dict[str, Any]] | None = (
+        [] if record_shows_fail or (ok and only_duration_rule) else None
+    )
 
     return CheckResult(
         name=check.name,

@@ -406,8 +406,8 @@ class CheckResult:
     # What the answer rests on, each entry {"name", "holds"} tested by sift on this
     # trial's record. A list, even an empty one, is the claim that the answer is right
     # whenever every entry holds, and makes the answer "checked" in the graded verdict.
-    # None claims nothing. Only built-in checkers set it: a checker cannot vouch for
-    # itself, so an exec checker's output is never read for it.
+    # None claims nothing. An exec checker's output is never read for it, so a checker
+    # run as a program cannot vouch for itself. A grade file is believed as written.
     assumptions: list[dict[str, Any]] | None = None
 
     def to_dict(self) -> dict[str, Any]:
