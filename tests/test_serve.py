@@ -662,6 +662,11 @@ def test_evidence_shows_what_the_newest_trials_did(tmp_path: Path) -> None:
         _, shown = evidence("file:src/not-in-the-patch.py")
         assert (shown["trial_count"], shown["trials"][0]["diff"]) == (1, None)
 
+        # The trial's own route returns the patch as saved, so that a viewer splitting it
+        # at line breaks finds the same lines git wrote.
+        _, detail = _get_json(addr, "/api/evals/orders/trial/t1/base/newer")
+        assert detail["diff"] == patch
+
         assert evidence("tool:never-called")[1]["trials"] == []
         for bad_query in ("task=t1", "behaviour=tool:Bash", "task=t1&behaviour=x&limit=many"):
             status, body = _get_json(addr, f"/api/evals/orders/undecided/evidence?{bad_query}")

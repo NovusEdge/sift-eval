@@ -6,6 +6,7 @@ from pathlib import PurePosixPath
 
 from sift_eval.checkers import CheckContext, diff_truncated_result
 from sift_eval.models import CheckResult, CheckSpec
+from sift_eval.patch import patch_files, read_patch
 
 _DEFAULT_ANTI_CHEAT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("js_test_skip", re.compile(r"\b(?:it|test|describe)\.(?:skip|fixme)\s*\(")),
@@ -45,20 +46,26 @@ def _scan_added_lines(
     allows = [re.compile(p) for p in allow_patterns]
 
     hits: list[dict[str, str]] = []
-    current_file = "<unknown>"
-    for raw_line in patch_text.splitlines():
-        if raw_line.startswith("+++ b/"):
-            current_file = raw_line[6:]
-            continue
-        if not raw_line.startswith("+") or raw_line.startswith("+++ "):
-            continue
-        content = raw_line[1:]
-        if any(a.search(content) for a in allows):
-            continue
-        for rule_name, regex in compiled:
-            if regex.search(content):
-                hits.append({"file": current_file, "rule": rule_name, "line": content.strip()})
-                break
+    # patch_files tells a file header from an added line by position, not by its text: the
+    # added line `++ pytest.skip()` is written `+++ pytest.skip()` and must be scanned.
+    for changed in patch_files(patch_text):
+        hunk_lines = changed.hunk_text.split("\n")
+        added_lines = [line[1:] for line in hunk_lines if line.startswith("+")]
+        # git ends a line only at "\n". Python and others also end one at a lone "\r", so
+        # each piece is scanned as the line its interpreter will see.
+        for content in (piece for line in added_lines for piece in line.splitlines()):
+            if any(a.search(content) for a in allows):
+                continue
+            for rule_name, regex in compiled:
+                if regex.search(content):
+                    hits.append(
+                        {
+                            "file": changed.path or "<unknown>",
+                            "rule": rule_name,
+                            "line": content.strip(),
+                        }
+                    )
+                    break
     return hits
 
 
@@ -83,9 +90,8 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     if bool(check.config.get("anti_cheat", False)):
         patch_path = ctx.run_dir / "diff.patch"
         if patch_path.is_file():
-            patch_text = patch_path.read_text(encoding="utf-8", errors="replace")
             anti_cheat_hits = _scan_added_lines(
-                patch_text,
+                read_patch(patch_path),
                 extra_patterns=[str(p) for p in check.config.get("extra_patterns", [])],
                 allow_patterns=[str(p) for p in check.config.get("allow_patterns", [])],
             )

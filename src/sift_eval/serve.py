@@ -13,6 +13,7 @@ from typing import Any, cast
 
 from sift_eval.metrics import build_report
 from sift_eval.models import VALID_HUMAN_VERDICTS, RunRecord, SuiteSpec
+from sift_eval.patch import read_patch
 from sift_eval.store import (
     _validate_name,
     atomic_write_json,
@@ -608,10 +609,13 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         run = RunRecord.from_dict(json.loads(run_json.read_text(encoding="utf-8")))
         grade = read_grade(trial_dir, grader_name) if run.status != "infra_error" else None
 
+        patch_path = trial_dir / "diff.patch"
         payload = {
             "run": {**run.to_dict(), "agent_id": run.agent_id},
             "grade": grade.to_dict() if grade is not None else None,
-            "diff": _read_text_if_exists(trial_dir / "diff.patch"),
+            # read_patch keeps a carriage return inside a line from becoming a line break,
+            # which a diff viewer would show as lines the agent never changed.
+            "diff": read_patch(patch_path) if patch_path.is_file() else "",
             "output": _read_text_if_exists(trial_dir / "output.txt"),
             "stderr": _read_text_if_exists(trial_dir / "stderr.txt"),
             "trace": read_trace_jsonl(trial_dir / "trace.jsonl"),
