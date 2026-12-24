@@ -88,7 +88,7 @@ export function BarCanvas() {
 
     const paint = (prog: number) => {
       const s = state.current
-      c.clearRect(0, 0, cols, rows)
+      const image = c.createImageData(cols, rows)
       const stacked = s.stackType === "stacked" || s.stackType === "percent"
       const keys = s.configKeys
       keys.forEach((key, si) => {
@@ -114,7 +114,7 @@ export function BarCanvas() {
           const c0 = Math.round(slot.x * fx)
           const c1 = Math.round((slot.x + slot.width) * fx)
           for (let x = c0; x < c1; x++) {
-            paintColumn(c, x, top, bottom, seed, {
+            paintColumn(image, x, top, bottom, seed, {
               variant,
               intensity: intensity + (active ? 0.4 : 0),
               dim: selDim * hoverDim,
@@ -123,6 +123,7 @@ export function BarCanvas() {
           }
         }
       })
+      c.putImageData(image, 0, 0)
     }
 
     let raf = 0

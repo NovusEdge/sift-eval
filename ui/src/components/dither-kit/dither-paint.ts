@@ -1,5 +1,5 @@
 import type { AreaVariant } from "./chart-context"
-import { rgb, type Seed } from "./palette"
+import type { Rgb, Seed } from "./palette"
 
 // 4×4 ordered (Bayer) matrix, normalized to 0–1 thresholds — the exact matrix
 // the legacy chart dithers with.
@@ -48,7 +48,7 @@ export type PaintOpts = {
  * the dither look across area / line / bar.
  */
 export function paintColumn(
-  octx: CanvasRenderingContext2D,
+  image: ImageData,
   x: number,
   top: number,
   floor: number,
@@ -59,8 +59,7 @@ export function paintColumn(
   const f = Math.round(floor)
   const depth = f - t
   if (depth <= 0) {
-    octx.fillStyle = rgb(seed.fill, 1, BORDER_ALPHA * dim)
-    octx.fillRect(x, t, 1, 1)
+    blendPixel(image, x, t, seed.fill, BORDER_ALPHA * dim)
     return
   }
   const bias = (variant === "dotted" ? 0.12 : 0) + (stacked ? 0.2 : 0) - sparse
@@ -80,18 +79,39 @@ export function paintColumn(
     // Density → alpha (see the colour-vs-opacity note above).
     const k = (0.3 + density * 0.7) * (1 + 0.22 * intensity)
     const alpha = clamp01((lit ? k : k * OFF_TIER) * dim)
-    octx.fillStyle = rgb(seed.fill, 1, alpha)
-    octx.fillRect(x, y, 1, 1)
+    blendPixel(image, x, y, seed.fill, alpha)
   }
   // Top border outline — the shape's edge now that the fill fades out here.
   // Kept just under full opacity, with a faint feather row beneath, so it reads
   // as a soft edge rather than a hard line floating over the fade.
-  octx.fillStyle = rgb(seed.fill, 1, BORDER_ALPHA * dim)
-  octx.fillRect(x, t, 1, 1)
+  blendPixel(image, x, t, seed.fill, BORDER_ALPHA * dim)
   if (depth > 1) {
-    octx.fillStyle = rgb(seed.fill, 1, BORDER_ALPHA * 0.5 * dim)
-    octx.fillRect(x, t + 1, 1, 1)
+    blendPixel(image, x, t + 1, seed.fill, BORDER_ALPHA * 0.5 * dim)
   }
+}
+
+/**
+ * Lays one pixel over what the image already holds, as `fillRect` would. The fills write
+ * to an ImageData because a `fillRect` with its own colour string per pixel took over
+ * 100ms for one frame of a chart as large as a dialog.
+ */
+function blendPixel(
+  { data, width, height }: ImageData,
+  x: number,
+  y: number,
+  color: Rgb,
+  alpha: number
+) {
+  if (x < 0 || x >= width || y < 0 || y >= height) return
+  const at = (y * width + x) * 4
+  const under = (data[at + 3] / 255) * (1 - alpha)
+  const total = alpha + under
+  if (total === 0) return
+  for (let channel = 0; channel < 3; channel++) {
+    data[at + channel] =
+      (color[channel] * alpha + data[at + channel] * under) / total
+  }
+  data[at + 3] = total * 255
 }
 
 /** Linear-resample a per-index fraction array to `cols` columns. */

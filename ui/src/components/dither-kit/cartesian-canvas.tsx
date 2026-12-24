@@ -65,7 +65,7 @@ function startCartesianLoop({
 
   // `reveal` (0–1) sweeps the fill in left-to-right on first paint.
   const paintFill = (intensity: number, reveal: number) => {
-    octx.clearRect(0, 0, cols, rows)
+    const image = octx.createImageData(cols, rows)
     const s = state.current
     const stacked = s.stackType === "stacked" || s.stackType === "percent"
     const revealCols = Math.ceil(reveal * cols)
@@ -89,7 +89,7 @@ function startCartesianLoop({
         // so order the pair (a no-op for the common positive case).
         const a = cur.top[x] ?? 0
         const b = cur.floor[x] ?? 0
-        paintColumn(octx, x, Math.min(a, b), Math.max(a, b), seed, {
+        paintColumn(image, x, Math.min(a, b), Math.max(a, b), seed, {
           variant,
           intensity,
           dim,
@@ -98,6 +98,7 @@ function startCartesianLoop({
         })
       }
     })
+    octx.putImageData(image, 0, 0)
   }
 
   let raf = 0
