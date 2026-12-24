@@ -29,6 +29,11 @@ export function consistencyByConfig(
     .sort((a, b) => (a.config < b.config ? -1 : 1))
 }
 
+/** The tasks behind those entries: the ones with a graded trial under any config. */
+export function gradedTaskCount(trials: readonly TrialListItem[]): number {
+  return new Set(trials.filter(isGraded).map((trial) => trial.task)).size
+}
+
 function configConsistency(
   config: string,
   trials: TrialListItem[]

@@ -9,7 +9,7 @@ import {
 } from "@/components/sift/charts/timeRange"
 import { Tile } from "@/components/sift/Tile"
 import type { Summary, TrialListItem } from "@/lib/api"
-import { consistencyByConfig } from "@/lib/data/consistency"
+import { consistencyByConfig, gradedTaskCount } from "@/lib/data/consistency"
 import { useFilters } from "@/lib/filters"
 import { focusFilter } from "@/shell/filterControl"
 
@@ -56,10 +56,7 @@ export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
   const tileRef = useRef<HTMLElement>(null)
   const [isOpen, setIsOpen] = useState(false)
   const [rangeId, setRangeId] = useState<TimeRangeId>("all")
-  const taskCount = useMemo(
-    () => new Set(trials.map((trial) => trial.task)).size,
-    [trials]
-  )
+  const taskCount = useMemo(() => gradedTaskCount(trials), [trials])
 
   function filterByConfig(config: string) {
     setFilters({ config })
