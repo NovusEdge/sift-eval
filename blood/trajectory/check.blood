@@ -51,7 +51,8 @@ pub struct Rules {
 @derive(Copy)
 pub struct Run { duration_ms: i64, cost_usd: Option<f64> }
 
-struct Call { name: str, id: Option<str>, turn: i64, args: std.json.Value }
+// `args_recorded` is false where the program printed the call without its arguments.
+struct Call { name: str, id: Option<str>, turn: i64, args: std.json.Value, args_recorded: bool }
 
 fn out_of_domain(why: str) -> OutOfDomain { OutOfDomain { why: why.clone() } }
 
@@ -338,7 +339,9 @@ fn has_prior_success(calls: [Call], idx: u64, before: str, result_failed: Map<st
     for j in 0..idx {
         if calls[j].name != before { continue }
         if calls[j].id is .Some(id) && (result_failed.lookup(id) ?? false) { continue }
-        if allow_same_turn || calls[j].turn < calls[idx].turn { return true }
+        // A turn is one model reply, and a call could not use a result from its own reply.
+        // Order comes from the trace, so the earlier call may carry any other turn number.
+        if allow_same_turn || calls[j].turn != calls[idx].turn { return true }
     }
     false
 }
@@ -365,7 +368,9 @@ pub fn check(rules: Rules, trace: Option<Trace>, run: Run) -> Outcome fails { Ou
             let name = text(name_value, "tool name")?
             tools_called.push(name.clone())
             called.insert(name.clone())
-            calls.push(Call { name, id: id_of(event)?, turn, args: field(event, "args") ?? std.json.Value.Null })
+            // Only a literal false marks the arguments as unrecorded.
+            let args_recorded = (field(event, "args_recorded") ?? std.json.Value.Null).as_bool() ?? true
+            calls.push(Call { name, id: id_of(event)?, turn, args: field(event, "args") ?? std.json.Value.Null, args_recorded })
         } else if has_type(event, "tool_result") {
             let failed = flag(field(event, "is_error"), "is_error")?
             if failed { tool_errors = tool_errors + 1 }
@@ -396,20 +401,41 @@ pub fn check(rules: Rules, trace: Option<Trace>, run: Run) -> Outcome fails { Ou
         }
     }
 
+    // Rules that a call with unrecorded arguments leaves open. They make the answer
+    // uncertain where nothing fails, and are listed after the failures.
+    let unsure: Vec<Reason> = []
     for rule in rules.arg_rules {
         let matching: u64 = 0
+        let recorded: u64 = 0
         let matched: u64 = 0
         for call in calls {
             if call.name != rule.tool { continue }
             matching = matching + 1
+            if !call.args_recorded { continue }
+            recorded = recorded + 1
             if args_match(rule.expected, call.args) { matched = matched + 1 }
         }
         if matching == 0 {
             reasons.push(reason("args_uncalled", rule.tool, ""))
-        } else if rule.all && matched < matching {
-            reasons.push(reason("args_not_all", rule.tool, ""))
-        } else if !rule.all && matched == 0 {
-            reasons.push(reason("args_none", rule.tool, ""))
+            continue
+        }
+        // An empty match asks nothing of the arguments, so it can neither fail nor be open.
+        let asks_something = false
+        if rule.expected is .Some(want) { asks_something = is_truthy(want) }
+        if !asks_something { continue }
+        let has_unrecorded = recorded < matching
+        if rule.all {
+            if matched < recorded {
+                reasons.push(reason("args_not_all", rule.tool, ""))
+            } else if has_unrecorded {
+                unsure.push(reason("args_unrecorded", rule.tool, ""))
+            }
+        } else if matched == 0 {
+            if has_unrecorded {
+                unsure.push(reason("args_unrecorded", rule.tool, ""))
+            } else {
+                reasons.push(reason("args_none", rule.tool, ""))
+            }
         }
     }
 
@@ -427,10 +453,12 @@ pub fn check(rules: Rules, trace: Option<Trace>, run: Run) -> Outcome fails { Ou
     if rules.max_duration_ms is .Some(most) { over_duration = run.duration_ms > most }
     if over_duration { reasons.push(reason("max_duration_ms", "", "")) }
 
-    let ok = reasons.is_empty()
+    let verdict = if !reasons.is_empty() { "fail" } else if !unsure.is_empty() { "uncertain" } else { "pass" }
+    let ok = verdict == "pass"
+    for open_rule in move unsure { reasons.push(move open_rule) }
     let record_shows_fail = called_forbidden || over_cost || over_duration
     Outcome {
-        verdict: if ok { "pass" } else { "fail" },
+        verdict,
         reasons,
         tool_calls: calls.len(),
         turns: total_turns,
@@ -459,6 +487,24 @@ test "an edit needs an earlier read that did not fail" {
 
     let good_read = failed_read.replace(r#""is_error":true"#, r#""is_error":false"#)
     assert outcome_of(config, good_read, QUICK_RUN)?.verdict == "pass"
+}
+
+test "a later call in the same reply cannot count the earlier one as prior" {
+    let config = r#"{"ordered_pairs": [["read", "edit"]]}"#
+    let same_reply = "{\"type\":\"tool_call\",\"name\":\"read\",\"turn\":3}\n{\"type\":\"tool_call\",\"name\":\"edit\",\"turn\":3}\n"
+    assert outcome_of(config, same_reply, QUICK_RUN)?.verdict == "fail"
+    // The trace's order decides which call is earlier, whatever its turn number.
+    let out_of_order = same_reply.replace(r#""read","turn":3"#, r#""read","turn":5"#)
+    assert outcome_of(config, out_of_order, QUICK_RUN)?.verdict == "pass"
+}
+
+test "a call with unrecorded arguments leaves a tool_args rule uncertain" {
+    let config = r#"{"tool_args": [{"tool": "bash", "match": {"cmd": "ls"}}]}"#
+    let trace = "{\"type\":\"tool_call\",\"name\":\"bash\",\"args_recorded\":false,\"turn\":1}\n"
+    let out = outcome_of(config, trace, QUICK_RUN)?
+    assert out.verdict == "uncertain"
+    assert out.reasons[0].kind == "args_unrecorded"
+    assert !out.claimed
 }
 
 test "a cut-off trace line is an error only when a rule reads the trace" {
