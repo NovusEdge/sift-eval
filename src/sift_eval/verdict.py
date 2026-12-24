@@ -91,40 +91,59 @@ def describe(graded: dict[str, Any]) -> str:
 
 
 def _check_answer(check: Any) -> str:
-    # A check that needs the workspace reports "fail" when the diff was cut off. That
-    # record cannot settle the outcome either way.
-    if check.details.get("diff_truncated"):
+    # The grader reports "fail" for a check that needs the workspace when the diff was
+    # cut off. That record cannot settle the outcome either way.
+    if check.verdict == "fail" and check.details.get("diff_truncated") is True:
         return UNKNOWN
     return _CHECK_ANSWER.get(check.verdict, UNKNOWN)
 
 
-def graded_verdict(run_status: str, checks: Iterable[Any]) -> dict[str, Any] | None:
+def _stop_answer(run_status: str, exit_code: int | None, timed_out: bool) -> str:
+    if run_status == "ok":
+        return TOP
+    if run_status != "agent_error":
+        # An infrastructure failure says nothing about how the agent would have stopped.
+        return UNKNOWN
+    # The runner also records agent_error when sift could not capture the diff of a run
+    # that exited cleanly. That run did stop normally.
+    if exit_code == 0 and not timed_out:
+        return TOP
+    return BOT
+
+
+def graded_verdict(
+    run_status: str,
+    checks: Iterable[Any],
+    *,
+    exit_code: int | None = None,
+    timed_out: bool = False,
+) -> dict[str, Any] | None:
     """Read a trial's check results as the model's observers and return its verdict.
 
     Each check is the one observer of a wanted outcome named after it, and how the run
     stopped is one more wanted outcome. Every answer is graded "judged": no check lists
     assumptions that a program has tested, which the grade "checked" requires.
 
-    `checks` are objects with `name`, `verdict` and `details`. Returns None for a
-    grader with no checks, which observes nothing.
+    `checks` are objects with `name`, `verdict` and `details`. Without `exit_code`, as
+    for a stored grade that holds only the run status, every agent_error counts as not
+    having stopped normally. Returns None for a grader with no checks, which observes
+    nothing.
     """
     answers = [(check.name, _check_answer(check)) for check in checks]
     if not answers:
         return None
-    answers.insert(0, (STOPPED_NORMALLY, TOP if run_status == "ok" else BOT))
+    answers.insert(0, (STOPPED_NORMALLY, _stop_answer(run_status, exit_code, timed_out)))
 
-    outcomes = []
-    for name, answer in answers:
-        combined = combine([(answer, "judged")])
-        outcomes.append(
-            {"name": name, "kind": "wanted", "answer": combined["answer"], "grade": combined["grade"]}
-            | {flag: combined[flag] for flag in ("conflict", "disputed")}
-        )
+    combined = [(name, combine([(answer, "judged")])) for name, answer in answers]
+    outcomes = [
+        {"name": name, "kind": "wanted", "answer": c["answer"], "grade": c["grade"]}
+        for name, c in combined
+    ]
     result, grade = verdict(state(o["kind"], o["answer"], o["grade"]) for o in outcomes)
     return {
         "verdict": result,
         "grade": grade,
-        "conflict": any(o.pop("conflict") for o in outcomes),
-        "disputed": any(o.pop("disputed") for o in outcomes),
+        "conflict": any(c["conflict"] for _, c in combined),
+        "disputed": any(c["disputed"] for _, c in combined),
         "outcomes": outcomes,
     }

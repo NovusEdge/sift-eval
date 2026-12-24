@@ -58,8 +58,24 @@ def test_a_truncated_diff_settles_nothing():
     assert _graded("ok", truncated, _check("style", "fail")) == ("fail", "judged")
 
 
+def test_only_a_failed_check_is_excused_by_a_truncated_diff():
+    # An exec checker writes its own details; a pass that carries the flag stays a pass.
+    assert _graded("ok", _check("custom", "pass", diff_truncated=True)) == ("pass", "judged")
+
+
 def test_a_run_that_did_not_stop_normally_fails():
     assert _graded("agent_error", _check("tests", "pass")) == ("fail", "judged")
+
+
+def test_a_clean_exit_whose_diff_sift_could_not_capture_did_stop_normally():
+    result = graded_verdict("agent_error", [_check("tests", "pass")], exit_code=0, timed_out=False)
+    assert result["verdict"] == "pass"
+    timed_out = graded_verdict("agent_error", [_check("tests", "pass")], exit_code=0, timed_out=True)
+    assert timed_out["verdict"] == "fail"
+
+
+def test_an_infrastructure_failure_says_nothing_about_how_the_run_stopped():
+    assert _graded("infra_error", _check("tests", "pass")) == ("unknown", None)
 
 
 def test_every_check_passing_is_a_judged_pass():

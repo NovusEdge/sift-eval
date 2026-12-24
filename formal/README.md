@@ -2,7 +2,7 @@
 
 Parts 2, 3 and 7 of [docs/formalism.md](../docs/formalism.md) in Lean 4: the combine rule, the verdict and the trusted checker as definitions that run, with the doc's claims about them proved. It uses core Lean only, with no Mathlib, and a clean build takes about 20 seconds.
 
-Sift's Python does not implement these parts yet (see "Where sift differs today" in the doc), so nothing tests the Python against this model. `table.json` is kept for that test.
+Sift's Python implements the combine rule, state and verdict in `src/sift_eval/verdict.py`, and `tests/test_verdict.py` checks it against every row of `table.json`. The rest of these parts is not in the Python yet (see "Where sift differs today" in the doc).
 
 ## Usage
 

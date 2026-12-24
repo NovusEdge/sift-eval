@@ -79,6 +79,7 @@ def test_cli_full_lifecycle(tmp_path: Path, capsys):
     assert main(["inspect", str(trial_dirs[0])]) == 0
     inspected = capsys.readouterr().out
     assert "fix-add" in inspected and "pass" in inspected
+    assert "Graded verdict: pass, judged" in inspected
 
 
 def test_snippet_scripts_are_executable():
@@ -650,6 +651,7 @@ def test_json_output_from_run_to_inspect(tmp_path: Path, capsys):
     inspected = json.loads(capsys.readouterr().out)
     assert inspected["run"]["status"] == "ok"
     assert inspected["grades"]["default"]["verdict"] == "pass"
+    assert inspected["grades"]["default"]["graded_verdict"]["verdict"] == "pass"
 
     assert main(["gate", str(suite_dir), "--min-pass-rate", "1.1", "--json"]) == 1
     captured = capsys.readouterr()

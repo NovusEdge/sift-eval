@@ -104,7 +104,7 @@ One file `graders/<name>.toml` per grader. `name` defaults to the file's name. E
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `type` | string | required | The kind of check; see the table below |
-| `name` | string | `<type>_<position>` | The check's name, unique in the grader. Decisions and reports refer to it |
+| `name` | string | `<type>_<position>` | The check's name, unique in the grader and not `stopped_normally`. Decisions and reports refer to it |
 | `required` | boolean | `false` | A required check that fails settles the trial's verdict as fail |
 | `layer` | string | by type | `outcome`, `behavior` or `runtime`: the group the report counts the check under |
 | `needs_workspace` | boolean | by type | Whether sift rebuilds the trial's workspace for this check and runs it there |

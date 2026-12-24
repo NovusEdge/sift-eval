@@ -129,6 +129,7 @@ def test_checks_after_a_required_failure_are_recorded_but_not_counted(tmp_path: 
         ("errors", "error", False),
         ("judge", "skipped", False),
     ]
+    assert grade.graded_verdict["verdict"] == "fail"
     assert judge_calls == []
 
     grade_all, _ = grade_run(rdir, run, task, grader, regrade=True, all_checks=True)
@@ -431,6 +432,8 @@ def test_truncated_diff_fails_workspace_checks(
     assert grade.checks[0].verdict == "fail"
     assert grade.checks[0].details == {"diff_truncated": True}
     assert (grade.checks[1].verdict, grade.checks[1].counted) == ("pass", False)
+    # The cut-off diff settles nothing about the tests, and nothing else failed.
+    assert grade.graded_verdict["verdict"] == "unknown"
 
 
 def test_grade_suite_counts_and_jobs(tmp_path: Path):

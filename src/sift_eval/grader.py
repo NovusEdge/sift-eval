@@ -302,7 +302,9 @@ def grade_run(
             run_status=run.status,
             checks=results,
             checker_errors=checker_errors,
-            graded_verdict=graded_verdict(run.status, results),
+            graded_verdict=graded_verdict(
+                run.status, results, exit_code=run.exit_code, timed_out=run.timed_out
+            ),
         )
         write_grade_to_dir(staging_dir, grader, grade)
         _swap_staged_grade_dir(grades_root, grader.name, staging_dir, grade_dir)
