@@ -71,7 +71,7 @@ A tile grid.
 
 - By task: a grid of tasks against configs, worst task first. Each cell shows one mark per trial and passed over trials. A click on a mark opens that trial. A cell with more than 20 trials draws the newest 20 and counts the earlier ones as `+N`; a batch or date filter brings them into view.
 - By check: one bar per check, counting the trials it failed, with undecided as a hollow amber bar. Only checks that counted toward the verdict are tallied, so a check that ran after a required check had already failed the trial adds nothing. A trial with two counted failures adds to two bars. The bars do not open trials in v1: no route lists the trials a check failed.
-- Consistency: per config, tasks that always fail against tasks that sometimes fail.
+- Consistency: per config, tasks that always fail against tasks that sometimes fail. A click on a config's bar sets the config filter. The other configs stay in the tile, greyed, and a second click clears the filter.
 
 ### Trial panel
 
