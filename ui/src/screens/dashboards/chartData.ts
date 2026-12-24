@@ -153,6 +153,7 @@ export function measureDots(
   { summary, threshold }: TrustSettings
 ): ScatterDot[] {
   const showsPassRate = x === "pass-rate" || y === "pass-rate"
+  const showsTrialCount = x === "trials" || y === "trials"
   return groups.flatMap((group) => {
     const xValue = measureValue(group.trials, x)
     const yValue = measureValue(group.trials, y)
@@ -163,7 +164,7 @@ export function measureDots(
         color: colorOf(group),
         x: xValue,
         y: yValue,
-        trials: countBehind(group.trials, y),
+        trials: showsTrialCount ? undefined : countBehind(group.trials, y),
         warning: showsPassRate
           ? rateWarning(group.trials, summary, {
               threshold,

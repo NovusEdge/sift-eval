@@ -90,6 +90,18 @@ describe("measureDots", () => {
     ])
   })
 
+  it("gives the trial count once where it is a measure", () => {
+    const groups = groupTrials([testTrial({})], "task", NO_AGENTS)
+    const countBeside = (x: MeasureId, y: MeasureId) =>
+      measureDots(groups, { x, y }, () => "silver", {
+        summary: NOTHING_SHAKY,
+        threshold: 0.05,
+      })[0].trials
+    expect(countBeside("trials", "pass-rate")).toBeUndefined()
+    expect(countBeside("failures", "trials")).toBeUndefined()
+    expect(countBeside("failures", "pass-rate")).toBe(1)
+  })
+
   it("warns about a shaky pass rate on either axis, and about no other measure", () => {
     const undecided = testTrial({ task: "undecided", verdict: "uncertain" })
     const trials = [

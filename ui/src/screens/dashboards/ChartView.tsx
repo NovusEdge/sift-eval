@@ -243,7 +243,6 @@ function CheckChart({
           color: "silver",
           x: valueOf(check, secondMeasure!),
           y: valueOf(check, measureId),
-          trials: check.ran,
         }))}
         xMeasure={measureIn(secondMeasure!, currency)}
         yMeasure={measure}
