@@ -1,8 +1,8 @@
 import { TriangleAlert } from "lucide-react"
-import { useEffect, useRef } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
-import { hasWildcard } from "@/lib/data/behaviourPattern"
+import { hasWildcard, refusalMessage } from "@/lib/data/behaviourPattern"
 import { printable } from "@/lib/data/undecided"
 import { cn } from "@/lib/utils"
 
@@ -10,41 +10,68 @@ import type { GraderCheck } from "./CheckOption"
 import { CheckPicker } from "./CheckPicker"
 import type { FocusRequest } from "./focusRequest"
 import type { DecisionChoice } from "./useDecisionActions"
-import type { usePattern } from "./usePattern"
+import type { useCoverage } from "./useCoverage"
 
+const PAUSE_MS = 300
 const HINT =
   "Matched against a whole behaviour, such as file:app/**. ** matches anything. " +
   "* and ? stay within one folder or file name. Everything else is read as written."
 
-/** One decision for every behaviour a pattern matches, with what it would cover. */
+/**
+ * One decision for every behaviour a pattern matches, with what it would cover. The typed
+ * text stays in here, so that a key press does not draw the table again.
+ */
 export function PatternBox({
-  pattern,
+  asked,
+  onAsk,
+  coverage,
   checks,
   problem,
   disabled,
-  failure,
+  failures,
   focusRequest,
   onSettle,
 }: {
-  pattern: ReturnType<typeof usePattern>
+  /** The pattern `coverage` answers for. */
+  asked: string
+  /** Given the text once typing pauses, and "" as soon as it changes. */
+  onAsk: (pattern: string) => void
+  coverage: ReturnType<typeof useCoverage>
   checks: GraderCheck[] | null
   problem: string | null
   disabled: boolean
-  /** Why the last save of this pattern failed. */
-  failure: string | undefined
+  /** Why the last save of a behaviour or pattern failed. */
+  failures: ReadonlyMap<string, string>
   /** Each new object moves the focus to the field. */
   focusRequest: FocusRequest | null
-  onSettle: (choice: DecisionChoice) => void
+  /** True once the decision is saved. */
+  onSettle: (pattern: string, choice: DecisionChoice) => Promise<boolean>
 }) {
+  const [text, setText] = useState("")
+  useEffect(() => {
+    const timer = setTimeout(() => onAsk(text), PAUSE_MS)
+    return () => clearTimeout(timer)
+  }, [text, onAsk])
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (focusRequest?.isWanted()) input.current?.focus({ preventScroll: true })
   }, [focusRequest])
+  const refusalId = useId()
 
-  const { text, setText, refusal, covered } = pattern
+  const refusal = refusalMessage(text)
+  // An answer for an earlier text says nothing about this one.
+  const isCurrent = asked === text && text !== ""
+  const covered = isCurrent ? coverage.covered : null
   const count = covered?.behaviours.size
   const isOff = disabled || !count
-  const serverMessage = pattern.problem ?? failure
+  const serverMessage =
+    (isCurrent ? coverage.problem : null) ?? failures.get(text)
+
+  async function settle(choice: DecisionChoice) {
+    if (await onSettle(text, choice)) {
+      setText((now) => (now === text ? "" : now))
+    }
+  }
 
   return (
     <div className="flex flex-col gap-2">
@@ -52,12 +79,16 @@ export function PatternBox({
         <input
           ref={input}
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            setText(event.target.value)
+            onAsk("")
+          }}
           disabled={disabled}
           placeholder="file:app/**"
           title={HINT}
           aria-label="Pattern of behaviours"
           aria-invalid={refusal !== null}
+          aria-describedby={refusal ? refusalId : undefined}
           spellCheck={false}
           autoCapitalize="off"
           autoComplete="off"
@@ -69,7 +100,9 @@ export function PatternBox({
         />
         <span aria-live="polite" className="min-w-0 flex-1">
           {refusal ? (
-            <Caution>{refusal}</Caution>
+            <span id={refusalId}>
+              <Caution>{refusal}</Caution>
+            </span>
           ) : count !== undefined ? (
             <span title="Over every saved trial, whatever the filters are.">
               {coverText(count, covered?.trials ?? 0)}
@@ -85,7 +118,7 @@ export function PatternBox({
             variant="outline"
             title="Ignore: this does not matter for the eval"
             disabled={isOff}
-            onClick={() => onSettle({ ignored: true })}
+            onClick={() => void settle({ ignored: true })}
           >
             Ignore
           </Button>
@@ -95,7 +128,7 @@ export function PatternBox({
             checks={checks}
             problem={problem}
             disabled={isOff}
-            onPick={(check) => onSettle({ check })}
+            onPick={(check) => void settle({ check })}
           />
         </span>
       </div>

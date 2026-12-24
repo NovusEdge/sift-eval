@@ -4,6 +4,7 @@ import {
   type ReactElement,
   type ReactNode,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
 } from "react"
@@ -20,7 +21,6 @@ import {
 } from "@/components/ui/table"
 import type { ListedDecision, VerdictCounts } from "@/lib/api"
 import {
-  decisionOnLine,
   printable,
   rangeBetween,
   type UndecidedLine,
@@ -46,7 +46,7 @@ const COUNTED_APART = new Set([
 export function BlindSpotTable({
   lines,
   trialCount,
-  decisions,
+  onLine,
   openBehaviour,
   onToggle,
   renderRow,
@@ -57,12 +57,15 @@ export function BlindSpotTable({
   onTick,
   isTickingOff,
   marked,
+  markNote,
   selectAllFocus,
+  onNothingToTick,
 }: {
   lines: UndecidedLine[]
   /** Every trial the filters select, which a bar's length is a share of. */
   trialCount: number
-  decisions: ListedDecision[]
+  /** The decision on each line, or null on an open one. */
+  onLine: ReadonlyMap<string, ListedDecision | null>
   openBehaviour: string | null
   onToggle: (behaviour: string) => void
   /** Draws the line's row around `cells`. */
@@ -77,14 +80,18 @@ export function BlindSpotTable({
   isTickingOff: (behaviour: string) => boolean
   /** The lines a choice would act on, which stand out. */
   marked: ReadonlySet<string>
+  /** Says why a line is marked, where no control in it does. */
+  markNote: string | null
   /** Each new object moves the focus to the header's checkbox. */
   selectAllFocus: FocusRequest | null
+  /** Called in place of that move when the checkbox is off. */
+  onNothingToTick: () => void
 }) {
   const [isShowingAll, setIsShowingAll] = useState(false)
   const shown = isShowingAll ? lines : lines.slice(0, SHOWN_AT_FIRST)
   /** The shown lines still to decide, which are those with a checkbox. */
   const tickable = shown
-    .filter((line) => !decisionOnLine(line, decisions))
+    .filter((line) => !onLine.get(line.behaviour))
     .map((line) => line.behaviour)
   const tickedCount = tickable.filter((each) => ticked.has(each)).length
   const isAllTicked = tickable.length > 0 && tickedCount === tickable.length
@@ -96,15 +103,17 @@ export function BlindSpotTable({
       selectAll.current.indeterminate = tickedCount > 0 && !isAllTicked
     }
   })
+  const moveToSelectAll = useEffectEvent(() => {
+    if (selectAll.current?.disabled) onNothingToTick()
+    else selectAll.current?.focus({ preventScroll: true })
+  })
   useEffect(() => {
-    if (selectAllFocus?.isWanted()) {
-      selectAll.current?.focus({ preventScroll: true })
-    }
+    if (selectAllFocus?.isWanted()) moveToSelectAll()
   }, [selectAllFocus])
 
   function tick(behaviour: string, isTicked: boolean, isRange: boolean) {
     if (isRange && lastTicked.current !== null) {
-      onTick(rangeBetween(tickable, lastTicked.current, behaviour), true)
+      onTick(rangeBetween(tickable, lastTicked.current, behaviour), isTicked)
     } else {
       onTick([behaviour], isTicked)
     }
@@ -153,7 +162,7 @@ export function BlindSpotTable({
           {shown.map((line) => {
             const isOpen = line.behaviour === openBehaviour
             const failure = failures.get(line.behaviour)
-            const decision = decisionOnLine(line, decisions)
+            const decision = onLine.get(line.behaviour) ?? null
             const cells = (
               <LineCells
                 checkbox={
@@ -175,6 +184,7 @@ export function BlindSpotTable({
                   )
                 }
                 isMarked={marked.has(line.behaviour)}
+                markNote={markNote}
                 line={line}
                 trialCount={trialCount}
                 decision={decision}
@@ -254,9 +264,11 @@ function LineCells({
   controls,
   checkbox,
   isMarked,
+  markNote,
 }: {
   checkbox: ReactNode
   isMarked: boolean
+  markNote: string | null
   line: UndecidedLine
   trialCount: number
   /** Set on a settled line, which is dimmed apart from its controls. */
@@ -299,6 +311,7 @@ function LineCells({
           >
             {line.name}
           </button>
+          {isMarked && markNote && <span className="sr-only">{markNote}</span>}
           {decision && (
             <span className="text-xs break-all text-muted">
               {decision.ignored ? "ignored" : printable(decision.check ?? "")}

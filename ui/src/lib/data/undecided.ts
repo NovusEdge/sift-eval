@@ -184,6 +184,27 @@ export function decisionOnLine<
   return found ?? null
 }
 
+/** The decision on each line, or null on an open one. */
+export function decisionsByLine<
+  D extends CoveringDecision & { stale?: boolean },
+>(lines: { behaviour: string }[], decisions: D[]): Map<string, D | null> {
+  return new Map(
+    lines.map((line) => [line.behaviour, decisionOnLine(line, decisions)])
+  )
+}
+
+/**
+ * The ticks on lines that are listed and still to decide, so that a line settled or gone
+ * does not come back ticked. The same set when none is dropped.
+ */
+export function openTicks(
+  ticked: ReadonlySet<string>,
+  onLine: ReadonlyMap<string, unknown>
+): ReadonlySet<string> {
+  const open = [...ticked].filter((behaviour) => onLine.get(behaviour) === null)
+  return open.length === ticked.size ? ticked : new Set(open)
+}
+
 /** A decision the UI can take back: one in the file sift writes. */
 export function isUndoable({ source }: CoveringDecision): boolean {
   return source === "saved"

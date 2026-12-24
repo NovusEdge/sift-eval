@@ -22,9 +22,7 @@ export function SelectionBar({
 }) {
   return (
     <div className="flex min-h-14 flex-wrap items-center gap-3 rounded-sm bg-raised px-4 py-2">
-      <span aria-live="polite" className="mr-1 font-medium">
-        {count} selected
-      </span>
+      <span className="mr-1 font-medium">{count} selected</span>
       <Button
         variant="outline"
         title="Ignore: these do not matter for the eval"

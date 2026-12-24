@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { decisionProgress, undecidedLines } from "./data/undecided"
+import {
+  decisionProgress,
+  decisionsByLine,
+  openTicks,
+  undecidedLines,
+} from "./data/undecided"
 
 let store: typeof import("./undecidedFixtures")
 
@@ -66,6 +71,22 @@ describe("the decision store", () => {
       .decisions.filter((decision) => decision.behaviour === "tool:Bash")
     expect(own).toMatchObject([{ check: "lint_clean" }])
     expect(own[0]).not.toHaveProperty("ignored")
+  })
+
+  it("leaves only the refused line of a batch ticked", () => {
+    vi.stubGlobal("location", { search: "?fixtures=1&fail=tool:Edit" })
+    const { lines } = sampleLines()
+    const ticked = new Set(["tool:Bash", "tool:Edit", "tool:Grep", "gone"])
+    for (const behaviour of ticked) {
+      try {
+        store.saveFixtureDecision({ behaviour, ignored: true })
+      } catch {
+        // The one refused.
+      }
+    }
+
+    const onLine = decisionsByLine(lines, store.fixtureDecisions().decisions)
+    expect([...openTicks(ticked, onLine)]).toEqual(["tool:Edit"])
   })
 
   it("covers with a pattern what it then decides, and one Undo brings all back", () => {

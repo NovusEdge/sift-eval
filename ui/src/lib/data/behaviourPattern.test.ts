@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { matchesPattern, tooWideMessage } from "./behaviourPattern"
+import { matchesPattern, refusalMessage } from "./behaviourPattern"
 
 // The fixtures and the line dimming rely on this agreeing with `_pattern_regex` on the server.
 describe("matchesPattern", () => {
@@ -26,34 +26,48 @@ describe("matchesPattern", () => {
   })
 })
 
-describe("tooWideMessage", () => {
+describe("refusalMessage", () => {
   it("refuses what would cover every behaviour of a kind", () => {
-    expect(tooWideMessage("**")).toBe(
+    expect(refusalMessage("**")).toBe(
       "This would cover every tool and file. Narrow it."
     )
-    expect(tooWideMessage("file:**")).toBe(
+    expect(refusalMessage("file:**")).toBe(
       "This would cover every file. Narrow it."
     )
-    expect(tooWideMessage("tool:*")).toBe(
+    expect(refusalMessage("tool:*")).toBe(
       "This would cover every tool. Narrow it."
     )
-    expect(tooWideMessage("file:**/*?")).not.toBeNull()
+    expect(refusalMessage("file:**/*?")).not.toBeNull()
   })
 
   it("judges by what matches, however the pattern is written", () => {
-    expect(tooWideMessage("*:**")).toBe(
+    expect(refusalMessage("*:**")).toBe(
       "This would cover every tool and file. Narrow it."
     )
-    expect(tooWideMessage("t*")).toBe("This would cover every tool. Narrow it.")
+    expect(refusalMessage("t*")).toBe("This would cover every tool. Narrow it.")
+    // Every file behaviour has an "e", in its "file:" prefix, and a tool need not.
+    expect(refusalMessage("**e**")).toBe(
+      "This would cover every file. Narrow it."
+    )
   })
 
   it("lets through a pattern that leaves some of a kind out", () => {
-    expect(tooWideMessage("file:*")).toBeNull()
-    expect(tooWideMessage("file:tests/**")).toBeNull()
-    expect(tooWideMessage("file:app/*.py")).toBeNull()
-    expect(tooWideMessage("file:app/**")).toBeNull()
-    expect(tooWideMessage("**.py")).toBeNull()
-    expect(tooWideMessage("tool:")).toBeNull()
-    expect(tooWideMessage("")).toBeNull()
+    // Each asks for a letter or a length, so some tool or file is left out.
+    expect(refusalMessage("tool:*o*")).toBeNull()
+    expect(refusalMessage("file:**/*o*")).toBeNull()
+    expect(refusalMessage("tool:???")).toBeNull()
+    expect(refusalMessage("file:*")).toBeNull()
+    expect(refusalMessage("file:tests/**")).toBeNull()
+    expect(refusalMessage("file:app/*.py")).toBeNull()
+    expect(refusalMessage("file:app/**")).toBeNull()
+    expect(refusalMessage("**.py")).toBeNull()
+    expect(refusalMessage("tool:")).toBeNull()
+    expect(refusalMessage("")).toBeNull()
+  })
+
+  it("refuses more stars than the server takes", () => {
+    expect(refusalMessage(`file:${"*a".repeat(9)}`)).toBe(
+      "A pattern can hold at most 8 '*'."
+    )
   })
 })
