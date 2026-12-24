@@ -5,7 +5,7 @@ from typing import Any
 
 from sift_eval.models import TraceRecorder
 
-KNOWN_PARSERS = ("claude", "codex", "pi")
+KNOWN_PARSERS = ("claude", "codex", "pi", "opencode")
 
 
 def resolve_parser(configured: str, agent: dict[str, Any] | None) -> str:
@@ -220,6 +220,45 @@ def parse_agent_output(
                         is_error=bool(msg.get("isError", False)),
                         turn=max(turn, 1),
                     )
+
+    elif kind == "opencode":
+        # `opencode run --format json` prints one finished part per line, each under `part`.
+        for row in rows:
+            rtype = str(row.get("type", ""))
+            raw_part = row.get("part")
+            part: dict[str, Any] = raw_part if isinstance(raw_part, dict) else {}
+            if rtype == "step_start":
+                turn += 1
+            elif rtype == "text":
+                txt = str(part.get("text", ""))
+                if txt:
+                    last_text = txt
+                    rec.message("assistant", txt, turn=max(turn, 1))
+            elif rtype == "tool_use":
+                raw_state = part.get("state")
+                state: dict[str, Any] = raw_state if isinstance(raw_state, dict) else {}
+                cid = str(part.get("callID", ""))
+                name = str(part.get("tool", ""))
+                raw_input = state.get("input")
+                rec.tool_call(
+                    cid, name, raw_input if isinstance(raw_input, dict) else {}, turn=max(turn, 1)
+                )
+                failed = state.get("status") == "error"
+                rec.tool_result(
+                    cid,
+                    name,
+                    state.get("error", "") if failed else state.get("output", ""),
+                    is_error=failed,
+                    turn=max(turn, 1),
+                )
+            elif rtype == "step_finish":
+                raw_tokens = part.get("tokens")
+                tokens = raw_tokens if isinstance(raw_tokens, dict) else {}
+                in_tok += _as_int(tokens.get("input"))
+                out_tok += _as_int(tokens.get("output"))
+                cost_val = _as_float(part.get("cost"))
+                if cost_val is not None:
+                    total_cost = (total_cost or 0.0) + cost_val
     else:
         return raw_text, [], None, [f"Unknown trace_parser {kind!r}; kept raw output"]
 

@@ -1,5 +1,6 @@
 import json
 from dataclasses import dataclass
+from pathlib import Path
 
 from sift_eval.adapters.pydantic_ai import from_pydantic_result
 from sift_eval.adapters.trace_parsers import parse_agent_output, reported_model
@@ -308,3 +309,23 @@ def test_reported_model_uses_first_reply():
     assert reported_model("pi", pi) == "model-c"
     assert reported_model("codex", codex) is None
     assert reported_model("claude", "not json at all") is None
+
+
+def test_opencode_output_becomes_trace_events():
+    # The fixture is built from opencode 1.18.33's part schemas, not copied from a run.
+    fixture = Path(__file__).parent / "fixtures" / "opencode_stream.jsonl"
+
+    text, events, usage, warnings = parse_agent_output("opencode", fixture.read_text())
+
+    assert (text, warnings) == ("done", [])
+    assert usage == {"input_tokens": 1200, "output_tokens": 85, "cost_usd": 0.02}
+    calls = [(e["name"], e["args"]) for e in events if e["type"] == "tool_call"]
+    assert calls == [
+        ("read", {"filePath": "/workspace/notes.txt"}),
+        ("bash", {"command": "cat missing.txt"}),
+    ]
+    results = {e["name"]: (e["output"], e["is_error"]) for e in events if e["type"] == "tool_result"}
+    assert results == {
+        "read": ("hello\n", False),
+        "bash": ("cat: missing.txt: No such file or directory", True),
+    }

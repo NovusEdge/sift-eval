@@ -88,7 +88,7 @@ def test_snippet_scripts_are_executable():
 def test_bundled_runners_write_agent_json(tmp_path: Path):
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
-    for name in ("claude", "codex", "pi"):
+    for name in ("claude", "codex", "pi", "opencode"):
         script = fake_bin / name
         script.write_text(
             "#!/usr/bin/env bash\n"
@@ -99,7 +99,7 @@ def test_bundled_runners_write_agent_json(tmp_path: Path):
     env = dict(os.environ, PATH=f"{fake_bin}:{os.environ.get('PATH', '')}", SIFT_PROMPT="hi")
     env.update(ANTHROPIC_API_KEY="dummy", OPENAI_API_KEY="dummy")
 
-    for name in ("claude", "codex", "pi"):
+    for name in ("claude", "codex", "pi", "opencode"):
         run_dir = tmp_path / f"run-{name}"
         run_dir.mkdir()
         runner = REPO_ROOT / "snippets" / "runners" / f"run-{name}.py"
@@ -345,7 +345,7 @@ def test_runner_scripts_flags_and_exit_75(tmp_path: Path):
     args_log = tmp_path / "args.log"
     stdin_log = tmp_path / "stdin.log"
 
-    for name in ("claude", "codex", "pi"):
+    for name in ("claude", "codex", "pi", "opencode"):
         script = fake_bin / name
         script.write_text(
             "#!/usr/bin/env bash\n"
@@ -407,6 +407,7 @@ def test_runner_scripts_flags_and_exit_75(tmp_path: Path):
         "run-claude.py": ["--effort", "high"],
         "run-codex.py": ["-c", "model_reasoning_effort=high"],
         "run-pi.py": ["--thinking", "high"],
+        "run-opencode.py": ["--variant", "high"],
     }
     for runner_name, flag in effort_flags.items():
         runner_path = str(REPO_ROOT / "snippets" / "runners" / runner_name)
@@ -421,7 +422,7 @@ def test_runner_scripts_flags_and_exit_75(tmp_path: Path):
 
     # The prompt travels on stdin, never argv, and a missing SIFT_PROMPT is a config error.
     tricky_prompt = 'say "hi" & echo %PATH%'
-    for runner_name in ("run-claude.py", "run-codex.py", "run-pi.py"):
+    for runner_name in ("run-claude.py", "run-codex.py", "run-pi.py", "run-opencode.py"):
         runner_path = str(REPO_ROOT / "snippets" / "runners" / runner_name)
         env_prompt = dict(base_env, SIFT_PROMPT=tricky_prompt)
         res = subprocess.run([sys.executable, runner_path], env=env_prompt, capture_output=True, text=True)
@@ -433,6 +434,25 @@ def test_runner_scripts_flags_and_exit_75(tmp_path: Path):
         res = subprocess.run([sys.executable, runner_path], env=env_no_prompt, capture_output=True, text=True)
         assert res.returncode == 2
         assert "SIFT_PROMPT is not set" in res.stderr
+
+    # opencode reports a provider failure as an error event carrying the HTTP status.
+    # Shape copied from real output of opencode 1.18.33 with an invalid key.
+    opencode_path = str(REPO_ROOT / "snippets" / "runners" / "run-opencode.py")
+    auth_error = {
+        "type": "error",
+        "sessionID": "ses_1",
+        "error": {"name": "APIError", "data": {"message": "API key not valid.", "statusCode": 401}},
+    }
+    env_auth = dict(base_env, FAKE_RC="1", FAKE_STDOUT=json.dumps(auth_error))
+    res = subprocess.run([sys.executable, opencode_path], env=env_auth, capture_output=True, text=True)
+    assert res.returncode == 75
+    failed_tool = {
+        "type": "tool_use",
+        "part": {"tool": "bash", "state": {"status": "error", "error": "HTTP 401 unauthorized"}},
+    }
+    env_tool = dict(base_env, FAKE_RC="1", FAKE_STDOUT=json.dumps(failed_tool))
+    res = subprocess.run([sys.executable, opencode_path], env=env_tool, capture_output=True, text=True)
+    assert res.returncode == 1, "a 401 inside a tool's output is the agent's failure, not a retry"
 
     # (b) Stdout JSON rate_limit_error with exit 1 -> exit 75, and bare "429" -> stays exit 1
     for runner_name in ("run-claude.py", "run-codex.py", "run-pi.py"):

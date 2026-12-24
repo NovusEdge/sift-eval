@@ -83,6 +83,41 @@ def test_codex_output_becomes_a_trajectory(tmp_path: Path):
     assert "hello" in action["output"][0]["text"]
 
 
+def test_opencode_output_becomes_a_trajectory(tmp_path: Path):
+    # The fixture is built from opencode 1.18.33's part schemas, not copied from a run.
+    output = (FIXTURES / "opencode_stream.jsonl").read_text()
+
+    warnings = _record(tmp_path, "opencode", output, requested_model="google/gemini-x")
+
+    assert warnings == []
+    (session,) = _records(tmp_path, "session")
+    assert session["session_id"] == "ses_d5a84505bffeo13btmkLSaYtyv"
+    totals = session["session"]["final_metrics"]
+    # opencode reports cached tokens apart from input; ATIF counts them inside the input total.
+    assert totals["total_input_tokens"] == (1000 + 8000 + 100) + (200 + 9000)
+    assert totals["total_output_tokens"] == 60 + 25
+    (root,) = _records(tmp_path, "trajectory")
+    # opencode prints no model name, so the config's stands in.
+    assert root["trajectory"]["agent"]["model"]["name"] == "google/gemini-x"
+    call_step, answer_step = _records(tmp_path, "step")
+    read, failed_command = call_step["step"]["actions"]
+    assert (read["name"], read["output"][0]["text"], read["errored"]) == ("read", "hello\n", False)
+    assert (failed_command["name"], failed_command["errored"]) == ("bash", True)
+    assert [part["type"] for part in answer_step["step"]["content"]] == ["reasoning", "text"]
+
+
+def test_an_opencode_run_cut_off_inside_a_step_keeps_that_steps_parts(tmp_path: Path):
+    lines = (FIXTURES / "opencode_stream.jsonl").read_text().splitlines()
+    # Through the first tool call: the step never reached its step_finish line.
+    cut_off = "\n".join(lines[:2]) + "\n" + lines[2][:40]
+
+    warnings = _record(tmp_path, "opencode", cut_off, succeeded=False, timed_out=True)
+
+    assert warnings == []
+    (step,) = _records(tmp_path, "step")
+    assert [action["name"] for action in step["step"]["actions"]] == ["read"]
+
+
 @pytest.mark.parametrize("program", ["claude", "codex"])
 def test_the_configs_effort_is_recorded_as_requested_when_the_program_prints_none(
     tmp_path: Path, program: str
