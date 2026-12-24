@@ -1,18 +1,20 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from io import BytesIO
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from sift_eval.models import DEFAULT_IGNORE_GLOBS
+from sift_eval.patch import patch_files, read_patch
 
 
 class WorkspaceError(Exception):
@@ -33,6 +35,9 @@ class ProvisionedWorkspace:
     # gives the agent. The `.git` in the workspace is the agent's to use and to break: the
     # diff is read with this one, so nothing the agent leaves there is obeyed or believed.
     baseline_git_dir: Path
+    # The files a `.gitignore` already kept out of the baseline, each with its size and
+    # time. One that is still as it was after the agent is the fixture's, not a gap.
+    ignored_at_start: Mapping[str, tuple[int, int]] = field(default_factory=dict)
 
     def remove(self) -> None:
         shutil.rmtree(self.path, ignore_errors=True)
@@ -46,7 +51,7 @@ class CapturedDiff:
     has_diff: bool
     truncated: bool
     ignored: list[str] = field(default_factory=list)
-    """Paths a `.gitignore` in the workspace kept out of the diff, a folder for all in it."""
+    """Files a `.gitignore` in the workspace kept out of the diff, new or changed by the agent."""
     not_captured: list[str] = field(default_factory=list)
     """Paths git could not take into the diff."""
 
@@ -67,6 +72,8 @@ def _git(
     env["GIT_CONFIG_GLOBAL"] = "/dev/null"
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     env["GIT_TERMINAL_PROMPT"] = "0"
+    # capture_diff reads one of git's warnings, which a translation would hide.
+    env["LC_ALL"] = "C"
     if git_dir is not None:
         env["GIT_DIR"] = str(git_dir)
         env["GIT_WORK_TREE"] = str(cwd)
@@ -184,14 +191,16 @@ def provision_workspace(
 ) -> ProvisionedWorkspace:
     ws_dir, tree_sha, commit_sha = _copy_and_commit(source, ignore_globs)
     git_dir: Path | None = None
+    ignored_at_start: dict[str, tuple[int, int]] = {}
     try:
         git_dir = Path(tempfile.mkdtemp(prefix="sift-git-")).resolve()
         _copy_dir_cow(ws_dir / ".git", git_dir)
+        ignored_at_start = _gitignored_files(_git_reading(ws_dir, git_dir), ws_dir, git_dir)
     except BaseException as exc:
         shutil.rmtree(ws_dir, ignore_errors=True)
         if git_dir is not None:
             shutil.rmtree(git_dir, ignore_errors=True)
-        if isinstance(exc, (OSError, shutil.Error)):
+        if isinstance(exc, (OSError, shutil.Error, subprocess.SubprocessError)):
             raise WorkspaceError(f"Failed copying the baseline repository: {exc}") from exc
         raise
     return ProvisionedWorkspace(
@@ -200,6 +209,7 @@ def provision_workspace(
         baseline_commit_sha=commit_sha,
         source=source,
         baseline_git_dir=git_dir,
+        ignored_at_start=ignored_at_start,
     )
 
 
@@ -207,9 +217,25 @@ def provision_workspace(
 # hold the whole `sift run` open for good.
 _CAPTURE_TIMEOUT_SECS = 600.0
 
+_GitCall = Callable[..., "subprocess.CompletedProcess[bytes]"]
+
+
+def _git_reading(ws_path: Path, git_dir: Path) -> _GitCall:
+    """git run on the workspace's files with sift's own copy of its repository."""
+
+    def git(*args: str) -> subprocess.CompletedProcess[bytes]:
+        return _git(args, cwd=ws_path, git_dir=git_dir, timeout_secs=_CAPTURE_TIMEOUT_SECS)
+
+    return git
+
+
+def _shown(path: str) -> str:
+    """A path as it goes into `run.json`: a name that is not UTF-8 would not be valid JSON."""
+    return os.fsencode(path).decode("utf-8", "replace")
+
 
 def _nested_repositories_in(tree_listing: bytes) -> list[str]:
-    """Paths of the repositories inside a tree, from `git ls-tree -r -z`."""
+    """Paths of the repositories in `git ls-tree -r -z` or `git ls-files -s -z` output."""
     paths = []
     for entry in tree_listing.split(b"\x00"):
         details, _, path = entry.partition(b"\t")
@@ -218,12 +244,32 @@ def _nested_repositories_in(tree_listing: bytes) -> list[str]:
     return paths
 
 
-def _listed_paths(listing: bytes) -> list[str]:
-    """The paths in the output of a git command run with `-z`."""
-    return [path.decode("utf-8", "replace") for path in listing.split(b"\x00") if path]
+def _reaches_through_a_link(ws_path: Path, path: str) -> bool:
+    return any((ws_path / parent).is_symlink() for parent in Path(path).parents)
 
 
-_GitCall = Callable[..., "subprocess.CompletedProcess[bytes]"]
+def _repositories_where_files_were(ws_path: Path, tree_listing: bytes) -> list[str]:
+    """Baseline files that are now folders holding a `.git`, from `git ls-tree -r -z`.
+
+    git does not list these as untracked, because the name is in its index already.
+    """
+    found = []
+    for entry in tree_listing.split(b"\x00"):
+        details, _, raw_path = entry.partition(b"\t")
+        if not raw_path or details.startswith(b"160000 "):
+            continue
+        path = os.fsdecode(raw_path)
+        there = ws_path / path
+        if (
+            not there.is_symlink()
+            and there.is_dir()
+            and os.path.lexists(there / ".git")
+            # A `.git` behind a link is outside the workspace and not sift's to move.
+            and not _reaches_through_a_link(ws_path, path)
+        ):
+            found.append(path)
+    return found
+
 
 # How many repositories deep, one inside the other, sift looks before it stops.
 _MAX_REPOSITORY_DEPTH = 16
@@ -231,7 +277,7 @@ _MAX_REPOSITORY_DEPTH = 16
 
 @contextmanager
 def _agent_repositories_set_aside(
-    ws: ProvisionedWorkspace, git: _GitCall, excludes: Sequence[str]
+    ws: ProvisionedWorkspace, git: _GitCall, excludes: Sequence[str], known: Sequence[str]
 ) -> Iterator[list[str]]:
     """Take the `.git` out of each repository the agent made in the workspace, until exit.
 
@@ -240,12 +286,27 @@ def _agent_repositories_set_aside(
     a folder is an ordinary one. Nothing in that `.git` is read: it is moved into sift's
     own git folder, which is outside the workspace, and moved back afterwards.
 
-    Yields the repositories whose `.git` could not be moved.
+    `known` are repositories git will not list. Yields the repositories whose `.git`
+    could not be moved.
     """
     aside_root = ws.baseline_git_dir / "sift-aside"
     moved: list[tuple[Path, Path]] = []
     stuck: list[str] = []
+
+    def set_aside(repository: str) -> None:
+        agents_git = ws.path / repository / ".git"
+        kept_at = aside_root / str(len(moved))
+        try:
+            aside_root.mkdir(exist_ok=True)
+            os.rename(agents_git, kept_at)
+        except OSError:
+            stuck.append(repository)
+        else:
+            moved.append((agents_git, kept_at))
+
     try:
+        for repository in known:
+            set_aside(repository)
         # A repository inside one just set aside shows only on the next listing.
         for depth in range(_MAX_REPOSITORY_DEPTH + 1):
             skip_stuck = [f":(exclude,top,literal){path}" for path in stuck]
@@ -262,15 +323,7 @@ def _agent_repositories_set_aside(
                 stuck.extend(repositories)
                 break
             for repository in repositories:
-                agents_git = ws.path / repository / ".git"
-                kept_at = aside_root / str(len(moved))
-                try:
-                    aside_root.mkdir(exist_ok=True)
-                    os.rename(agents_git, kept_at)
-                except OSError:
-                    stuck.append(repository)
-                else:
-                    moved.append((agents_git, kept_at))
+                set_aside(repository)
         yield stuck
     finally:
         for agents_git, kept_at in reversed(moved):
@@ -280,24 +333,54 @@ def _agent_repositories_set_aside(
                 os.rename(kept_at, agents_git)
 
 
-def _left_out_by_gitignore(git: _GitCall, git_dir: Path) -> list[str]:
-    """Paths a `.gitignore` in the workspace keeps out of the diff, a folder for all in it.
+def _gitignored_files(
+    git: _GitCall, ws_path: Path, git_dir: Path
+) -> dict[str, tuple[int, int]]:
+    """Each file a `.gitignore` in the workspace keeps out of the diff, with its size and time.
 
-    Paths under the config's own `ignore_globs` are not among them: the eval's author
-    chose to leave those out.
+    Files under the config's own `ignore_globs` are not among them: the eval's author
+    chose to leave those out. Taken once before the agent runs and once after, the two
+    tell what the agent left behind from what the fixture came with.
     """
 
-    def ignored(*rules: str) -> list[str]:
-        return _listed_paths(git("ls-files", "-o", "-i", "--directory", "-z", *rules).stdout)
+    def ignored(*rules: str) -> list[bytes]:
+        listing = git(
+            "ls-files", "-o", "-i", "--directory", "--no-empty-directory", "-z", *rules
+        ).stdout
+        return [entry for entry in listing.split(b"\x00") if entry]
 
-    by_any_rule = ignored("--exclude-standard")
-    by_config = ignored(f"--exclude-from={git_dir / 'info' / 'exclude'}")
-    config_folders = tuple(path for path in by_config if path.endswith("/"))
-    return [
-        path
-        for path in by_any_rule
-        if path not in by_config and not path.startswith(config_folders)
-    ]
+    by_config = set(ignored(f"--exclude-from={git_dir / 'info' / 'exclude'}"))
+
+    def is_under_config_glob(entry: bytes) -> bool:
+        parts = entry.rstrip(b"/").split(b"/")
+        folders_above = (b"/".join(parts[:depth]) + b"/" for depth in range(1, len(parts)))
+        return entry in by_config or any(folder in by_config for folder in folders_above)
+
+    files: dict[str, tuple[int, int]] = {}
+    for entry in ignored("--exclude-standard"):
+        if is_under_config_glob(entry):
+            continue
+        listed = ws_path / os.fsdecode(entry)
+        # git names a folder for all in it, or for some of it: either way its files are read
+        # here, so that one added to an ignored folder shows as new.
+        inside = [listed]
+        if entry.endswith(b"/"):
+            inside = []
+            for folder, subfolders, names in os.walk(listed):
+                # A repository's own files are not what the agent was asked to write.
+                subfolders[:] = [name for name in subfolders if name != ".git"]
+                inside.extend(Path(folder) / name for name in names)
+        for path in inside:
+            with suppress(OSError):
+                status = path.lstat()
+                files[path.relative_to(ws_path).as_posix()] = (
+                    status.st_size,
+                    status.st_mtime_ns,
+                )
+    return files
+
+
+_UNREADABLE_FOLDER = re.compile(rb"^warning: could not open directory '(.*)': ", re.MULTILINE)
 
 
 def capture_diff(ws: ProvisionedWorkspace, *, max_diff_bytes: int) -> CapturedDiff:
@@ -305,12 +388,7 @@ def capture_diff(ws: ProvisionedWorkspace, *, max_diff_bytes: int) -> CapturedDi
 
     Raises OSError or subprocess.SubprocessError when git fails or runs out of time.
     """
-
-    def git(*args: str) -> subprocess.CompletedProcess[bytes]:
-        return _git(
-            args, cwd=ws.path, git_dir=ws.baseline_git_dir, timeout_secs=_CAPTURE_TIMEOUT_SECS
-        )
-
+    git = _git_reading(ws.path, ws.baseline_git_dir)
     ref = ws.baseline_commit_sha
     # An index with no file sizes or times in it, so that every file is read: none is taken
     # as unchanged because its size and times are what they were.
@@ -319,16 +397,18 @@ def capture_diff(ws: ProvisionedWorkspace, *, max_diff_bytes: int) -> CapturedDi
     # for its status, under the config in its `.git`, which is the agent's to write. `git
     # add` does so for each one already in the index, hence the excludes; `git diff` does so
     # unless told to compare commits only.
-    nested = _nested_repositories_in(git("ls-tree", "-r", "-z", ref).stdout)
+    tree_listing = git("ls-tree", "-r", "-z", ref).stdout
+    nested = _nested_repositories_in(tree_listing)
     excludes = [
         f":(exclude,top,literal){path}"
         for path in nested
         # git refuses a pathspec that reaches through a symlink, and has nothing to ask
         # of a repository it cannot reach.
-        if not any((ws.path / parent).is_symlink() for parent in Path(path).parents)
+        if not _reaches_through_a_link(ws.path, path)
     ]
     diff = ("diff", "--ignore-submodules=dirty")
-    with _agent_repositories_set_aside(ws, git, excludes) as stuck:
+    replaced_files = _repositories_where_files_were(ws.path, tree_listing)
+    with _agent_repositories_set_aside(ws, git, excludes, replaced_files) as stuck:
         excludes += [f":(exclude,top,literal){path}" for path in stuck]
         # With --ignore-errors a path git refuses, such as one through a folder named
         # `.GIT`, is left out and the rest are still added.
@@ -339,15 +419,30 @@ def capture_diff(ws: ProvisionedWorkspace, *, max_diff_bytes: int) -> CapturedDi
             git_dir=ws.baseline_git_dir,
             timeout_secs=_CAPTURE_TIMEOUT_SECS,
         )
-        untracked = ("ls-files", "-o", "--exclude-standard", "-z")
-        not_added = _listed_paths(git(*untracked, "--", ".", *excludes).stdout)
-        if add_res.returncode != 0 and not not_added:
+        untracked_res = git("ls-files", "-o", "--exclude-standard", "-z", "--", ".", *excludes)
+        not_added = [os.fsdecode(path) for path in untracked_res.stdout.split(b"\x00") if path]
+        # git exits 1 when it refused some paths and went on, and higher when it stopped:
+        # then nothing was added, and the files it left are not ones it refused.
+        if add_res.returncode not in (0, 1) or (add_res.returncode == 1 and not not_added):
             raise subprocess.CalledProcessError(
                 add_res.returncode, add_res.args, add_res.stdout, add_res.stderr
             )
+        # git passes over a folder it may not open with a warning and nothing else.
+        unreadable = [
+            os.fsdecode(folder) for folder in _UNREADABLE_FOLDER.findall(untracked_res.stderr)
+        ]
+        # A repository that was added as one after all: its files are not in the diff.
+        repositories_in_index = _nested_repositories_in(git("ls-files", "-s", "-z").stdout)
+        added_whole = [f"{path}/" for path in repositories_in_index if path not in nested]
         status_res = git(*diff, "--name-status", "-z", ref)
         diff_res = git(*diff, "--binary", ref)
-        ignored = _left_out_by_gitignore(git, ws.baseline_git_dir)
+        ignored_now = _gitignored_files(git, ws.path, ws.baseline_git_dir)
+    # ponytail: size and time, which an agent can set back. The file is not in the diff
+    # and not at grading either way; hash the files if the list must hold against that.
+    ignored = sorted(
+        path for path, seen in ignored_now.items() if ws.ignored_at_start.get(path) != seen
+    )
+    not_captured = [*not_added, *unreadable, *added_whole, *(f"{path}/" for path in stuck)]
 
     added: list[str] = []
     modified: list[str] = []
@@ -395,9 +490,30 @@ def capture_diff(ws: ProvisionedWorkspace, *, max_diff_bytes: int) -> CapturedDi
         patch_bytes=patch_bytes,
         has_diff=has_diff,
         truncated=truncated,
-        ignored=ignored,
-        not_captured=sorted([*not_added, *(f"{path}/" for path in stuck)]),
+        ignored=[_shown(path) for path in ignored],
+        not_captured=sorted({_shown(path) for path in not_captured}),
     )
+
+
+def _clear_the_way_for_new_files(ws_path: Path, patch_text: str) -> None:
+    """Remove from a fresh copy of the fixture the untracked files that the patch creates.
+
+    A fixture can hold files its own `.gitignore` matches. They are not in the baseline,
+    so once the agent stops ignoring one the patch creates it, and `git apply` refuses to
+    write over the one the copy came with.
+    """
+    tracked = set(_git(["ls-files", "-z"], cwd=ws_path).stdout.split(b"\x00"))
+    for created in patch_files(patch_text):
+        relative = PurePosixPath(created.path)
+        is_inside = created.path and not relative.is_absolute() and ".." not in relative.parts
+        if not created.is_new or not is_inside or created.path.encode() in tracked:
+            continue
+        in_the_way = ws_path / relative
+        # Only a file reached without a link: a path in a patch is not trusted to stay inside.
+        if _reaches_through_a_link(ws_path, created.path):
+            continue
+        if in_the_way.is_symlink() or in_the_way.is_file():
+            in_the_way.unlink()
 
 
 def materialize_for_grading(
@@ -421,6 +537,7 @@ def materialize_for_grading(
         if diff_patch_path is not None and diff_patch_path.is_file():
             patch_bytes = diff_patch_path.read_bytes()
             if patch_bytes.strip():
+                _clear_the_way_for_new_files(ws_path, read_patch(diff_patch_path))
                 res = _git(
                     ["apply", "--allow-empty", "--whitespace=nowarn", "-"],
                     cwd=ws_path,

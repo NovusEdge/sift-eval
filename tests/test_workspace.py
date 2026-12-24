@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 import sys
@@ -5,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from sift_eval import workspace as workspace_module
 from sift_eval.patch import patch_files
 from sift_eval.workspace import (
     MaterializeError,
@@ -379,12 +381,17 @@ def test_files_left_out_of_the_diff_are_listed(tmp_path: Path):
     fixture = tmp_path / "fixture"
     (fixture / "node_modules" / "pkg").mkdir(parents=True)
     (fixture / "a.py").write_text("one\n")
-    (fixture / ".gitignore").write_text("dist/\n")
+    (fixture / ".gitignore").write_text("dist/\nlocal.cfg\n.env\n")
+    # Ignored files the fixture comes with. Only what the agent adds or changes is a gap.
+    (fixture / "dist").mkdir()
+    (fixture / "dist" / "old.js").write_text("built before\n")
+    (fixture / "local.cfg").write_text("debug = false\n")
+    (fixture / ".env").write_text("KEY=1\n")
     ws = provision_workspace(str(fixture), ignore_globs=("node_modules",))
     try:
-        (ws.path / "dist").mkdir()
         (ws.path / "dist" / "out.js").write_text("built\n")
-        (ws.path / ".gitignore").write_text("dist/\nsecret.txt\n")
+        (ws.path / "local.cfg").write_text("debug = true and more\n")
+        (ws.path / ".gitignore").write_text("dist/\nlocal.cfg\n.env\nsecret.txt\n")
         (ws.path / "secret.txt").write_text("hidden\n")
         # Under one of the config's own ignore_globs: left out by sift's choice, not a gap.
         (ws.path / "node_modules" / "pkg" / "extra.js").write_text("ignored\n")
@@ -402,10 +409,116 @@ def test_files_left_out_of_the_diff_are_listed(tmp_path: Path):
         "modified": [".gitignore"],
         "deleted": [],
     }
-    assert captured.ignored == ["dist/", "secret.txt"]
+    assert captured.ignored == ["dist/out.js", "local.cfg", "secret.txt"]
     # Where file names ignore case, git takes `tools/.GIT` for a `.git` and does not list it.
     if sys.platform == "linux":
         assert captured.not_captured == ["tools/.GIT/x.txt"]
+
+
+def test_a_repository_put_where_a_file_was_is_captured(tmp_path: Path):
+    fixture = tmp_path / "fixture"
+    (fixture / "pkg").mkdir(parents=True)
+    (fixture / "a.py").write_text("one\n")
+    (fixture / "pkg" / "m.py").write_text("two\n")
+    ws = provision_workspace(str(fixture), ignore_globs=())
+    try:
+        # git does not list these as new: the names are in its index already.
+        (ws.path / "a.py").unlink()
+        _make_repository(ws.path / "a.py")
+        (ws.path / "a.py" / "hidden.py").write_text("hidden\n")
+        (ws.path / "pkg" / "m.py").unlink()
+        (ws.path / "pkg" / "m.py").mkdir()
+        _git_as_agent(ws.path / "pkg" / "m.py", "init", "-q")
+        (ws.path / "pkg" / "m.py" / "fresh.py").write_text("fresh\n")
+
+        captured = capture_diff(ws, max_diff_bytes=1 << 20)
+    finally:
+        ws.remove()
+
+    assert captured.changed_files == {
+        "added": ["a.py/hidden.py", "pkg/m.py/fresh.py"],
+        "modified": [],
+        "deleted": ["a.py", "pkg/m.py"],
+    }
+    assert captured.not_captured == []
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs file permissions")
+def test_what_git_cannot_reach_is_reported_and_the_rest_captured(tmp_path: Path):
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    (fixture / "a.py").write_text("one\n")
+    ws = provision_workspace(str(fixture), ignore_globs=())
+    locked = [ws.path / "stuck", ws.path / "closed"]
+    try:
+        # A repository whose `.git` cannot be moved out, and a folder nobody may open.
+        _make_repository(ws.path / "stuck")
+        (ws.path / "stuck" / "s.py").write_text("s\n")
+        (ws.path / "closed").mkdir()
+        (ws.path / "closed" / "payload.py").write_text("p\n")
+        (ws.path / "new.py").write_text("new\n")
+        locked[0].chmod(0o555)
+        locked[1].chmod(0o000)
+
+        captured = capture_diff(ws, max_diff_bytes=1 << 20)
+    finally:
+        for folder in locked:
+            folder.chmod(0o755)
+        ws.remove()
+
+    assert captured.changed_files["added"] == ["new.py"]
+    assert captured.not_captured == ["closed/", "stuck/"]
+
+
+def test_an_agents_repository_is_put_back_when_the_capture_fails(tmp_path: Path, monkeypatch):
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    (fixture / "a.py").write_text("one\n")
+    ws = provision_workspace(str(fixture), ignore_globs=())
+    run_git = workspace_module._git
+
+    def git_that_times_out_on_diff(args, *rest, **options):
+        if args[0] == "diff":
+            raise subprocess.TimeoutExpired(args, 600)
+        return run_git(args, *rest, **options)
+
+    try:
+        _make_repository(ws.path / "nested")
+        _make_repository(ws.path / "nested" / "inner")
+        monkeypatch.setattr(workspace_module, "_git", git_that_times_out_on_diff)
+
+        with pytest.raises(subprocess.TimeoutExpired):
+            capture_diff(ws, max_diff_bytes=1 << 20)
+
+        assert (ws.path / "nested" / ".git" / "HEAD").is_file()
+        assert (ws.path / "nested" / "inner" / ".git" / "HEAD").is_file()
+    finally:
+        ws.remove()
+
+
+def test_a_fixture_file_the_agent_stops_ignoring_is_there_at_grading(tmp_path: Path):
+    fixture = tmp_path / "fixture"
+    (fixture / "dist").mkdir(parents=True)
+    (fixture / ".gitignore").write_text("dist/\n")
+    (fixture / "dist" / "o.js").write_text("built\n")
+    ws = provision_workspace(str(fixture), ignore_globs=())
+    try:
+        (ws.path / ".gitignore").write_text("")
+        (ws.path / "dist" / "o.js").write_text("rebuilt\n")
+        captured = capture_diff(ws, max_diff_bytes=1 << 20)
+        baseline_tree_sha = ws.baseline_tree_sha
+    finally:
+        ws.remove()
+    assert captured.changed_files["added"] == ["dist/o.js"]
+
+    # The fresh copy of the fixture holds dist/o.js too, where the patch creates it.
+    patch_path = tmp_path / "diff.patch"
+    patch_path.write_bytes(captured.patch_bytes)
+    graded = materialize_for_grading(str(fixture), baseline_tree_sha, (), patch_path)
+    try:
+        assert (graded / "dist" / "o.js").read_text() == "rebuilt\n"
+    finally:
+        shutil.rmtree(graded, ignore_errors=True)
 
 
 def test_the_users_own_git_settings_do_not_reach_the_workspace(tmp_path: Path, monkeypatch):

@@ -23,6 +23,8 @@ class PatchFile:
     added: int = 0
     removed: int = 0
     is_binary: bool = False
+    is_new: bool = False
+    """The change creates the path: as a new file, or as the new side of a change of type."""
 
 
 def read_patch(path: Path) -> str:
@@ -80,6 +82,8 @@ def _read_header(header: str) -> PatchFile:
             changed.path = _unquoted(line.partition(" to ")[2])
         elif line.startswith(("Binary files ", "GIT binary patch")):
             changed.is_binary = True
+        elif line.startswith("new file mode "):
+            changed.is_new = True
     return changed
 
 

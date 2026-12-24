@@ -13,6 +13,7 @@ import sift_eval
 from sift_eval import InfraError, TargetOutput, TrialContext, run_suite
 from sift_eval.cli import main
 from sift_eval.store import discover_runs, read_grade, read_trace_jsonl
+from sift_eval.undecided import record_gaps
 
 
 def _make_suite(tmp_path: Path, runner_code: str, *, timeout_secs: float = 10.0) -> Path:
@@ -76,6 +77,29 @@ def test_exit_codes_diff_and_top_up(tmp_path: Path, monkeypatch):
     # Top-up to n=2 again is a no-op
     summary2 = run_suite(suite, n=2)
     assert summary2.executed == 0
+
+
+def test_a_run_records_what_a_gitignore_kept_out_of_the_diff(tmp_path: Path, capsys):
+    code = (
+        "import pathlib\n"
+        "pathlib.Path('.gitignore').write_text('*.secret\\n')\n"
+        "for number in range(25):\n"
+        "    pathlib.Path(f'{number:02}.secret').write_text('hidden')\n"
+        "print('done')\n"
+    )
+    suite = _make_suite(tmp_path, code)
+
+    run_suite(suite, n=1, tasks=["t1"])
+
+    ((trial_dir, run),), _ = discover_runs(suite / "runs", "demo")
+    assert run.workspace["changed_files"]["added"] == [".gitignore"]
+    # The count is whole; the list stops at 20 so that one build folder cannot fill run.json.
+    assert run.workspace["ignored_paths_count"] == 25
+    assert run.workspace["ignored_paths"] == [f"{number:02}.secret" for number in range(20)]
+    assert "files left out of the diff by a .gitignore" in record_gaps(trial_dir, run)
+    capsys.readouterr()
+    assert main(["inspect", str(trial_dir)]) == 0
+    assert "00.secret" in capsys.readouterr().out
 
 
 def test_exit_75_does_not_count_toward_n(tmp_path: Path):
