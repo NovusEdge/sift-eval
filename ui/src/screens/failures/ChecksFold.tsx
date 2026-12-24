@@ -1,0 +1,47 @@
+import { VerdictMark } from "@/components/sift/VerdictMark"
+import type { CheckResult } from "@/lib/api"
+import { cn } from "@/lib/utils"
+
+import { Fold } from "./Fold"
+import { VERDICT_TEXT } from "./trialText"
+
+export function ChecksFold({ checks }: { checks: CheckResult[] }) {
+  return (
+    <Fold
+      title="Checks"
+      summary={checks.length || "none ran"}
+      isInitiallyOpen={checks.length > 0}
+    >
+      {checks.length > 0 ? (
+        <ul className="flex flex-col gap-4 font-mono">
+          {checks.map((check) => (
+            <Check key={check.name} check={check} />
+          ))}
+        </ul>
+      ) : null}
+    </Fold>
+  )
+}
+
+function Check({
+  check: { name, verdict, counted, notes },
+}: {
+  check: CheckResult
+}) {
+  const wasSkipped = verdict === "skipped"
+  const outcome = VERDICT_TEXT[verdict]
+  return (
+    <li
+      title={notes || undefined}
+      className={cn("flex items-center gap-3", !counted && "opacity-50")}
+    >
+      <span aria-hidden className="flex">
+        <VerdictMark verdict={wasSkipped ? "ungraded" : verdict} size={10} />
+      </span>
+      <span className="min-w-0 truncate">{name}</span>
+      <span className="ml-auto text-xs whitespace-nowrap text-muted">
+        {counted || wasSkipped ? outcome : `${outcome} · not counted`}
+      </span>
+    </li>
+  )
+}
