@@ -1,46 +1,18 @@
-import { avatarCells } from "./avatarCells"
+import { DitherAvatar } from "@/components/dither-kit"
 
-/** Cells of margin around the creature, in a view of nine cells a side. */
-const MARGIN = 1
-
-/**
- * A small creature drawn from an agent's id, so the same agent looks the same on every
- * screen. One colour for all of them: the series colours already mean a config.
- */
+/** Drawn from an agent's id, so an agent always looks the same. */
 export function AgentAvatar({
   agentId,
-  cell = 3,
+  size,
 }: {
   agentId: string
-  /** A cell's side in pixels. Whole, or the cells come out uneven. */
-  cell?: number
+  /** The drawing's side in pixels. It has 32 pixels a side, so 32 and 48 keep them even. */
+  size: number
 }) {
-  const cells = avatarCells(agentId)
-  const side = cells.length + 2 * MARGIN
   return (
-    <svg
-      aria-hidden
-      viewBox={`${-MARGIN} ${-MARGIN} ${side} ${side}`}
-      width={side * cell}
-      height={side * cell}
-      shapeRendering="crispEdges"
-      className="shrink-0 rounded-sm bg-raised text-accent"
-    >
-      {cells.flatMap((row, y) =>
-        row.map(
-          (isFilled, x) =>
-            isFilled && (
-              <rect
-                key={`${x} ${y}`}
-                x={x}
-                y={y}
-                width={1}
-                height={1}
-                fill="currentColor"
-              />
-            )
-        )
-      )}
-    </svg>
+    // The kit labels the drawing with its seed, and an id read out before each agent is noise.
+    <span aria-hidden className="shrink-0 rounded-sm bg-raised p-1">
+      <DitherAvatar name={agentId} size={size} />
+    </span>
   )
 }

@@ -57,7 +57,7 @@ function Row({ row }: { row: AgentRow }) {
     <LinkRow {...destination} className="h-18">
       <TableCell>
         <span className="flex items-center gap-3">
-          <AgentAvatar agentId={agent.agentId} cell={4} />
+          <AgentAvatar agentId={agent.agentId} size={32} />
           <Link
             {...destination}
             aria-label={label}

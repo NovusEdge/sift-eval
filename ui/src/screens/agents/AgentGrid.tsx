@@ -50,7 +50,7 @@ function Card({ row }: { row: AgentRow }) {
         />
       </Link>
       <div className="mb-4 flex items-center gap-4 font-mono">
-        <AgentAvatar agentId={agent.agentId} cell={5} />
+        <AgentAvatar agentId={agent.agentId} size={48} />
         <div className="min-w-0">
           <p>{agent.model ? <ModelName model={agent.model} /> : "–"}</p>
           <p className="text-xs text-muted">{agent.configs.join(", ")}</p>
