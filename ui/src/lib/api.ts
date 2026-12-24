@@ -14,6 +14,11 @@ export type SummaryFilters = {
   since?: string
   /** An ISO time; keeps trials that started before it. */
   until?: string
+  /**
+   * Whose grades to read, not which trials to keep. Unset, the server picks: its own `--grader`,
+   * else the eval's default. It refuses a name the eval does not define.
+   */
+  grader?: string
 }
 
 export type TrialFilters = SummaryFilters & {

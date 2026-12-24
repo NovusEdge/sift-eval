@@ -31,6 +31,14 @@ describe("requests to the server", () => {
     )
   })
 
+  it("asks for the summary of a named grader", async () => {
+    const fetchMock = serverAnswers(Response.json({}))
+    await fetchSummary({ batch: "b1", grader: "strict" })
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "/api/summary?batch=b1&grader=strict"
+    )
+  })
+
   it("still throws an ApiError when the error body is not JSON", async () => {
     serverAnswers(new Response("", { status: 500 }))
     await expect(fetchSummary()).rejects.toMatchObject({

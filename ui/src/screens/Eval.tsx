@@ -1,5 +1,5 @@
 import { Skeleton } from "@/components/fabricui/skeleton"
-import { fetchDefinition, fetchSummary } from "@/lib/api"
+import { type EvalDefinition, fetchDefinition, fetchSummary } from "@/lib/api"
 import { startTimeRange } from "@/lib/data/dateRange"
 import { useFilters } from "@/lib/filters"
 import { useApi } from "@/lib/useApi"
@@ -23,17 +23,9 @@ export function Eval() {
 }
 
 function NamedEval({ evalName }: { evalName: string }) {
-  const { experiment, batch, agent, from, to } = useFilters().filters
   const definition = useApi(() => fetchDefinition(evalName), [evalName], {
     refetchOnFocus: true,
   })
-  // Not combined with the definition: filters change the counts and nothing else here.
-  const summary = useApi(
-    () =>
-      fetchSummary({ experiment, batch, agent, ...startTimeRange(from, to) }),
-    [experiment, batch, agent, from, to],
-    { refetchOnFocus: true }
-  )
 
   return (
     <ScreenFrame
@@ -44,12 +36,32 @@ function NamedEval({ evalName }: { evalName: string }) {
     >
       {definition.data && (
         <div className="flex flex-col gap-6">
-          <CheckChain definition={definition.data} summary={summary} />
+          <DefaultGraderChain definition={definition.data} />
           <TaskTable tasks={definition.data.tasks} />
         </div>
       )}
     </ScreenFrame>
   )
+}
+
+/** Its own component because the counts can only be asked for once the grader's name is known. */
+function DefaultGraderChain({ definition }: { definition: EvalDefinition }) {
+  const { experiment, batch, agent, from, to } = useFilters().filters
+  const { default_grader: defaultName, graders } = definition
+  // The server refuses a grader the eval does not define, and a default can name one.
+  const isDefined = graders.some(({ name }) => name === defaultName)
+  const filters = {
+    experiment,
+    batch,
+    agent,
+    ...startTimeRange(from, to),
+    grader: isDefined ? defaultName : undefined,
+  }
+  // Not combined with the definition: filters change the counts and nothing else here.
+  const summary = useApi(() => fetchSummary(filters), [filters], {
+    refetchOnFocus: true,
+  })
+  return <CheckChain definition={definition} summary={summary} />
 }
 
 function EvalSkeleton() {
