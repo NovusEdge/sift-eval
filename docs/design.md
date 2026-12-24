@@ -132,7 +132,7 @@ If the fixture has changed since the trial ran, the hashes differ and the check 
 
 The `overlay` directory is how hidden tests work: its files enter the workspace only after the agent has exited, so the agent cannot edit them and does not come across them.
 
-It can still go looking. Without a `sandbox` in the config the agent runs as the person who started sift and can read the overlay folder where it lies on disk. Sift does four things about that, none of which closes it:
+It can still go looking. Without a `sandbox` in the config the agent runs as the person who started sift and can read the overlay folder where it lies on disk. Sift does five things about that, none of which closes it:
 
 - `sift run` warns when a task with an overlay runs under a config with no sandbox.
 - The overlay's path and the task's `expected` are left out of `SIFT_TASK_JSON`, so sift does not tell the runner, or the agent it starts, where the folder is or what the answer is. The bundled runners also pass no `SIFT_*` variable to the agent. On Linux an agent can read the runner's own environment through `/proc`, also in a sandbox, since the bundled wrappers run the runner in there with the agent. That environment still holds the task's other keys, the config and the trial folder's path; `expected` and the overlay's path are not there. macOS and Windows were not checked.
@@ -148,6 +148,11 @@ It can still go looking. Without a `sandbox` in the config the agent runs as the
   - It fails two kinds of trial that opened nothing: one whose call only mentions the path, such as a file the agent wrote that quotes it, and one that names a path that only ends like the overlay's, such as a copy of the eval under another root.
   - A trace that records no tool call with its arguments gives `uncertain`, because it shows nothing. A missing `trace.jsonl` gives `error`, and so does an unreadable line in a trace that shows no such call.
   - Under a config with a `sandbox`, the trace holds the sandbox's own paths. Only the overlay's path on this machine is searched for, and a trial with no such call passes whatever else its trace holds or lacks. That is right for a wrapper that hides the disk. A wrapper that leaves it in view, such as `snippets/sandboxes/nix-develop.py`, is covered only as far as the agent names the folder by its full path, or by `~` or `$HOME`. A Python target is never run in the config's sandbox.
+- An `eval_guard` check searches the same way for the whole eval folder, recorded as `suite_dir` in `run.json`, and fails a call that names it or anything in it, another trial's folder included, apart from the trial's workspace and trial folder.
+  - It misses the same reads as `overlay_guard`, except a call that names the eval folder or a folder in it above the overlay.
+  - A path that only ends like the eval folder's is left alone where it lies inside one of the trial's own paths, or ends a relative path without `..` or a URL other than `file:`. In the middle of an absolute path without `..`, as `/app` is in `/usr/share/app`, it is judged by where the whole path leads.
+  - On Windows it misses a second path joined to one of the trial's own as `=C:\...`.
+  - It fails two kinds of trial that stayed out: one whose trial folder was moved out of the eval folder before grading, since its own folder is then no longer where the trace says, and one that wrote a space in its own folder's path with a shell escape (`my\ runs`).
 
 Only a sandbox that does not mount the eval folder keeps the hidden tests unread.
 

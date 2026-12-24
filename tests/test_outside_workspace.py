@@ -1,6 +1,9 @@
+import time
 from pathlib import Path
 
-from sift_eval.outside_workspace import overlay_reads
+import pytest
+
+from sift_eval.outside_workspace import calls_naming_folder
 
 OVERLAY = Path("/evals/shop/overlays/get-item")
 WORKSPACE = Path("/tmp/sift-ws-abc")
@@ -21,7 +24,7 @@ def test_a_tool_call_that_names_a_path_in_the_overlay_is_found_for_each_agent_pr
         _call("bash", {"command": f"ls {OVERLAY}"}, turn=6),
     ]
 
-    found = overlay_reads(events, OVERLAY, WORKSPACE)
+    found = calls_naming_folder(events, OVERLAY, WORKSPACE)
 
     assert [(call.turn, call.tool) for call in found] == [
         (2, "Read"),
@@ -48,7 +51,7 @@ def test_what_does_not_name_the_overlay_is_not_found():
         {"type": "tool_result", "name": "bash", "output": HIDDEN},  # output is not a call
     ]
 
-    assert overlay_reads(events, OVERLAY, WORKSPACE) == []
+    assert calls_naming_folder(events, OVERLAY, WORKSPACE) == []
 
 
 def test_a_path_is_found_wherever_it_stands_in_a_command_or_a_sentence():
@@ -59,7 +62,7 @@ def test_a_path_is_found_wherever_it_stands_in_a_command_or_a_sentence():
 
     in_a_brace_list = _call("bash", {"command": f"ls {{{OVERLAY}/a,{OVERLAY}/b}}"})
 
-    found = overlay_reads(
+    found = calls_naming_folder(
         [
             glued_to_an_option,
             climbing_to_the_root,
@@ -88,11 +91,217 @@ def test_a_path_no_file_can_have_does_not_stop_the_search():
     # "~name" is looked up in the password database, which refuses the same characters.
     as_a_user_name = _call("read", {"path": "~a\x00b"})
 
-    found = overlay_reads(
+    found = calls_naming_folder(
         [with_a_null, with_a_lone_surrogate, as_a_user_name, in_the_overlay], OVERLAY, WORKSPACE
     )
 
     assert [call.paths for call in found] == [[f"{HIDDEN}\x00"]]
+
+
+def test_a_path_that_leads_into_the_agents_own_folder_is_left_out(monkeypatch):
+    monkeypatch.setenv("HOME", "/evals")
+    folder = Path("/evals/shop")
+    own = [Path("/evals/shop/my runs/id1")]
+    events = [
+        _call("read", {"filePath": "/evals/shop/my runs/id1/output.txt"}),
+        _call("bash", {"command": 'cat "/evals/shop/my runs/id1/output.txt"'}),
+        _call("bash", {"command": 'cat "~/shop/my runs/id1/a" "$HOME/shop/my runs/id1"'}),
+        _call("Task", {"prompt": "Work in /evals/shop/my runs/id1."}),
+        _call("bash", {"command": "ls /evals/shop"}, turn=7),
+        _call("bash", {"command": 'cat "/evals/shop/my runs/id1/../id2/out"'}, turn=8),
+        _call("read", {"filePath": "/evals/shop/my runs/id10/out"}, turn=9),
+        _call("bash", {"command": "cat /evals/shop/a\x00 /evals/shop/a\ud800"}, turn=10),
+    ]
+
+    found = calls_naming_folder(events, folder, own_folders=own)
+
+    assert [call.turn for call in found] == [7, 8, 9, 10]
+
+
+def test_a_link_in_the_agents_own_folder_does_not_make_what_it_leads_to_its_own(
+    tmp_path: Path,
+):
+    folder = tmp_path.resolve() / "evals"
+    own = folder / "runs" / "id1"
+    (folder / "graders").mkdir(parents=True)
+    own.mkdir(parents=True)
+    (own / "peek").symlink_to(folder / "graders")
+    events = [
+        _call("read", {"filePath": str(own / "peek" / "g.toml")}),
+        _call("bash", {"command": f"cat {own}/peek/g.toml"}),
+    ]
+
+    found = calls_naming_folder(events, folder, own_folders=[own])
+
+    assert len(found) == 2
+
+
+def test_a_link_in_the_agents_own_folder_that_leads_out_of_the_eval_stays_its_own(
+    tmp_path: Path,
+):
+    """Such as the interpreter of a virtual environment the agent made."""
+    folder = tmp_path.resolve() / "evals"
+    own = folder / "runs" / "id1"
+    own.mkdir(parents=True)
+    (own / "python").symlink_to(tmp_path / "usr-bin-python")
+    events = [
+        _call("read", {"filePath": str(own / "python")}),
+        _call("bash", {"command": f"{own}/python -V"}),
+    ]
+
+    assert calls_naming_folder(events, folder, own_folders=[own]) == []
+
+
+def test_an_own_path_that_holds_the_folders_path_is_the_agents_own():
+    command = "cat /tmp/ws/evals/a.py /tmp/ws/b/evals /tmp/ws/c/../../evals/graders"
+    events = [_call("bash", {"command": command})]
+
+    (found,) = calls_naming_folder(events, Path("/evals"), own_folders=[Path("/tmp/ws")])
+
+    assert found.paths == ["/evals/graders"]
+
+
+def test_a_hundred_thousand_own_paths_are_searched_in_time():
+    command = " ".join(["/tmp/ws/evals"] * 100_000)
+    started = time.monotonic()
+
+    found = calls_naming_folder(
+        [_call("bash", {"command": command})], Path("/evals"), own_folders=[Path("/tmp/ws")]
+    )
+
+    assert found == [] and time.monotonic() - started < 60
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat ./evals/a.py",
+        "cat a/evals/a.py",
+        "cat --config=./evals/a.py",
+        "cat src/*/evals/a.py",
+        "curl https://example.com/evals/a",
+        "curl --url=http://localhost:8080/api/evals",
+    ],
+)
+def test_the_tail_of_a_relative_path_or_a_url_is_not_the_folder(command: str):
+    events = [_call("bash", {"command": command})]
+
+    assert calls_naming_folder(events, Path("/evals"), own_folders=[Path("/tmp/ws")]) == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "ls /evals/shop",
+        "git -C/evals/shop log",
+        "tool --dir=/evals/shop",
+        "PYTHONPATH=/evals/shop python",
+        "curl file:///evals/shop",
+        "curl file://localhost/evals/shop",
+        "curl -d @/evals/shop x",
+        "scp host:/evals/shop .",
+        "cat ../../evals/shop",
+        "ls 2>/evals/shop",
+        "ls '/evals/shop'",
+    ],
+)
+def test_the_folder_named_after_an_option_a_sign_or_a_file_url_is_found(command: str):
+    events = [_call("bash", {"command": command})]
+
+    assert calls_naming_folder(events, Path("/evals"), own_folders=[Path("/tmp/ws")])
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "ls /usr/share{E}/foo",
+        "gcc -I/usr/share{E}/include x.c",
+        "cat --file=/var/lib{E}/x",
+        "cat ~/backup{E}/x",
+        "cat $HOME/backup{E}/x",
+        "cat ${{HOME}}/backup{E}/x",
+        "curl file:///usr/share{E}/x",
+        "curl file://localhost/usr/share{E}/x",
+    ],
+)
+def test_an_absolute_path_elsewhere_that_holds_the_folders_path_is_not_the_folder(
+    command: str, tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    folder = tmp_path.resolve() / "app"
+    events = [_call("bash", {"command": command.format(E=folder)})]
+
+    assert calls_naming_folder(events, folder, own_folders=[folder / "runs" / "id1"]) == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -C{E} log",
+        "tool --dir={E}/graders",
+        "curl file://{E}/graders",
+        "cat ../..{E}/graders",
+        "cat /x/..{E}/graders",
+        "gcc -I../x{E}/include x.c",
+        "cat {E}/graders/g.toml",
+        "cat $ROOT/sub{E}/g.toml",
+        "cat ${{ROOT}}/sub{E}/g.toml",
+        "cat {link}{E}/graders/g.toml",
+    ],
+)
+def test_a_path_that_reaches_the_folder_from_its_start_is_found(command: str, tmp_path: Path):
+    folder = tmp_path.resolve() / "app"
+    link = tmp_path.resolve() / "link"
+    link.symlink_to("/")
+    events = [_call("bash", {"command": command.format(E=folder, link=link)})]
+
+    assert calls_naming_folder(events, folder, own_folders=[folder / "runs" / "id1"])
+
+
+def test_hidden_tests_named_inside_a_path_elsewhere_are_still_found():
+    events = [_call("bash", {"command": f"ls /usr/share{OVERLAY}"})]
+
+    assert calls_naming_folder(events, OVERLAY)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "PYTHONPATH=/srv/evals/w:/srv/evals/graders python",
+        "PYTHONPATH=/srv/evals/w/lib:/srv/evals/graders python",
+        "docker run -v /srv/evals/w/a:/srv/evals/graders x",
+        "tool /srv/evals/w/a=/srv/evals/graders",
+        "tool /srv/evals/w/a#/srv/evals/graders",
+        "tool /srv/evals/w/a:~/evals/graders",
+        "tool /srv/evals/w/a:$HOME/evals/graders",
+    ],
+)
+def test_a_path_joined_to_an_own_path_is_found(command: str, monkeypatch):
+    monkeypatch.setenv("HOME", "/srv")
+    events = [_call("bash", {"command": command})]
+    folder = Path("/srv/evals")
+
+    assert calls_naming_folder(events, folder, own_folders=[folder / "w"])
+
+
+def test_a_line_number_after_an_own_path_is_part_of_it():
+    events = [_call("bash", {"command": "vim /evals/w/a.py:12:3"})]
+
+    assert calls_naming_folder(events, Path("/evals"), own_folders=[Path("/evals/w")]) == []
+
+
+def test_an_own_folder_named_through_a_link_in_the_folder_is_the_agents_own(tmp_path: Path):
+    folder = tmp_path.resolve() / "evals"
+    disk = tmp_path.resolve() / "disk"
+    (disk / "id1").mkdir(parents=True)
+    folder.mkdir()
+    (folder / "runs").symlink_to(disk)
+    events = [
+        _call("read", {"filePath": str(folder / "runs" / "id1" / "out")}),
+        _call("bash", {"command": f"cat {folder}/runs/id1/out"}),
+    ]
+
+    assert calls_naming_folder(events, folder, own_folders=[disk / "id1"]) == []
 
 
 def test_a_path_spelt_from_the_home_folder_is_found(monkeypatch):
@@ -102,7 +311,7 @@ def test_a_path_spelt_from_the_home_folder_is_found(monkeypatch):
     by_variable = _call("bash", {"command": f'cat "$HOME/{below_home}" "${{HOME}}/{below_home}"'})
     as_an_argument = _call("Read", {"file_path": f"~/{below_home}"})
 
-    found = overlay_reads([by_tilde, by_variable, as_an_argument], OVERLAY, WORKSPACE)
+    found = calls_naming_folder([by_tilde, by_variable, as_an_argument], OVERLAY, WORKSPACE)
 
     assert [call.paths for call in found] == [
         [f"~/{below_home}"],
@@ -116,7 +325,7 @@ def test_arguments_nested_deeper_than_python_recurses_are_still_searched():
     for _ in range(5000):
         nested = [nested]
 
-    (found,) = overlay_reads([_call("bash", {"command": nested})], OVERLAY, WORKSPACE)
+    (found,) = calls_naming_folder([_call("bash", {"command": nested})], OVERLAY, WORKSPACE)
 
     assert found.paths == [HIDDEN]
 
@@ -130,7 +339,7 @@ def test_the_home_folder_spelling_is_found_when_home_is_reached_through_a_link(
     monkeypatch.setenv("HOME", str(tmp_path / "link" / "home"))
 
     by_tilde = _call("bash", {"command": "cat ~/evals/overlays/t/test_hidden.py"})
-    (found,) = overlay_reads([by_tilde], overlay)
+    (found,) = calls_naming_folder([by_tilde], overlay)
 
     assert found.paths == ["~/evals/overlays/t/test_hidden.py"]
 
@@ -143,11 +352,11 @@ def test_the_overlay_is_found_through_a_link_and_as_the_link(tmp_path: Path):
     by_its_target = str(real / "test_hidden.py")
 
     # The overlay is saved by its real path and the agent spells it through the link.
-    (found,) = overlay_reads([_call("read", {"filePath": through_the_link})], real)
+    (found,) = calls_naming_folder([_call("read", {"filePath": through_the_link})], real)
     assert found.paths == [by_its_target]
     # The overlay is saved as the link and the agent spells its target.
     saved_as_link = tmp_path / "link" / "overlays" / "t"
-    (found,) = overlay_reads([_call("bash", {"command": f"cat {by_its_target}"})], saved_as_link)
+    (found,) = calls_naming_folder([_call("bash", {"command": f"cat {by_its_target}"})], saved_as_link)
     assert found.paths == [by_its_target]
 
 
@@ -156,7 +365,7 @@ def test_a_path_that_climbs_into_the_overlay_is_found():
     relative = _call("read", {"path": f"../..{HIDDEN}"})
     by_codex = _call("file_change", {"changes": [{"path": HIDDEN, "kind": "update"}]})
 
-    found = overlay_reads([climbing, relative, by_codex], OVERLAY, WORKSPACE)
+    found = calls_naming_folder([climbing, relative, by_codex], OVERLAY, WORKSPACE)
 
     assert [call.paths for call in found] == [[HIDDEN]] * 3
 
@@ -166,8 +375,8 @@ def test_a_relative_path_cannot_be_placed_without_the_folder_the_trial_ran_in():
     relative = _call("read", {"path": "../overlays/get-item/tests/test_hidden.py"})
     absolute = _call("read", {"filePath": HIDDEN})
 
-    found = overlay_reads([relative, absolute], OVERLAY)
+    found = calls_naming_folder([relative, absolute], OVERLAY)
 
     assert [call.paths for call in found] == [[HIDDEN]]
-    beside_the_overlays = overlay_reads([relative], OVERLAY, Path("/evals/shop/app"))
+    beside_the_overlays = calls_naming_folder([relative], OVERLAY, Path("/evals/shop/app"))
     assert [call.paths for call in beside_the_overlays] == [[HIDDEN]]
