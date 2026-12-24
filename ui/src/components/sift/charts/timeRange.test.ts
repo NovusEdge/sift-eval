@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { itemsInRange } from "./timeRange"
+import { itemsInRange, rangeStartTime } from "./timeRange"
 
 describe("itemsInRange", () => {
   // Newest first, as the server lists trials.
@@ -24,5 +24,11 @@ describe("itemsInRange", () => {
 
   it("keeps everything when there is no limit", () => {
     expect(itemsInRange(starts, "all", startOf)).toEqual(starts)
+  })
+})
+
+describe("rangeStartTime", () => {
+  it("has no start when there is nothing to count back from", () => {
+    expect(rangeStartTime([], "7d", (start: string) => start)).toBeNull()
   })
 })

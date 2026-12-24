@@ -11,21 +11,32 @@ export const TIME_RANGES = [
 export type TimeRangeId = (typeof TIME_RANGES)[number]["id"]
 
 /**
- * The items inside a range, in the order given. The days count back from the newest item
- * and not from today, so an eval last run a month ago still has something to show.
+ * When a range over these items starts, in epoch milliseconds, or null when it has no limit
+ * or there are no items. The days count back from the newest item and not from today, so an
+ * eval last run a month ago still has something to show.
  */
-export function itemsInRange<T>(
-  items: T[],
+export function rangeStartTime<T>(
+  items: readonly T[],
   rangeId: TimeRangeId,
   /** The item's ISO start time: `started_at` of a trial, `startedAt` of a point. */
   startOf: (item: T) => string
-): T[] {
+): number | null {
   const days = TIME_RANGES.find(({ id }) => id === rangeId)?.days ?? null
-  if (days === null) return items
-  const timeOf = (item: T) => Date.parse(startOf(item))
+  if (days === null || items.length === 0) return null
   const newest = items.reduce(
-    (latest, item) => Math.max(latest, timeOf(item)),
+    (latest, item) => Math.max(latest, Date.parse(startOf(item))),
     -Infinity
   )
-  return items.filter((item) => timeOf(item) >= newest - days * DAY_MS)
+  return newest - days * DAY_MS
+}
+
+/** The items that start at `rangeStartTime` or later, in the order given. */
+export function itemsInRange<T>(
+  items: T[],
+  rangeId: TimeRangeId,
+  startOf: (item: T) => string
+): T[] {
+  const rangeStart = rangeStartTime(items, rangeId, startOf)
+  if (rangeStart === null) return items
+  return items.filter((item) => Date.parse(startOf(item)) >= rangeStart)
 }

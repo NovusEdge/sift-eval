@@ -271,7 +271,7 @@ function ConfigTile({ config }: { config: string }) {
           <span className="text-2xl font-light text-muted">%</span>
           {change && <ChangeArrow {...change} />}
           <span className="self-center">
-            <TrustMark reasons={trustReasons(own, summary)} />
+            <TrustMark reasons={trustReasons(own, summary)} label="pass rate" />
           </span>
         </div>
         <SplitBar
