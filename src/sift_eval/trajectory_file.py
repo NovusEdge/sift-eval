@@ -264,14 +264,8 @@ def _convert(
         event["event"]["seq"] = seq
 
     meta = {"type": "meta", "meta": {"schema_version": "ATIF-v2.0", "document_type": "events"}}
-    # The package consolidates an events document it has loaded, so the events go through
-    # a file of their own first. The name is sift's own so a runner's file is never touched.
-    events_file = target.with_name(".sift-trajectory.atif-e.jsonl")
-    try:
-        atif.write_raw_records([meta, *events], events_file)
-        atif.dump(atif.hydrate(atif.consolidate(atif.load(events_file))), target)
-    finally:
-        events_file.unlink(missing_ok=True)
+    records = (atif.parse_record(json.dumps(record)) for record in [meta, *events])
+    atif.dump(atif.hydrate(atif.consolidate(records)), target)
     if reported_totals:
         records = list(atif.iter_raw_records(target))
         _set_session_totals(records, reported_totals)
