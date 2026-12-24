@@ -188,15 +188,26 @@ function leadOf(
 /** Pass rate against average cost. A config missing either has no dot. */
 export function costDots(
   trials: readonly TrialListItem[],
-  series: readonly ChartSeries[]
+  series: readonly ChartSeries[],
+  summary: ShakyTrials,
+  /** A share: 5 points is 0.05. */
+  threshold: number
 ): ScatterDot[] {
   return series.flatMap(({ config, color }) => {
     const own = trials.filter((trial) => trial.config_slug === config)
     const cost = averageCost(own)
     const rate = suitePassRate(own)
     if (cost === null || rate === null) return []
-    const graded = own.filter(isGraded).length
-    return [{ config, color, x: cost, y: rate, trials: graded }]
+    return [
+      {
+        config,
+        color,
+        x: cost,
+        y: rate,
+        trials: own.filter(isGraded).length,
+        warning: rateWarning(own, summary, { threshold, comparedWith: null }),
+      },
+    ]
   })
 }
 

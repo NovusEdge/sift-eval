@@ -196,8 +196,38 @@ describe("costDots", () => {
       testTrial({ config_slug: "no-rate", verdict: "error" }),
     ]
     const shown = new Set(["both", "no-cost", "no-rate"])
-    const dots = costDots(trials, seriesStyles(trials, shown))
+    const series = seriesStyles(trials, shown)
+    const dots = costDots(trials, series, NOTHING_SHAKY, THRESHOLD)
     expect(dots).toMatchObject([{ config: "both", x: 0.2, y: 1, trials: 1 }])
+  })
+
+  it("warns about the configs whose tile warns, at the same threshold", () => {
+    const undecided = testTrial({
+      config_slug: "undecided",
+      verdict: "uncertain",
+      cost_usd: 1,
+    })
+    const passes = (config_slug: string, count: number) =>
+      trialsWith(Array(count).fill("pass"), { config_slug, cost_usd: 1 })
+    const trials = [
+      ...passes("few", 1),
+      ...passes("solid", 4),
+      ...passes("undecided", 3),
+      undecided,
+    ]
+    const summary = { stale_trials: [], uncertain_trials: [undecided] }
+    const series = seriesStyles(trials, new Set(["few", "solid", "undecided"]))
+    const warned = (threshold: number) => {
+      const dots = costDots(trials, series, summary, threshold)
+      const tiles = figuresByConfig(trials, trials, summary, threshold)
+      expect(dots.map(({ warning }) => warning)).toEqual(
+        tiles.map(({ warning }) => warning)
+      )
+      return dots.filter(({ warning }) => warning).map(({ config }) => config)
+    }
+    expect(warned(0.05)).toEqual(["few", "undecided"])
+    // One undecided trial out of four moves the rate by 25 points.
+    expect(warned(0.3)).toEqual(["few"])
   })
 })
 

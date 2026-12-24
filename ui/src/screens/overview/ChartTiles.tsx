@@ -19,6 +19,7 @@ import { Tile } from "@/components/sift/Tile"
 import type { TrialListItem } from "@/lib/api"
 import { consistencyByConfig } from "@/lib/data/consistency"
 import type { Currency } from "@/lib/data/cost"
+import type { ShakyTrials } from "@/lib/data/passRate"
 import { passRateSeries } from "@/lib/data/series"
 import { type Filters, useFilters } from "@/lib/filters"
 import { navigate } from "@/lib/route"
@@ -99,22 +100,30 @@ export function PassRateTile({
 export function CostTile({
   trials,
   series,
+  summary,
+  threshold,
   currency,
   className,
-}: ChartTileProps & { currency: Currency }) {
+}: ChartTileProps & {
+  summary: ShakyTrials
+  /** A share: 5 points is 0.05. */
+  threshold: number
+  currency: Currency
+}) {
   const costMeasure = averageCostIn(currency)
+  const dotsOf = (shown: TrialListItem[]) =>
+    costDots(shown, series, summary, threshold)
   return (
     <TrialsChartTile
       title="Pass rate against cost"
       trials={trials}
       nothingToDraw={
-        costDots(trials, series).length === 0 &&
-        "No graded trials with a recorded cost"
+        dotsOf(trials).length === 0 && "No graded trials with a recorded cost"
       }
       className={className}
       chartOf={(shown, { isExpanded, rangeFilter }) => (
         <ScatterDots
-          dots={costDots(shown, series)}
+          dots={dotsOf(shown)}
           xMeasure={costMeasure}
           hasAxes={isExpanded}
           onDotClick={(config) => openTrials({ config, ...rangeFilter })}

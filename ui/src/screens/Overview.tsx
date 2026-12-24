@@ -87,14 +87,14 @@ function OverviewTiles({
   task: string | undefined
 }) {
   const { currency, regressionThreshold } = useSettings().settings
+  const threshold = regressionThreshold / 100
 
   const figures = useMemo(() => {
     const baseline = task
       ? evalTrials.filter((trial) => trial.task === task)
       : evalTrials
-    const threshold = regressionThreshold / 100
     return figuresByConfig(trials, baseline, summary, threshold)
-  }, [trials, evalTrials, summary, task, regressionThreshold])
+  }, [trials, evalTrials, summary, task, threshold])
 
   const series = useMemo(() => {
     const shownConfigs = new Set(trials.map((trial) => trial.config_slug))
@@ -124,6 +124,8 @@ function OverviewTiles({
       <CostTile
         trials={trials}
         series={series}
+        summary={summary}
+        threshold={threshold}
         currency={currency}
         className={layout.cost}
       />
