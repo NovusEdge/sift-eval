@@ -106,6 +106,10 @@ function BuilderForm({
     ]),
   ])
   const content = fixedTiles.get(tileName) ?? { kind: "chart", chart }
+  // Without trials to show, a config's preview is only a sentence and does not name it.
+  const showsOwnName =
+    content.kind === "config" &&
+    data.figures.some(({ config }) => config === content.config)
 
   return (
     <form
@@ -139,7 +143,8 @@ function BuilderForm({
         aria-label="Preview"
         className="flex min-h-0 min-w-0 flex-col gap-4 rounded-sm border border-line p-6"
       >
-        <div role="status">
+        {/* A screen reader still needs it there, since the preview below is inert. */}
+        <div role="status" className={cn(showsOwnName && "sr-only")}>
           <h3 className="text-muted">{tileTitle(content)}</h3>
         </div>
         {/* Inert: a click on a mark would leave the screen and lose the draft. */}
