@@ -699,12 +699,37 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _task_fields_the_checks_read(grader: GraderSpec, task: TaskSpec) -> dict[str, Any]:
+    """The parts of a task file that a check of this grader reads.
+
+    A change to one of them changes what the check answers, so it has to make the grade
+    stale. A grader whose checks read nothing from the task gets an empty dict, and its
+    hash stays what it was before these fields were counted.
+    """
+    check_types = {check.type for check in grader.checks}
+    if "exec" in check_types:
+        # An exec checker gets the whole task in SIFT_TASK_JSON. The overlay is left out
+        # here: its files are hashed by content, wherever the folder lies.
+        return {key: value for key, value in task.to_dict().items() if key != "overlay"}
+    read: dict[str, Any] = {}
+    if "diff_guard" in check_types and task.immutable_paths:
+        read["immutable_paths"] = list(task.immutable_paths)
+    if "decision_model" in check_types:
+        read["prompt"] = task.prompt
+        if task.expected:
+            read["expected"] = task.expected
+    return read
+
+
 def compute_grader_hash(
     grader: GraderSpec,
     *,
+    task: TaskSpec | None = None,
     task_overlay: Path | None = None,
     version: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
+    if task is not None and task_overlay is None:
+        task_overlay = task.overlay
     exec_scripts: dict[str, str] = {}
     for chk in grader.checks:
         if chk.type == "exec":
@@ -732,6 +757,9 @@ def compute_grader_hash(
         "exec_scripts": exec_scripts,
         "overlay_files": overlay_files,
     }
+    task_fields = _task_fields_the_checks_read(grader, task) if task is not None else {}
+    if task_fields:
+        hash_inputs["task"] = task_fields
     canonical = json.dumps(hash_inputs, sort_keys=True, separators=(",", ":")).encode("utf-8")
     digest = hashlib.sha256(canonical).hexdigest()
     return digest, hash_inputs
