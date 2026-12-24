@@ -7,7 +7,7 @@
 /* Dark is the only mode, so the dark: utilities in stock components always apply. */
 @custom-variant dark (&);
 
-:root {
+:root, [data-theme="periwinkle"] {
   color-scheme: dark;
 
   --color-surface: #0F1115;
