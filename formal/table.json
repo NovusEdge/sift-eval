@@ -65,6 +65,22 @@
     {"votes": ["top:checked", "bot:checked", "top:judged", "bot:judged", "top:unobserved"], "answer": "unknown", "grade": "checked", "conflict": true, "disputed": false},
     {"votes": ["top:checked", "bot:checked", "top:judged", "bot:judged", "top:unobserved", "bot:unobserved"], "answer": "unknown", "grade": "checked", "conflict": true, "disputed": false}
   ],
+  "state": [
+    {"kind": "wanted", "answer": "unknown", "grade": null, "state": "undecided"},
+    {"kind": "wanted", "answer": "top", "grade": "checked", "state": "good:checked"},
+    {"kind": "wanted", "answer": "top", "grade": "judged", "state": "good:judged"},
+    {"kind": "wanted", "answer": "top", "grade": "unobserved", "state": "good:unobserved"},
+    {"kind": "wanted", "answer": "bot", "grade": "checked", "state": "bad:checked"},
+    {"kind": "wanted", "answer": "bot", "grade": "judged", "state": "bad:judged"},
+    {"kind": "wanted", "answer": "bot", "grade": "unobserved", "state": "bad:unobserved"},
+    {"kind": "forbidden", "answer": "unknown", "grade": null, "state": "undecided"},
+    {"kind": "forbidden", "answer": "top", "grade": "checked", "state": "bad:checked"},
+    {"kind": "forbidden", "answer": "top", "grade": "judged", "state": "bad:judged"},
+    {"kind": "forbidden", "answer": "top", "grade": "unobserved", "state": "bad:unobserved"},
+    {"kind": "forbidden", "answer": "bot", "grade": "checked", "state": "good:checked"},
+    {"kind": "forbidden", "answer": "bot", "grade": "judged", "state": "good:judged"},
+    {"kind": "forbidden", "answer": "bot", "grade": "unobserved", "state": "good:unobserved"}
+  ],
   "verdict": [
     {"states": [], "verdict": "pass", "grade": "checked"},
     {"states": ["undecided"], "verdict": "unknown", "grade": null},

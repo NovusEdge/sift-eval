@@ -37,23 +37,6 @@ jobs:
       - name: Run pytest
         run: uv run --group dev pytest -v
 
-  formal:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: formal
-    steps:
-      - uses: actions/checkout@v4
-      # elan reads the Lean version from formal/lean-toolchain on first use.
-      - name: Install elan
-        run: |
-          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
-            | sh -s -- -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - run: lake build
-      - name: table.json is current
-        run: lake exe table | diff - table.json
-
   ui:
     runs-on: ubuntu-latest
     defaults:

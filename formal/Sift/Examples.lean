@@ -85,13 +85,35 @@ def confirmProposed : Spec String :=
 
 #guard review answers frozen addProposed confirmProposed == .wait
 
-/-- Dropping the no-op from `W` breaks rule 4, and removing the check that `Γ`
-names breaks rule 5. Both are rejected. -/
+/-- Dropping the no-op from `W` breaks rule 4 and is rejected. -/
 def dropNoop : Spec String := { bugFix with saved := bugFix.saved.drop 1 }
-def dropEdited : Spec String := withOutcome bugFix 2 fun o => { o with observers := [] }
 
 #guard review answers frozen bugFix dropNoop == .reject
-#guard review answers frozen bugFix dropEdited == .reject
+
+/-- A no-op that is allowed to pass breaks rule 4. -/
+def noopMayPass : Spec String :=
+  { bugFix with saved := [⟨"noop", .noop, [.fail, .pass]⟩, ⟨"good", .knownGood, [.pass]⟩] }
+
+#guard rule4 noopMayPass == false
+
+/-- A second outcome under a name already in use is rejected, even as a
+watched outcome that `safe` would otherwise accept. -/
+def reuseName : Spec String :=
+  { bugFix with outcomes := bugFix.outcomes ++ [⟨"tests edited", .watched, false, []⟩] }
+
+#guard safe answers frozen bugFix reuseName
+#guard review answers frozen bugFix reuseName == .reject
+
+/-- Unconfirming the check that `Γ` names breaks rule 5 and no other rule: the
+outcome is marked unobserved, so rule 2 holds, and no saved run's verdict
+leaves its allowed set. -/
+def unconfirmEdited : Spec String :=
+  withOutcome bugFix 2 fun o =>
+    { o with markedUnobserved := true, observers := [proposed "edited"] }
+
+#guard rule2 unconfirmEdited && rule3 answers bugFix unconfirmEdited && rule4 unconfirmEdited
+#guard rule5 unconfirmEdited == false
+#guard review answers frozen bugFix unconfirmEdited == .reject
 
 /-- A change that turns the known-good run's pass into another verdict breaks
 rule 3. -/
@@ -99,5 +121,20 @@ def breakKnownGood : Spec String :=
   withOutcome bugFix 0 fun o => { o with observers := [checked "edited"] }
 
 #guard rule3 answers bugFix breakKnownGood == false
+
+/-! Part 6's stop rule on the three trials as a batch. -/
+
+def behaviours : String → List String
+  | "trial3" => ["called bash", incompleteRecord]
+  | _ => ["called bash"]
+
+-- Trial 3 is undecided: one `?` in three is within a limit of 1/2 and over 1/4.
+#guard stop answers bugFix (fun _ => ["called bash"]) 3 1 2 frozen
+#guard stop answers bugFix (fun _ => ["called bash"]) 3 1 4 frozen == false
+#guard stop answers bugFix (fun _ => ["called bash", "changed notes.md"]) 3 1 2 frozen == false
+
+-- An incomplete record blocks the stop even when `Γ` lists it.
+#guard stop answers { bugFix with decisions := (incompleteRecord, none) :: bugFix.decisions }
+  behaviours 3 1 2 frozen == false
 
 end Sift.Examples

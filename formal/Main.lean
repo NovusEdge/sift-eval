@@ -64,9 +64,25 @@ def verdictRow (states : List OutcomeState) : String :=
   s!"\{\"states\": {array (states.map (quoted ∘ stateName))}, " ++
     s!"\"verdict\": {quoted (verdictName v.1)}, \"grade\": {gradeJson v.2}}"
 
+/-- Every (answer, grade) a combined answer can have. The flags do not enter
+`state`. -/
+def allCombined : List Combined :=
+  ⟨.unknown, none, false, false⟩ ::
+    [true, false].flatMap fun a =>
+      [Grade.checked, .judged, .unobserved].map fun g => ⟨.decided a, some g, false, false⟩
+
+def stateRow (kind : Kind) (c : Combined) : String :=
+  let kindName := match kind with
+    | .wanted => "wanted"
+    | .forbidden => "forbidden"
+  s!"\{\"kind\": {quoted kindName}, \"answer\": {quoted (answerName c.answer)}, " ++
+    s!"\"grade\": {gradeJson c.grade}, \"state\": {quoted (stateName (state kind c))}}"
+
 def rows (items : List String) : String := "[\n    " ++ ",\n    ".intercalate items ++ "\n  ]"
 
 def main : IO Unit :=
   IO.println <|
     "{\n  \"combine\": " ++ rows (allPresent.map combineRow) ++
+    ",\n  \"state\": " ++
+      rows ([Kind.wanted, .forbidden].flatMap fun k => allCombined.map (stateRow k)) ++
     ",\n  \"verdict\": " ++ rows ((subsets allStates).map verdictRow) ++ "\n}"

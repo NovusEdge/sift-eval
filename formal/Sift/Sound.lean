@@ -63,6 +63,41 @@ theorem conflict_informative (m : Model T Rec) {ans : Answers Rec} {o k₁ k₂ 
   have t := (h₁ τ c₁ a₁).mpr rfl
   exact absurd ((h₂ τ c₂ a₂).mp t) (by decide)
 
+/-- A checked answer among the votes comes from a confirmed observer. The mark
+"unobserved" never gives one. -/
+theorem mem_votes_checked {o : OutcomeDecl} {kind : Kind} {ans : Answers Rec} {r : Rec} {a : Bool}
+    (h : (Answer.decided a, Grade.checked) ∈ o.votes kind ans r) :
+    ∃ k ∈ o.observers, k.confirmed = true ∧ ans k.name r = .decided a ∧ k.grade a = .checked := by
+  rcases List.mem_append.mp h with hmark | hobs
+  · split at hmark <;> simp at hmark
+  · obtain ⟨k, hk, hvote⟩ := List.mem_map.mp hobs
+    obtain ⟨hk, hconf⟩ := List.mem_filter.mp hk
+    refine ⟨k, hk, hconf, ?_⟩
+    unfold ObserverDecl.vote at hvote
+    split at hvote
+    · rename_i a' ha'
+      simp only [Prod.mk.injEq, Answer.decided.injEq] at hvote
+      obtain ⟨rfl, hg⟩ := hvote
+      exact ⟨ha', hg⟩
+    · simp at hvote
+
+/-- The conflict flag on an outcome means two confirmed observers gave opposite
+checked answers, and on the trajectory behind the record the assumptions of at
+least one of them are false. -/
+theorem conflict_flag_informative (m : Model T Rec) {ans : Answers Rec} {S : Spec Rec}
+    (hS : m.CheckedSound ans S) {o : OutcomeDecl} (ho : o ∈ S.outcomes) {kind : Kind} {τ : T}
+    (hc : (combine (o.votes kind ans (m.record τ))).conflict = true) :
+    ∃ k₁ ∈ o.observers, ∃ k₂ ∈ o.observers, k₁.confirmed = true ∧ k₂.confirmed = true ∧
+      ans k₁.name (m.record τ) = .decided true ∧ ans k₂.name (m.record τ) = .decided false ∧
+      ¬(m.assumed k₁.name true τ ∧ m.assumed k₂.name false τ) := by
+  obtain ⟨ht, hf⟩ := Present.combine_conflict.mp hc
+  have ht' := List.contains_iff_mem.mp ((present_has _ true .checked).symm.trans ht)
+  have hf' := List.contains_iff_mem.mp ((present_has _ false .checked).symm.trans hf)
+  obtain ⟨k₁, hk₁, hc₁, a₁, g₁⟩ := mem_votes_checked ht'
+  obtain ⟨k₂, hk₂, hc₂, a₂, g₂⟩ := mem_votes_checked hf'
+  exact ⟨k₁, hk₁, k₂, hk₂, hc₁, hc₂, a₁, a₂,
+    m.conflict_informative (hS o ho k₁ hk₁ true g₁) (hS o ho k₂ hk₂ false g₂) a₁ a₂⟩
+
 /-- A decided combined answer that rests on a true ground is right about the
 trajectory. -/
 theorem combined_answer_sound (m : Model T Rec) {ans : Answers Rec} {S : Spec Rec}
@@ -142,6 +177,18 @@ theorem checked_fail_sound (m : Model T Rec) {ans : Answers Rec} {S : Spec Rec}
   have h₁ := m.combined_answer_sound hS ho (state_bad hbad) hr
   have h₂ := hacc o ho kind hk
   cases hgood : kind.goodAnswer <;> simp_all
+
+/-- The two theorems above on the verdict itself: a fail graded checked means
+the trajectory is not accepted, whenever the bad checked answers rest on true
+grounds. One such answer is enough, and the verdict guarantees one exists. -/
+theorem checked_fail_verdict_sound (m : Model T Rec) {ans : Answers Rec} {S : Spec Rec}
+    (hS : m.CheckedSound ans S) {τ : T}
+    (hv : verdict (S.states ans (m.record τ)) = (.fail, some .checked))
+    (hr : ∀ o ∈ S.outcomes, ∀ kind, o.role.kind? = some kind →
+      state kind (combine (o.votes kind ans (m.record τ))) = .bad .checked → m.Rests ans o τ) :
+    ¬m.Acc S τ := by
+  obtain ⟨o, ho, kind, hk, hbad⟩ := checked_fail_has_bad hv
+  exact m.checked_fail_sound hS ho hk hbad (hr o ho kind hk hbad)
 
 end Model
 

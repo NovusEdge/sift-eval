@@ -52,25 +52,51 @@ outside its allowed set under `S'`. -/
 def rule3 (ans : Answers Rec) (S S' : Spec Rec) : Bool :=
   S.saved.all fun w => !w.ok S ans || w.ok S' ans
 
-/-- Rule 4: `W` holds a no-op and a known-good run. -/
+/-- Rule 4: `W` holds a no-op and a known-good run. Part 6 fixes what they may
+get: a no-op must not pass, and a known-good run must pass. -/
 def rule4 (S : Spec Rec) : Bool :=
-  S.saved.any (·.tag == .noop) && S.saved.any (·.tag == .knownGood)
+  S.saved.any (·.tag == .noop) && S.saved.any (·.tag == .knownGood) &&
+    S.saved.all fun w =>
+      match w.tag with
+      | .noop => !w.allowed.contains .pass
+      | .knownGood => w.allowed.all (· == .pass)
+      | .other => true
+
+/-- Part 6's behaviour that can never be in `Γ`. -/
+def incompleteRecord : String := "incomplete record"
+
+/-- What the doc requires of a spec without a rule that tests it: at least one
+wanted outcome, outcome names and observer names that are each unique, and no
+decision on `incompleteRecord`.
+
+With a repeated outcome name the observers of one outcome would be combined in
+separate groups, and a name could be wanted and forbidden at once, against
+`ι ∩ F = ∅`. An observer is "an observer of one outcome", so its name fixes the
+outcome. -/
+def Spec.wellFormed (S : Spec Rec) : Bool :=
+  S.outcomes.any (·.role == .wanted) &&
+    decide (S.outcomes.map (·.name)).Nodup &&
+    decide (S.outcomes.flatMap (·.observers.map (·.name))).Nodup &&
+    !S.decisions.any (·.1 == incompleteRecord)
 
 def Spec.hasConfirmed (S : Spec Rec) (check : String) : Bool :=
-  S.outcomes.any fun o => o.observers.any fun k => k.name == check && k.confirmed
+  S.outcomes.any fun o =>
+    o.role != .watched && o.observers.any fun k => k.name == check && k.confirmed
 
-/-- Rule 5: every check that `Γ` names is a confirmed observer in the spec. -/
+/-- Rule 5: every check that `Γ` names is a confirmed observer of a wanted or
+forbidden outcome. A check that only feeds a watched outcome changes no
+verdict, so the behaviour it reads would be ignored without being marked so. -/
 def rule5 (S : Spec Rec) : Bool :=
   S.decisions.all fun d =>
     match d.2 with
     | none => true
     | some check => S.hasConfirmed check
 
-/-- Rules 2 to 5 for a change from `S` to `S'`. Rule 1, that every verdict
+/-- Rules 2 to 5 for a change from `S` to `S'`, and a well-formed `S'`. Rule 1, that every verdict
 follows from its observers' answers by parts 2 and 3, holds by construction
 here: `Spec.grade` is the only way a verdict is computed. -/
 def followsRules (ans : Answers Rec) (S S' : Spec Rec) : Bool :=
-  rule2 S' && rule3 ans S S' && rule4 S' && rule5 S'
+  S'.wellFormed && rule2 S' && rule3 ans S S' && rule4 S' && rule5 S'
 
 inductive Decision where
   | reject
@@ -86,11 +112,17 @@ def review [DecidableEq Rec] (ans : Answers Rec) (frozen : List Rec) (S S' : Spe
   else .wait
 
 /-- Part 6's stop rule for a fresh batch, with the limit `θ` on the share of
-undecided verdicts given as `limitNum / limitDen`. `behaviours` is `β`. -/
+undecided verdicts given as `limitNum / limitDen`. `behaviours` is `β`.
+
+A batch that shows `incompleteRecord` never stops the loop, whatever
+`decisions` holds. The last clause is not vacuous for a spec that follows
+rule 4, which puts two runs in `W`. -/
 def stop (ans : Answers Rec) (S : Spec Rec) (behaviours : Rec → List String) (n : Nat)
     (limitNum limitDen : Nat) (batch : List Rec) : Bool :=
   decide (n ≤ batch.length) &&
-    batch.all (fun r => (behaviours r).all fun b => S.decisions.any (·.1 == b)) &&
+    batch.all (fun r =>
+      (behaviours r).all fun b => b != incompleteRecord && S.decisions.any (·.1 == b)) &&
+    decide (0 < limitDen) &&
     decide (batch.countP (fun r => (S.grade ans r).verdict == .unknown) * limitDen
       ≤ limitNum * batch.length) &&
     S.saved.all (·.ok S ans)
@@ -158,7 +190,7 @@ theorem safe_stop [DecidableEq Rec] {ans : Answers Rec} {frozen : List Rec} {S S
 /-- What extending keeps of each old outcome, and where each new one comes from. -/
 theorem outcomesExtend_mem {ans : Answers Rec} {runs : List Rec} :
     ∀ {os os' : List OutcomeDecl}, outcomesExtend ans runs os os' = true →
-      (∀ o ∈ os, ∃ o' ∈ os', ∀ k ∈ o.observers, k ∈ o'.observers) ∧
+      (∀ o ∈ os, ∃ o' ∈ os', o'.role = o.role ∧ ∀ k ∈ o.observers, k ∈ o'.observers) ∧
       (∀ o' ∈ os', o'.role = .watched ∨
         ∃ o ∈ os, o'.role = o.role ∧ o'.markedUnobserved = o.markedUnobserved ∧
           ∀ k ∈ o.observers, k ∈ o'.observers)
@@ -178,7 +210,7 @@ theorem outcomesExtend_mem {ans : Answers Rec} {runs : List Rec} :
     constructor
     · intro p hp
       rcases List.mem_cons.mp hp with rfl | hp
-      · exact ⟨o', by simp, hsub⟩
+      · exact ⟨o', by simp, hrole, hsub⟩
       · obtain ⟨p', hp', hk⟩ := ih₁ p hp
         exact ⟨p', List.mem_cons_of_mem _ hp', hk⟩
     · intro p' hp'
@@ -189,9 +221,9 @@ theorem outcomesExtend_mem {ans : Answers Rec} {runs : List Rec} :
         · exact .inr ⟨p, List.mem_cons_of_mem _ hp, hrest⟩
 
 /-- A safe change to a spec that follows the rules is never rejected: the
-checker accepts it. -/
+checker accepts it, unless an added outcome or observer reuses a name. -/
 theorem safe_accept [DecidableEq Rec] {ans : Answers Rec} {frozen : List Rec} {S S' : Spec Rec}
-    (h : safe ans frozen S S' = true)
+    (h : safe ans frozen S S' = true) (h1 : S'.wellFormed = true)
     (h2 : rule2 S = true) (h4 : rule4 S = true) (h5 : rule5 S = true) :
     review ans frozen S S' = .accept := by
   have h3 := safe_rule3 h
@@ -216,10 +248,10 @@ theorem safe_accept [DecidableEq Rec] {ans : Answers Rec} {frozen : List Rec} {S
     cases hd2 : d.2 with
     | none => rfl
     | some check =>
-      simp only [hd2, Spec.hasConfirmed, List.any_eq_true] at this ⊢
-      obtain ⟨o, ho, k, hk, hname⟩ := this
-      obtain ⟨o', ho', hsub⟩ := hold o ho
-      exact ⟨o', ho', k, hsub k hk, hname⟩
-  simp [review, followsRules, h2', h3, h4', h5', h]
+      simp only [hd2, Spec.hasConfirmed, List.any_eq_true, Bool.and_eq_true] at this ⊢
+      obtain ⟨o, ho, hq, k, hk, hname⟩ := this
+      obtain ⟨o', ho', hrole, hsub⟩ := hold o ho
+      exact ⟨o', ho', hrole ▸ hq, k, hsub k hk, hname⟩
+  simp [review, followsRules, h1, h2', h3, h4', h5', h]
 
 end Sift

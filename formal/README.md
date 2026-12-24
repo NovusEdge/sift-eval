@@ -1,6 +1,6 @@
 # Formal model
 
-Parts 2, 3 and 7 of [docs/formalism.md](../docs/formalism.md) in Lean 4: the combine rule, the verdict and the trusted checker as definitions that run, with the doc's claims about them proved. It uses core Lean only, with no Mathlib, and builds in under a minute.
+Parts 2, 3 and 7 of [docs/formalism.md](../docs/formalism.md) in Lean 4: the combine rule, the verdict and the trusted checker as definitions that run, with the doc's claims about them proved. It uses core Lean only, with no Mathlib, and a clean build takes about 20 seconds.
 
 Sift's Python does not implement these parts yet (see "Where sift differs today" in the doc), so nothing tests the Python against this model. `table.json` is kept for that test.
 
@@ -12,7 +12,7 @@ lake build                        # checks every proof and every #guard example
 lake exe table | diff - table.json   # the committed table is current
 ```
 
-The toolchain is pinned in `lean-toolchain`. CI runs both commands.
+The toolchain is pinned in `lean-toolchain`. CI runs both commands when a file under `formal/` changes.
 
 ## Layout
 
@@ -37,14 +37,15 @@ The toolchain is pinned in `lean-toolchain`. CI runs both commands.
 | The answer is the only answer at the highest grade | 2 | `Present.combine_answer_decided` |
 | Checked answers that disagree give `?` with a conflict flag | 2, rule 4 | `Present.combine_conflict`, `Present.combine_conflict_unknown` |
 | Disputed: a checked answer stands and a judge disagrees | 2, rule 2 | `Present.combine_disputed` |
-| Judges that disagree give `?`; no majority vote | 2, rule 5 | `Present.combine_judged_disagree` |
-| A conflict means a listed assumption is false | 2 | `Model.conflict_informative` |
+| Answers that disagree at the highest grade give `?`; no majority vote | 2, rules 4 and 5 | `Present.combine_disagree` |
+| Two sound observers that disagree: an assumption of one is false | 2 | `Model.conflict_informative` |
+| The conflict flag means two confirmed checked observers disagree and an assumption of one is false | 2 | `Model.conflict_flag_informative` |
 | An observer that always says `?` is sound | 2 | `Model.sound_of_unknown` |
 | One bad answer fails; a pass needs every answer | 3 | `verdict_fail_iff`, `verdict_pass_iff` |
 | A fail has the highest grade among the bad answers | 3 | `verdict_fail_grade` |
 | A pass has the lowest grade among all the answers | 3 | `verdict_pass_grade` |
 | A checked pass means τ ∈ Acc when its assumptions hold | 3 | `Model.checked_pass_sound` |
-| A checked fail means τ ∉ Acc when one bad answer's assumptions hold | 3 | `Model.checked_fail_has_bad`, `Model.checked_fail_sound` |
+| A checked fail means τ ∉ Acc when a bad answer's assumptions hold | 3 | `Model.checked_fail_verdict_sound` (from `checked_fail_has_bad` and `checked_fail_sound`) |
 | passes ≤ accepted ≤ passes + undecided | 3 | `pass_rate_range` |
 | An observer an agent adds can change no verdict and hide no failure | 7 | `safe_grade`, `safe_rule3` |
 | It cannot end the loop | 7 | `safe_stop` |
@@ -52,24 +53,43 @@ The toolchain is pinned in `lean-toolchain`. CI runs both commands.
 
 The theorems depend on Lean's standard axioms only (`propext`, `Quot.sound`, `Classical.choice`).
 
-`table.json` has one row for each of the 64 sets of (answer, grade) pairs the observers of an outcome can give, and one for each of the 128 sets of outcome states. `combine` and `verdict` read their input only through those sets (`present`, `verdict_congr`), so the rows cover every input.
+## Table
+
+`table.json` has three lists:
+
+| List | Rows | Function |
+|---|---|---|
+| `combine` | 64, one per set of (answer, grade) pairs the observers of an outcome can give | `Present.combine` |
+| `state` | 14, one per kind of outcome and combined answer | `state` |
+| `verdict` | 128, one per set of outcome states | `verdict` |
+
+`combine` and `verdict` read their input only through those sets (`present`, `verdict_congr`), so the rows cover every input.
+
+The table does not cover how a spec turns into those inputs: which observers count (the confirmed ones), the unobserved mark, and how the flags of several outcomes join. A Python test needs its own cases for those; `Sift/Examples.lean` has a few.
 
 ## Choices
 
 Lean needed an answer in these places where the doc gives none or can be read two ways. Each is a candidate edit to the doc.
 
-1. **An outcome marked unobserved that also has observers.** The mark is modelled as one more answer: the good answer at grade unobserved. A confirmed observer's judged or checked answer therefore outranks it, and the mark decides only when every observer says `?`. An unobserved-grade observer that answers bad meets the mark at the same grade and gives `?`.
-2. **Rule 3's "gets another".** Read as: a run whose verdict was in its allowed set under `S` gets a verdict outside that set under `S'`. A change from `fail` to `?` for a no-op is allowed. The allowed set is the one in `S`.
-3. **Flags on watched outcomes.** "A conflict or disputed flag on any outcome is shown with the verdict" is modelled over the wanted and forbidden outcomes only.
-4. **Where `safe` lets observers and outcomes be added.** At the end of an outcome's observer list and at the end of the outcome list. Order never changes a verdict (`combine_perm`, `verdict_perm`); the check is positional so that it stays a simple comparison. A change that also reorders waits for a person.
-5. **Rule 5's "a confirmed observer in the spec".** Matched by name, on any outcome.
-6. **The grade of an undecided verdict.** `g_V` is defined for pass and fail only; here an undecided verdict has no grade.
-7. **No wanted or forbidden outcomes.** The verdict is a checked pass. The doc excludes the case by requiring a wanted outcome, and the soundness theorem holds for it trivially.
-8. **Rule 1** (every verdict follows from its observers' answers) is true by construction: `Spec.grade` is the only way a verdict is computed.
-9. **Disputed covers checked against judged only**, as in the doc. A checked or judged answer that outranks a disagreeing unobserved answer carries no mark.
+1. **An outcome marked unobserved that also has observers.** The mark is modelled as one more answer: the good answer at grade unobserved. A confirmed observer's judged or checked answer therefore outranks it, and the mark decides only when every confirmed observer says `?` or there is none. An unobserved-grade observer that answers bad meets the mark at the same grade and gives `?`.
+2. **Observers graded unobserved.** The doc's grade table allows the grade, and its only example is the mark. Here any observer may carry it.
+3. **Well-formed specs.** The doc requires a wanted outcome and `ι ∩ F = ∅`, speaks of the observers of one outcome, and says "incomplete record" can never be in `Γ`, but no rule of part 7 tests any of it. `Spec.wellFormed` does: a wanted outcome exists, outcome names and observer names are each unique, and `Γ` does not hold "incomplete record". The checker rejects a spec that fails it. Without unique names, two declarations of one outcome with opposite checked answers gave a checked fail with no conflict flag.
+4. **Rule 3's "gets another".** Read as: a run whose verdict was in its allowed set under `S` gets a verdict outside that set under `S'`. A change from `fail` to `?` for a no-op is allowed. The run and its allowed set are the ones `S` holds, so a change that relabels a run and breaks a check together is rejected.
+5. **Rule 4 and what a run may get.** A run tagged no-op must not have `pass` in its allowed set, and a known-good run may have only `pass`. The doc states both in part 6 and has no rule for them.
+6. **Rule 5's "a confirmed observer in the spec".** A confirmed observer of a wanted or forbidden outcome, matched by name. A check that only feeds a watched outcome changes no verdict.
+7. **Flags on watched outcomes.** "A conflict or disputed flag on any outcome is shown with the verdict" is modelled over the wanted and forbidden outcomes only. A watched outcome has no combined answer here, although part 4's profile needs one.
+8. **Where `safe` lets observers and outcomes be added.** At the end of an outcome's observer list and at the end of the outcome list. This is stricter than the doc's `safe`, which does not mention order: a change that also reorders waits for a person. Order never changes a verdict (`combine_perm`, `verdict_perm`).
+9. **The grade of an undecided verdict.** `g_V` is defined for pass and fail only; here an undecided verdict has no grade.
+10. **No wanted or forbidden outcomes.** `verdict` gives a checked pass. Choice 3 keeps such a spec from being accepted.
+11. **Rule 1** (every verdict follows from its observers' answers) is true by construction: `Spec.grade` is the only way a verdict is computed, and no stored verdict is modelled.
+12. **Disputed follows the doc's equation.** It covers a single checked answer against a judged one. A checked or judged answer that outranks a disagreeing unobserved answer carries no mark. When checked answers conflict and a judge also answers, the result has the conflict flag and no disputed mark; the sentence of rule 2 can be read as marking it.
+13. **The stop rule's limit.** `θ` is a fraction with a positive denominator; a zero denominator never stops. A batch size of 0 is allowed, as in the doc.
+14. **Rules are tested on `S'` alone**, as the doc's `decide` says. A spec that breaks rule 2, 4 or 5 rejects every change that does not repair it, so the first spec has to follow the rules already.
 
 ## Limits
 
 - `Sound.lean` takes soundness of checked answers as a hypothesis (`Model.CheckedSound`). Whether a real observer is sound under its listed assumptions is outside the model.
-- Not modelled from parts 2, 3 and 7: `s_o(r)` (what a record settles), how often an observer answers, side effects, and the list of what is taken on trust.
+- An assumption set (`Model.assumed`) is any predicate on trajectories. The doc's limits on what may be listed, such as "no assumption refers to the observer's own answer", are not modelled, so nothing here stops "my answer is right" from being an assumption.
+- `pass_rate_range` is a counting statement over any verdict function that is right when it says pass or fail. Its link to `Acc` and the narrower range for checked verdicts are instances of it that are not stated separately.
+- Not modelled from parts 2, 3, 6 and 7: `s_o(r)` (what a record settles), how often an observer answers, side effects, patterns in `Γ`, and the list of what is taken on trust.
 - Parts 4, 5, 6 and 8 (spread, constraints, the stop rule's confidence bound, forecasts) are not formalized. The bounds in parts 5 and 8 need real numbers and finite sums, which means Mathlib.

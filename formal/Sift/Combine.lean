@@ -145,12 +145,12 @@ theorem combine_disputed {p : Present} :
   · rintro ⟨a, h1, h2, h3⟩
     cases a <;> all_cases p
 
-/-- Rule 5: judged answers that disagree, with no checked answer, give "cannot
-tell". There is no majority vote: `Present` does not even count the answers. -/
-theorem combine_judged_disagree {p : Present}
-    (ht : p.tj = true) (hf : p.fj = true) (htc : p.tc = false) (hfc : p.fc = false) :
-    p.combine.answer = .unknown := by
-  all_cases p
+/-- Rules 4 and 5: answers that disagree at the highest grade present give
+"cannot tell", whether that grade is checked, judged or unobserved. There is no
+majority vote: `Present` does not even count the answers. -/
+theorem combine_disagree {p : Present} {g : Grade} (hg : p.combine.grade = some g)
+    (ht : p.has true g = true) (hf : p.has false g = true) : p.combine.answer = .unknown := by
+  cases g <;> all_cases p
 
 /-- A checked answer fixes the grade of the result. -/
 theorem combine_grade_of_checked {p : Present} {a : Bool} (h : p.has a .checked = true) :
