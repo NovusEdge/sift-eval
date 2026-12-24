@@ -104,10 +104,7 @@ export function PlotRows({
         )}
       </ul>
       {active && activeRow?.details && (
-        <Readout
-          {...readoutPlace(active)}
-          className="w-max grid-cols-[1fr_auto]"
-        >
+        <Readout {...readoutPlace(active)} className="grid-cols-[1fr_auto]">
           <span className="col-span-2">{activeRow.label}</span>
           {activeRow.details.map(([detail, figure]) => (
             <Fragment key={detail}>

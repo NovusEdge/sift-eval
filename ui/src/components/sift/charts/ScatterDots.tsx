@@ -241,7 +241,6 @@ export function ScatterDots({
       })}
       {active && (
         <Readout
-          key={active.id}
           x={xScale(active.x)}
           width={size.width}
           // Clear of the dot's label, which is on the same side.
@@ -250,7 +249,7 @@ export function ScatterDots({
               ? { bottom: size.height - yScale(active.y) + TARGET_SIZE / 2 }
               : { top: yScale(active.y) + TARGET_SIZE / 2 }
           }
-          staysInside
+          staysInChart
           // Not 1fr: the config's name spans both columns, and a span over a flexible one
           // does not widen the panel.
           className="grid-cols-[auto_auto]"

@@ -132,7 +132,7 @@ export function TrialStrip({
         </p>
       )}
       {active && activeRow && activeTrial && (
-        <Readout {...readoutPlace(active)} className="w-max">
+        <Readout {...readoutPlace(active)}>
           <span>{activeRow.group.label}</span>
           {trialDetails(activeTrial, cost).map((detail) => (
             <span key={detail} className="text-muted">
