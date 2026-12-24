@@ -461,8 +461,16 @@ def test_workspaces_made_next_to_the_eval_are_warned_about(tmp_path: Path, monke
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "project")
     assert run_suite(suite, tasks=["t1"], n=2).warnings == []
 
+    def no_home():
+        raise RuntimeError("Could not determine home directory.")
+
+    # A container can have neither HOME nor a password entry.
+    monkeypatch.setattr(Path, "home", no_home)
+    (warning,) = run_suite(suite, tasks=["t1"], n=3).warnings
+    assert str(near.resolve()) in warning
+
     monkeypatch.undo()
-    assert run_suite(suite, tasks=["t1"], n=3).warnings == []
+    assert run_suite(suite, tasks=["t1"], n=4).warnings == []
 
 
 def test_a_trial_started_from_an_agent_session_does_not_get_that_sessions_variables(

@@ -245,14 +245,19 @@ def _workspace_location_warning(
         return None
     made_in = Path(tempfile.gettempdir()).resolve()
     suite_root = suite_root.resolve()
-    home = Path.home().resolve()
+    try:
+        home = Path.home().resolve()
+    except RuntimeError:
+        # No HOME and no password entry, as in some containers.
+        home = None
     for near in (suite_root, *list(suite_root.parents)[:2]):
         # Everything a person has is under these, so they say nothing about this eval.
         if near == home or near == Path(near.anchor):
             break
         if made_in == near or near in made_in.parents:
+            inside = "" if made_in == near else f", inside {near}"
             return (
-                f"workspaces are created in {made_in}, inside {near}, which also holds the "
+                f"workspaces are created in {made_in}{inside}, which also holds the "
                 f"eval {suite_root}: an agent that lists the folders above its workspace "
                 "finds the eval's files, such as its graders, hidden tests and earlier "
                 "trials. Point TMPDIR at a folder elsewhere"
@@ -376,8 +381,6 @@ def _finalize_workspace_diff(
     return (
         {
             "source": ws.source,
-            # Where the agent worked. The folder is deleted after the trial; a check that
-            # reads the trace later needs it to place a relative path.
             "path": str(ws.path),
             "baseline_tree_sha": ws.baseline_tree_sha,
             "changed_files": captured.changed_files,

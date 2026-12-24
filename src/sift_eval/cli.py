@@ -84,8 +84,8 @@ _CODING_TEMPLATE: dict[str, str] = {
         'type = "diff_guard"\n'
         'anti_cheat = true\n'
         'required = true\n\n'
-        "# Fails a trial whose agent opened its task's overlay folder, where the hidden\n"
-        "# tests are. It passes for a task that has no overlay.\n"
+        "# Fails a trial with a tool call that names its task's overlay folder, where the\n"
+        "# hidden tests are. It passes for a task that has no overlay.\n"
         '[[checks]]\n'
         'name = "overlay_guard"\n'
         'type = "overlay_guard"\n'

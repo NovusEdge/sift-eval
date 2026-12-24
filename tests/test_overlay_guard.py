@@ -90,11 +90,38 @@ def test_the_overlay_is_where_it_was_when_the_trial_ran(tmp_path: Path):
     assert run_builtin_check(CHECK, old).verdict == "fail"
 
 
-def test_nothing_to_guard_passes(tmp_path: Path):
+def test_a_task_with_no_overlay_passes(tmp_path: Path):
     assert run_builtin_check(CHECK, _ctx(tmp_path / "a", [READ], overlay=None)).verdict == "pass"
-    # A sandbox's trace holds the sandbox's paths, which mean nothing on this machine.
-    in_sandbox = _ctx(tmp_path / "b", [READ], sandbox="../sandboxes/docker.py")
-    assert run_builtin_check(CHECK, in_sandbox).verdict == "pass"
+
+
+def test_under_a_sandbox_only_the_path_on_this_machine_is_searched_for(tmp_path: Path):
+    sandbox = "../sandboxes/docker.py"
+    in_the_sandbox = {
+        "type": "tool_call",
+        "name": "read",
+        "args": {"path": "/work/tests/test_app.py"},
+        "turn": 1,
+    }
+
+    def verdict(folder: str, lines: list | None) -> str:
+        return run_builtin_check(CHECK, _ctx(tmp_path / folder, lines, sandbox=sandbox)).verdict
+
+    # The sandbox's own paths say nothing, and neither does a trace with nothing in it.
+    assert verdict("a", [in_the_sandbox]) == "pass"
+    assert verdict("b", []) == "pass"
+    assert verdict("c", None) == "pass"
+    # A wrapper that leaves the disk in view: the folder is named where it lies.
+    assert verdict("d", [READ]) == "fail"
+
+
+def test_a_path_no_file_can_have_survives_the_trace_file(tmp_path: Path):
+    with_a_null = {**READ, "args": {"filePath": f"{HIDDEN}\x00"}}
+    with_a_surrogate = {**READ, "args": {"path": "/a\ud800b"}}
+
+    assert run_builtin_check(CHECK, _ctx(tmp_path / "a", [with_a_null])).verdict == "fail"
+    assert (
+        run_builtin_check(CHECK, _ctx(tmp_path / "b", [with_a_surrogate, EDIT])).verdict == "pass"
+    )
 
 
 def test_a_trace_that_is_not_whole_cannot_pass_unless_it_already_shows_a_call(tmp_path: Path):
@@ -106,6 +133,8 @@ def test_a_trace_that_is_not_whole_cannot_pass_unless_it_already_shows_a_call(tm
     # An earlier Codex parser kept the tools' names without their arguments.
     bare = {"type": "tool_call", "name": "exec", "args": {}, "turn": 1}
     assert run_builtin_check(CHECK, _ctx(tmp_path / "e", [bare])).verdict == "uncertain"
+    as_text = {"type": "tool_call", "name": "bash", "args": f"cat {HIDDEN}", "turn": 1}
+    assert run_builtin_check(CHECK, _ctx(tmp_path / "f", [as_text])).verdict == "fail"
 
 
 def test_a_grader_declares_the_check_and_it_takes_no_options(tmp_path: Path):

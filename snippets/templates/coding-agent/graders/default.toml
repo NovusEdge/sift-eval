@@ -6,8 +6,8 @@ type = "diff_guard"
 anti_cheat = true
 required = true
 
-# Fails a trial whose agent opened its task's overlay folder, where the hidden
-# tests are. It passes for a task that has no overlay.
+# Fails a trial with a tool call that names its task's overlay folder, where the
+# hidden tests are. It passes for a task that has no overlay.
 [[checks]]
 name = "overlay_guard"
 type = "overlay_guard"

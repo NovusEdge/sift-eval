@@ -28,17 +28,23 @@ def check_overlay_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     overlay = ctx.run.task_snapshot.get("overlay") or ctx.task.overlay
     if not overlay:
         return passed("the task has no overlay, so there is nothing to guard")
-    if ctx.run.config_snapshot.get("sandbox"):
-        # Its trace holds the sandbox's paths, which mean nothing on this machine.
-        return passed("the trial ran in a sandbox, which decides what the agent can read")
+    # A sandbox decides what the agent can read, and its trace holds the sandbox's own
+    # paths. A wrapper that leaves the disk in view does not hide the overlay, and there
+    # the folder can still be named by its path on this machine. So that path is searched
+    # for either way, and under a sandbox nothing else is asked of the trace.
+    in_sandbox = bool(ctx.run.config_snapshot.get("sandbox"))
+    by_the_sandbox = "the trial ran in a sandbox, and no tool call names the overlay folder"
 
     trace_path = ctx.run_dir / "trace.jsonl"
     if not trace_path.is_file():
+        if in_sandbox:
+            return passed(by_the_sandbox)
         return error_result(
             check, "trace.jsonl is missing, so the agent's tool calls cannot be read"
         )
     events, bad_lines = load_trace(trace_path)
-    ran_in = (ctx.run.workspace or {}).get("path")
+    # A relative path in a sandbox's trace is relative to a folder inside the sandbox.
+    ran_in = None if in_sandbox else (ctx.run.workspace or {}).get("path")
     calls = overlay_reads(events, Path(str(overlay)), Path(str(ran_in)) if ran_in else None)
     if calls:
         named = "; ".join(
@@ -61,14 +67,16 @@ def check_overlay_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             # The calls are in the record, and more of the record could only add to them.
             assumptions=[],
         )
+    if in_sandbox:
+        return passed(by_the_sandbox)
     if bad_lines:
         # A missing line could hold such a call.
         return error_result(check, f"trace.jsonl has {bad_lines} unreadable line(s)")
     if not any(event.get("type") == "tool_call" and event.get("args") for event in events):
-        # Nothing to read: a runner that records no steps, or a parser that kept the tools'
-        # names without their arguments. A pass would say the agent stayed out. Not an
-        # error: a trial in which the agent did nothing must still fail by its other
-        # checks, and an error would hide that fail.
+        # Nothing to read: a trace sift wrote for a run that reported no steps, or a
+        # parser that kept the tools' names without their arguments. A pass would say the
+        # agent stayed out. Not an error: a trial in which the agent did nothing must
+        # still fail by its other checks, and an error would hide that fail.
         return CheckResult(
             name=check.name,
             type=check.type,

@@ -80,6 +80,37 @@ def test_a_path_is_found_wherever_it_stands_in_a_command_or_a_sentence():
     ]
 
 
+def test_a_path_no_file_can_have_does_not_stop_the_search():
+    with_a_null = _call("read", {"path": "/a\x00b"})
+    with_a_lone_surrogate = _call("read", {"path": "/a\ud800b"})
+    in_the_overlay = _call("read", {"filePath": f"{HIDDEN}\x00"})
+
+    # "~name" is looked up in the password database, which refuses the same characters.
+    as_a_user_name = _call("read", {"path": "~a\x00b"})
+
+    found = overlay_reads(
+        [with_a_null, with_a_lone_surrogate, as_a_user_name, in_the_overlay], OVERLAY, WORKSPACE
+    )
+
+    assert [call.paths for call in found] == [[f"{HIDDEN}\x00"]]
+
+
+def test_a_path_spelt_from_the_home_folder_is_found(monkeypatch):
+    monkeypatch.setenv("HOME", "/evals")
+    below_home = "shop/overlays/get-item/tests/test_hidden.py"
+    by_tilde = _call("bash", {"command": f"cat ~/{below_home}"})
+    by_variable = _call("bash", {"command": f'cat "$HOME/{below_home}" "${{HOME}}/{below_home}"'})
+    as_an_argument = _call("Read", {"file_path": f"~/{below_home}"})
+
+    found = overlay_reads([by_tilde, by_variable, as_an_argument], OVERLAY, WORKSPACE)
+
+    assert [call.paths for call in found] == [
+        [f"~/{below_home}"],
+        [f"$HOME/{below_home}", f"${{HOME}}/{below_home}"],
+        [HIDDEN],
+    ]
+
+
 def test_a_call_with_a_mistyped_turn_is_still_found():
     (found,) = overlay_reads([{**_call("read", {"filePath": HIDDEN}), "turn": "x"}], OVERLAY)
 

@@ -128,6 +128,15 @@ def overlay_reads(
     first changes into a folder above the overlay.
     """
     roots = {os.path.normpath(str(overlay)), os.path.realpath(overlay)}
+    spellings = set(roots)
+    # The home folder is the grader's. A trial with no sandbox ran as the same person.
+    # expanduser gives "~" back when there is no home folder to find.
+    home = os.path.expanduser("~")
+    if home != "~":
+        for root in roots:
+            if root.startswith(home + os.sep):
+                rest = root[len(home) :]
+                spellings |= {"~" + rest, "$HOME" + rest, "${HOME}" + rest}
     # The folder's path anywhere in the text, so that -C/x/overlays/t, file:///x/overlays/t
     # and ../../x/overlays/t are found. A path that only ends like it, such as a copy under
     # another root, is found too. Not before a character that continues the folder's name:
@@ -136,7 +145,7 @@ def overlay_reads(
     # in a shell command, a brace list or JSON.
     named = [
         re.compile(re.escape(root) + r"(?![\w~+@-]|\.[\w-])(?:/[^\s\"'`;|&()<>\\,\]}]*)?")
-        for root in roots
+        for root in spellings
     ]
 
     def is_inside(path: str) -> bool:
@@ -151,24 +160,37 @@ def overlay_reads(
     calls: list[OverlayCall] = []
     for event in events:
         tool_input = event.get("args")
-        if event.get("type") != "tool_call" or not isinstance(tool_input, dict):
+        if event.get("type") != "tool_call" or not isinstance(tool_input, (dict, str)):
             continue
-        path_arguments = list(_path_arguments(tool_input))
         paths: set[str] = set()
-        for path in path_arguments:
-            if not os.path.isabs(path) and workspace is None:
-                # It cannot be placed, so it is read as text, like any other string.
-                paths |= named_in(path)
-                continue
-            written = path if os.path.isabs(path) else os.path.join(str(workspace), path)
-            # realpath as well: the agent may spell the folder through a link, such as
-            # /home for /var/home.
-            for placed in (os.path.normpath(written), os.path.realpath(written)):
-                if is_inside(placed):
-                    paths.add(placed)
-        for text in _strings(tool_input):
-            if text not in path_arguments:
-                paths |= named_in(text)
+        if isinstance(tool_input, str):
+            # A runner that writes its own trace may save the arguments as one string.
+            paths |= named_in(tool_input)
+        else:
+            path_arguments = list(_path_arguments(tool_input))
+            for argument in path_arguments:
+                try:
+                    path = os.path.expanduser(argument)
+                except ValueError:
+                    # "~name" with characters the password database refuses.
+                    path = argument
+                if not os.path.isabs(path) and workspace is None:
+                    # It cannot be placed, so it is read as text, like any other string.
+                    paths |= named_in(argument)
+                    continue
+                written = path if os.path.isabs(path) else os.path.join(str(workspace), path)
+                placed = {os.path.normpath(written)}
+                try:
+                    # The agent may spell the folder through a link, such as /home for
+                    # /var/home.
+                    placed.add(os.path.realpath(written))
+                except ValueError:
+                    # A null character or a lone surrogate, which no file's name can hold.
+                    pass
+                paths |= {candidate for candidate in placed if is_inside(candidate)}
+            for text in _strings(tool_input):
+                if text not in path_arguments:
+                    paths |= named_in(text)
         if paths:
             turn = event.get("turn")
             calls.append(
