@@ -4,7 +4,7 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 
 | Command | Does |
 |---|---|
-| `sift init [dir] [--template coding-agent\|python-agent] [--agent NAME] [--force]` | Scaffold a suite, named after its folder. `--agent claude\|codex\|pi\|opencode`, repeatable, also writes `runners/run-NAME.py` and `configs/NAME.toml`, and makes the first one the default config. Coding-agent template only |
+| `sift init [dir] [--template coding-agent\|python-agent] [--agent NAME] [--force]` | Scaffold a suite, named after its folder. `--agent claude\|codex\|pi\|opencode`, repeatable, also writes `runners/run-NAME.py` and `configs/NAME.toml`, and makes the first one the default config. Coding-agent template only. Also writes `AGENTS.md`, the text of `sift guide`; an `AGENTS.md` that sift did not write is never overwritten |
 | `sift runner add NAME <eval-dir> [--force]` | Write the same two files into an existing eval. Exits 2 if either exists and `--force` is not given |
 | `sift runner list` | The bundled runners |
 | `sift run <suite> [-c CONFIG] [-t TASK] [-m MODEL] [-n N] [-j JOBS] [-g [GRADER]] [--experiment NAME] [--json]` | Run trials until each task and config has `N`, optionally grading each one. `--experiment` saves a name on every trial the call starts, and `N` then counts only trials with that name |
@@ -12,6 +12,7 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift report <suite> [-g GRADER] [--by-task] [--k K] [--uncertain] [--disagreements] [--undecided] [--batch ID] [--experiment NAME] [--agent ID] [--compare per-task\|pooled\|none] [--json\|--md]` | Pass rates with a 95% interval, whether each pair of configs can be [told apart](design.md#intervals-and-comparisons), `pass@k` and `pass^k`, cost per successful task, p50/p95 duration, agreement with human reviews |
 | `sift selfcheck <suite> [-c CONFIG] [-g GRADER] [-t TASK] [--json]` | Grade, for each task, a trial in which the agent did nothing, and exit 1 unless every task fails it. A task that passes has checks that hold before any work is done, so it measures nothing. No agent is started, no trial is saved, and judge checks are skipped as in `sift grade`. The checks run in `CONFIG`'s sandbox, and a warning on stderr (`warnings` with `--json`) names each check that sets `use_sandbox = false` and so runs outside it |
 | `sift validate <suite> [--json]` | Report every problem in the eval's files without starting a trial, and exit 1 if any is an error. Each file is loaded on its own, so one bad file does not hide the next |
+| `sift guide` | Print how an agent uses sift: whose files are whose, the order of work, exit codes, and what makes a result believable. `sift init` leaves the same text in the new folder as `AGENTS.md` |
 | `sift gate <suite> [--min-pass-rate R] [--min-trials N] [--baseline FILE] [--max-regression R] [--json] ...` | Exit 1 if a CI threshold is not met |
 | `sift inspect <trial_dir> [--grader GRADER] [--json]` | Print one trial and its grades |
 | `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders, by a judge model over saved trials; no agent runs. The judge is served by Ollama on this machine unless `--provider` says otherwise. Exits 1 when no pair was judged |

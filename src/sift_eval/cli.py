@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import importlib.metadata
+import importlib.resources
 import json
 import os
 import sys
@@ -136,6 +137,37 @@ _PYTHON_TEMPLATE: dict[str, str] = {
 }
 
 
+_GUIDE_FILE = "AGENTS.md"
+_GUIDE_WRITTEN_BY = "<!-- Written by sift "
+
+
+def guide_text() -> str:
+    """How an agent uses sift: the text of `sift guide`."""
+    return importlib.resources.files("sift_eval").joinpath("guide.md").read_text(encoding="utf-8")
+
+
+def _guide_file_text() -> str:
+    return (
+        f"{_GUIDE_WRITTEN_BY}{__version__}. `sift init --force` rewrites this file. "
+        f"`sift guide` prints the text for the installed version. -->\n{guide_text()}"
+    )
+
+
+def _is_guide_sift_wrote(path: Path) -> bool:
+    try:
+        # errors="replace": a person's file in another encoding must not fail init.
+        return path.is_file() and path.read_text(encoding="utf-8", errors="replace").startswith(
+            _GUIDE_WRITTEN_BY
+        )
+    except OSError:
+        return False
+
+
+def _cmd_guide(args: argparse.Namespace) -> int:
+    print(guide_text(), end="")
+    return 0
+
+
 def _cmd_init(args: argparse.Namespace) -> int:
     agents = list(dict.fromkeys(args.agent or []))
     if agents and args.template != "coding-agent":
@@ -160,6 +192,16 @@ def _cmd_init(args: argparse.Namespace) -> int:
             )
         dest.write_text(content.replace(_EVAL_NAME_SLOT, eval_name), encoding="utf-8")
         print(f"wrote {dest}")
+    guide = target_dir / _GUIDE_FILE
+    # A person may keep their own AGENTS.md in this folder, and --force is about the files
+    # of the eval. Only a copy sift wrote is refreshed.
+    # A link to a missing file does not "exist", and writing to it would create its target.
+    is_present = guide.exists() or guide.is_symlink()
+    if is_present and not (args.force and _is_guide_sift_wrote(guide)):
+        print(f"skip existing {guide}")
+    else:
+        guide.write_text(_guide_file_text(), encoding="utf-8")
+        print(f"wrote {guide}")
     for agent in agents:
         add_runner(agent, target_dir, force=args.force)
     return 0
@@ -786,6 +828,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_val.add_argument("suite")
     p_val.add_argument("--json", action="store_true", help="Print the problems as JSON on stdout")
     p_val.set_defaults(func=_cmd_validate)
+
+    p_guide = sub.add_parser(
+        "guide",
+        help="Print how an agent uses sift: the order of work, exit codes, "
+        "what makes a result believable",
+    )
+    p_guide.set_defaults(func=_cmd_guide)
 
     p_insp = sub.add_parser("inspect", help="Inspect a single trial directory")
     p_insp.add_argument("trial_dir")
