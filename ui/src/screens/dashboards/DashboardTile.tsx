@@ -59,7 +59,7 @@ function ChartTile({
       title={chartTitle(chart)}
       trials={data.trials}
       actions={menu}
-      // The counts by check have no dates.
+      // The counts by check come from the summary, not from the trials a range picks.
       hasRange={chart.grouping !== "check"}
       className="h-full"
       chartOf={(trials, view) => (

@@ -23,8 +23,9 @@ export function ChartDialog({
   originRef: RefObject<Element | null>
   title: string
   /**
-   * Leave out for a chart whose data has no dates, such as the counts by check. Start it
-   * at "all", so that opening the dialog changes no figure the tile shows.
+   * Leave out for the counts by check, which come from the summary: each range would need a
+   * request of its own. Start it at "all", so that opening the dialog changes no figure the
+   * tile shows.
    */
   range?: { value: TimeRangeId; onChange: (value: TimeRangeId) => void }
   /** A row between the header and the chart. */
