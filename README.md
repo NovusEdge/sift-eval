@@ -77,7 +77,7 @@ Grade (default): fail (hash=8391cbb4c60b)
 
 The agent did not run again. `sift gate` exits 1, so it can fail a CI job.
 
-To evaluate a real agent, point `configs/default.toml` at a runner and give the task a `workspace`. [quickstart.md](docs/quickstart.md) has both, and [reference.md](docs/reference.md) lists every key of each file.
+To evaluate a real agent, write its runner and config with `sift runner add claude my-eval` (or `codex`, `pi`, `opencode`), give the task a `workspace`, and run with `-c claude`. [quickstart.md](docs/quickstart.md) has both, and [reference.md](docs/reference.md) lists every key of each file.
 
 ## Trial files
 
@@ -126,7 +126,7 @@ A grader is an ordered list of checks. A failed check marked `required` skips th
 - **Agents:** `pi`, `claude`, `codex`, `opencode` (run only against a stand-in model provider so far), any executable, or a Python function called in-process (a Pydantic AI adapter is included).
 - **Sandboxes:** a local copy of the workspace, Docker, Incus, Daytona or Nix.
 
-Runners and sandboxes are single scripts in `snippets/`. Copy one into your repo and edit it.
+Runners and sandboxes are single scripts that you edit. `sift init --agent` and `sift runner add` copy a runner into your eval; sandbox wrappers are in `snippets/sandboxes/`.
 
 Without a sandbox the agent program starts as it does when you run it yourself, so your own plugins, skills, hooks and MCP servers take part in every trial. `agent_settings = "isolated"` in a config makes the Claude Code and Codex runners start it without them. Each trial records which of the two it was. See [Agent settings](docs/design.md#agent-settings).
 
