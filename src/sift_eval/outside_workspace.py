@@ -1,0 +1,93 @@
+"""What a trial's trace says the agent did outside its workspace."""
+
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+# Every warning this module words starts with it, so a caller can count such trials.
+WARNING_PREFIX = "the agent worked outside its workspace: "
+
+# The file-writing tools of Claude Code, Codex, pi and opencode, lowercased.
+_WRITING_TOOLS = frozenset(
+    {"edit", "write", "multiedit", "notebookedit", "patch", "apply_patch", "file_change"}
+)
+_PATH_KEYS = ("file_path", "filePath", "path", "notebook_path")
+_COMMAND_KEYS = ("command", "cmd")
+_PATCHED_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.MULTILINE)
+# `cd /abs/folder` at the start of a command or after ; & | ( , quoted or not.
+_CD_TO_ABSOLUTE = re.compile(r"""(?:^|[;&|(]\s*)cd\s+(?:--\s+)?(["']?)(/[^\s;&|"')]*)\1""")
+
+
+@dataclass(frozen=True)
+class OutsideWorkspace:
+    written: list[str]
+    command_folders: list[str]
+
+    def warnings(self) -> list[str]:
+        found = []
+        if self.written:
+            found.append(f"{WARNING_PREFIX}it wrote {_listed(self.written)}")
+        if self.command_folders:
+            found.append(f"{WARNING_PREFIX}it ran commands in {_listed(self.command_folders)}")
+        return found
+
+
+def _listed(paths: list[str], shown: int = 5) -> str:
+    more = f" and {len(paths) - shown} more" if len(paths) > shown else ""
+    return ", ".join(paths[:shown]) + more
+
+
+def _written_paths(tool_input: dict[str, Any]) -> Iterable[str]:
+    for key in _PATH_KEYS:
+        if isinstance(tool_input.get(key), str):
+            yield tool_input[key]
+    # Codex lists the files of one change under `changes`.
+    changes = tool_input.get("changes")
+    for change in changes if isinstance(changes, list) else []:
+        if isinstance(change, dict) and isinstance(change.get("path"), str):
+            yield change["path"]
+    for value in tool_input.values():
+        if isinstance(value, str) and "*** " in value:
+            yield from _PATCHED_FILE.findall(value)
+
+
+def _command_text(tool_input: dict[str, Any]) -> str:
+    for key in _COMMAND_KEYS:
+        command = tool_input.get(key)
+        if isinstance(command, str):
+            return command
+        if isinstance(command, list):
+            return " ".join(str(part) for part in command)
+    return ""
+
+
+def outside_workspace(events: Iterable[dict[str, Any]], workspace: Path) -> OutsideWorkspace:
+    """The files the agent's tools wrote, and the folders its commands changed to, that lie
+    outside ``workspace``.
+
+    It reads what the tools were asked to do. A command that writes elsewhere without a
+    ``cd`` to an absolute folder, through a redirect or ``git -C``, leaves nothing here.
+    """
+    roots = {os.path.normpath(str(workspace)), os.path.realpath(workspace)}
+
+    def is_outside(path: str) -> bool:
+        resolved = os.path.normpath(os.path.join(str(workspace), path))
+        return not any(resolved == root or resolved.startswith(root + os.sep) for root in roots)
+
+    written: set[str] = set()
+    command_folders: set[str] = set()
+    for event in events:
+        tool_input = event.get("args")
+        if event.get("type") != "tool_call" or not isinstance(tool_input, dict):
+            continue
+        if str(event.get("name", "")).lower() in _WRITING_TOOLS:
+            written.update(path for path in _written_paths(tool_input) if is_outside(path))
+        for _quote, folder in _CD_TO_ABSOLUTE.findall(_command_text(tool_input)):
+            if is_outside(folder):
+                command_folders.add(os.path.normpath(folder))
+    return OutsideWorkspace(written=sorted(written), command_folders=sorted(command_folders))

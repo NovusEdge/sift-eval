@@ -315,6 +315,50 @@ def test_a_trial_is_told_it_works_in_its_workspace_not_where_sift_was_started(
     assert seen["oldpwd"] is None
 
 
+def test_a_trial_that_worked_outside_its_workspace_is_flagged(tmp_path: Path):
+    """What the tools of the four agent programs report when they write a file or run a
+    command, as their parsers save it."""
+    elsewhere = tmp_path / "the-persons-repository"
+    code = (
+        "import json, os, pathlib\n"
+        "here = os.getcwd()\n"
+        f"elsewhere = {str(elsewhere)!r}\n"
+        "calls = [\n"
+        "    ('edit', {'filePath': here + '/a.txt'}),\n"
+        "    ('Write', {'file_path': 'notes/new.txt'}),\n"
+        "    ('bash', {'command': 'cd ' + here + '/sub && ls; cd /tmp/../' + here}),\n"
+        "    ('read', {'filePath': elsewhere + '/README.md'}),\n"
+        "    ('edit', {'filePath': elsewhere + '/shop/app.py'}),\n"
+        "    ('Write', {'file_path': '../../climbed-out.txt'}),\n"
+        "    ('file_change', {'changes': [{'path': elsewhere + '/by-codex.py', 'kind': 'update'}]}),\n"
+        "    ('apply_patch', {'patchText': '*** Begin Patch\\n*** Update File: ' + elsewhere + '/patched.py\\n'}),\n"
+        "    ('bash', {'command': 'ls && cd \"' + elsewhere + '\" && git checkout other'}),\n"
+        "]\n"
+        "events = [{'type': 'tool_call', 'name': n, 'args': a, 'turn': i} for i, (n, a) in enumerate(calls)]\n"
+        "trace = pathlib.Path(os.environ['SIFT_RUN_DIR']) / 'trace.jsonl'\n"
+        "trace.write_text(''.join(json.dumps(e) + '\\n' for e in events))\n"
+        "print('done')\n"
+    )
+    suite = _make_suite(tmp_path, code)
+
+    summary = run_suite(suite, tasks=["t1"], n=1)
+
+    (trial_dir, rec), = summary.runs
+    wrote, ran = rec.warnings
+    for path in ("shop/app.py", "climbed-out.txt", "by-codex.py", "patched.py"):
+        assert path in wrote
+    # Reading elsewhere is not flagged, and neither is anything inside the workspace.
+    assert "README.md" not in wrote and "a.txt" not in wrote and "new.txt" not in wrote
+    assert str(elsewhere) in ran and "/sub" not in ran
+    # The person is told once, with the trial to look at.
+    (told,) = summary.warnings
+    assert str(trial_dir) in told
+
+    # A trial that stayed in its workspace says nothing.
+    quiet = _make_suite(tmp_path / "quiet", "print('done')")
+    assert run_suite(quiet, tasks=["t1"], n=1).warnings == []
+
+
 def test_a_trial_started_from_an_agent_session_does_not_get_that_sessions_variables(
     tmp_path: Path, monkeypatch
 ):

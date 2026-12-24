@@ -22,7 +22,7 @@ With `rich` and `rich-argparse` installed, as they are by default, the plain `re
 
 | Command | Keys |
 |---|---|
-| `run --json` | `batch_id` (the id saved on every trial this call started), `warnings` (what holds for the whole call, such as hidden tests an unsandboxed agent can read; also printed on stderr), `experiment`, `executed`, `ok`, `agent_error`, `infra_error`, `graded`, and `trials`: a list of `dir`, `task`, `config`, `status` |
+| `run --json` | `batch_id` (the id saved on every trial this call started), `warnings` (what holds for the whole call, such as hidden tests an unsandboxed agent can read, or trials that wrote outside their workspace; also printed on stderr), `experiment`, `executed`, `ok`, `agent_error`, `infra_error`, `graded`, and `trials`: a list of `dir`, `task`, `config`, `status` |
 | `grade --json` | `graded`, `current`, `stale`, `infra_skipped`, and `grades`: a list of `dir`, `verdict` for every trial it looked at, including grades that were already current or stale. Trials counted in `infra_skipped` are not listed |
 | `selfcheck --json` | `ok` (every task failed the trial in which nothing changed), `config`, `grader`, and `tasks`: a list of `task`, `verdict` (`fail` is the good one; `null` when the trial could not be graded, with the reason in `error`) and `checks` (check name to its verdict) |
 | `gate --json` | `passed`, `config`, `reasons`. Printed on stdout for a failure too; without `--json` a failure goes to stderr |
