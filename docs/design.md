@@ -33,6 +33,8 @@ If the fixture has changed since the trial ran, the hashes differ and the check 
 
 The `overlay` directory is how hidden tests work: its files enter the workspace only after the agent has exited, so the agent cannot read or edit them.
 
+The workspace's `.git` belongs to the agent for the length of the trial, and sift reads the diff from it afterwards, outside any sandbox. So before sift runs `git` there, it puts back the config it wrote, turns hooks off, names the repository and the baseline commit itself, and fixes the form of the patch with flags. Nothing the agent set in `.git` is run. What an agent can still do is keep a change out of the diff: a file matched by a `.gitignore` it wrote, and the files of a repository it made in a subfolder, are not in `diff.patch`. Such files are also absent when a grader rebuilds the workspace, so they cannot make a test pass, but a check that reads the diff does not see them.
+
 ## A grade knows when it is out of date
 
 Every `grade.json` stores a `grader_hash`: a SHA-256 over the resolved grader spec, the sift version, the contents of every `exec` checker script it calls, and a manifest of the task's overlay files. If any of those change, the stored grade no longer matches and `sift grade` reports it as stale instead of reusing it. `sift gate` counts stale grades against `--allow-stale` (default 0) and fails when there are more.

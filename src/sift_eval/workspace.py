@@ -28,6 +28,8 @@ class ProvisionedWorkspace:
     baseline_tree_sha: str
     baseline_commit_sha: str
     source: str
+    git_config: bytes
+    """The `.git/config` sift wrote, kept here to put back once the agent is done."""
 
 
 @dataclass(frozen=True)
@@ -38,11 +40,30 @@ class CapturedDiff:
     truncated: bool
 
 
-def _git(args: Sequence[str], cwd: Path, *, check: bool = True, input_bytes: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+def _git(
+    args: Sequence[str],
+    cwd: Path,
+    *,
+    check: bool = True,
+    input_bytes: bytes | None = None,
+    after_agent: bool = False,
+) -> subprocess.CompletedProcess[bytes]:
+    """Run git in `cwd`. `after_agent` is for a workspace an agent has had its turn in."""
     env = dict(os.environ)
     env["GIT_CONFIG_GLOBAL"] = "/dev/null"
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     env["GIT_TERMINAL_PROMPT"] = "0"
+    if after_agent:
+        # Named outright, so that with .git gone or broken git fails here and does not go
+        # looking for a repository in the folders above the workspace.
+        env["GIT_DIR"] = str(cwd / ".git")
+        env["GIT_WORK_TREE"] = str(cwd)
+        # A `commondir` file in .git would have git read its config from the folder it names.
+        env["GIT_COMMON_DIR"] = env["GIT_DIR"]
+        # A replace ref would stand another commit in for the baseline.
+        env["GIT_NO_REPLACE_OBJECTS"] = "1"
+        # A hook is a file in .git, so restoring the config does not remove one.
+        args = ["-c", f"core.hooksPath={os.devnull}", *args]
     return subprocess.run(
         ["git", *args],
         cwd=str(cwd),
@@ -149,26 +170,59 @@ def provision_workspace(
             baseline_tree_sha=tree_sha,
             baseline_commit_sha=commit_sha,
             source=source,
+            git_config=(ws_dir / ".git" / "config").read_bytes(),
         )
     except Exception:
         shutil.rmtree(ws_dir, ignore_errors=True)
         raise
 
 
-def capture_diff(
-    workspace_dir: Path,
-    *,
-    max_diff_bytes: int,
-    baseline_ref: str | None = None,
-) -> CapturedDiff:
-    if baseline_ref is not None:
-        ref = baseline_ref
-    else:
-        chk = _git(["rev-parse", "--verify", "-q", "refs/sift/baseline"], cwd=workspace_dir, check=False)
-        ref = "refs/sift/baseline" if chk.returncode == 0 else "HEAD"
+def _restore_git_config(ws: ProvisionedWorkspace) -> None:
+    """Put back the config sift wrote, whatever the agent left in its place.
 
-    _git(["add", "-N", "."], cwd=workspace_dir)
-    status_res = _git(["diff", "--name-status", "-z", ref], cwd=workspace_dir)
+    The config can name commands for git to run (an external diff, a filter, a file
+    watcher) and another work tree to read, and sift runs git outside any sandbox the
+    agent ran in.
+    """
+    git_dir = ws.path / ".git"
+    if git_dir.is_symlink() or not git_dir.is_dir():
+        raise OSError(f"{git_dir} is no longer a directory")
+    config_path = git_dir / "config"
+    # Removed, not overwritten: a write would go through a symlink to the file it points at.
+    config_path.unlink(missing_ok=True)
+    config_path.write_bytes(ws.git_config)
+
+
+# Each flag fixes a choice git would otherwise take from a setting or an attributes file,
+# so the patch has one form whatever the workspace holds.
+_DIFF_FLAGS = (
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--find-renames",
+    "--submodule=short",
+    # Without it git runs `git status` inside a repository the agent made in a subfolder,
+    # under that repository's own config.
+    "--ignore-submodules=dirty",
+)
+
+
+def capture_diff(ws: ProvisionedWorkspace, *, max_diff_bytes: int) -> CapturedDiff:
+    """What the workspace holds that its baseline commit does not.
+
+    Raises OSError or CalledProcessError when the repository can no longer be read.
+    """
+    workspace_dir = ws.path
+    _restore_git_config(ws)
+    # The commit's id, not a ref: the agent can point a ref anywhere.
+    ref = ws.baseline_commit_sha
+
+    _git(["add", "-N", "."], cwd=workspace_dir, after_agent=True)
+    status_res = _git(
+        ["diff", *_DIFF_FLAGS, "--name-status", "-z", ref], cwd=workspace_dir, after_agent=True
+    )
 
     added: list[str] = []
     modified: list[str] = []
@@ -203,7 +257,7 @@ def capture_diff(
         else:
             modified.append(path_str)
 
-    diff_res = _git(["diff", ref, "--binary"], cwd=workspace_dir)
+    diff_res = _git(["diff", *_DIFF_FLAGS, "--binary", ref], cwd=workspace_dir, after_agent=True)
     raw_patch = diff_res.stdout
     truncated = len(raw_patch) > max_diff_bytes
     patch_bytes = raw_patch[:max_diff_bytes] if truncated else raw_patch

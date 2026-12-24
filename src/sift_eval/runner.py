@@ -159,11 +159,7 @@ def _finalize_workspace_diff(
     if status == "infra_error":
         return empty_meta, None
     try:
-        captured = capture_diff(
-            ws.path,
-            max_diff_bytes=max_diff_bytes,
-            baseline_ref=ws.baseline_commit_sha,
-        )
+        captured = capture_diff(ws, max_diff_bytes=max_diff_bytes)
     except (subprocess.CalledProcessError, OSError) as exc:
         if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
             stderr_text = (
