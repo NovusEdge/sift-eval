@@ -210,7 +210,7 @@ describe("lastBatchSentence", () => {
     [1, 1, "100%, the same as the batch before"],
     [0.38, 0.51, "38%, down 13 from 51%"],
     [0.38, 0.29, "38%, up 9 from 29%"],
-    [1, null, "First batch: 100%"],
+    [1, null, "First graded batch: 100%"],
   ])("says %s after %s", (rate, previousRate, sentence) => {
     expect(lastBatchSentence(rate, previousRate)).toBe(sentence)
   })

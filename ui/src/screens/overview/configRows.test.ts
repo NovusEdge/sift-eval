@@ -8,6 +8,7 @@ import {
   rankConfigRows,
   shownRows,
   type Sort,
+  tasksByShare,
   troubles,
 } from "./configRows"
 
@@ -170,11 +171,37 @@ describe("shownRows", () => {
     expect([some.rated.length, some.unrated.length]).toEqual([8, 3])
   })
 
+  it("folds nothing when no config has a pass rate", () => {
+    const shown = shownRows(ranked(0, 9), CUT_ROWS)
+
+    expect(shown.unrated).toHaveLength(9)
+    expect([shown.allLabel, shown.unratedLabel]).toEqual([null, null])
+  })
+
   it("needs no show-all control when only unrated rows are folded away", () => {
     const shown = shownRows(ranked(8, 1), CUT_ROWS)
 
     expect(shown.allLabel).toBeNull()
     expect(shown.unratedLabel).toBe("1 config has no pass rate")
+  })
+})
+
+describe("tasksByShare", () => {
+  it("orders by the share of all trials passed, not of the graded ones", () => {
+    const trial = (task: string, verdict: "pass" | "fail" | "ungraded") =>
+      testTrial({ task, verdict })
+    const rows = tasksByShare([
+      // 1 of 4, although its one graded trial passed.
+      trial("a", "pass"),
+      trial("a", "ungraded"),
+      trial("a", "ungraded"),
+      trial("a", "ungraded"),
+      trial("b", "pass"),
+      trial("b", "fail"),
+      trial("c", "ungraded"),
+    ])
+
+    expect(rows.map(({ task }) => task)).toEqual(["c", "a", "b"])
   })
 })
 

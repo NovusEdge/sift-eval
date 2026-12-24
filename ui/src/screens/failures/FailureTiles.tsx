@@ -144,6 +144,7 @@ function FailureConsistency({
   return (
     <ConsistencyBars
       rows={rows}
+      trials={trials}
       show="failures"
       isExpanded={isExpanded}
       pickedConfig={pickedConfig}

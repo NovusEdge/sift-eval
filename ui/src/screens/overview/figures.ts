@@ -64,7 +64,9 @@ export function lastBatchSentence(
   rate: number,
   previousRate: number | null
 ): string {
-  if (previousRate === null) return `First batch: ${formatPercent(rate)}`
+  if (previousRate === null) {
+    return `First graded batch: ${formatPercent(rate)}`
+  }
   const points = changeInPoints(rate, previousRate)
   if (points === 0) {
     return `${formatPercent(rate)}, the same as the batch before`

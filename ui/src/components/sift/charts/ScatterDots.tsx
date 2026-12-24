@@ -5,6 +5,7 @@ import { useState } from "react"
 import { rgb, usePalette } from "@/components/dither-kit/palette"
 import { useChartDimensions } from "@/components/dither-kit/use-chart-dimensions"
 import { ConfigLogo } from "@/components/sift/ModelName"
+import type { TrialListItem } from "@/lib/api"
 import type { TrustWarning } from "@/lib/data/trust"
 import { cn } from "@/lib/utils"
 
@@ -48,6 +49,7 @@ const WRAPPING_NAME = "whitespace-normal wrap-anywhere"
  */
 export function ScatterDots({
   dots,
+  trials,
   itemsName = "configs",
   xMeasure,
   yMeasure = PASS_RATE,
@@ -55,6 +57,8 @@ export function ScatterDots({
   onDotClick,
 }: {
   dots: ScatterDot[]
+  /** Those the dots count, for the mark before a config's name. */
+  trials?: readonly TrialListItem[]
   /** What the dots stand for, for the number beside a shared one: "tasks" gives "3 tasks". */
   itemsName?: string
   xMeasure: Measure
@@ -302,6 +306,7 @@ export function ScatterDots({
           >
             <ConfigLogo
               config={nameOf(active)}
+              trials={trials}
               className="mr-2 inline-block align-middle"
             />
             {nameOf(active)}
@@ -313,7 +318,11 @@ export function ScatterDots({
           {active.dots.length === 1 ? (
             <OwnDetails dot={active.dots[0]} />
           ) : (
-            <SharedDetails dots={active.dots} listsAll={hasAxes} />
+            <SharedDetails
+              dots={active.dots}
+              ownTrials={trials}
+              listsAll={hasAxes}
+            />
           )}
         </Readout>
       )}
@@ -349,9 +358,11 @@ function OwnDetails({ dot: { trials, graded, warning } }: { dot: ScatterDot }) {
 /** Each of the dots at one place, with what the figures above the list do not say. */
 function SharedDetails({
   dots,
+  ownTrials,
   listsAll,
 }: {
   dots: ScatterDot[]
+  ownTrials?: readonly TrialListItem[]
   /** False in a tile, which has room for one column. */
   listsAll: boolean
 }) {
@@ -373,6 +384,7 @@ function SharedDetails({
             >
               <ConfigLogo
                 config={config}
+                trials={ownTrials}
                 className="mr-2 inline-block align-middle"
               />
               {config}

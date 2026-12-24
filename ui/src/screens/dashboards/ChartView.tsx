@@ -164,6 +164,7 @@ export function ChartView({
       return (
         <ScatterDots
           dots={dots}
+          trials={trials}
           itemsName={GROUPING_PLURALS[grouping]}
           xMeasure={measureIn(x, currency)}
           yMeasure={measure}

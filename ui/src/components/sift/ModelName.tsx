@@ -1,5 +1,7 @@
 import { type ReactNode, useContext } from "react"
 
+import type { TrialListItem } from "@/lib/api"
+import { distinctAgents } from "@/lib/data/agents"
 import { useSettings } from "@/lib/settings"
 import { cn } from "@/lib/utils"
 import { EvalDataContext } from "@/shell/evalData"
@@ -114,6 +116,26 @@ export function ModelName({ model }: { model: string }) {
 }
 
 /**
+ * A model printed after its `ProgramName`, which has already drawn the maker's mark for a
+ * program without one of its own.
+ */
+export function ModelBesideProgram({
+  program,
+  model,
+}: {
+  program: string | null
+  model: string
+}) {
+  const { mark } = modelParts(model)
+  const programsMark = (program ? programMark(program) : null) ?? mark
+  return programsMark === mark ? (
+    <ModelText model={model} />
+  ) : (
+    <ModelName model={model} />
+  )
+}
+
+/**
  * The one mark that stands for an agent: its program's own, or else its model's maker's. Draws
  * `fallback` when neither has one.
  */
@@ -137,18 +159,26 @@ export function AgentLogo({
 }
 
 /**
- * The mark of the agent a config ran, taken from the eval's summary. Draws nothing for a name
- * that is not a config's, as a chart's dot can be.
+ * The mark of the agent of a config's newest trial, as the Overview table picks it. Draws
+ * nothing for a name that is not a config's, as a chart's dot can be.
  */
 export function ConfigLogo({
   config,
+  trials,
   className,
 }: {
   config: string
+  /** Those the filters select, newest first. Without them, every trial of the eval. */
+  trials?: readonly TrialListItem[]
   className?: string
 }) {
-  const summary = useContext(EvalDataContext)?.summary.data
-  const agent = Object.values(summary?.configs[config]?.agents ?? {})[0]
+  const data = useContext(EvalDataContext)
+  const summary = data?.summary.data
+  if (!summary) return null
+  const own = (trials ?? data.trials.data ?? []).filter(
+    (trial) => trial.config_slug === config
+  )
+  const [agent] = distinctAgents(own, summary)
   if (!agent) return null
   return (
     <AgentLogo

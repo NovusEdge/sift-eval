@@ -59,6 +59,9 @@ export function RadarView({
         <div className="min-h-0 flex-1">
           {hasRadar ? (
             <TaskRadar {...{ spokes, series, onTaskOpen }} />
+          ) : // Nothing drawn and nothing passed over: the reader unticked them all.
+          drawn.length === 0 && skipped.length === 0 ? (
+            <NothingToDraw>No config picked</NothingToDraw>
           ) : (
             <NothingToDraw>
               A radar needs at least {MIN_SPOKES} tasks that every config shown
@@ -71,7 +74,7 @@ export function RadarView({
             {[
               hasRadar &&
                 leftOut > 0 &&
-                `${leftOut} ${leftOut === 1 ? "task" : "tasks"} left out: not run by every config shown`,
+                `${leftOut} ${leftOut === 1 ? "task" : "tasks"} left out: not graded for every config shown`,
               skipped.length > 0 &&
                 `${skipped.join(", ")} not drawn: too few tasks in common`,
             ]

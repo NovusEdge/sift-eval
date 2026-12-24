@@ -94,7 +94,7 @@ export function TilePreview({
   if (!own) return <NoConfigTrials config={content.config} data={data} />
   return (
     <div className="flex h-full flex-col justify-center">
-      <ConfigTile figures={own} currency={currency} />
+      <ConfigTile figures={own} trials={trials} currency={currency} />
     </div>
   )
 }
@@ -132,6 +132,7 @@ function ConsistencyChart({
   return (
     <ConsistencyBars
       rows={rows}
+      trials={trials}
       show="passes"
       isExpanded={isExpanded}
       rangeFilter={rangeFilter}
@@ -228,6 +229,7 @@ function ConfigFiguresTile({
       {/* ConfigTile has no place for controls of ours, so they get a column beside it. */}
       <ConfigTile
         figures={own}
+        trials={data.trials}
         currency={data.currency}
         className="h-full gap-1 py-3 pr-14 pl-6"
       />

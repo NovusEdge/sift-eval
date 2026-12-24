@@ -31,6 +31,7 @@ import {
   useEffect,
   useEffectEvent,
   useMemo,
+  useRef,
   useState,
 } from "react"
 
@@ -418,21 +419,32 @@ function CanvasTools({
     }
   }, [flow])
   const areStagesMeasured = useNodesInitialized()
+  // A stage that appears later, such as the blind spots pill, is unmeasured for a moment and
+  // flips `areStagesMeasured`. Fitting again then would drop the reader's pan and zoom.
+  const fittedAtFull = useRef<boolean>(null)
   useEffect(() => {
-    if (!areStagesMeasured) return
+    if (!areStagesMeasured || fittedAtFull.current === isFull) return
     // A frame later, when the canvas has its new size.
-    const frame = requestAnimationFrame(() => void fit())
+    const frame = requestAnimationFrame(() => {
+      fittedAtFull.current = isFull
+      void fit()
+    })
     return () => cancelAnimationFrame(frame)
   }, [isFull, areStagesMeasured, fit])
 
   const onEscape = useEffectEvent((event: KeyboardEvent) => {
-    // A drawer or dialog on top takes its own Escape first.
-    if (event.key === "Escape" && !event.defaultPrevented) onChange(false)
+    // A drawer or dialog on top takes its own Escape first. Not `defaultPrevented`: a tool's
+    // tooltip prevents it too, and the canvas would then need a second Escape.
+    const isDialogOpen = document.querySelector(
+      '[role="dialog"]:not([data-closed])'
+    )
+    if (event.key === "Escape" && !isDialogOpen) onChange(false)
   })
   useEffect(() => {
     if (!isFull) return
-    window.addEventListener("keydown", onEscape)
-    return () => window.removeEventListener("keydown", onEscape)
+    // Capture, because an open tooltip stops the event before it bubbles to the window.
+    window.addEventListener("keydown", onEscape, true)
+    return () => window.removeEventListener("keydown", onEscape, true)
   }, [isFull])
 
   return (
@@ -459,7 +471,6 @@ function CanvasTools({
       <ToolRailButton
         label={isFull ? "Leave full screen" : "Full screen"}
         shortcut={isFull ? "Esc" : undefined}
-        isPicked={isFull}
         onClick={() => onChange(!isFull)}
       >
         {isFull ? <Minimize2 /> : <Maximize2 />}

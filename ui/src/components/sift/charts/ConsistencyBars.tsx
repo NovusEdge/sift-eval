@@ -6,6 +6,7 @@ import type { Filters } from "@/lib/filters"
 import { Link } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
+import type { TrialListItem } from "@/lib/api"
 import { TaskScale } from "./TaskScale"
 
 /** Bar thickness of the first and second segment, in the bar and in the legend. */
@@ -37,6 +38,7 @@ type Segment = {
  */
 export function ConsistencyBars({
   rows,
+  trials,
   show,
   isExpanded,
   leadConfig,
@@ -46,6 +48,8 @@ export function ConsistencyBars({
   rangeFilter,
 }: {
   rows: Consistency[]
+  /** Those the rows count, for the mark before each name. */
+  trials?: readonly TrialListItem[]
   show: "passes" | "failures"
   /** Room for figures on the bars and a scale of tasks, and config names that can be clicked. */
   isExpanded?: boolean
@@ -114,6 +118,7 @@ export function ConsistencyBars({
               <span className={cn("wrap-anywhere", dimmed)}>
                 <ConfigLogo
                   config={config}
+                  trials={trials}
                   className="mr-2 inline-block align-middle"
                 />
                 {!isExpanded ? (

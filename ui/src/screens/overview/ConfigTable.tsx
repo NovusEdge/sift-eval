@@ -212,7 +212,10 @@ export function ConfigTable({
               sortKey="tasks"
               help={
                 <HelpTip label="What the tasks strip shows">
-                  <p>One cell for each task the config ran.</p>
+                  <p>
+                    One cell for each task with a graded trial. Above{" "}
+                    {MOST_TASK_CELLS} tasks, one segment for each state.
+                  </p>
                   <ul className="flex flex-col gap-1">
                     {TASK_STATES.map(({ state, color }) => (
                       <li key={state} className="flex items-center gap-2">

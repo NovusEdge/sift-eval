@@ -210,6 +210,7 @@ export function CostTile({
         return (
           <ScatterDots
             dots={dots}
+            trials={shown}
             xMeasure={costMeasure}
             hasAxes={isExpanded}
             onDotClick={(config) =>

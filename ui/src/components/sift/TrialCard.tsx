@@ -2,8 +2,11 @@ import { useEffect, useState } from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { batchLabel, formatDayTime } from "@/components/sift/format"
-import { ModelName, ModelText, ProgramName } from "@/components/sift/ModelName"
-import { modelParts, programMark } from "@/components/sift/modelProvider"
+import {
+  ModelBesideProgram,
+  ModelName,
+  ProgramName,
+} from "@/components/sift/ModelName"
 import { VERDICT_LABEL, VerdictMark } from "@/components/sift/VerdictMark"
 import type { CheckResult, TrialListItem } from "@/lib/api"
 import { UNTRACKED } from "@/lib/data/batches"
@@ -26,19 +29,6 @@ const MOST_CHECKS = 8
 
 /** Long enough that a pointer on its way across the marks asks for nothing. */
 const MS_BEFORE_ASKING = 250
-
-/** The model on the program's line: without its mark where the program's is the same one. */
-function CardModel({
-  program,
-  model,
-}: {
-  program: string | null
-  model: string
-}) {
-  const { mark } = modelParts(model)
-  const isMarked = !!program && programMark(program) === mark
-  return isMarked ? <ModelText model={model} /> : <ModelName model={model} />
-}
 
 /** What a person wants to know about a trial before opening it. */
 export function TrialCard({
@@ -91,9 +81,15 @@ export function TrialCard({
             {agent.program && (
               <ProgramName program={agent.program} model={agent.model} />
             )}
-            {agent.model && (
-              <CardModel program={agent.program} model={agent.model} />
-            )}
+            {agent.model &&
+              (agent.program ? (
+                <ModelBesideProgram
+                  program={agent.program}
+                  model={agent.model}
+                />
+              ) : (
+                <ModelName model={agent.model} />
+              ))}
           </p>
         )}
       </div>

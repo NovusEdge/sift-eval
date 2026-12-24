@@ -4,7 +4,7 @@ import { modelParts, modelTitle, programMark } from "./modelProvider"
 
 const FILES = Object.keys(import.meta.glob("./providers/*.svg"))
 
-// Every model id of the real eval on 2026-12-24: id, printed name, maker, its mark, host.
+// Id, printed name, maker, its mark, host. First, every model id of the real eval on 2026-12-24.
 it.each([
   ["claude-haiku-5-5", "claude-haiku-5-5", "Anthropic", "claude", null],
   ["claude-sonnet-5-6", "claude-sonnet-5-6", "Anthropic", "claude", null],
@@ -63,6 +63,19 @@ it.each([
     "deepseek",
     "opencode",
   ],
+  // Not from the real eval: a maker's part that is not the maker, or no host at all.
+  ["openai/deepseek-v4", "deepseek-v4", "DeepSeek", "deepseek", null],
+  ["google/zai-org/glm-5", "glm-5", "Z.ai", "zai", "google"],
+  ["z-ai/glm-5.4", "glm-5.4", "Z.ai", "zai", null],
+  ["cohere/command-a", "command-a", null, null, null],
+  ["microsoft/phi-4", "phi-4", null, null, null],
+  [
+    "nvidia/deepseek-ai/deepseek-v4",
+    "deepseek-v4",
+    "DeepSeek",
+    "deepseek",
+    "nvidia",
+  ],
 ])("splits %s", (model, name, maker, mark, host) => {
   const parts = modelParts(model)
   expect(parts).toMatchObject({ name, maker, mark })
@@ -79,12 +92,13 @@ it("takes a maker's part for a maker, not a host", () => {
 })
 
 it("names a host without a mark, so that it can still be shown", () => {
-  expect(modelParts("Example/small")).toEqual({
+  expect(modelParts("Example/acme/small")).toEqual({
     maker: null,
     mark: null,
     name: "small",
     host: { label: "Example", mark: null },
   })
+  expect(modelParts("Example/small").host).toBeNull()
   expect(modelParts("/odd").host).toBeNull()
 })
 

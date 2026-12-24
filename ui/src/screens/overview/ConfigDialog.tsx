@@ -14,7 +14,7 @@ import {
   withoutGrade,
 } from "@/components/sift/format"
 import { GrowingDialog } from "@/components/sift/GrowingDialog"
-import { ModelName, ProgramName } from "@/components/sift/ModelName"
+import { ModelBesideProgram, ProgramName } from "@/components/sift/ModelName"
 import { reasonText } from "@/components/sift/reasonText"
 import { TimeRangeControl } from "@/components/sift/TimeRangeControl"
 import { TrustMark } from "@/components/sift/TrustMark"
@@ -25,12 +25,14 @@ import type { Summary, TrialListItem } from "@/lib/api"
 import { distinctAgents } from "@/lib/data/agents"
 import { type Batch, groupByBatch, UNTRACKED } from "@/lib/data/batches"
 import { type Currency, formatCost, totalCost } from "@/lib/data/cost"
-import { failuresGrid } from "@/lib/data/grid"
 import { isGraded, suitePassRate } from "@/lib/data/passRate"
 import { passRateSeries, type SeriesPoint } from "@/lib/data/series"
+import { rateWarning } from "@/lib/data/trust"
 import { Link, navigate } from "@/lib/route"
+import { useSettings } from "@/lib/settings"
 import { cn } from "@/lib/utils"
 
+import { tasksByShare } from "./configRows"
 import {
   type ConfigFigures,
   type LastBatch,
@@ -124,7 +126,11 @@ function ConfigDetails({
           <Outcomes figures={figures} />
         </Section>
         <Section title="Last batch">
-          <LastBatchSummary own={own} lastBatch={figures.lastBatch} />
+          <LastBatchSummary
+            own={own}
+            lastBatch={figures.lastBatch}
+            summary={summary}
+          />
         </Section>
         <Section title="Cost and runs">
           <CostAndRuns own={own} figures={figures} currency={currency} />
@@ -308,25 +314,36 @@ function Outcomes({ figures }: { figures: ConfigFigures }) {
 function LastBatchSummary({
   own,
   lastBatch,
+  summary,
 }: {
   own: TrialListItem[]
   lastBatch: LastBatch | null
+  summary: Summary
 }) {
+  const { regressionThreshold } = useSettings().settings
   if (!lastBatch) {
-    // Without a comparison, the config's only graded batch is its first.
+    // Without a comparison, the config's only graded batch is its first. Earlier batches
+    // in which nothing was graded do not count.
     const first = groupByBatch(own.filter(isGraded)).findLast(
       ({ id }) => id !== UNTRACKED
     )
     if (!first) return <p className="text-muted">No graded batch yet.</p>
+    const warning = rateWarning(first.trials, summary, {
+      threshold: regressionThreshold / 100,
+      comparedWith: null,
+    })
     return (
       <>
-        <p>{lastBatchSentence(suitePassRate(first.trials)!, null)}</p>
+        <p className="flex items-center gap-1">
+          {lastBatchSentence(suitePassRate(first.trials)!, null)}
+          {warning && <TrustMark {...warning} label="first batch" />}
+        </p>
         <p className="font-mono text-xs text-muted">{stamp(first)}</p>
       </>
     )
   }
   const { rate, previousRate, batch, previous } = lastBatch
-  const { rateWarning, changeWarning } = lastBatch
+  const { changeWarning } = lastBatch
   const points = changeInPoints(rate, previousRate)
   const sentence = lastBatchSentence(rate, previousRate)
   // The marks wrap with the last word, so that they never stand on a line alone.
@@ -345,7 +362,9 @@ function LastBatchSummary({
         {sentence.slice(0, lastSpace + 1)}
         <span className="inline-flex items-center gap-x-1 align-bottom whitespace-nowrap">
           {sentence.slice(lastSpace + 1)}
-          {rateWarning && <TrustMark {...rateWarning} label="last batch" />}
+          {lastBatch.rateWarning && (
+            <TrustMark {...lastBatch.rateWarning} label="last batch" />
+          )}
           {changeWarning && <TrustMark {...changeWarning} label="change" />}
         </span>
       </p>
@@ -406,11 +425,11 @@ function CostAndRuns({
 }
 
 function Tasks({ own }: { own: TrialListItem[] }) {
-  // One config's trials give each row one cell.
-  const { rows } = useMemo(() => failuresGrid(own), [own])
+  const rows = useMemo(() => tasksByShare(own), [own])
   return (
     <ul className="flex flex-col">
-      {rows.map(({ task, cells: [{ config, trials, passed }] }) => {
+      {rows.map(({ task, trials, passed }) => {
+        const config = trials[0].config_slug
         const failed = trials.filter(({ verdict }) => verdict === "fail").length
         return (
           <li key={task}>
@@ -477,7 +496,11 @@ function Agents({ own, summary }: { own: TrialListItem[]; summary: Summary }) {
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3">
             <ProgramName program={agent.program} model={agent.model} />
             <span className="text-xs text-muted">{agent.version}</span>
-            {agent.model ? <ModelName model={agent.model} /> : "no model"}
+            {agent.model ? (
+              <ModelBesideProgram program={agent.program} model={agent.model} />
+            ) : (
+              "no model"
+            )}
           </span>
           <span className="font-mono text-xs text-muted">
             {agent.trials} {agent.trials === 1 ? "trial" : "trials"}

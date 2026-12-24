@@ -1,6 +1,7 @@
 import { gradingErrors, withoutGrade } from "@/components/sift/format"
 import type { TrialListItem } from "@/lib/api"
 import type { Consistency } from "@/lib/data/consistency"
+import { groupBy } from "@/lib/data/groupBy"
 
 import type { ConfigFigures } from "./figures"
 
@@ -75,6 +76,24 @@ function compareTied(a: ConfigRow, b: ConfigRow): number {
   )
 }
 
+/**
+ * One config's trials by task, the lowest share passed first, then by name. The share is over
+ * every trial, graded or not, because that is the figure printed on the line.
+ */
+export function tasksByShare(own: readonly TrialListItem[]) {
+  return [...groupBy(own, (trial) => trial.task)]
+    .map(([task, trials]) => ({
+      task,
+      trials,
+      passed: trials.filter(({ verdict }) => verdict === "pass").length,
+    }))
+    .sort(
+      (a, b) =>
+        a.passed / a.trials.length - b.passed / b.trials.length ||
+        a.task.localeCompare(b.task)
+    )
+}
+
 /** How a config's trials ended where that was neither a pass nor a fail, or not the agent's answer. */
 export function troubles(
   figures: ConfigFigures,
@@ -135,13 +154,15 @@ export function shownRows(
   const allLabel = isAll
     ? `Show the first ${SHOWN_ROWS}`
     : `Show all ${total} configs`
+  // With nothing graded there is no ranking to keep short, and folding would empty the table.
+  const foldsUnrated = isLong && rated.length > 0
   return {
     rated: isLong && !isAll ? rated.slice(0, SHOWN_ROWS) : rated,
-    unrated: isLong && !showsUnrated ? [] : unrated,
+    unrated: foldsUnrated && !showsUnrated ? [] : unrated,
     /** Null when no rated row is cut off; the line for the unrated opens those. */
     allLabel: rated.length > SHOWN_ROWS ? allLabel : null,
     /** Null when the unrated rows are always drawn. */
-    unratedLabel: isLong && unrated.length > 0 ? withoutRate : null,
+    unratedLabel: foldsUnrated && unrated.length > 0 ? withoutRate : null,
   }
 }
 

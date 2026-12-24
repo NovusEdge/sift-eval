@@ -55,7 +55,7 @@ const MAKERS: Maker[] = [
   {
     name: "Z.ai",
     mark: "zai",
-    segments: ["zai-org", "zhipu", "zhipuai"],
+    segments: ["z-ai", "zai-org", "zhipu", "zhipuai"],
     families: ["glm-"],
   },
   {
@@ -97,7 +97,10 @@ export type ModelParts = {
   mark: string | null
   /** What is printed: the id's last part. */
   name: string
-  /** The service it was run through, when the id starts with one. */
+  /**
+   * The service it was run through: an id's first part, when it is a known host or a maker's
+   * part comes between it and the name.
+   */
   host: { label: string; mark: string | null } | null
 }
 
@@ -108,18 +111,21 @@ export function modelParts(model: string): ModelParts {
   const byName = MAKERS.find(({ families }) =>
     families.some((family) => own.startsWith(family))
   )
-  const bySegment = MAKERS.find((maker) =>
-    segments.slice(0, -1).some((segment) => maker.segments.includes(segment))
-  )
-  // Claude and Gemini have their own marks whoever's name is in front of them.
-  const maker = byName?.familyMark ? byName : (bySegment ?? byName)
-  const mark = (maker === byName && maker?.familyMark) || maker?.mark || null
+  // The part nearest the name is the likeliest to be the maker: earlier ones are hosts.
+  const bySegment = segments
+    .slice(0, -1)
+    .reverse()
+    .map((segment) => MAKERS.find((row) => row.segments.includes(segment)))
+    .find((row) => row !== undefined)
+  // The model's own name first, because a host's part can be a maker's (`openai/deepseek-v4`).
+  const maker = byName ?? bySegment
+  const mark = byName?.familyMark ?? maker?.mark ?? null
 
   const written = model.split("/")
   const isHosted =
-    segments.length > 1 &&
     segments[0] !== "" &&
-    !MAKERS.some((row) => row.segments.includes(segments[0]))
+    (segments.length > 2 ||
+      (segments.length === 2 && Object.hasOwn(HOSTS, segments[0])))
   return {
     maker: maker?.name ?? null,
     mark,
