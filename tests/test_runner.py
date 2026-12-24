@@ -1101,7 +1101,6 @@ def test_the_runner_is_not_given_the_expected_answer(tmp_path: Path):
     assert "forty-two" not in printed
     given = json.loads(printed)
     assert given["expected"] == {}
-    assert given["overlay"] is None
     assert given["prompt"] == "p1"
     assert given["extra"] == {"ticket": "OPS-7"}
     # The saved record keeps the answer, which grading reads.

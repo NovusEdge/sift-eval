@@ -194,8 +194,20 @@ def test_a_runner_passes_on_what_the_agent_prints_while_it_still_runs(tmp_path: 
             runner.wait()
 
 
-@pytest.mark.parametrize("name", ["claude", "codex", "pi", "opencode"])
-def test_a_runner_starts_the_agent_program_without_sift_variables(tmp_path: Path, name: str):
+@pytest.mark.parametrize(
+    ("name", "settings"),
+    [
+        ("claude", "user"),
+        ("claude", "isolated"),
+        ("codex", "user"),
+        ("codex", "isolated"),
+        ("pi", "user"),
+        ("opencode", "user"),
+    ],
+)
+def test_a_runner_starts_the_agent_program_without_sift_variables(
+    tmp_path: Path, name: str, settings: str
+):
     """They hold the task file, the config and where the trial's record is kept."""
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
@@ -216,6 +228,12 @@ def test_a_runner_starts_the_agent_program_without_sift_variables(tmp_path: Path
         PATH=f"{fake_bin}:{os.environ.get('PATH', '')}",
         ANTHROPIC_API_KEY="dummy",
         OPENAI_API_KEY="dummy",
+        # With a key Codex's isolated start copies no login.
+        CODEX_API_KEY="dummy",
+        # Where an isolated start makes the agent's config folder.
+        TMPDIR=str(tmp_path),
+        XDG_CACHE_HOME=str(tmp_path / "cache"),
+        SIFT_AGENT_SETTINGS=settings,
         KEEP_ME="yes",
         SIFT_PROMPT="fix it",
         SIFT_RUN_DIR=str(trial_dir),
@@ -238,7 +256,8 @@ def test_a_runner_starts_the_agent_program_without_sift_variables(tmp_path: Path
     assert given.count("KEEP_ME=yes") == 2
     assert [line for line in given if line.upper().startswith("SIFT_")] == []
     # The runner itself still knows the folder: it reports the agent program there.
-    assert json.loads((trial_dir / "agent.json").read_text())["program"] == name
+    reported = json.loads((trial_dir / "agent.json").read_text())
+    assert (reported["program"], reported["settings"]) == (name, settings)
 
 
 def test_isolated_agent_settings_reach_claude_code_and_the_record(tmp_path: Path, monkeypatch, capsys):
