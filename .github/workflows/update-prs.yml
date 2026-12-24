@@ -1,0 +1,46 @@
+name: Merge main into pull requests
+
+# After each push to main, merge main into the open pull requests that conflict with
+# it only in the docket ledger. See .github/scripts/merge-main-into-prs.sh.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+  actions: write
+
+# One at a time. A run that waits is replaced by a newer one, which sees a newer main.
+concurrency:
+  group: update-prs
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # With a token of your own in this secret (contents and workflows: write),
+          # a push starts CI by itself and may carry a workflow change from main.
+          token: ${{ secrets.UPDATE_PRS_TOKEN || github.token }}
+      - name: Fetch docket, for its merge driver
+        uses: actions/checkout@v4
+        with:
+          repository: NovusEdge/docket
+          ref: 93e298111fe1af101991f4456c6a7199349d2958 # v1.0.0
+          path: .docket-tool
+      - name: Merge main into the pull requests the ledger alone holds up
+        env:
+          GH_TOKEN: ${{ secrets.UPDATE_PRS_TOKEN || github.token }}
+          DOCKET: ${{ github.workspace }}/.docket-tool/bin/docket
+          STARTS_CI: ${{ secrets.UPDATE_PRS_TOKEN != '' && '1' || '0' }}
+        # Run from a copy: the script checks out other branches, where this file may
+        # differ or be missing, and bash reads a script as it goes.
+        run: |
+          cp .github/scripts/merge-main-into-prs.sh "$RUNNER_TEMP/merge-main-into-prs.sh"
+          bash "$RUNNER_TEMP/merge-main-into-prs.sh"
