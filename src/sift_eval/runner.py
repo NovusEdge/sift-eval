@@ -43,6 +43,7 @@ from sift_eval.store import (
     load_suite,
     make_config_slug,
     make_trial_id,
+    read_trace_jsonl,
     run_dir_for,
     utc_now_iso,
     write_trace_jsonl,
@@ -445,6 +446,21 @@ def _finalize_trial(
     return run_dir, rec
 
 
+def _shows_no_model_call(parser: str, trace_file: Path, usage: dict[str, Any] | None) -> bool:
+    """Whether the agent program's own output shows that no model took part.
+
+    Such a trial says nothing about the agent: a saved login that could not be renewed
+    ended eight trials this way, and they were graded as failures. Only output a parser
+    could read counts, with no tool call in it and no token reported. Where the parser
+    could not read the output, nothing is known and the trial stays the agent's failure.
+    """
+    if parser == "none" or not trace_file.is_file():
+        return False
+    if any((usage or {}).get(key) for key in ("input_tokens", "output_tokens")):
+        return False
+    return not any(event.get("type") == "tool_call" for event in read_trace_jsonl(trace_file))
+
+
 def _read_runner_json(path: Path, warnings: list[str]) -> dict[str, Any] | None:
     """A JSON object the runner may leave in the run directory; a bad file becomes a warning."""
     if not path.is_file():
@@ -589,9 +605,18 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             if usage is None and parsed_usage is not None:
                 usage = parsed_usage
 
+        program_failed = status == "agent_error" and not proc.timed_out
+
         # A failed diff capture turns an ok trial into agent_error, and the trajectory
         # records how the trial ended, so the diff has to be captured first.
         ws_meta, status, error = _capture_trial_diff(start, status, error)
+        if (
+            program_failed
+            and not (ws_meta or {}).get("has_diff")
+            and _shows_no_model_call(parser, trace_file, usage)
+        ):
+            status = "infra_error"
+            error = f"the agent program failed before any model call: {error}"
         warnings.extend(
             record_trajectory(
                 run_dir,
