@@ -33,7 +33,7 @@ $ sift init my-eval --template coding-agent
 $ sift run my-eval -n 3 -g
 executed=3 ok=3 agent_error=0 infra_error=0 graded=3
 $ sift report my-eval
-Suite: my-coding-eval | Grader: default | k=1
+Suite: my-eval | Grader: default | k=1
 
 Config   Suite Pass  Pooled  pass@1  pass^1  P/F/U/E  AgentErr  InfraErr  CPST  p50ms
 -------  ----------  ------  ------  ------  -------  --------  --------  ----  -----
@@ -62,9 +62,9 @@ graded=3 current=0 stale=0 infra_skipped=0
 $ sift gate my-eval --min-pass-rate 0.8
 GATE FAIL (default):
   - suite_pass_rate=0.0% < min_pass_rate=80.0%
-$ sift inspect my-eval/runs/my-coding-eval/example-task/default/20261223T142915Z-611646
+$ sift inspect my-eval/runs/my-eval/example-task/default/20261223T142915Z-611646
 Trial: 20261223T142915Z-611646
-Suite/Task/Config: my-coding-eval / example-task / default (model=anthropic/claude-sonnet-5-5)
+Suite/Task/Config: my-eval / example-task / default (model=anthropic/claude-sonnet-5-5)
 Status: ok (exit=0, timed_out=False, duration=2ms)
 
 Grade (default): fail (hash=8391cbb4c60b)
