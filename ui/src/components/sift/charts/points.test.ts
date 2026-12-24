@@ -1,6 +1,35 @@
 import { describe, expect, it } from "vitest"
 
-import { bridgeGaps, pointAfterKey } from "./points"
+import { bridgeGaps, pointAfterKey, startLabels } from "./points"
+
+describe("startLabels", () => {
+  const labelsOf = (...starts: string[]) =>
+    startLabels(starts.map((startedAt) => ({ startedAt })))
+
+  it("adds the time only to batches of one day", () => {
+    expect(
+      labelsOf(
+        "2026-12-04T09:15:00Z",
+        "2026-12-24T02:17:08Z",
+        "2026-12-24T02:19:16Z"
+      )
+    ).toEqual(["Dec 4", "Dec 24, 02:17 UTC", "Dec 24, 02:19 UTC"])
+  })
+
+  it("adds the seconds only to batches of one minute", () => {
+    expect(
+      labelsOf(
+        "2026-12-24T02:17:08Z",
+        "2026-12-24T02:17:24Z",
+        "2026-12-24T02:18:57Z"
+      )
+    ).toEqual([
+      "Dec 24, 02:17:08 UTC",
+      "Dec 24, 02:17:24 UTC",
+      "Dec 24, 02:18 UTC",
+    ])
+  })
+})
 
 describe("bridgeGaps", () => {
   it("draws a line across a gap and leaves the ends unknown", () => {

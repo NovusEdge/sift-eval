@@ -21,6 +21,7 @@ import {
   nearestPoint,
   pointAfterKey,
   type PointPosition,
+  startLabels,
 } from "./points"
 import { Readout } from "./Readout"
 
@@ -39,6 +40,9 @@ type Row = Record<string, number | null>
 // A series only to dither-kit, so its y axis reaches the reference line. The space keeps
 // it apart from every config slug.
 const REFERENCE_KEY = "reference rate"
+
+/** Geist Mono at the axis' 12px. */
+const LABEL_CHARACTER_WIDTH = 7.2
 
 const isLead = ({ color }: { color: DitherColor }) => color === "accent"
 
@@ -78,6 +82,11 @@ export function PassRateLine({
   }, [series, reference])
   const leadLast = series.toSorted(byLeadLast)
   const lead = series.find(isLead)
+  const labels = startLabels(points)
+  const longestLabel = Math.max(0, ...labels.map(({ length }) => length))
+  // The first and last axis labels are centred on the plot's edges.
+  const labelOverhang =
+    Math.ceil((longestLabel * LABEL_CHARACTER_WIDTH) / 2) + 2
 
   // Apart from dither-kit's hover index, which the pointer clears when it leaves the chart.
   const [focused, setFocused] = useState<PointPosition | null>(null)
@@ -100,7 +109,12 @@ export function PassRateLine({
         animate={false}
         margins={
           hasAxes
-            ? { top: 8, right: 24, bottom: 28, left: 56 }
+            ? {
+                top: 8,
+                right: Math.max(24, labelOverhang),
+                bottom: 28,
+                left: Math.max(56, labelOverhang),
+              }
             : { top: 8, right: 4, bottom: 4, left: 4 }
         }
       >
@@ -108,7 +122,11 @@ export function PassRateLine({
         {lead && <Area dataKey={lead.config} variant="dotted" />}
         {hasAxes && <YAxis tickFormatter={measure.format} />}
         {hasAxes && (
-          <XAxis tickFormatter={(_, i) => formatDay(points[i].startedAt)} />
+          <XAxis
+            tickFormatter={(_, i) => labels[i]}
+            // Labels with a time are up to three times as wide as a day.
+            maxTicks={longestLabel > "Dec 24".length ? 6 : 8}
+          />
         )}
         {reference && <ReferenceRateLine rate={reference.rate} />}
         <Lines
@@ -133,6 +151,7 @@ export function PassRateLine({
         {onPointClick && (
           <PointButtons
             points={points}
+            labels={labels}
             series={series}
             measure={measure}
             onPointClick={onPointClick}
@@ -378,12 +397,15 @@ const LARGEST_TARGET = 24
  */
 function PointButtons({
   points,
+  labels,
   series,
   measure,
   onPointClick,
   onFocusChange,
 }: {
   points: SeriesPoint[]
+  /** When each point's batch started. */
+  labels: string[]
   series: ChartSeries[]
   measure: Measure
   onPointClick: (config: string, index: number) => void
@@ -422,7 +444,7 @@ function PointButtons({
           }}
           type="button"
           title="Open these trials"
-          aria-label={`Open the ${config} trials of ${formatDay(points[index].startedAt)}: ${measure.format(rate)} over ${trials} trials`}
+          aria-label={`Open the ${config} trials of ${labels[index]}: ${measure.format(rate)} over ${trials} trials`}
           tabIndex={tabStop && keyOf(tabStop) === key ? 0 : -1}
           onClick={() => onPointClick(config, index)}
           onKeyDown={(event) => moveFocus(event, position)}

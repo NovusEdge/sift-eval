@@ -1,5 +1,27 @@
 import type { SeriesPoint } from "@/lib/data/series"
 
+import { formatDay } from "../format"
+
+/**
+ * When each batch started, no longer than it takes to tell them apart: "Dec 24", with the
+ * time where another batch started that day, and with seconds where one started that minute.
+ */
+export function startLabels(
+  points: readonly Pick<SeriesPoint, "startedAt">[]
+): string[] {
+  const sharedUpTo = (startedAt: string, length: number) =>
+    points.filter((point) =>
+      point.startedAt.startsWith(startedAt.slice(0, length))
+    ).length > 1
+  return points.map(({ startedAt }) => {
+    const day = formatDay(startedAt)
+    if (!sharedUpTo(startedAt, "YYYY-MM-DD".length)) return day
+    const minute = "YYYY-MM-DDTHH:MM".length
+    const end = sharedUpTo(startedAt, minute) ? minute + ":SS".length : minute
+    return `${day}, ${startedAt.slice("YYYY-MM-DDT".length, end)} UTC`
+  })
+}
+
 /**
  * Fills each run of nulls between two known values with a straight line. Nulls before the
  * first known value and after the last one stay.
