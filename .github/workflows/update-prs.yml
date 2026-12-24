@@ -1,11 +1,18 @@
 name: Merge main into pull requests
 
-# After each push to main, merge main into the open pull requests that conflict with
-# it only in the docket ledger. See .github/scripts/merge-main-into-prs.sh.
+# After each push to main, merge main into the open pull requests that are set to
+# auto-merge and conflict with it only in the docket ledger. See
+# .github/scripts/merge-main-into-prs.sh.
 
 on:
   push:
     branches: [main]
+  # A pull request that conflicts when auto-merge is turned on would wait for the next
+  # push to main. `pull_request_target` runs this file from main, also for a pull
+  # request GitHub cannot merge. No code of the pull request is run: the script is
+  # main's, and it only merges.
+  pull_request_target:
+    types: [auto_merge_enabled]
   workflow_dispatch:
 
 permissions:
