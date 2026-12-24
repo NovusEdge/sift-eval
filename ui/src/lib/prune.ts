@@ -53,7 +53,7 @@ export const PRUNE_BLOCKS = /* @__PURE__ */ (() =>
 
     block("Config dialog", "config.outcome-bars", "Outcome bars", "off"),
     block("Config dialog", "config.trend", "Pass rate by batch chart"),
-    block("Config dialog", "config.radar", "By task radar", "off"),
+    block("Config dialog", "config.radar", "By task radar"),
     block("Config dialog", "config.tasks", "Trials per task"),
     block("Config dialog", "config.agents", "Agents list"),
     block("Config dialog", "config.open-in-agents", "Open in Agents", "off"),
