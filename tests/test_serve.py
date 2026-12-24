@@ -706,6 +706,58 @@ def test_a_decision_is_saved_listed_and_removed_through_the_server(tmp_path: Pat
         assert "tool:delete" in undecided()
 
 
+def test_decided_behaviours_are_listed_with_their_counts_when_asked_for(tmp_path: Path) -> None:
+    eval_dir = tmp_path / "orders"
+    _make_eval(eval_dir, "orders", [])
+    _seed_behaving_trial(
+        eval_dir, "a", verdict="pass", calls=[("search", {})], files=["src/a.py", "src/b.py"]
+    )
+    _seed_behaving_trial(eval_dir, "b", verdict="fail", calls=[("search", {})], files=["src/a.py"])
+    (eval_dir / "decisions").mkdir()
+    (eval_dir / "decisions" / "default.toml").write_text(
+        '[[decisions]]\nbehaviour = "tool:search"\nignored = true\n', encoding="utf-8"
+    )
+    base = "/api/evals/orders"
+
+    with _running_server(tmp_path) as addr:
+        status, _, _ = _request(
+            addr,
+            f"{base}/decisions",
+            method="POST",
+            body={"behaviour": "file:src/**", "ignored": True, "match": "pattern"},
+        )
+        assert status == 200
+
+        # Without the flag a decided behaviour is not in the answer at all.
+        _, plain = _get_json(addr, f"{base}/undecided/grades")
+        assert plain["tasks"]["t1"] == {
+            "trials": 2,
+            "verdicts": {"pass": 1, "fail": 1, "uncertain": 0, "error": 0, "ungraded": 0},
+            "undecided": [],
+        }
+
+        _, with_decided = _get_json(addr, f"{base}/undecided/grades?decided=1")
+        decided = with_decided["tasks"]["t1"]["decided"]
+        assert [(line["behaviour"], line["trials"]) for line in decided] == [
+            ("file:src/a.py", 2),
+            ("tool:search", 2),
+            ("file:src/b.py", 1),
+        ]
+        assert decided[0]["verdicts"]["fail"] == 1
+        # Which decision took each line, so the lines one pattern covers can be counted.
+        assert [
+            [(d["behaviour"], d["match"], d["source"]) for d in line["decisions"]]
+            for line in decided
+        ] == [
+            [("file:src/**", "pattern", "saved")],
+            [("tool:search", "pattern", "file")],
+            [("file:src/**", "pattern", "saved")],
+        ]
+
+        status, body = _get_json(addr, f"{base}/undecided?decided=maybe")
+        assert (status, body["code"]) == (400, "invalid_request")
+
+
 def test_evidence_shows_what_the_newest_trials_did(tmp_path: Path) -> None:
     eval_dir = tmp_path / "orders"
     _make_eval(eval_dir, "orders", [])

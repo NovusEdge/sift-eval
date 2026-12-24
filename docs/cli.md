@@ -1,6 +1,6 @@
 # CLI reference
 
-Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by every command that reads or writes trials.
+Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by every command that reads or writes trials. `sift --version` prints the installed version, followed by the commit when sift was installed from git.
 
 | Command | Does |
 |---|---|
@@ -10,14 +10,14 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift report <suite> [-g GRADER] [--by-task] [--k K] [--uncertain] [--disagreements] [--undecided] [--batch ID] [--experiment NAME] [--agent ID] [--json\|--md]` | Pass rates, `pass@k` and `pass^k`, cost per successful task, p50/p95 duration, agreement with human reviews |
 | `sift gate <suite> [--min-pass-rate R] [--min-trials N] [--baseline FILE] [--max-regression R] [--json] ...` | Exit 1 if a CI threshold is not met |
 | `sift inspect <trial_dir> [--grader GRADER] [--json]` | Print one trial and its grades |
-| `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders |
+| `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders, by a judge model over saved trials; no agent runs. The judge is served by Ollama on this machine unless `--provider` says otherwise. Exits 1 when no pair was judged |
 | `sift serve [path ...] [--host HOST] [--port PORT] [-g GRADER] [--allow-remote-writes]` | Local web UI and JSON API for diffs, traces and human review. A path is an eval or a folder of evals; see [Serving several evals](#serving-several-evals) |
 
 With `rich` and `rich-argparse` installed, as they are by default, the plain `report` tables, `gate` results, the grades in `inspect`, `--help`, and the progress bar and summary line of `run` are styled on a terminal. Piped, `--json` and `--md` output are unchanged.
 
 ## JSON output
 
-`run`, `grade`, `report`, `gate`, `inspect` and `compare` take `--json` and print one JSON object on stdout. Exit codes are the same as without it. Warnings stay on stderr. When the command itself fails, for example on a missing suite, stdout is empty and the exit code is 1, so treat empty stdout as an error.
+`run`, `grade`, `report`, `gate`, `inspect` and `compare` take `--json` and print one JSON object on stdout. Exit codes are the same as without it. Warnings stay on stderr. When the command itself fails, for example on a missing suite, stdout is empty and the exit code is 1, or 2 for a wrong command line, so treat empty stdout as an error.
 
 | Command | Keys |
 |---|---|
@@ -155,8 +155,8 @@ An entry's `error` names a problem with that eval, and the other entries are lis
 | `GET /api/evals/<name>/trials` | `{"trials": [...]}`, newest first. Filters: `task`, `config`, `config_slug`, `verdict`, `status`, `batch`, `experiment`, `agent`, `since`, `until` |
 | `GET /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>` | One trial with its diff, output, trace, grade and reviews, and `stale`: true when the grader or the task's hidden tests changed after the grade was made |
 | `POST /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>/annotate` | Saves a review |
-| `GET /api/evals/<name>/undecided` | The undecided list, as `sift report --undecided --json`. Filters: `task`, `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
-| `GET /api/evals/<name>/undecided/grades` | The same list with `verdicts` on each task and each line. Same filters |
+| `GET /api/evals/<name>/undecided` | The undecided list, as `sift report --undecided --json`. Filters: `task`, `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until`. With `decided=1`, each task also has `decided` |
+| `GET /api/evals/<name>/undecided/grades` | The same list with `verdicts` on each task and each line. Same filters, and `decided=1` |
 | `GET /api/evals/<name>/undecided/evidence?task=<task>&behaviour=<behaviour>` | The newest trials of the task that show the behaviour, with what each shows of it. `limit` sets how many, 5 by default and at most 50. Filters: `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
 | `GET /api/evals/<name>/decisions` | Every decision of the grader, from both files. Each has `source` (`file` for the hand-edited TOML, `saved` for the JSON file) and `stale`, true when its check is no longer in the grader or, for a saved one, when none of its tasks is in the eval any more |
 | `POST /api/evals/<name>/decisions` | Saves a decision and returns it as saved |
@@ -172,6 +172,16 @@ A decision is posted as `{"behaviour": "tool:delete_order", "check": "no_delete"
 Each item of `trials` has `record_gaps`, a list of the ways its record is incomplete: `no steps recorded`, `run stopped at its timeout`, `diff truncated`, `diff capture failed`, `files left out of the diff by a .gitignore`, `files git could not record`. These are the gaps that show without reading the trial's trace. `sift report --undecided` reads the trace and also reports an unreadable line in it and a tool call without a name.
 
 `verdicts` in `undecided/grades` counts how the trials were graded: `pass`, `fail`, `uncertain`, `error` and `ungraded`, plus any other verdict a grade file holds, under its own name. The counts add up to `trials`. A task's `verdicts` cover all its trials and a line's cover the trials that show that behaviour, so the two can be compared: three of the four trials that call a tool failing says little when the task fails three times in four anyway.
+
+With `decided=1` each task also has `decided`: the behaviours a decision covers, counted like the undecided ones, each with `decisions`, the entries that cover it in the form `GET decisions` gives them, `source` included. A behaviour is on one list or the other, never both. It shows how many trials a decided behaviour appears in, and how many lines one pattern took off the list: count the `decided` lines that name it.
+
+```json
+"decided": [
+  {"behaviour": "file:src/a.py", "trials": 2,
+   "decisions": [{"behaviour": "file:src/**", "match": "pattern", "ignored": true,
+                  "decided_at": "2026-12-24T10:15:00Z", "source": "saved"}]}
+]
+```
 
 ```json
 {
@@ -238,7 +248,7 @@ With `--host` set to a non-loopback address, such as `0.0.0.0`, the `Host` check
 
 ## What `sift gate` checks
 
-`sift gate` checks one config; pass `-c` when the suite has more than one. It exits 0 only when all of these hold:
+`sift gate` checks one config, the one named by `-c`. Without `-c` it takes the only config with saved trials, or, when several have them, the eval's `default_config`. When several have trials and `default_config` is not one of them, it exits 2 with a message on stderr and nothing on stdout. It exits 0 only when all of these hold:
 
 - Every task has at least `--min-trials` graded trials (default 1).
 - No grade is `error`.

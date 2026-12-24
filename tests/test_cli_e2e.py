@@ -5,6 +5,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+from sift_eval import __version__
 from sift_eval.cli import main
 from sift_eval.store import load_suite
 
@@ -259,6 +262,45 @@ def test_gate_allow_ungraded_and_stale_flags(tmp_path: Path):
     )
     assert main(["gate", str(suite_dir), "--min-trials", "1"]) == 1
     assert main(["gate", str(suite_dir), "--min-trials", "1", "--allow-stale", "1"]) == 0
+
+
+def test_compare_fails_when_the_judge_answers_for_no_pair(tmp_path: Path, capsys):
+    suite_dir = tmp_path / "evals"
+    assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
+    (suite_dir / "configs" / "other.toml").write_text('name = "other"\nrunner = "echo"\n')
+    assert main(["run", str(suite_dir), "-c", "default", "-c", "other"]) == 0
+    capsys.readouterr()
+
+    # Port 1 refuses the connection.
+    command = ["compare", str(suite_dir), "--config-a", "default", "--config-b", "other"]
+    assert main([*command, "--endpoint", "http://127.0.0.1:1/x"]) == 1
+    assert "no pair was judged" in capsys.readouterr().err
+
+
+def test_gate_without_config_takes_the_default_or_exits_2(tmp_path: Path, capsys):
+    suite_dir = tmp_path / "evals"
+    assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
+    for name in ("b", "c"):
+        (suite_dir / "configs" / f"{name}.toml").write_text(f'name = "{name}"\nrunner = "echo"\n')
+    assert main(["run", str(suite_dir), "-c", "b", "-c", "c", "-g"]) == 0
+    capsys.readouterr()
+
+    assert main(["gate", str(suite_dir)]) == 2
+    captured = capsys.readouterr()
+    assert "pass -c/--config" in captured.err
+    assert "GATE" not in captured.out + captured.err
+
+    eval_toml = suite_dir / "eval.toml"
+    eval_toml.write_text(eval_toml.read_text().replace('default_config = "default"', 'default_config = "c"'))
+    assert main(["gate", str(suite_dir), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["config"] == "c"
+
+
+def test_version_flag_prints_the_installed_version(capsys):
+    with pytest.raises(SystemExit) as stopped:
+        main(["--version"])
+    assert stopped.value.code == 0
+    assert capsys.readouterr().out.startswith(f"sift {__version__}")
 
 
 def test_docker_missing_and_multiline_prompt(
