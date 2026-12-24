@@ -275,6 +275,49 @@ def _convert(
     return True
 
 
+def trajectory_summary(run_dir: Path) -> dict[str, Any]:
+    """What `run.json` repeats from the trajectory file, so a report need not open it.
+
+    Read as plain JSON lines, so it also works where the `trajectory` extra is missing.
+    Empty when there is no file or it has no trajectory.
+    """
+    try:
+        text = (run_dir / TRAJECTORY_FILE).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {}
+    session_id = None
+    root_model: dict[str, Any] = {}
+    models: list[str] = []
+    subagents = 0
+
+    def note_model(model: Any) -> None:
+        name = model.get("name") if isinstance(model, dict) else None
+        if isinstance(name, str) and name and name not in models:
+            models.append(name)
+
+    for _, record in _json_objects(text):
+        body = record.get(str(record.get("type")))
+        if not isinstance(body, dict):
+            continue
+        if record.get("type") == "trajectory":
+            session_id = session_id or record.get("session_id")
+            agent = body.get("agent") if isinstance(body.get("agent"), dict) else {}
+            note_model(agent.get("model"))
+            if body.get("parent_trajectory_id"):
+                subagents += 1
+            elif isinstance(agent.get("model"), dict) and not root_model:
+                root_model = agent["model"]
+        elif record.get("type") == "step":
+            note_model(body.get("model"))
+    if not isinstance(session_id, str):
+        return {}
+    summary: dict[str, Any] = {"session_id": session_id, "models": models, "subagents": subagents}
+    for key in ("provider", "reasoning_effort"):
+        if isinstance(root_model.get(key), str):
+            summary[key] = root_model[key]
+    return summary
+
+
 def record_trajectory(
     run_dir: Path,
     *,
