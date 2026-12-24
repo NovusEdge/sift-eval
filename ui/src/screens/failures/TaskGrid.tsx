@@ -1,4 +1,4 @@
-import { useMemo } from "react"
+import { type KeyboardEvent, useMemo, useState } from "react"
 
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { TrialListItem, TrialVerdict } from "@/lib/api"
@@ -7,6 +7,9 @@ import { isGraded } from "@/lib/data/passRate"
 import { navigate, trialPath, useRoute } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
+import { markOf } from "./markOf"
+import { nextMark } from "./nextMark"
+
 const LEGEND: { verdict: TrialVerdict; label: string }[] = [
   { verdict: "fail", label: "failed" },
   { verdict: "uncertain", label: "undecided" },
@@ -14,20 +17,45 @@ const LEGEND: { verdict: TrialVerdict; label: string }[] = [
 ]
 const NO_VERDICT = { verdict: "ungraded", label: "no verdict" } as const
 
-/** Tasks against configs, one mark for each trial. A mark opens its trial. */
+/**
+ * Tasks against configs, one mark for each trial. A mark opens its trial. The marks are one tab
+ * stop: Tab enters at the last focused one, and the arrow keys, Home and End move between them.
+ */
 export function TaskGrid({ trials }: { trials: TrialListItem[] }) {
   const { configs, rows } = useMemo(() => failuresGrid(trials), [trials])
   const route = useRoute()
   const openTrialId = route.screen === "trial" ? route.trialId : null
   const legend = trials.every(isGraded) ? LEGEND : [...LEGEND, NO_VERDICT]
 
+  const [focusedTrialId, setFocusedTrialId] = useState<string | null>(null)
+  const inOrder = rows.flatMap((row) => row.cells.flatMap((c) => c.trials))
+  // A refetch can drop the focused trial, and without this the grid would have no tab stop.
+  const tabStop =
+    inOrder.find((trial) => trial.trial_id === focusedTrialId) ?? inOrder[0]
+
+  function moveFocus(event: KeyboardEvent<HTMLTableElement>) {
+    const { key, target, currentTarget } = event
+    // With a modifier the key belongs to the browser: Alt and Left goes back.
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    const trialId = trialIdOf(target)
+    const next = trialId && nextMark(rows, trialId, key)
+    if (!next) return
+    event.preventDefault()
+    markOf(next.trial_id, currentTarget)?.focus()
+  }
+
   return (
     <section
       aria-label="By task"
       className="flex min-h-0 min-w-0 flex-col gap-4 rounded-sm border border-line bg-surface px-3 pt-3 pb-5 text-sm"
     >
-      <div className="min-h-0 flex-1 [scrollbar-width:thin] overflow-auto px-3">
-        <table className="w-full border-separate border-spacing-0">
+      {/* The scroll padding keeps a mark that gets the focus clear of the sticky header. */}
+      <div className="min-h-0 flex-1 scroll-pt-16 [scrollbar-width:thin] overflow-auto px-3">
+        <table
+          onFocus={({ target }) => setFocusedTrialId(trialIdOf(target))}
+          onKeyDown={moveFocus}
+          className="w-full border-separate border-spacing-0"
+        >
           <thead className="sticky top-0 z-10 bg-surface">
             <tr className="text-left [&>th]:h-12 [&>th]:border-b [&>th]:border-line">
               <th scope="col" className="font-normal text-muted">
@@ -61,7 +89,12 @@ export function TaskGrid({ trials }: { trials: TrialListItem[] }) {
                 </th>
                 {cells.map((cell) => (
                   <td key={cell.config}>
-                    <Cell task={task} cell={cell} openTrialId={openTrialId} />
+                    <Cell
+                      task={task}
+                      cell={cell}
+                      openTrialId={openTrialId}
+                      tabStopId={tabStop.trial_id}
+                    />
                   </td>
                 ))}
               </tr>
@@ -84,6 +117,12 @@ export function TaskGrid({ trials }: { trials: TrialListItem[] }) {
       </footer>
     </section>
   )
+}
+
+/** The trial of the mark an event came from. */
+function trialIdOf(target: EventTarget): string | null {
+  const mark = (target as Element).closest<HTMLElement>("[data-trial-id]")
+  return mark?.dataset.trialId ?? null
 }
 
 function FailedCount({
@@ -109,10 +148,13 @@ function Cell({
   task,
   cell: { config, trials, passed },
   openTrialId,
+  tabStopId,
 }: {
   task: string
   cell: GridCell
   openTrialId: string | null
+  /** The one trial of the grid whose mark Tab reaches. */
+  tabStopId: string
 }) {
   if (trials.length === 0) return null
   const isOpen = trials.some((trial) => trial.trial_id === openTrialId)
@@ -133,6 +175,7 @@ function Cell({
             <VerdictMark
               verdict={trial.verdict}
               subject={`${task}, ${config}, repeat ${index + 1}`}
+              tabIndex={trial.trial_id === tabStopId ? 0 : -1}
               onClick={() => navigate(trialPath(task, config, trial.trial_id))}
             />
           </li>
