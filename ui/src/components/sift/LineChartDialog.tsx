@@ -13,8 +13,8 @@ import { ChartDialog } from "./ChartDialog"
 import { SeriesKey } from "./SeriesKey"
 
 /**
- * A line chart at full size. The range and the hidden series are the dialog's own state,
- * and closing it does not reset them.
+ * A line chart at full size. The range and the hidden series are the dialog's own state, and
+ * start over each time it opens, so that it opens as the chart in its tile.
  */
 export function LineChartDialog({
   open,
@@ -43,6 +43,16 @@ export function LineChartDialog({
   // The tile shows every point, so opening the dialog must not drop any.
   const [rangeId, setRangeId] = useState<TimeRangeId>("all")
   const [hiddenConfigs, setHiddenConfigs] = useState<string[]>([])
+
+  // On opening, since on closing the chart would change while the dialog shrinks away.
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      setRangeId("all")
+      setHiddenConfigs([])
+    }
+  }
 
   const shownPoints = useMemo(
     () => itemsInRange(points, rangeId, ({ startedAt }) => startedAt),
@@ -87,6 +97,7 @@ export function LineChartDialog({
       }
     >
       <PassRateLine
+        name={title}
         points={shownPoints}
         series={shownSeries}
         measure={measure}

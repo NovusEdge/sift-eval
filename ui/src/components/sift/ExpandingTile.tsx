@@ -44,12 +44,17 @@ export function ExpandingTile({
   const [isOpen, setIsOpen] = useState(false)
   const [rangeId, setRangeId] = useState<TimeRangeId>("all")
   const startDay = rangeStartDay(trials, rangeId, filters.from)
+  const expand = () => {
+    // The dialog opens on what the tile shows, whatever range it was closed with.
+    setRangeId("all")
+    setIsOpen(true)
+  }
   return (
     <Tile
       ref={tileRef}
       title={title}
       actions={actions}
-      onExpand={nothingToDraw ? undefined : () => setIsOpen(true)}
+      onExpand={nothingToDraw ? undefined : expand}
       className={className}
     >
       {nothingToDraw ? (
