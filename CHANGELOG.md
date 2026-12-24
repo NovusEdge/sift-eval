@@ -30,6 +30,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - `sift serve` refuses requests another website's page could send. Bound to a loopback address, it answers only a request whose `Host` header is `localhost` or a loopback IP; before, a page on a domain pointed at `127.0.0.1` could read every saved prompt, diff and trace. Saving a review now needs an `Origin` header that matches `Host`; before, any open website could post a review. A script that posts reviews must add the header. See [Requests `sift serve` refuses](docs/cli.md#requests-sift-serve-refuses).
 
 ### Fixed
+- A `decision_model` check with `trace_summary` in `state_fields` sent the judge an empty summary when a trial had no `trace.jsonl`, and the judge's answer counted as a pass or fail. The check now returns `error` without calling the judge when the trace is missing or has an unreadable line, as the `trajectory` check does. A grader with such a check gives `error` for every trial of a runner that records no steps.
 - On a terminal, the line `sift run` ends on left out `batch=<id>`, which the piped line prints and `sift report --batch` needs.
 - A trial whose diff could not be captured is `agent_error` in `run.json`, but its trajectory file said `completed`. The trajectory now says `failed`.
 - Writing the trajectory file takes 10 to 30% less time. The steps no longer go through a temporary file.

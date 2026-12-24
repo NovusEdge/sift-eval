@@ -292,6 +292,50 @@ def test_system_one_refusal_and_trace_summary(
         srv.server_close()
 
 
+def test_a_judge_asked_about_steps_is_not_called_without_a_whole_trace(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("SYS1_KEY", "secret-key")
+    ctx = _ctx(tmp_path)
+
+    def says_pass(_path, _headers, _body):
+        return 200, {"answers": {"q1": {"type": "noul", "noul": 0.95, "confidence": 0.90}}}
+
+    srv, received = _start_stub_server(says_pass)
+    try:
+        chk = CheckSpec(
+            name="s1",
+            type="decision_model",
+            layer="outcome",
+            config={
+                "provider": "system_one",
+                "endpoint": f"http://127.0.0.1:{srv.server_address[1]}/decide",
+                "api_key_env": "SYS1_KEY",
+                "model": "s1-judge",
+                "state_fields": ["prompt", "trace_summary"],
+                "questions": [{"key": "q1", "type": "boolean", "instructions": "Good?"}],
+            },
+        )
+
+        no_trace = check_decision_model(chk, ctx).verdict
+        # A runner killed at its timeout leaves a cut-off last line.
+        (ctx.run_dir / "trace.jsonl").write_text(
+            '{"type": "message", "role": "assistant", "content": "ok"}\n{"type": "tool_ca',
+            encoding="utf-8",
+        )
+        cut_off_trace = check_decision_model(chk, ctx).verdict
+        assert (no_trace, cut_off_trace, received) == ("error", "error", [])
+
+        write_trace_jsonl(
+            ctx.run_dir / "trace.jsonl",
+            [{"type": "message", "role": "assistant", "content": "ok"}],
+        )
+        assert check_decision_model(chk, ctx).verdict == "pass"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 def test_gcloud_token_is_fetched_once_for_several_checks(tmp_path: Path, monkeypatch):
     clear_gcloud_token_cache()
     calls = {"n": 0}
