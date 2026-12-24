@@ -88,7 +88,7 @@ A 560px panel over the Failures screen, with its own URL. In order:
 
 ### Eval
 
-- A canvas of what a trial goes through, left to right: the tasks and configs, the agent's run, the default grader's checks in run order, and the verdict. It pans on a drag and zooms on a scroll. A stage moves on a drag; where the stages are put is kept in the browser per eval, and one button puts them back. The connections are the eval's and cannot be changed.
+- A canvas of what a trial goes through, left to right: the tasks and configs, the agent's run, the default grader's checks in run order, and the verdict. It pans on a drag and zooms on a scroll. A stage moves on a drag; where the stages are put is kept in the browser per eval, and one button puts them back. The connections are the eval's and cannot be changed, but their lines follow the stages: a line joins the sides of two stages that face each other, and the lines from the required checks to the verdict share one run above every stage between them.
 - A check shows a symbol for its type, a mark if it is required, and how many trials it failed. A required check has a second, dashed line to the verdict, because its fail settles the verdict.
 - The run shows the trial count and the runs that ended in an agent or infra error. The verdict shows the graded trials by verdict, and the ungraded ones apart. Both follow the filters.
 - The task list is in a drawer that opens from the tasks stage or the header: name, tags, whether it has hidden tests; the prompt opens on a click.

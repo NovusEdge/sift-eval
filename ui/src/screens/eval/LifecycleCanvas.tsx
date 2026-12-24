@@ -33,6 +33,7 @@ import {
   verdictResults,
 } from "./checkResults"
 import { movedStagesStore } from "./movedStages"
+import { highestTopAcross, type Side, stepSides } from "./stageSides"
 
 type TasksNode = Node<{ tasks: TaskDefinition[]; onOpen: () => void }, "tasks">
 type ConfigsNode = Node<{ configs: string[] }, "configs">
@@ -69,15 +70,20 @@ const ARIA_LABELS = {
 }
 
 const ARROW = { type: MarkerType.ArrowClosed, color: "var(--color-muted)" }
-// Up from a required check, over the checks after it and down into the verdict.
-const SETTLES = {
+/**
+ * From a required check to the verdict: up, over every stage between them, and down.
+ * A step line between two tops runs `offset` above the higher of them.
+ */
+const settlesLine = (offset: number) => ({
   type: "smoothstep",
-  pathOptions: { offset: 36, borderRadius: 4 },
+  pathOptions: { offset, borderRadius: 4 },
   labelStyle: { fill: "var(--color-fail)", fontSize: 12 },
   labelBgPadding: [8, 4] as [number, number],
   style: { stroke: "var(--color-fail)", strokeDasharray: "4 4" },
   markerEnd: { type: MarkerType.ArrowClosed, color: "var(--color-fail)" },
-}
+})
+/** How far above the highest stage in their way those lines run. */
+const SETTLES_CLEARANCE = 36
 
 /** Of a check with two lines of counts, so that the checks' cards share their edges. */
 const CHECK_HEIGHT = 296
@@ -204,37 +210,55 @@ export function LifecycleCanvas({
     store.write({})
   }
 
+  // From the stages' places, so a line follows a stage that is dragged.
   const edges = useMemo<Edge[]>(() => {
+    const boxes = new Map(nodes.map((stage) => [stage.id, boxOf(stage)]))
+    const boxAt = (id: string) => boxes.get(id) ?? NO_BOX
+
     const row = ["run", ...checks.map(checkId), "verdict"]
-    const step = (source: string, target: string): Edge => ({
-      id: `${source} ${target}`,
-      source,
-      sourceHandle: "out",
-      target,
-      targetHandle: "in",
-      markerEnd: ARROW,
-    })
+    const step = (source: string, target: string): Edge => {
+      const [from, to] = [boxAt(source), boxAt(target)]
+      const [leaves, arrives] = stepSides(to.x - from.x, to.y - from.y)
+      return {
+        id: `${source} ${target}`,
+        source,
+        sourceHandle: handleId("source", leaves),
+        target,
+        targetHandle: handleId("target", arrives),
+        markerEnd: ARROW,
+      }
+    }
+
+    const required = checks.filter((check) => check.required).map(checkId)
+    const verdict = boxAt("verdict")
+    const ends = [...required.map(boxAt), verdict].map(({ x }) => x)
+    // One level for every required check, so their runs to the verdict lie on one line.
+    const runY =
+      highestTopAcross(
+        [...boxes.values()],
+        Math.min(...ends),
+        Math.max(...ends)
+      ) - SETTLES_CLEARANCE
+
     return [
       step("tasks", "run"),
       step("configs", "run"),
       ...row.slice(1).map((target, index) => step(row[index], target)),
-      ...checks
-        .filter(({ required }) => required)
-        .map((check, index, required): Edge => ({
-          id: `${checkId(check)} settles`,
-          source: checkId(check),
-          sourceHandle: "settles",
-          target: "verdict",
-          targetHandle: "settled",
-          ...SETTLES,
-          // The lines share their run to the verdict, so one of them says it for all.
-          label:
-            index === required.length - 1
-              ? "a fail settles the verdict"
-              : undefined,
-        })),
+      ...required.map((source, index): Edge => ({
+        id: `${source} settles`,
+        source,
+        sourceHandle: handleId("source", "top"),
+        target: "verdict",
+        targetHandle: handleId("target", "top"),
+        ...settlesLine(Math.min(boxAt(source).top, verdict.top) - runY),
+        // The lines share their run to the verdict, so one of them says it for all.
+        label:
+          index === required.length - 1
+            ? "a fail settles the verdict"
+            : undefined,
+      })),
     ]
-  }, [checks])
+  }, [checks, nodes])
 
   return (
     <ReactFlow
@@ -289,29 +313,47 @@ const positionsOf = (stages: LifecycleNode[]) =>
 const failedOf = (results: CheckResults | null) =>
   results ? `, ${results.failed} failed of ${results.ran}` : ""
 
-const HANDLE = "size-0 min-h-0 min-w-0 border-0 bg-transparent"
+const NO_BOX = { x: 0, y: 0, left: 0, right: 0, top: 0 }
 
-function In() {
-  return (
-    <Handle
-      id="in"
-      type="target"
-      position={Position.Left}
-      isConnectable={false}
-      className={HANDLE}
-    />
-  )
+/**
+ * Where a stage is, with `x` and `y` its middle. Its position's x is its left edge and the y
+ * its middle, as `nodeOrigin` on the canvas sets. Before it is measured it counts as a check.
+ */
+function boxOf({ position, measured }: LifecycleNode) {
+  const width = measured?.width ?? STAGE_WIDTH
+  const height = measured?.height ?? CHECK_HEIGHT
+  return {
+    x: position.x + width / 2,
+    y: position.y,
+    left: position.x,
+    right: position.x + width,
+    top: position.y - height / 2,
+  }
 }
 
-function Out() {
-  return (
-    <Handle
-      id="out"
-      type="source"
-      position={Position.Right}
-      isConnectable={false}
-      className={HANDLE}
-    />
+const POSITION_OF: Record<Side, Position> = {
+  top: Position.Top,
+  right: Position.Right,
+  bottom: Position.Bottom,
+  left: Position.Left,
+}
+const SIDES = Object.keys(POSITION_OF) as Side[]
+
+const handleId = (type: "source" | "target", side: Side) => `${type} ${side}`
+
+/** A point on each side for a line to leave by and one to arrive at; the lines choose. */
+function SideHandles() {
+  return SIDES.flatMap((side) =>
+    (["source", "target"] as const).map((type) => (
+      <Handle
+        key={handleId(type, side)}
+        id={handleId(type, side)}
+        type={type}
+        position={POSITION_OF[side]}
+        isConnectable={false}
+        className="size-0 min-h-0 min-w-0 border-0 bg-transparent"
+      />
+    ))
   )
 }
 
@@ -372,7 +414,7 @@ function TasksStage({ data: { tasks, onOpen } }: NodeProps<TasksNode>) {
           className="absolute inset-0 cursor-pointer rounded-sm outline-ring hover:bg-text/5 focus-visible:outline-2"
         />
       </Stage>
-      <Out />
+      <SideHandles />
     </>
   )
 }
@@ -387,7 +429,7 @@ function ConfigsStage({ data: { configs } }: NodeProps<ConfigsNode>) {
       >
         <Names names={configs} />
       </Stage>
-      <Out />
+      <SideHandles />
     </>
   )
 }
@@ -398,7 +440,6 @@ function RunStage({ data: { trials, isLoading } }: NodeProps<RunNode>) {
   const run = trials && runCounts(trials)
   return (
     <>
-      <In />
       <Stage icon={<Bot />} title="Agent run">
         {run ? (
           <>
@@ -427,7 +468,7 @@ function RunStage({ data: { trials, isLoading } }: NodeProps<RunNode>) {
           isLoading && <Skeleton shape="block" height={56} />
         )}
       </Stage>
-      <Out />
+      <SideHandles />
     </>
   )
 }
@@ -435,23 +476,13 @@ function RunStage({ data: { trials, isLoading } }: NodeProps<RunNode>) {
 function CheckStage({ data }: NodeProps<CheckNode>) {
   return (
     <>
-      <In />
       <div
         style={{ width: STAGE_WIDTH, minHeight: CHECK_HEIGHT }}
         className="flex flex-col *:flex-1"
       >
         <CheckCard {...data} />
       </div>
-      <Out />
-      {data.check.required && (
-        <Handle
-          id="settles"
-          type="source"
-          position={Position.Top}
-          isConnectable={false}
-          className={HANDLE}
-        />
-      )}
+      <SideHandles />
     </>
   )
 }
@@ -460,14 +491,6 @@ function VerdictStage({ data: { trials, isLoading } }: NodeProps<VerdictNode>) {
   const verdicts = trials && verdictResults(trials)
   return (
     <>
-      <In />
-      <Handle
-        id="settled"
-        type="target"
-        position={Position.Top}
-        isConnectable={false}
-        className={HANDLE}
-      />
       <Stage icon={<Gavel />} title="Verdict">
         {verdicts ? (
           <>
@@ -482,6 +505,7 @@ function VerdictStage({ data: { trials, isLoading } }: NodeProps<VerdictNode>) {
           isLoading && <Skeleton shape="block" height={118} />
         )}
       </Stage>
+      <SideHandles />
     </>
   )
 }
