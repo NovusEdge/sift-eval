@@ -5,11 +5,17 @@ builds). Text is converted to outlines, because an SVG shown through an image ta
 load fonts.
 
 The colours are the periwinkle tokens of docs/ui-spec.md, and the fill is the ordered
-dither of ui/src/components/dither-kit: one colour at two opacities, dense at the floor
-of the chart and thinning toward its line.
+dither of ui/src/components/dither-kit: the same Bayer matrix, dense under a crest and
+thinning below it.
+
+The banner is three waves that slosh. Each wave is a loop of FRAMES crest shapes, and one
+frame is one path, the region under the crest. The crest line and the sixteen dither
+layers are that same path drawn again lower down, so a frame costs about half a kilobyte.
+The dither grid does not move: only the shape passing over it does.
 """
 
-import random
+import itertools
+import math
 import re
 import subprocess
 from pathlib import Path
@@ -22,23 +28,33 @@ WORD_FONT = "MartianMono Nerd Font"
 LABEL_FONT = "GeistMono Nerd Font"
 
 THEMES = {
-    "light": dict(bg="#FFFFFF", edge="#D9DDE8", ink="#161922", sub="#555C6E", accent="#3F57C9",
-                  ok="#0F7340", bad="#C4261C", unsure="#875800"),
-    "dark": dict(bg="#0F1115", edge="#232733", ink="#EEF0F6", sub="#8A90A0", accent="#8FA8FF",
-                 ok="#3DDC84", bad="#FF5A4F", unsure="#FFB020"),
+    "light": dict(bg="#FFFFFF", edge="#D9DDE8", ink="#161922", sub="#555C6E", accent="#3F57C9"),
+    "dark": dict(bg="#0F1115", edge="#232733", ink="#EEF0F6", sub="#8A90A0", accent="#8FA8FF"),
 }
+# Share of the accent in a cell, over the background: (off cell, on cell, crest line).
+ALPHAS = {"dark": (0.13, 0.60, 0.95), "light": (0.10, 0.50, 0.85)}
 
 # The same matrix as BAYER in dither-paint.ts.
 BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
 CELL = 5
-ON_ALPHA, OFF_ALPHA, LINE_ALPHA = 0.8, 0.32, 0.72
+TILE = CELL * 4
 
-X0, X1 = 560, 1150
-FLOOR, CEILING = 222, 44
-# Pass rate after each round of revising the eval. Invented, for the shape only.
-ROUNDS = [0.16, 0.30, 0.27, 0.46, 0.58, 0.54, 0.73, 0.82, 0.90]
-STRIP_Y, STRIP_MARKS = 252, 30
-SHIMMER_SECS = 9
+LOOP_SECS, FPS = 6, 10
+FRAMES = LOOP_SECS * FPS
+X_LEFT = 430  # the fade mask shows nothing left of this
+
+# Back to front. A term is (wavelength, amplitude, whole cycles per loop, phase): a
+# positive cycle count travels right, a negative one left. Whole cycles make the loop
+# seamless. heave is (amplitude, cycles, phase) of the wave's rise and fall as a whole.
+# depth is how far the dither reaches below the crest.
+WAVES = [
+    dict(mean=118, depth=190, heave=(9, 1, 0.3),
+         terms=[(620, 40, -1, 0.6), (270, 13, 2, 1.9), (1400, 16, 1, 4.0)]),
+    dict(mean=180, depth=150, heave=(8, -1, 2.2),
+         terms=[(470, 33, 1, 3.4), (210, 11, -2, 0.4), (980, 14, -1, 2.6)]),
+    dict(mean=238, depth=120, heave=(7, 1, 4.4),
+         terms=[(760, 28, -1, 5.1), (330, 10, 2, 3.0), (1700, 12, 1, 1.2)]),
+]
 
 
 def _two_decimals(match):
@@ -88,95 +104,144 @@ def lockup(t):
     )
 
 
-def line_points():
-    step = (X1 - X0) / (len(ROUNDS) - 1)
-    return [(X0 + i * step, FLOOR - rate * (FLOOR - CEILING)) for i, rate in enumerate(ROUNDS)]
+def snap(v):
+    return CELL * round(v / CELL)
 
 
-def under_line(threshold):
-    """The part of the area where the dither is denser than `threshold`.
+def mix(bg, fg, alpha):
+    """The solid colour of `fg` at `alpha` over `bg`.
 
-    Density is 0 on the line and 1 on the floor, so the part is what lies under the line
-    after it is moved that share of the way down to the floor.
+    The waves are opaque so that a dither layer can be cut back by painting over it.
+    With real transparency each cut would need a mask, redrawn on every frame.
     """
-    lowered = [(x, y + threshold * (FLOOR - y)) for x, y in line_points()]
-    path = " ".join(f"{x:.0f},{y:.1f}" for x, y in lowered)
-    return f"{X0},{FLOOR} {path} {X1},{FLOOR}"
+    channels = [
+        round(int(bg[i : i + 2], 16) * (1 - alpha) + int(fg[i : i + 2], 16) * alpha)
+        for i in (1, 3, 5)
+    ]
+    return "#" + "".join(f"{c:02X}" for c in channels)
 
 
-def chart(t):
-    tile = CELL * 4
-    patterns, layers = [], []
-    for row, values in enumerate(BAYER):
-        for col, value in enumerate(values):
-            patterns.append(
-                f'<pattern id="b{value}" width="{tile}" height="{tile}" patternUnits="userSpaceOnUse">'
-                # A pattern takes its fill from its own ancestors, not from the shape it fills.
-                f'<rect x="{col * CELL}" y="{row * CELL}" width="{CELL}" height="{CELL}" '
-                f'fill="{t["accent"]}"/></pattern>'
-            )
-            # A negative delay spreads the layers over the loop, so the shimmer is under way at t = 0.
-            layers.append(
-                f'<polygon class="l" points="{under_line((value + 0.5) / 16)}" fill="url(#b{value})" '
-                f'style="animation-delay:-{value / 16 * SHIMMER_SECS:.2f}s"/>'
-            )
-    line = " ".join(f"{x:.0f},{y:.1f}" for x, y in line_points())
+def crest(wave, x, phase):
+    """Crest height at x, `phase` of the way (0 to 1) through the loop."""
+    turn = 2 * math.pi * phase
+    amplitude, cycles, offset = wave["heave"]
+    y = wave["mean"] + amplitude * math.sin(cycles * turn + offset)
+    for length, amp, cycles, offset in wave["terms"]:
+        y += amp * math.sin(2 * math.pi * x / length - cycles * turn + offset)
+    return y
+
+
+def under_crest(wave, phase):
+    """Path of the whole-cell region under the crest, down past the banner's floor."""
+    tops = [snap(crest(wave, x + CELL / 2, phase)) for x in range(X_LEFT, W, CELL)]
+    cmds, run = [f"M{X_LEFT} {tops[0]}"], 0
+    for prev, y in itertools.pairwise(tops):
+        run += CELL
+        if y != prev:
+            cmds.append(f"h{run}v{y - prev}")
+            run = 0
+    # Far enough down that the lowest copy of the path still covers the floor.
+    cmds.append(f"h{run + CELL}V{H + 400}H{X_LEFT}z")
+    return "".join(cmds)
+
+
+def pattern(pattern_id, value, fill, shift=0):
+    """One cell of the Bayer tile.
+
+    `shift` undoes the y offset of the <use> that this pattern fills, so that every layer
+    stays on the one fixed grid.
+    """
+    row, col = next(
+        (r, c) for r, values in enumerate(BAYER) for c, v in enumerate(values) if v == value
+    )
+    transform = f' patternTransform="translate(0 {-shift})"' if shift else ""
     return (
-        f"<defs>{''.join(patterns)}</defs>\n"
-        f'<g fill="{t["accent"]}" shape-rendering="crispEdges">\n'
-        f'<polygon points="{under_line(0)}" fill-opacity="{OFF_ALPHA}"/>\n'
-        f'<g fill-opacity="{ON_ALPHA - OFF_ALPHA:.2f}">\n' + "\n".join(layers) + "\n</g>\n</g>\n"
-        f'<polyline points="{line}" fill="none" stroke="{t["accent"]}" stroke-opacity="{LINE_ALPHA}" '
-        f'stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>\n'
-        f'<line x1="{X0}" y1="{FLOOR + 0.5}" x2="{X1}" y2="{FLOOR + 0.5}" stroke="{t["edge"]}"/>'
+        f'<pattern id="{pattern_id}" width="{TILE}" height="{TILE}" '
+        f'patternUnits="userSpaceOnUse"{transform}>'
+        f'<path d="M{col * CELL} {row * CELL}h{CELL}v{CELL}h-{CELL}z" fill="{fill}"/></pattern>'
     )
 
 
-def trial_strip(t):
-    """One mark per trial, in the shapes the UI gives a verdict: a filled square failed,
-    a hollow square is undecided, a small dot passed."""
-    rng = random.Random(7)
-    pitch = (X1 - X0) / (STRIP_MARKS - 1)
-    marks = []
-    for i in range(STRIP_MARKS):
-        x = X0 + i * pitch
-        position = i / (STRIP_MARKS - 1) * (len(ROUNDS) - 1)
-        left = int(position)
-        right = min(left + 1, len(ROUNDS) - 1)
-        pass_rate = ROUNDS[left] + (ROUNDS[right] - ROUNDS[left]) * (position - left)
-        roll = rng.random()
-        if roll < pass_rate:
-            marks.append(f'<circle cx="{x:.1f}" cy="{STRIP_Y}" r="2.6" fill="{t["ok"]}"/>')
-        elif roll < pass_rate + 0.08:
-            marks.append(
-                f'<rect x="{x - 4:.1f}" y="{STRIP_Y - 4}" width="8" height="8" fill="none" '
-                f'stroke="{t["unsure"]}" stroke-width="1.8"/>'
-            )
-        else:
-            marks.append(
-                f'<rect x="{x - 4.5:.1f}" y="{STRIP_Y - 4.5}" width="9" height="9" fill="{t["bad"]}"/>'
-            )
-    return "\n".join(marks)
+def fade_mask():
+    """A dithered ramp that empties the lockup's side: nothing left of a slanted line,
+    everything at the bottom right."""
+    start, span = 730, 500
+    layers = []
+    for value in range(16):
+        threshold = (value + 0.5) / 16
+        eased = 0.5 - math.sin(math.asin(1 - 2 * threshold) / 3)  # inverse of smoothstep
+        # A staircase of whole cells: a straight slanted edge would cut cells into triangles.
+        stairs = f"v{CELL}h-{CELL}" * (H // CELL)
+        layers.append(
+            f'<path d="M{W} 0H{snap(start + span * eased)}{stairs}H{W}z" fill="url(#m{value})"/>'
+        )
+    return (
+        f'<mask id="fade" maskUnits="userSpaceOnUse" x="0" y="0" width="{W}" height="{H}">'
+        f'<g shape-rendering="crispEdges">{"".join(layers)}</g></mask>'
+    )
 
 
-CSS = f"""
-.l{{animation:shimmer {SHIMMER_SECS}s ease-in-out infinite}}
-@keyframes shimmer{{0%,100%{{opacity:1}}50%{{opacity:.25}}}}
-@media (prefers-reduced-motion:reduce){{.l{{animation:none}}}}
-"""
+def wave_parts(i, wave, t, theme):
+    """Returns (defs, drawing) for wave i."""
+    off_alpha, on_alpha, line_alpha = ALPHAS[theme]
+    off = mix(t["bg"], t["accent"], off_alpha)
+    on = mix(t["bg"], t["accent"], on_alpha)
+    line = mix(t["bg"], t["accent"], line_alpha)
+
+    # A negative delay puts frame n at n / FPS seconds into the loop from the start.
+    frames = "".join(
+        f'<path class="f{" f0" if n == 0 else ""}" d="{under_crest(wave, n / FRAMES)}" '
+        f'style="animation-delay:{(n - FRAMES) / FPS:.1f}s"/>'
+        for n in range(FRAMES)
+    )
+    defs = [f'<g id="w{i}">{frames}</g>']
+    # The crest line is the top row of cells: the region in the line colour, then the
+    # same region one cell lower in the off colour.
+    drawing = [
+        f'<use href="#w{i}" fill="{line}"/>',
+        f'<use href="#w{i}" y="{CELL}" fill="{off}"/>',
+    ]
+    for value in range(16):
+        # Density falls from 1 at the crest to 0 at `depth`, faster near the crest.
+        reach = snap(wave["depth"] * (1 - (value + 0.5) / 16) ** 1.5)
+        if not reach:
+            continue
+        # This layer's cells are on from the crest down to `reach`: paint them on
+        # everywhere under the crest, then paint them off again below `reach`.
+        defs.append(pattern(f"n{i}_{value}", value, on, shift=CELL))
+        defs.append(pattern(f"x{i}_{value}", value, off, shift=CELL + reach))
+        drawing.append(f'<use href="#w{i}" y="{CELL}" fill="url(#n{i}_{value})"/>')
+        drawing.append(f'<use href="#w{i}" y="{CELL + reach}" fill="url(#x{i}_{value})"/>')
+    return "".join(defs), "".join(drawing)
 
 
-def banner(t):
+# Frame 0 is the one shown where the animation does not run: reduced motion, and
+# renderers without CSS animation.
+CSS = (
+    f".f{{opacity:0;animation:show {LOOP_SECS}s steps(1) infinite}}.f0{{opacity:1}}"
+    f"@keyframes show{{0%{{opacity:1}}{100 / FRAMES:.4f}%,100%{{opacity:0}}}}"
+    "@media (prefers-reduced-motion:reduce){.f{animation:none}}"
+)
+
+
+def banner(t, theme):
+    frame = f'x="0.5" y="0.5" width="{W - 1}" height="{H - 1}" rx="6"'
+    parts = [wave_parts(i, wave, t, theme) for i, wave in enumerate(WAVES)]
+    mask_patterns = "".join(pattern(f"m{value}", value, "#fff") for value in range(16))
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
         f'role="img" aria-label="sift: {TAGLINE}">\n'
         f"<style>{CSS}</style>\n"
-        f'<rect x="0.5" y="0.5" width="{W - 1}" height="{H - 1}" rx="6" fill="{t["bg"]}" stroke="{t["edge"]}"/>\n'
-        f"{chart(t)}\n{trial_strip(t)}\n{lockup(t)}\n</svg>\n"
+        f"<defs>{mask_patterns}{fade_mask()}{''.join(d for d, _ in parts)}"
+        f'<clipPath id="frame"><rect {frame}/></clipPath></defs>\n'
+        f'<rect {frame} fill="{t["bg"]}"/>\n'
+        f'<g clip-path="url(#frame)"><g mask="url(#fade)" shape-rendering="crispEdges">\n'
+        + "\n".join(drawing for _, drawing in parts)
+        + f'\n</g></g>\n<rect {frame} fill="none" stroke="{t["edge"]}"/>\n{lockup(t)}\n</svg>\n'
     )
 
 
 if __name__ == "__main__":
     for theme, t in THEMES.items():
-        (OUT / f"banner-{theme}.svg").write_text(banner(t), encoding="utf-8")
+        (OUT / f"banner-{theme}.svg").write_text(banner(t, theme), encoding="utf-8")
         (OUT / f"logo-{theme}.svg").write_text(logo(t), encoding="utf-8")
