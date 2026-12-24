@@ -91,7 +91,7 @@ runs/<suite>/<task>/<config>/<trial_id>/
   grades/_human/<reviewer>.json   a review saved from `sift serve`
 ```
 
-The agent works in a fresh copy of the task's starting repo, and sift deletes the copy after saving the diff. To grade, sift copies the starting repo again, confirms its hash, applies the diff and then adds the task's hidden tests. A regrade a month later sees the same files the first grade saw, and the agent never sees the hidden tests.
+The agent works in a fresh copy of the task's starting repo, and sift deletes the copy after saving the diff. To grade, sift copies the starting repo again, confirms its hash, applies the diff and then adds the task's hidden tests. A regrade a month later sees the same files the first grade saw. The hidden tests are never in the agent's workspace. They are out of its reach only when the config has a sandbox: without one the agent runs as you and can open the folder they are kept in, and `sift run` says so.
 
 ## Verdicts
 

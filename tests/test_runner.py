@@ -488,6 +488,39 @@ def test_steps_are_recorded_from_the_program_the_runner_reports(tmp_path: Path):
     assert not (t2_dir / "stdout.txt").exists()
 
 
+def test_hidden_tests_without_a_sandbox_are_warned_about(tmp_path: Path):
+    overlay = tmp_path / "hidden" / "t1"
+    overlay.mkdir(parents=True)
+    (overlay / "test_hidden.py").write_text("assert True\n")
+    found = tmp_path / "found.txt"
+    # The runner prints what sift told it about the task, and what the agent "found".
+    code = (
+        "import os, pathlib\n"
+        "print(os.environ['SIFT_TASK_JSON'])\n"
+        f"found = pathlib.Path({str(found)!r})\n"
+        "print(found.read_text() if found.exists() else 'done')\n"
+    )
+    suite = _make_suite(tmp_path, code)
+    task_file = suite / "tasks" / "t1.toml"
+    task_file.write_text(task_file.read_text() + f'overlay = "{overlay}"\n')
+
+    summary = run_suite(suite, tasks=["t1"], n=1)
+
+    # The call says so once, naming the task and the config with no sandbox.
+    (warning,) = summary.warnings
+    assert "t1" in warning and "default" in warning
+    # sift does not hand the folder's path to the runner, so this trial never named it.
+    (_, quiet), = summary.runs
+    assert quiet.warnings == []
+
+    found.write_text(f"ls {overlay}\n")
+    (_, peeked), = run_suite(suite, tasks=["t1"], n=2).runs
+    assert any(str(overlay) in warning for warning in peeked.warnings)
+
+    # A task with no hidden tests has nothing to warn about.
+    assert run_suite(suite, tasks=["t2"], n=1).warnings == []
+
+
 def test_python_target_with_unknown_status_is_an_agent_error(tmp_path: Path):
     suite = _make_suite(tmp_path, "")
 

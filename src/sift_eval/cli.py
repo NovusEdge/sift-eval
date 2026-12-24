@@ -157,10 +157,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
             on_progress=on_progress,
             experiment=args.experiment,
         )
+    # On stderr, as the docs promise for warnings, so --json stays one object on stdout.
+    for warning in summary.warnings:
+        print(f"Warning: {warning}", file=sys.stderr)
     if args.json:
         _print_json(
             {
                 "batch_id": summary.batch_id,
+                "warnings": summary.warnings,
                 "experiment": args.experiment,
                 "executed": summary.executed,
                 "ok": summary.ok,
@@ -401,6 +405,8 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     print(f"Status: {run.status} (exit={run.exit_code}, timed_out={run.timed_out}, duration={run.duration_ms}ms)")
     if run.error:
         print(f"Error: {run.error}")
+    for warning in run.warnings:
+        print(f"Warning: {escape_unprintable(warning)}")
     if run.usage:
         print(f"Usage: {json.dumps(run.usage, sort_keys=True)}")
     if run.workspace:

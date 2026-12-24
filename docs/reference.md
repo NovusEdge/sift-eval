@@ -45,7 +45,7 @@ One file `tasks/<name>.toml` per task, or a `.jsonl` file with one JSON object p
 | `immutable_paths` | list of globs | `[]` | Paths the agent must not change. A `diff_guard` check in the grader finds a diff that touches one, and the trial fails when that check is `required`. With no `diff_guard` check nothing enforces them |
 | `tags` | list of strings | `[]` | Labels saved with each trial |
 | `expected` | table | `{}` | Reference data for the task. A `decision_model` check shows it to the judge when its `state_fields` list `expected` |
-| any other key | | | Kept under `extra` and passed to the runner in `SIFT_TASK_JSON` |
+| any other key | | | Kept under `extra` and passed to the runner in `SIFT_TASK_JSON`, which holds the whole task except the overlay's path |
 
 ```toml
 name = "delete-item"
