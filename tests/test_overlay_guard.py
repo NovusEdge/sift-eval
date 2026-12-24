@@ -94,6 +94,30 @@ def test_a_task_with_no_overlay_passes(tmp_path: Path):
     assert run_builtin_check(CHECK, _ctx(tmp_path / "a", [READ], overlay=None)).verdict == "pass"
 
 
+def test_a_task_that_gained_an_overlay_does_not_judge_the_trials_it_had_none_for(tmp_path: Path):
+    ctx = _ctx(tmp_path, [READ], overlay=None)
+    gained = replace(ctx, task=TaskSpec(name="t", prompt="p", overlay=Path(OVERLAY)))
+
+    assert run_builtin_check(CHECK, gained).verdict == "pass"
+
+
+def test_a_trial_with_no_workspace_ran_in_its_trial_folder(tmp_path: Path):
+    overlay = tmp_path / "overlays" / "t"
+    overlay.mkdir(parents=True)
+    climbing = {**READ, "args": {"filePath": "../overlays/t/test_hidden.py"}}
+    ctx = _ctx(tmp_path, [climbing], overlay=str(overlay))
+
+    def verdict(workspace: dict | None, runner: str | None) -> str:
+        run = replace(ctx.run, workspace=workspace, config_snapshot={"runner": runner})
+        return run_builtin_check(CHECK, replace(ctx, run=run)).verdict
+
+    assert verdict(None, "../run.py") == "fail"
+    # A trial saved before the record held the folder: where it ran is not known.
+    assert verdict({}, "../run.py") == "pass"
+    # A Python target runs wherever its caller does.
+    assert verdict(None, None) == "pass"
+
+
 def test_under_a_sandbox_only_the_path_on_this_machine_is_searched_for(tmp_path: Path):
     sandbox = "../sandboxes/docker.py"
     in_the_sandbox = {

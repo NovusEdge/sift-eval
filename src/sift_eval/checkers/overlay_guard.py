@@ -23,9 +23,9 @@ def check_overlay_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             notes=notes,
         )
 
-    # Where the folder was when the trial ran. A trial saved without it is read against
-    # where the task keeps its overlay now.
-    overlay = ctx.run.task_snapshot.get("overlay") or ctx.task.overlay
+    # Where the folder was when the trial ran, None for a task that had none. Only a
+    # trial saved before the snapshot held the key is read against the task's overlay now.
+    overlay = ctx.run.task_snapshot.get("overlay", ctx.task.overlay)
     if not overlay:
         return passed("the task has no overlay, so there is nothing to guard")
     # A sandbox decides what the agent can read, and its trace holds the sandbox's own
@@ -44,7 +44,14 @@ def check_overlay_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         )
     events, bad_lines = load_trace(trace_path)
     # A relative path in a sandbox's trace is relative to a folder inside the sandbox.
-    ran_in = None if in_sandbox else (ctx.run.workspace or {}).get("path")
+    if in_sandbox:
+        ran_in = None
+    elif ctx.run.workspace is not None:
+        ran_in = ctx.run.workspace.get("path")
+    else:
+        # With no workspace a runner is started in the trial folder. A Python target
+        # runs where its caller does, and its config usually names no runner.
+        ran_in = ctx.run_dir if ctx.run.config_snapshot.get("runner") else None
     calls = overlay_reads(events, Path(str(overlay)), Path(str(ran_in)) if ran_in else None)
     if calls:
         named = "; ".join(
