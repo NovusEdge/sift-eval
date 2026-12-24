@@ -28,7 +28,15 @@ import time
 from pathlib import Path
 
 EX_TEMPFAIL = 75
-_CREDENTIAL_VARIABLES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
+# With one of these set, Claude Code signs in without a login saved in its config
+# directory. The last two send it to Bedrock or Vertex, which use the cloud's own sign-in.
+_SIGNS_IN_WITHOUT_A_SAVED_LOGIN = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+)
 TRANSIENT_RE = re.compile(
     r"((HTTP[/ ]+(1\.[01] )?|status[_ ]?(code)?[ :=]+|error[_ ]?(code)?[ :=]+)"
     r"(401|403|429|502|503)\b|rate[_ -]?limit|too many requests|overloaded_error|"
@@ -131,7 +139,7 @@ def main() -> int:
     env = dict(os.environ)
     is_isolated = env.get("SIFT_AGENT_SETTINGS") == "isolated"
     if is_isolated:
-        if not any(env.get(name) for name in _CREDENTIAL_VARIABLES):
+        if not any(env.get(name) for name in _SIGNS_IN_WITHOUT_A_SAVED_LOGIN):
             # The token goes in the environment and the login file stays where it is: a
             # copy in the new directory could renew the login there, and the refresh
             # token in the person's own file would stop working.
@@ -170,13 +178,15 @@ def main() -> int:
     if effort:
         args.extend(["--effort", effort])
 
-    config_dir = tempfile.mkdtemp(prefix="sift-claude-") if is_isolated else None
-    if config_dir:
-        env["CLAUDE_CONFIG_DIR"] = config_dir
+    config_dir = None
+    if is_isolated:
         # sift stops a runner at the time limit with SIGTERM, which ends Python without
         # the cleanup below unless it is turned into an exit.
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
+        if is_isolated:
+            config_dir = tempfile.mkdtemp(prefix="sift-claude-")
+            env["CLAUDE_CONFIG_DIR"] = config_dir
         # The prompt goes on stdin: on Windows the CLI is an npm .cmd shim, and cmd.exe
         # re-parses argv, so quotes, % or & in a prompt would be mangled or executed.
         res = subprocess.run(

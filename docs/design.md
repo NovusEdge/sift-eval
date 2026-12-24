@@ -19,29 +19,37 @@ Steps come from the agent program's own output. `trace_parser` in a config names
 
 Both fields are `null` on runs saved before sift recorded them.
 
+An agent run is slow and costs money; a grader is a few checks and maybe one judge call. When the two are coupled, every edit to a check pays for the agent again. When they are separate, you can rewrite a rubric, add a hidden test or swap the judge model and run `sift grade --regrade` over trials you already paid for.
+
+The cost is that the trial directory must hold everything a grader could ever need. That is why sift records the diff against a verified baseline rather than keeping the workspace around.
+
 ### Agent settings
 
 Claude Code and Codex read plugins, skills, hooks, MCP servers and instruction files from the home folder of whoever starts them. A trial therefore runs with the setup of the machine it ran on, and the same eval gives different trials elsewhere. `inherit_env = false` does not change this: the programs find those files through `HOME`, which they need.
 
-- `agent.settings` in `run.json` is `"user"` or `"isolated"`, as the runner reported it in `agent.json`. The bundled runners report it. It is absent when a runner does not say, and `sift report --json` counts those trials under `untracked` in each config's `agent_settings`.
-- `agent.loaded` holds what Claude Code printed when it started: the names under `plugins`, `skills` and `mcp_servers`, and `hooks_run`, the number of hooks that ran. The lists include what the program ships with, so compare two trials by their lists. The other programs print no such list.
-- `agent_settings = "isolated"` in a config asks the runner for a start without the person's setup. Sift passes it as `SIFT_AGENT_SETTINGS`; only the runner can carry it out. The key is part of the saved config, so isolated trials have their own agent id. When the runner does not report `"isolated"` back, the trial gets a warning.
+- `agent.settings` in `run.json` is `"user"` or `"isolated"`, as the runner reported it in `agent.json`. The bundled runners report it. `"user"` means not isolated: the agent started with whatever settings the home folder it ran in holds, which inside a container is not your own. It is absent when a runner does not say or says something else, and `sift report --json` counts those trials under `untracked` in each config's `agent_settings`.
+- `agent.loaded` holds what Claude Code printed when it started: the names under `plugins`, `skills` and `mcp_servers`, and `hooks_run`, the number of hooks that ran. The lists include what the program ships with, so compare two trials by their lists. The other programs print no such list, and a `loaded` that a runner writes into `agent.json` is not kept.
+- `agent_settings = "isolated"` in a config asks the runner for a start without the person's setup. Sift passes it as `SIFT_AGENT_SETTINGS`; only the runner can carry it out. The key is part of the saved config, so isolated trials have their own agent id. When the runner does not report `"isolated"` back, the trial gets a warning. That includes every trial of a Python target, which the caller's own code starts.
 
 What the bundled runners do with it, checked against Claude Code 2.1.355 and Codex 0.179.0 on Linux:
 
 | Runner | Isolated start | Still loaded | Login |
 |---|---|---|---|
-| `run-claude.py` | A new, empty `CLAUDE_CONFIG_DIR`, removed after the trial. No plugins, skills, hooks, MCP servers, user `CLAUDE.md` or claude.ai connectors of the person | The workspace's own `CLAUDE.md`, `.claude/` and `.mcp.json`, and what Claude Code ships with | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` if set. Otherwise the access token of the saved login is passed in the environment, when it outlasts the trial's `timeout_secs`. A login in the macOS Keychain is not read |
-| `run-codex.py` | A new `CODEX_HOME` under `~/.cache/sift`, removed after the trial. No `config.toml`, MCP servers, plugins, hooks or user `AGENTS.md`, so Codex runs with its own defaults for model, effort and approvals | The workspace's own `AGENTS.md`, and skills under `~/.agents/skills`, which Codex finds through the home folder | `CODEX_API_KEY` if set, otherwise a copy of `auth.json` |
+| `run-claude.py` | A new, empty `CLAUDE_CONFIG_DIR`, removed after the trial. No plugins, skills, hooks, MCP servers, user `CLAUDE.md` or claude.ai connectors of the person | The workspace's own `CLAUDE.md`, `.claude/` and `.mcp.json`, and what Claude Code ships with | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` if set, or Bedrock or Vertex through `CLAUDE_CODE_USE_BEDROCK` or `CLAUDE_CODE_USE_VERTEX` (not tried). Otherwise the access token of the saved login is passed in the environment, when it outlasts the trial's `timeout_secs`. A login in the macOS Keychain is not read |
+| `run-codex.py` | A new `CODEX_HOME` under `~/.cache/sift`, removed after the trial. No `config.toml`, MCP servers, plugins, hooks or user `AGENTS.md`, so Codex runs with its own defaults for model, effort and approvals | The workspace's own `AGENTS.md`, and skills under `~/.agents/skills`, which Codex finds through the home folder. Not the workspace's `.codex/` folder: Codex reads that only in a project the left-out `config.toml` marks as trusted | `CODEX_API_KEY` if set, otherwise a copy of `auth.json`, see below |
 | `run-pi.py`, `run-opencode.py` | Refused: the trial ends as `infra_error` | | |
 
-Codex replaces the refresh token when it renews a ChatGPT login, which it does once the login is 8 days old. A renewal made on the copy would leave the person's own `auth.json` with a token that no longer works. So `run-codex.py` refuses an isolated start when the renewal is due and says to run `codex exec hi` once, and it moves a login that was renewed during a trial back to the person's `CODEX_HOME`. Two trials renewing at the same moment can still collide.
+A task with no `workspace` starts the agent in its run directory, which lies inside your project. Claude Code reads `CLAUDE.md` from the start directory and every folder above it, so an isolated trial of such a task can still read your project's instruction files.
+
+Codex replaces the refresh token when it renews a ChatGPT login, and the old token stops working. It renews 5 minutes before the access token ends (a token runs 10 days), or after 8 days for a token that carries no end date. A renewal made on the copy leaves the person's own `auth.json` with a dead token until the trial ends, and other trials would copy that. So `run-codex.py`:
+
+- refuses an isolated start when Codex would renew the login before the trial's `timeout_secs` have passed. Once the renewal is due, one ordinary `codex exec hi` does it; in the minutes before that, wait or set `CODEX_API_KEY`;
+- moves a login that Codex renewed during a trial anyway (it also renews after a rejected request) back to the person's `CODEX_HOME`, when the copy holds a new refresh token for the same account and the person's file has not changed meanwhile;
+- keeps its directory, and prints where it is, when that move fails, since the directory then holds the only login that works.
+
+Between a renewal inside a trial and that trial's end, another trial or the person's own Codex that needs to renew will fail.
 
 At the time limit sift asks the runner to stop and the runner still removes its directory. A runner that has to be killed, and any runner stopped on Windows, leaves it behind in the temporary folder or in `~/.cache/sift`; for Codex that directory holds the copy of `auth.json`.
-
-An agent run is slow and costs money; a grader is a few checks and maybe one judge call. When the two are coupled, every edit to a check pays for the agent again. When they are separate, you can rewrite a rubric, add a hidden test or swap the judge model and run `sift grade --regrade` over trials you already paid for.
-
-The cost is that the trial directory must hold everything a grader could ever need. That is why sift records the diff against a verified baseline rather than keeping the workspace around.
 
 ## A workspace is rebuilt from the baseline, never kept
 

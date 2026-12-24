@@ -8,7 +8,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sift_eval.models import USER_SETTINGS, VALID_HUMAN_VERDICTS, GraderSpec, SuiteSpec
+from sift_eval.models import (
+    ISOLATED_SETTINGS,
+    USER_SETTINGS,
+    VALID_HUMAN_VERDICTS,
+    GraderSpec,
+    SuiteSpec,
+)
 from sift_eval.store import (
     compute_grader_hash,
     discover_runs,
@@ -185,7 +191,10 @@ def build_report(
             batches[batch_key] = batches.get(batch_key, 0) + 1
             experiment_key = run.experiment or UNTRACKED
             experiments[experiment_key] = experiments.get(experiment_key, 0) + 1
-            settings_key = (run.agent or {}).get("settings") or UNTRACKED
+            settings_key = (run.agent or {}).get("settings")
+            if settings_key not in (USER_SETTINGS, ISOLATED_SETTINGS):
+                # Also a value of another type, which a hand-written run.json can hold.
+                settings_key = UNTRACKED
             agent_settings[settings_key] = agent_settings.get(settings_key, 0) + 1
             t_bucket = by_task_raw.setdefault(
                 run.task,
@@ -470,8 +479,8 @@ def report_tables(
     )
     if total_user_settings > 0:
         lines.append(
-            f"Note: {total_user_settings} run(s) started the agent with this machine's own "
-            'agent settings (agent_settings = "isolated" in a config keeps them out)'
+            f"Note: {total_user_settings} run(s) started the agent with the agent settings of "
+            'the home folder it ran in (agent_settings = "isolated" in a config keeps them out)'
         )
     review_counts = report["human_review"]["counts"]
     if review_counts["reviewed"] > 0:

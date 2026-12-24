@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import stat
@@ -177,11 +178,15 @@ def test_isolated_agent_settings_reach_claude_code_and_the_record(tmp_path: Path
         return json.loads(new_trial.read_text())
 
     save_login(valid_for_secs=3600)
-    assert run("mine")["agent"]["settings"] == "user"
+    mine = run("mine")
+    assert mine["agent"]["settings"] == "user"
     # With the person's own settings the runner leaves the environment as it found it.
     assert seen.read_text().splitlines() == ["|"]
+    # The default is not saved, so every config written before the key keeps its agent id.
+    assert "agent_settings" not in mine["config_snapshot"]
 
     isolated = run("isolated")
+    assert isolated["config_snapshot"]["agent_settings"] == "isolated"
     assert isolated["agent"]["settings"] == "isolated"
     assert isolated["agent"]["loaded"] == {
         "plugins": ["docket"],
@@ -216,6 +221,24 @@ def test_isolated_agent_settings_reach_claude_code_and_the_record(tmp_path: Path
     assert (unaware["agent"] or {}).get("settings") is None
     assert any("isolated agent settings" in warning for warning in unaware["warnings"])
 
+    # agent.json is in reach of any runner, and of the agent through SIFT_RUN_DIR. What it
+    # says about settings must not stop a report or an inspect of the eval.
+    odd_runner = tmp_path / "odd_runner.py"
+    odd_runner.write_text(
+        "import json, os, pathlib\n"
+        "pathlib.Path(os.environ['SIFT_RUN_DIR'], 'agent.json').write_text(json.dumps(\n"
+        "    {'program': 'x', 'settings': ['isolated'], 'loaded': 'yes'}))\n"
+    )
+    (suite_dir / "configs" / "odd.toml").write_text(
+        f'name = "odd"\nrunner = "{sys.executable} {odd_runner}"\n'
+    )
+    odd = run("odd")
+    assert odd["agent"] == {"program": "x"}
+    assert main(["report", str(suite_dir), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["configs"]["odd"]["agent_settings"] == {"untracked": 1}
+    (odd_dir,) = (suite_dir / "runs").rglob(odd["trial_id"])
+    assert main(["inspect", str(odd_dir)]) == 0
+
     (suite_dir / "configs" / "typo.toml").write_text('name = "typo"\nagent_settings = "isolate"\n')
     with pytest.raises(ValueError, match="agent_settings"):
         load_suite(suite_dir)
@@ -227,15 +250,18 @@ def test_isolated_codex_runs_on_a_copy_of_the_login_and_keeps_a_renewal(tmp_path
     saved_login = home / ".codex" / "auth.json"
     (home / ".codex" / "config.toml").write_text("[mcp_servers.linear]\n")
     seen = tmp_path / "seen.txt"
-    # The stand-in lists its CODEX_HOME, and renews the login there when told to.
+    # The stand-in writes down its CODEX_HOME and what is in it. Told to, it renews the
+    # login there the way Codex does, by a rename, or writes one to the person's own file.
     _fake_agent_program(
         tmp_path / "bin",
         "codex",
-        f'{{ echo "$CODEX_HOME"; ls "$CODEX_HOME"; cat "$CODEX_HOME/auth.json"; }} > {str(seen)!r}\n'
+        f'{{ echo "$CODEX_HOME"; ls "$CODEX_HOME" | tr "\\n" " "; echo; '
+        f'cat "$CODEX_HOME/auth.json" 2>/dev/null; }} > {str(seen)!r}\n'
         'if [[ -n "${FAKE_RENEWED:-}" ]]; then\n'
         '  printf "%s" "$FAKE_RENEWED" > "$CODEX_HOME/auth.json.new"\n'
         '  mv "$CODEX_HOME/auth.json.new" "$CODEX_HOME/auth.json"\n'
         "fi\n"
+        f'if [[ -n "${{FAKE_OWN_RENEWAL:-}}" ]]; then printf "%s" "$FAKE_OWN_RENEWAL" > {str(saved_login)!r}; fi\n'
         'if [[ -n "${FAKE_HANGS:-}" ]]; then sleep 30; fi',
     )
     env = {
@@ -250,30 +276,70 @@ def test_isolated_codex_runs_on_a_copy_of_the_login_and_keeps_a_renewal(tmp_path
         SIFT_AGENT_SETTINGS="isolated",
     )
 
-    def run_codex(last_refresh: datetime, **extra: str) -> subprocess.CompletedProcess[str]:
-        login = {"tokens": {"refresh_token": "r1"}, "last_refresh": last_refresh.isoformat()}
-        saved_login.write_text(json.dumps(login))
+    runner = str(REPO_ROOT / "snippets" / "runners" / "run-codex.py")
+    now = datetime.now(timezone.utc)
+
+    def login(*, token_ends_in: timedelta | None, renewed_ago: timedelta, refresh: str = "r1") -> str:
+        """An auth.json as Codex writes it: the access token's end date is a claim in it."""
+        tokens = {"refresh_token": refresh, "account_id": "acct-1"}
+        if token_ends_in is not None:
+            claims = json.dumps({"exp": (now + token_ends_in).timestamp()}).encode()
+            tokens["access_token"] = f"h.{base64.urlsafe_b64encode(claims).decode().rstrip('=')}.s"
+        return json.dumps({"tokens": tokens, "last_refresh": (now - renewed_ago).isoformat()})
+
+    fresh = login(token_ends_in=timedelta(days=2), renewed_ago=timedelta(days=1))
+    renewed = login(token_ends_in=timedelta(days=10), renewed_ago=timedelta(0), refresh="r2")
+
+    def run_codex(saved: str = fresh, **extra: str) -> subprocess.CompletedProcess[str]:
+        saved_login.write_text(saved)
         seen.unlink(missing_ok=True)
-        runner = str(REPO_ROOT / "snippets" / "runners" / "run-codex.py")
         return subprocess.run(
             [sys.executable, runner], env=dict(env, **extra), capture_output=True, text=True
         )
 
-    yesterday = datetime.now(timezone.utc) - timedelta(days=1)
-    assert run_codex(yesterday).returncode == 0
-    codex_home, *held, login_seen = seen.read_text().splitlines()
+    def refresh_token_saved() -> str:
+        return json.loads(saved_login.read_text())["tokens"]["refresh_token"]
+
+    assert run_codex().returncode == 0
+    codex_home, held, login_seen = seen.read_text().splitlines()
     assert Path(codex_home) != home / ".codex" and not Path(codex_home).exists()
-    assert held == ["auth.json"]
-    assert json.loads(login_seen)["tokens"] == {"refresh_token": "r1"}
+    assert held.split() == ["auth.json"]
+    assert login_seen == fresh
+
+    # With a key in the environment the login is not copied at all.
+    assert run_codex(CODEX_API_KEY="k").returncode == 0
+    assert seen.read_text().splitlines()[1].split() == []
 
     # Codex replaces the refresh token when it renews a login, so the new one must reach
     # the person's own file or their next start is logged out.
-    assert run_codex(yesterday, FAKE_RENEWED='{"tokens": {"refresh_token": "r2"}}').returncode == 0
-    assert json.loads(saved_login.read_text())["tokens"] == {"refresh_token": "r2"}
+    assert run_codex(FAKE_RENEWED=renewed).returncode == 0
+    assert refresh_token_saved() == "r2"
+
+    # Anything else left in the copy is not a renewal and must not replace a login that works.
+    for not_a_renewal in ("{}", '{"tokens": {"refresh_token": "", "account_id": "acct-1"}}'):
+        assert run_codex(FAKE_RENEWED=not_a_renewal).returncode == 0
+        assert refresh_token_saved() == "r1"
+
+    # The person's own Codex renewed during the trial: theirs is the newer login.
+    own = login(token_ends_in=timedelta(days=10), renewed_ago=timedelta(0), refresh="r3")
+    assert run_codex(FAKE_RENEWED=renewed, FAKE_OWN_RENEWAL=own).returncode == 0
+    assert refresh_token_saved() == "r3"
+
+    # When the renewed login cannot be saved, the only copy of it is kept and named.
+    if os.geteuid() != 0:
+        (home / ".codex").chmod(0o500)
+        try:
+            unsaved = run_codex(FAKE_RENEWED=renewed)
+        finally:
+            (home / ".codex").chmod(0o700)
+        kept = Path(seen.read_text().splitlines()[0]) / "auth.json"
+        assert refresh_token_saved() == "r1"
+        assert json.loads(kept.read_text())["tokens"]["refresh_token"] == "r2"
+        assert str(kept) in unsaved.stderr
 
     # Stopped at the time limit, the runner still removes the copy of the login.
+    saved_login.write_text(fresh)
     seen.unlink()
-    runner = str(REPO_ROOT / "snippets" / "runners" / "run-codex.py")
     hanging = subprocess.Popen(
         [sys.executable, runner], env=dict(env, FAKE_HANGS="1"), stderr=subprocess.DEVNULL
     )
@@ -284,11 +350,28 @@ def test_isolated_codex_runs_on_a_copy_of_the_login_and_keeps_a_renewal(tmp_path
     hanging.wait(timeout=20)
     assert not Path(seen.read_text().splitlines()[0]).exists()
 
-    # A login Codex would renew at once is not copied: the agent never starts.
-    stale = run_codex(datetime.now(timezone.utc) - timedelta(days=9))
-    assert stale.returncode == 75
-    assert not seen.exists()
+    # Codex renews a login 5 minutes before its access token ends. A login it would renew
+    # before the trial's time limit is not copied, and the agent never starts.
+    ten_minute_trial = json.dumps({"timeout_secs": 600})
+    refused_logins = {
+        "token ends during the trial": login(
+            token_ends_in=timedelta(minutes=12), renewed_ago=timedelta(days=1)
+        ),
+        "token already in its last 5 minutes": login(
+            token_ends_in=timedelta(minutes=1), renewed_ago=timedelta(days=1)
+        ),
+        "no end date in the token and 9 days old": login(
+            token_ends_in=None, renewed_ago=timedelta(days=9)
+        ),
+    }
+    for case, too_short in refused_logins.items():
+        assert run_codex(too_short, SIFT_CONFIG_JSON=ten_minute_trial).returncode == 75, case
+        assert not seen.exists(), case
+    # The token's end date decides, not the login's age: Codex would not renew this one.
+    old_but_valid = login(token_ends_in=timedelta(days=2), renewed_ago=timedelta(days=9))
+    assert run_codex(old_but_valid, SIFT_CONFIG_JSON=ten_minute_trial).returncode == 0
 
+    seen.unlink()
     for runner_name in ("run-pi.py", "run-opencode.py"):
         _fake_agent_program(tmp_path / "bin", runner_name[4:-3], f"touch {str(seen)!r}")
         runner = str(REPO_ROOT / "snippets" / "runners" / runner_name)
