@@ -4,6 +4,7 @@ import html
 import ipaddress
 import json
 import urllib.parse
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -25,6 +26,7 @@ from sift_eval.store import (
     read_suite_name,
     read_trace_jsonl,
     run_dir_for,
+    saved_trials_fingerprint,
     utc_now_iso,
 )
 from sift_eval.undecided import (
@@ -169,7 +171,35 @@ def _find_eval_folders(served_paths: Sequence[Path]) -> list[_EvalFolder]:
     return sorted(found, key=lambda entry: (entry.name or "", str(entry.path)))
 
 
-def _eval_list_entry(folder: _EvalFolder) -> dict[str, Any]:
+def _trial_figures(suite: SuiteSpec, grader_name: str) -> dict[str, Any]:
+    """What an eval's list entry says about its saved trials. Reads every one of them."""
+    runs, _ = discover_runs(suite.runs_dir, suite.name)
+    trials_by_config = Counter(run.config_slug for _, run in runs)
+    pass_rates = {}
+    for slug, report in build_report(suite, grader_name)["configs"].items():
+        counts = report["counts"]
+        pass_rates[slug] = {
+            "suite_pass_rate": report["suite_pass_rate"],
+            "pooled_pass_rate": report["pooled_pass_rate"],
+            # The trials the rates are worked out from: an errored grade is in neither.
+            "graded": counts["pass"] + counts["fail"] + counts["uncertain"],
+            "trials": trials_by_config[slug],
+        }
+    return {
+        "trial_count": len(runs),
+        "last_run_at": max((run.started_at for _, run in runs), default=None),
+        "pass_rates": pass_rates,
+    }
+
+
+# Per eval folder and grader: the fingerprint of the saved trials, and the figures read
+# from them when it was taken.
+_TrialFiguresCache = dict[tuple[Path, str], tuple[tuple[int, ...], dict[str, Any]]]
+
+
+def _eval_list_entry(
+    folder: _EvalFolder, grader: str | None, figures_cache: _TrialFiguresCache
+) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "path": str(folder.path),
         "name": folder.name,
@@ -177,18 +207,27 @@ def _eval_list_entry(folder: _EvalFolder) -> dict[str, Any]:
         "task_count": None,
         "trial_count": None,
         "last_run_at": None,
+        "grader": None,
+        "pass_rates": None,
     }
     if folder.error is not None:
         return entry
     try:
         suite = load_suite(folder.path)
-        runs, _ = discover_runs(suite.runs_dir, suite.name)
+        grader_name = grader or suite.default_grader
+        # Taken before the trials are read: a trial saved in between makes the next
+        # request read them again, never keeps figures that lack it.
+        fingerprint = saved_trials_fingerprint(suite.runs_dir, suite.name, grader_name)
+        cached = figures_cache.get((folder.path, grader_name))
+        if cached is None or cached[0] != fingerprint:
+            cached = (fingerprint, _trial_figures(suite, grader_name))
+            figures_cache[(folder.path, grader_name)] = cached
     except _LOAD_ERRORS as exc:
         entry["error"] = str(exc) or type(exc).__name__
         return entry
     entry["task_count"] = len(suite.tasks)
-    entry["trial_count"] = len(runs)
-    entry["last_run_at"] = max((run.started_at for _, run in runs), default=None)
+    entry["grader"] = grader_name
+    entry.update(cached[1])
     return entry
 
 
@@ -279,6 +318,9 @@ class _SiftHTTPServer(ThreadingHTTPServer):
         # an open page.
         self.single_eval_dir = single_eval_dir
         self.grader = grader
+        # Lives as long as the server. Two requests at once may both read the trials and
+        # both store the same figures; nothing is lost by that.
+        self.trial_figures_cache: _TrialFiguresCache = {}
         super().__init__(server_address, _SiftRequestHandler)
         self.bound_to_loopback = ipaddress.ip_address(self.server_address[0]).is_loopback
         self.accepts_writes = self.bound_to_loopback or allow_remote_writes
@@ -415,8 +457,11 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         if segments[0] != "api":
             raise _ApiError(404, "not_found", "Not found")
         if method == "GET" and segments == ["api", "evals"]:
-            served_paths = cast(_SiftHTTPServer, self.server).served_paths
-            entries = [_eval_list_entry(folder) for folder in _find_eval_folders(served_paths)]
+            srv = cast(_SiftHTTPServer, self.server)
+            entries = [
+                _eval_list_entry(folder, srv.grader, srv.trial_figures_cache)
+                for folder in _find_eval_folders(srv.served_paths)
+            ]
             self._send_json(200, {"evals": entries})
             return
 
