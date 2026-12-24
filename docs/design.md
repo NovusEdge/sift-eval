@@ -41,7 +41,15 @@ When a check needs files on disk, sift rebuilds them: copy the fixture again, ch
 
 If the fixture has changed since the trial ran, the hashes differ and the check returns `error` with both hashes. Grading against a different starting state would give a confident answer about the wrong code.
 
-The `overlay` directory is how hidden tests work: its files enter the workspace only after the agent has exited, so the agent cannot read or edit them.
+The `overlay` directory is how hidden tests work: its files enter the workspace only after the agent has exited, so the agent cannot edit them and does not come across them.
+
+It can still go looking. Without a `sandbox` in the config the agent runs as the person who started sift and can read the overlay folder where it lies on disk. Sift does three things about that, none of which closes it:
+
+- `sift run` warns when a task with an overlay runs under a config with no sandbox.
+- The overlay's path is left out of `SIFT_TASK_JSON`, so sift does not tell the runner, or the agent it starts, where the folder is.
+- A trial whose agent printed the overlay's path anyway gets a warning in `run.json`, shown by `sift inspect`. No warning proves little: an agent can list a folder without ever printing its full path.
+
+Only a sandbox that does not mount the eval folder keeps the hidden tests unread.
 
 The `.git` in the workspace belongs to the agent for the length of the trial: it can commit, rewrite history or delete the folder. Sift does not read the diff from it. When the workspace is made, sift keeps its own copy of the one-commit repository in a second temporary folder, outside the workspace and so outside what a sandbox gives the agent, and after the agent exits it runs `git` on that copy with the workspace as the work tree. A setting, hook, index or ref the agent left in `.git` is therefore neither run nor believed, and each file is compared by its content. The cost is a second copy of the fixture's git objects for each trial.
 
