@@ -1085,6 +1085,26 @@ def test_hidden_tests_without_a_sandbox_are_warned_about(tmp_path: Path):
     assert run_suite(suite, tasks=["t2"], n=1).warnings == []
 
 
+def test_the_runner_is_not_given_the_expected_answer(tmp_path: Path):
+    suite = _make_suite(tmp_path, "import os\nprint(os.environ['SIFT_TASK_JSON'])\n")
+    task_file = suite / "tasks" / "t1.toml"
+    task_file.write_text(
+        task_file.read_text() + 'ticket = "OPS-7"\n[expected]\nanswer = "forty-two"\n'
+    )
+
+    ((run_dir, run),) = run_suite(suite, tasks=["t1"], n=1).runs
+
+    printed = (run_dir / "output.txt").read_text()
+    assert "forty-two" not in printed
+    given = json.loads(printed)
+    assert given["expected"] == {}
+    assert given["overlay"] is None
+    assert given["prompt"] == "p1"
+    assert given["extra"] == {"ticket": "OPS-7"}
+    # The saved record keeps the answer, which grading reads.
+    assert run.task_snapshot["expected"] == {"answer": "forty-two"}
+
+
 def test_python_target_with_unknown_status_is_an_agent_error(tmp_path: Path):
     suite = _make_suite(tmp_path, "")
 
