@@ -60,14 +60,15 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 A tile grid.
 
 - Pass rate over time, one line per config, the lead config in the accent with a dithered fill.
-- One tile per config: name, average cost of one trial, pass rate as the large figure, change against the previous batch, outcome split bar.
+- One tile per config: name, average cost of one trial, pass rate as the large figure, outcome split bar. The large figure covers every trial the filters select. A small line under it gives the last batch's own rate and its change against the previous batch ("last batch 69% ▲ 19"), so the arrow never reads as the large figure's change.
+- The lead config is the one with the highest pass rate among configs with at least 3 graded trials.
 - Pass rate against cost: one dot per config.
 - Consistency: per config, the share of tasks passing every repeat and at least once.
 
 ### Failures
 
 - By task: a grid of tasks against configs, worst task first. Each cell shows one mark per trial and passed over trials. A click on a mark opens that trial.
-- By check: one bar per check, counting the trials whose verdict it decided, with undecided as a hollow amber bar.
+- By check: one bar per check, counting the trials it failed, with undecided as a hollow amber bar. Only checks that counted toward the verdict are tallied, so a check that ran after a required check had already failed the trial adds nothing. A trial with two counted failures adds to two bars. The bars do not open trials in v1: no route lists the trials a check failed.
 - Consistency: per config, tasks that always fail against tasks that sometimes fail.
 
 ### Trial panel
@@ -121,7 +122,8 @@ A number gets a warning mark only when shaky trials could change the conclusion.
 - The range runs from the pass rate if every shaky trial failed to the pass rate if every one passed.
 - Mark the rate when the range is wider than the threshold.
 - Mark the change arrow instead when the range crosses the value it is compared with.
-- Mark any number built on fewer than 3 trials.
+- Mark any number built on fewer than 3 trials. A change is built on two batches, so either one being that small marks it.
+- When a rate and a change on one tile cover different trials (a config tile's large figure against its last-batch line), each carries its own mark, with reasons counted over its own trials.
 - Below those lines there is no mark; the range still shows as a faint band on a bar.
 - The mark opens the list of reasons with counts.
 
