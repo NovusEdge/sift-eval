@@ -38,7 +38,6 @@ export function Lifecycle({
 
   return (
     <section
-      data-block="eval.lifecycle"
       aria-labelledby="eval-lifecycle"
       className="flex min-h-0 flex-1 flex-col gap-4"
     >

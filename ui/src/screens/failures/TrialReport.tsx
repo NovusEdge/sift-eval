@@ -164,10 +164,7 @@ function Origin({ run }: { run: RunRecord }) {
   const model = run.agent?.model || run.model
   const batchStart = useBatchStart(run.batch_id)
   return (
-    <dl
-      data-block="trial.meta"
-      className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2"
-    >
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2">
       <Fact name="Agent" detail={run.agent_id}>
         <span className="flex items-center gap-2">
           <ProgramName program={run.agent?.program ?? null} model={model} />

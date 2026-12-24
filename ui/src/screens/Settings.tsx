@@ -25,7 +25,7 @@ export function Settings() {
   return (
     <ScreenFrame title="Settings" showFilters={false}>
       <div className="flex flex-col gap-4">
-        <SettingRow data-block="settings.theme" title="Theme" role="radiogroup">
+        <SettingRow title="Theme" role="radiogroup">
           <div className="flex flex-wrap gap-4">
             {THEMES.map(({ name, label }) => (
               <ThemeSwatch
@@ -77,7 +77,7 @@ export function Settings() {
           </Note>
         </SettingRow>
 
-        <SettingRow data-block="settings.currency" title="Currency">
+        <SettingRow title="Currency">
           <div className="flex flex-wrap items-start gap-4">
             <SymbolField
               value={currency.symbol}
@@ -137,10 +137,7 @@ function SettingRow({
   title,
   role = "group",
   children,
-  "data-block": block,
 }: {
-  /** The name the prune panel hides the row by. */
-  "data-block"?: string
   title: string
   role?: "group" | "radiogroup"
   children: ReactNode
@@ -148,7 +145,6 @@ function SettingRow({
   const titleId = useId()
   return (
     <div
-      data-block={block}
       role={role}
       aria-labelledby={titleId}
       className="grid gap-4 rounded-md border border-line p-6 md:grid-cols-[14rem_1fr]"

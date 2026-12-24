@@ -7,18 +7,12 @@ import { cn } from "@/lib/utils"
 export function SplitLine({
   parts,
   className,
-  ...props
 }: {
   parts: { outcome: string; count: number; color?: string }[]
   className?: string
-  "data-block"?: string
 }) {
   return (
-    <span
-      aria-hidden
-      className={cn("flex h-2 gap-px bg-line", className)}
-      {...props}
-    >
+    <span aria-hidden className={cn("flex h-2 gap-px bg-line", className)}>
       {parts.map(
         ({ outcome, count, color }) =>
           count > 0 && (
