@@ -12,8 +12,10 @@ import {
   measureSeries,
   trialGrid,
 } from "./chartData"
+import type { MeasureId } from "./chartDefinition"
 
 const NO_AGENTS = new Map<string, string>()
+const NOTHING_SHAKY = { stale_trials: [], uncertain_trials: [] }
 
 describe("groupTrials", () => {
   it("puts batches in the order they ran, not in the order of their names", () => {
@@ -81,11 +83,38 @@ describe("measureDots", () => {
     const dots = measureDots(
       groupTrials(trials, "task", NO_AGENTS),
       { x: "average-cost", y: "pass-rate" },
-      () => "silver"
+      () => "silver",
+      { summary: NOTHING_SHAKY, threshold: 0.05 }
     )
-    expect(dots).toEqual([
+    expect(dots).toMatchObject([
       { config: "a", color: "silver", x: 0.2, y: 0, trials: 1 },
     ])
+  })
+
+  it("warns about a shaky pass rate on either axis, and about no other measure", () => {
+    const undecided = testTrial({ task: "undecided", verdict: "uncertain" })
+    const trials = [
+      testTrial({ task: "few" }),
+      ...[1, 2, 3].map(() => testTrial({ task: "solid" })),
+      ...[1, 2, 3].map(() => testTrial({ task: "undecided" })),
+      undecided,
+    ]
+    const summary = { stale_trials: [], uncertain_trials: [undecided] }
+    const warnedBy = (x: MeasureId, y: MeasureId, threshold: number) =>
+      measureDots(
+        groupTrials(trials, "task", NO_AGENTS),
+        { x, y },
+        () => "silver",
+        { summary, threshold }
+      )
+        .filter(({ warning }) => warning)
+        .map(({ config }) => config)
+
+    expect(warnedBy("trials", "pass-rate", 0.05)).toEqual(["few", "undecided"])
+    expect(warnedBy("pass-rate", "trials", 0.05)).toEqual(["few", "undecided"])
+    // One undecided trial out of four moves the rate by 25 points.
+    expect(warnedBy("trials", "pass-rate", 0.3)).toEqual(["few"])
+    expect(warnedBy("trials", "failures", 0.05)).toEqual([])
   })
 })
 

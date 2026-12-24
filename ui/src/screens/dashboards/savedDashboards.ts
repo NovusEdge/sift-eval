@@ -31,8 +31,13 @@ export type Dashboards = { selectedId: string; dashboards: Dashboard[] }
 export const minTileSize = ({ kind }: TileContent) =>
   kind === "config" ? { w: 3, h: 2 } : { w: 3, h: 3 }
 
-export const newTileSize = ({ kind }: TileContent) =>
-  kind === "config" ? { w: 4, h: 2 } : { w: 6, h: 4 }
+export function newTileSize(content: TileContent) {
+  if (content.kind === "config") return { w: 4, h: 2 }
+  // The bars by check have a note under them, which leaves four checks no room in 4 rows.
+  const isByCheck =
+    content.kind === "chart" && content.chart.grouping === "check"
+  return { w: 6, h: isByCheck ? 5 : 4 }
+}
 
 /** Overview's tiles: up to three configs beside the line, and any more below the charts. */
 export function defaultTiles(configs: readonly string[]): DashboardTile[] {

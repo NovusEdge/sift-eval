@@ -8,8 +8,9 @@ import { averageCost } from "@/lib/data/cost"
 import { failuresGrid, type GridRow } from "@/lib/data/grid"
 import { groupBy } from "@/lib/data/groupBy"
 import { matchesConfig } from "@/lib/data/matchesConfig"
-import { isGraded, suitePassRate } from "@/lib/data/passRate"
+import { isGraded, type ShakyTrials, suitePassRate } from "@/lib/data/passRate"
 import type { SeriesPoint } from "@/lib/data/series"
+import { rateWarning } from "@/lib/data/trust"
 
 import type { MeasureId, TrialGrouping } from "./chartDefinition"
 
@@ -138,12 +139,21 @@ export function measureSeries(
   })
 }
 
+/** What a pass rate's warning depends on besides its trials. */
+export type TrustSettings = {
+  summary: ShakyTrials
+  /** A share: 5 points is 0.05. */
+  threshold: number
+}
+
 /** One dot for each group that has both measures; `config` holds the group's label. */
 export function measureDots(
   groups: readonly TrialGroup[],
   { x, y }: { x: MeasureId; y: MeasureId },
-  colorOf: (group: TrialGroup) => ChartSeries["color"]
+  colorOf: (group: TrialGroup) => ChartSeries["color"],
+  { summary, threshold }: TrustSettings
 ): ScatterDot[] {
+  const showsPassRate = x === "pass-rate" || y === "pass-rate"
   return groups.flatMap((group) => {
     const xValue = measureValue(group.trials, x)
     const yValue = measureValue(group.trials, y)
@@ -155,6 +165,12 @@ export function measureDots(
         x: xValue,
         y: yValue,
         trials: countBehind(group.trials, y),
+        warning: showsPassRate
+          ? rateWarning(group.trials, summary, {
+              threshold,
+              comparedWith: null,
+            })
+          : null,
       },
     ]
   })

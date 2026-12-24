@@ -138,7 +138,10 @@ export function ChartView({
   switch (type) {
     case "scatter": {
       const x = secondMeasure!
-      const dots = measureDots(groups, { x, y: measureId }, colorOf)
+      const dots = measureDots(groups, { x, y: measureId }, colorOf, {
+        summary,
+        threshold,
+      })
       if (dots.length === 0) {
         const missing = [measureId, x].find(
           (id) => measureValue(trials, id) === null
@@ -190,6 +193,7 @@ export function ChartView({
                   .length,
               }))}
               onBarClick={openByLabel}
+              clickLabel={({ name: label }) => `Open the trials of ${label}`}
             />
           </Centred>
         )

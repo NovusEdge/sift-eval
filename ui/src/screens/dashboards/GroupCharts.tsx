@@ -8,12 +8,11 @@ import {
   isGraded,
   type PassRateRange,
   passRateRange,
-  type ShakyTrials,
   shakyTrialIds,
 } from "@/lib/data/passRate"
 import { rateWarning } from "@/lib/data/trust"
 
-import { measureValue, type TrialGroup } from "./chartData"
+import { measureValue, type TrialGroup, type TrustSettings } from "./chartData"
 import type { MeasureId } from "./chartDefinition"
 import { PlotRows } from "./PlotRows"
 
@@ -22,12 +21,6 @@ type GroupChartProps = {
   groups: TrialGroup[]
   colorOf: (group: TrialGroup) => ChartSeries["color"]
   onOpen?: (groupKey: string) => void
-}
-
-type TrustSettings = {
-  summary: ShakyTrials
-  /** A share: 5 points is 0.05. */
-  threshold: number
 }
 
 /** One bar for each group. Failures have bars of their own, `CheckBars`. */
