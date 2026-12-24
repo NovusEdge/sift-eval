@@ -74,6 +74,8 @@ At the time limit sift asks the runner to stop and the runner still removes its 
 
 A task that declares `workspace` gets a fresh copy of the fixture (copy-on-write where the filesystem supports it), committed as a single-commit git repo. Sift records the baseline tree hash, lets the agent work, captures `diff.patch`, then deletes the copy.
 
+The runner is started in that copy, with `PWD` set to it. Starting a program in a folder does not change the `PWD` it inherits, and opencode takes its working folder from `PWD`: an opencode trial once worked in the folder `sift run` was started from, read the hidden tests and edited the repository under test. Sift does not check where an agent wrote. A trial with no diff whose trace shows edits is the sign that it worked somewhere else.
+
 When a check needs files on disk, sift rebuilds them: copy the fixture again, check that its tree hash matches the one in `run.json`, apply the patch, then copy in the task's `overlay` files. `sift run -g` and `sift grade --regrade` a month later go through this same routine, so a live grade and a regrade see the same workspace.
 
 If the fixture has changed since the trial ran, the hashes differ and the check returns `error` with both hashes. Grading against a different starting state would give a confident answer about the wrong code.
