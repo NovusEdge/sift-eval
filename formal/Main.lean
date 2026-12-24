@@ -11,9 +11,8 @@ open Sift
 def bools : List Bool := [false, true]
 
 def allPresent : List Present :=
-  bools.flatMap fun tc => bools.flatMap fun fc => bools.flatMap fun tj =>
-  bools.flatMap fun fj => bools.flatMap fun tu => bools.map fun fu =>
-    ⟨tc, fc, tj, fj, tu, fu⟩
+  bools.flatMap fun tc => bools.flatMap fun fc => bools.flatMap fun tj => bools.map fun fj =>
+    ⟨tc, fc, tj, fj⟩
 
 def subsets {α : Type} : List α → List (List α)
   | [] => [[]]
@@ -52,9 +51,9 @@ def gradeJson : Option Grade → String
 def array (items : List String) : String := "[" ++ ", ".intercalate items ++ "]"
 
 def combineRow (p : Present) : String :=
-  let votes := [Grade.checked, .judged, .unobserved].flatMap fun g =>
+  let votes := [ObserverGrade.checked, .judged].flatMap fun g =>
     [true, false].filterMap fun a =>
-      if p.has a g then some (quoted s!"{answerName (.decided a)}:{gradeName g}") else none
+      if p.has a g then some (quoted s!"{answerName (.decided a)}:{gradeName g.toGrade}") else none
   let c := p.combine
   s!"\{\"votes\": {array votes}, \"answer\": {quoted (answerName c.answer)}, " ++
     s!"\"grade\": {gradeJson c.grade}, \"conflict\": {c.conflict}, \"disputed\": {c.disputed}}"
@@ -64,8 +63,8 @@ def verdictRow (states : List OutcomeState) : String :=
   s!"\{\"states\": {array (states.map (quoted ∘ stateName))}, " ++
     s!"\"verdict\": {quoted (verdictName v.1)}, \"grade\": {gradeJson v.2}}"
 
-/-- Every (answer, grade) a combined answer can have. The flags do not enter
-`state`. -/
+/-- Every (answer, grade) an outcome's answer can have, grade unobserved from
+the mark included. The flags do not enter `state`. -/
 def allCombined : List Combined :=
   ⟨.unknown, none, false, false⟩ ::
     [true, false].flatMap fun a =>

@@ -50,16 +50,11 @@ def acceptUnseen : Spec String :=
 #guard acceptUnseen.grade answers "trial2" == ⟨.fail, some .checked, false, false⟩
 
 /-- The mark is a fallback. Where an observer answered bad the fail stands, at
-that observer's grade, even when the grade is unobserved. -/
+that observer's grade. -/
 def markTests : Spec String :=
   withOutcome bugFix 0 fun o => { o with markedUnobserved := true }
 
-def markTestsUngraded : Spec String :=
-  withOutcome bugFix 0 fun o =>
-    { o with markedUnobserved := true, observers := [⟨"tests", .unobserved, .unobserved, true⟩] }
-
 #guard markTests.grade answers "trial2" == ⟨.fail, some .checked, false, false⟩
-#guard markTestsUngraded.grade answers "trial2" == ⟨.fail, some .unobserved, false, false⟩
 
 /-- A watched outcome has an answer in the profile and none in the verdict. -/
 def watchCi : Spec String :=

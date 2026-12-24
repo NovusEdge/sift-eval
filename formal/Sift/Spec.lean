@@ -16,21 +16,22 @@ abbrev Answers (Rec : Type) := String → Rec → Answer
 structure ObserverDecl where
   name : String
   /-- `g_{k,⊤}`, the grade of the answer "it holds". -/
-  gradeTop : Grade
+  gradeTop : ObserverGrade
   /-- `g_{k,⊥}`, the grade of the answer "it does not hold". -/
-  gradeBot : Grade
+  gradeBot : ObserverGrade
   /-- Part 7: only a confirmed observer counts in a combined answer. -/
   confirmed : Bool
   deriving DecidableEq, Repr
 
-def ObserverDecl.grade (k : ObserverDecl) : Bool → Grade
+def ObserverDecl.grade (k : ObserverDecl) : Bool → ObserverGrade
   | true => k.gradeTop
   | false => k.gradeBot
 
+/-- "Cannot tell" has no grade in the doc; the one given here is never read. -/
 def ObserverDecl.vote {Rec : Type} (ans : Answers Rec) (r : Rec) (k : ObserverDecl) : Vote :=
   match ans k.name r with
   | .decided a => (.decided a, k.grade a)
-  | .unknown => (.unknown, .unobserved)
+  | .unknown => (.unknown, .judged)
 
 /-- Where a named outcome sits in `N`: in `ι`, in `F`, or only watched. -/
 inductive Role where
@@ -76,6 +77,22 @@ bad answer. -/
 theorem OutcomeDecl.answer_of_decided {Rec : Type} {o : OutcomeDecl} {ans : Answers Rec} {r : Rec}
     (h : (combine (o.votes ans r)).grade ≠ none) : o.answer ans r = combine (o.votes ans r) := by
   simp [OutcomeDecl.answer, OutcomeDecl.markApplies, h]
+
+/-- Grade unobserved comes from the mark alone, so it is always on the good
+answer. No outcome is bad at grade unobserved, and no verdict is a fail graded
+unobserved. -/
+theorem OutcomeDecl.answer_unobserved {Rec : Type} {o : OutcomeDecl} {ans : Answers Rec} {r : Rec}
+    (h : (o.answer ans r).grade = some .unobserved) :
+    ∃ kind, o.role.kind? = some kind ∧ (o.answer ans r).answer = .decided kind.goodAnswer := by
+  unfold OutcomeDecl.answer at h ⊢
+  split at h
+  · rename_i kind happlies
+    refine ⟨kind, ?_, rfl⟩
+    unfold OutcomeDecl.markApplies at happlies
+    split at happlies
+    · exact happlies
+    · cases happlies
+  · exact absurd h (Present.combine_grade_observed _)
 
 /-- The mark never raises or hides a flag. -/
 theorem OutcomeDecl.answer_flags {Rec : Type} (o : OutcomeDecl) (ans : Answers Rec) (r : Rec) :
