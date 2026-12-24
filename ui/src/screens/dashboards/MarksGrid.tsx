@@ -5,6 +5,7 @@ import {
   newestMarks,
   NotDrawnCount,
 } from "@/components/sift/newestMarks"
+import { useTrialHoverCard } from "@/components/sift/useTrialHoverCard"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { TrialListItem, TrialVerdict } from "@/lib/api"
 import { type Currency, formatCost } from "@/lib/data/cost"
@@ -56,6 +57,7 @@ export function MarksGrid({
     ),
     (id, key) => nextMark(drawnRows, id, key)?.trial_id ?? null
   )
+  const { hoverProps, card } = useTrialHoverCard(trials)
   const legend = LEGEND.filter(({ verdicts }) =>
     trials.some(({ verdict }) => verdicts.includes(verdict))
   )
@@ -67,6 +69,7 @@ export function MarksGrid({
         <table
           className="w-full border-separate border-spacing-0 font-mono"
           {...navigationProps}
+          {...hoverProps}
         >
           <thead className="sticky top-0 z-10 bg-surface">
             <tr className="text-left [&>*]:h-8 [&>*]:border-b [&>*]:border-line">
@@ -106,6 +109,7 @@ export function MarksGrid({
                               <li
                                 key={trial.trial_id}
                                 data-mark-id={trial.trial_id}
+                                data-trial-id={trial.trial_id}
                                 className="flex"
                               >
                                 <VerdictMark
@@ -113,6 +117,7 @@ export function MarksGrid({
                                   subject={`Open ${trial.task} with ${trial.config_slug}, ${formatDay(trial.started_at)}`}
                                   tabIndex={tabIndexOf(trial.trial_id)}
                                   onClick={() => onTrialOpen(trial)}
+                                  hasHoverCard
                                 />
                               </li>
                             ))}
@@ -146,6 +151,7 @@ export function MarksGrid({
           arrow keys move
         </span>
       </div>
+      {card}
     </div>
   )
 }

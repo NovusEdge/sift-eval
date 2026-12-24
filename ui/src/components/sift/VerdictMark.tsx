@@ -27,11 +27,14 @@ export function VerdictMark({
   subject,
   onClick,
   tabIndex,
+  hasHoverCard = false,
 }: {
   verdict: TrialVerdict
   size?: 10 | 18
   subject?: string
   onClick?: () => void
+  /** Drops the browser's own tooltip, which would lie over the card. No effect without `onClick`. */
+  hasHoverCard?: boolean
   /** For a grid of marks that is one tab stop. No effect without `onClick`. */
   tabIndex?: number
 }) {
@@ -59,7 +62,7 @@ export function VerdictMark({
   return (
     <button
       type="button"
-      title={label}
+      title={hasHoverCard ? undefined : label}
       aria-label={label}
       onClick={onClick}
       tabIndex={tabIndex}
