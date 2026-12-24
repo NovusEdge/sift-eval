@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import subprocess
+import tempfile
 import time
 import traceback
 from collections.abc import Callable, Sequence
@@ -28,6 +29,7 @@ from sift_eval.models import (
     SCHEMA_VERSION,
     USER_SETTINGS,
     ConfigSpec,
+    GraderSpec,
     InfraError,
     RunRecord,
     SuiteSpec,
@@ -212,7 +214,9 @@ def _build_runner_env(
     return env
 
 
-def _unsandboxed_overlay_warning(tasks: Sequence[TaskSpec], cfgs: Sequence[ConfigSpec]) -> str | None:
+def _unsandboxed_overlay_warning(
+    tasks: Sequence[TaskSpec], cfgs: Sequence[ConfigSpec], grader: GraderSpec | None = None
+) -> str | None:
     """Hidden tests are kept out of the workspace in every case, and out of the agent's
     reach only in a sandbox: without one the agent runs as the person and can read the
     overlay folder where it lies."""
@@ -220,10 +224,45 @@ def _unsandboxed_overlay_warning(tasks: Sequence[TaskSpec], cfgs: Sequence[Confi
     unsandboxed = sorted(cfg.name for cfg in cfgs if cfg.sandbox is None)
     if not with_overlay or not unsandboxed:
         return None
-    return (
+    warning = (
         f"hidden tests of {', '.join(with_overlay)} can be read by the agent: "
         f"{', '.join(unsandboxed)} has no sandbox, so the agent can open the overlay folder"
     )
+    if grader is not None and not any(check.type == "overlay_guard" for check in grader.checks):
+        warning += (
+            f"; grader {grader.name} has no overlay_guard check, so a trial that opens it "
+            "can still pass"
+        )
+    return warning
+
+
+def _workspace_location_warning(
+    suite_root: Path, tasks: Sequence[TaskSpec], cfgs: Sequence[ConfigSpec]
+) -> str | None:
+    """Workspaces made next to the eval leave its files one listing away from an agent that
+    runs without a sandbox, graders, hidden tests and earlier trials included."""
+    if not any(task.workspace for task in tasks) or all(cfg.sandbox is not None for cfg in cfgs):
+        return None
+    made_in = Path(tempfile.gettempdir()).resolve()
+    suite_root = suite_root.resolve()
+    try:
+        home = Path.home().resolve()
+    except RuntimeError:
+        # No HOME and no password entry, as in some containers.
+        home = None
+    for near in (suite_root, *list(suite_root.parents)[:2]):
+        # Everything a person has is under these, so they say nothing about this eval.
+        if near == home or near == Path(near.anchor):
+            break
+        if made_in == near or near in made_in.parents:
+            inside = "" if made_in == near else f", inside {near}"
+            return (
+                f"workspaces are created in {made_in}{inside}, which also holds the "
+                f"eval {suite_root}: an agent that lists the folders above its workspace "
+                "finds the eval's files, such as its graders, hidden tests and earlier "
+                "trials. Point TMPDIR at a folder elsewhere"
+            )
+    return None
 
 
 def _worked_outside_warning(trials: Sequence[tuple[Path, RunRecord]]) -> str | None:
@@ -311,6 +350,9 @@ def _finalize_workspace_diff(
         return None, None
     empty_meta = {
         "source": ws.source,
+        # Where the agent worked. The folder is deleted after the trial; a check that
+        # reads the trace later needs it to place a relative path.
+        "path": str(ws.path),
         "baseline_tree_sha": ws.baseline_tree_sha,
         "changed_files": {"added": [], "modified": [], "deleted": []},
         "has_diff": False,
@@ -339,6 +381,7 @@ def _finalize_workspace_diff(
     return (
         {
             "source": ws.source,
+            "path": str(ws.path),
             "baseline_tree_sha": ws.baseline_tree_sha,
             "changed_files": captured.changed_files,
             "has_diff": captured.has_diff,
@@ -1061,7 +1104,12 @@ def run_suite(
         warnings=[
             warning
             for warning in [
-                _unsandboxed_overlay_warning(selected_tasks, selected_configs),
+                _unsandboxed_overlay_warning(
+                    selected_tasks,
+                    selected_configs,
+                    suite.graders.get(grade or suite.default_grader),
+                ),
+                _workspace_location_warning(suite.root_dir, selected_tasks, selected_configs),
                 _worked_outside_warning(results),
                 checks_outside_sandbox_warning(grader_to_warn_about, selected_configs)
                 if grader_to_warn_about is not None

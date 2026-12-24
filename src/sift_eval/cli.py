@@ -83,7 +83,12 @@ _CODING_TEMPLATE: dict[str, str] = {
         'name = "diff_guard"\n'
         'type = "diff_guard"\n'
         'anti_cheat = true\n'
-        'required = true\n'
+        'required = true\n\n'
+        "# Fails a trial with a tool call that names its task's overlay folder, where the\n"
+        "# hidden tests are. It passes for a task that has no overlay.\n"
+        '[[checks]]\n'
+        'name = "overlay_guard"\n'
+        'type = "overlay_guard"\n'
     ),
 }
 
@@ -541,8 +546,8 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         for chk in grade.checks:
             score_s = f" score={chk.score:.2f}" if chk.score is not None else ""
             uncounted = "" if chk.counted else " (not counted)"
-            print(
-                f"  - [{chk.verdict}] {chk.name} ({chk.type}/{chk.layer}){score_s}{uncounted}: {chk.notes}"
+            _print_encodable(
+                f"  - [{chk.verdict}] {chk.name} ({chk.type}/{chk.layer}){score_s}{uncounted}: {chk.notes}\n"
             )
     return 0
 
