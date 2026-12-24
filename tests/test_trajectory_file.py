@@ -83,6 +83,30 @@ def test_codex_output_becomes_a_trajectory(tmp_path: Path):
     assert "hello" in action["output"][0]["text"]
 
 
+@pytest.mark.parametrize("program", ["claude", "codex"])
+def test_the_configs_effort_is_recorded_as_requested_when_the_program_prints_none(
+    tmp_path: Path, program: str
+):
+    output = (FIXTURES / f"{program}_stream.jsonl").read_text()
+
+    warnings = _record(tmp_path, program, output, requested_effort="high")
+
+    assert warnings == []
+    model = _records(tmp_path, "trajectory")[0]["trajectory"]["agent"]["model"]
+    assert model["reasoning_effort"] == "high"
+    assert model["extensions"]["dev.sift-eval"] == {"reasoning_effort_source": "requested"}
+
+
+def test_pi_reports_its_own_effort_so_the_configs_value_is_not_used(tmp_path: Path):
+    output = (FIXTURES / "pi_stream.jsonl").read_text()
+
+    _record(tmp_path, "pi", output, requested_effort="high")
+
+    (root,) = _records(tmp_path, "trajectory")
+    assert root["trajectory"]["agent"]["model"]["reasoning_effort"] == "medium"
+    assert "extensions" not in root["trajectory"]["agent"]["model"]
+
+
 def test_pi_output_becomes_a_trajectory(tmp_path: Path):
     warnings = _record(tmp_path, "pi", (FIXTURES / "pi_stream.jsonl").read_text())
 

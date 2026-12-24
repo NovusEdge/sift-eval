@@ -99,6 +99,9 @@ def main() -> int:
     model = os.environ.get("SIFT_MODEL", "").strip()
     if model:
         args.extend(["--model", model])
+    effort = os.environ.get("SIFT_REASONING_EFFORT", "").strip()
+    if effort:
+        args.extend(["-c", f"model_reasoning_effort={effort}"])
 
     # With no prompt argument, codex exec reads the prompt from stdin. On Windows the
     # CLI is an npm .cmd shim, and cmd.exe would mangle or execute quotes, % or & in argv.

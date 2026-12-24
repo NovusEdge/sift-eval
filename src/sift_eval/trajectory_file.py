@@ -20,6 +20,8 @@ TRAJECTORY_FILE = "trajectory.atif.jsonl"
 # Agent programs the atif package converts itself, by the name of its adapter.
 _ADAPTER_FORMATS = {"claude": "claude-code", "codex": "codex"}
 _CONVERTED_PROGRAMS = {*_ADAPTER_FORMATS, "pi"}
+# ATIF keys an extension by a reverse-DNS name its writer owns.
+_EXTENSION = "dev.sift-eval"
 
 _JsonLine = tuple[bytes, dict[str, Any]]
 
@@ -215,6 +217,7 @@ def _convert(
     program: str,
     raw_output: str,
     agent_version: str | None,
+    requested_effort: str | None,
     succeeded: bool,
     timed_out: bool,
 ) -> bool:
@@ -238,6 +241,13 @@ def _convert(
         events = []
     if not events:
         return False
+    # Claude Code and Codex do not print the effort they ran with, so the config's value
+    # stands in, marked as requested. pi prints its own on every step.
+    if requested_effort and program != "pi":
+        agent_patch["model"] = {
+            "reasoning_effort": requested_effort,
+            "extensions": {_EXTENSION: {"reasoning_effort_source": "requested"}},
+        }
 
     session_id = events[0]["session_id"]
     status = "completed" if succeeded else ("cancelled" if timed_out else "failed")
@@ -272,6 +282,7 @@ def record_trajectory(
     raw_output: str,
     succeeded: bool,
     timed_out: bool,
+    requested_effort: str | None = None,
 ) -> list[str]:
     """Write `trajectory.atif.jsonl` into the trial directory and return any warnings.
 
@@ -299,6 +310,7 @@ def record_trajectory(
                 program=program,
                 raw_output=raw_output,
                 agent_version=version if isinstance(version, str) else None,
+                requested_effort=requested_effort,
                 succeeded=succeeded,
                 timed_out=timed_out,
             )
