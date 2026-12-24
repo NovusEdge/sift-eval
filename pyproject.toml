@@ -44,6 +44,7 @@ sift = "sift_eval.cli:main"
 [dependency-groups]
 dev = [
     "pytest>=8.0",
+    "hypothesis>=6.100",
     "ruff>=0.8",
     "atif[pydantic]>=2.0,<3; python_version >= '3.12'",
 ]
@@ -62,5 +63,7 @@ testpaths = ["tests"]
 line-length = 99
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "N", "BLE"]
-ignore = ["E501"]
+select = ["E", "F", "W", "I", "N", "BLE", "B", "PLE", "RUF"]
+# B905: every zip() here pairs lists whose lengths were checked or do not need to match.
+# RUF001 and RUF005 are style: a Greek letter in a banner, a list built with `+`.
+ignore = ["E501", "B905", "RUF001", "RUF005"]

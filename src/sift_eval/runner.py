@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import math
 import os
 import shlex
 import subprocess
@@ -489,6 +490,46 @@ def _capture_trial_diff(
     return ws_meta, "agent_error", f"{error}; {diff_error}" if error else diff_error
 
 
+_USAGE_NUMBERS = (
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "cost_usd",
+)
+
+
+def _usage_with_numbers_only(
+    usage: dict[str, Any] | None,
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """`usage` without the token counts and the cost that are not finite numbers, and
+    the names of those left out.
+
+    A runner's usage.json, which the agent can write too, and a Python target can hold
+    any JSON there. The report, the prices and the `trajectory` check do arithmetic on
+    these values: a 400-digit integer ended `sift report` with OverflowError.
+    """
+
+    def is_a_number(value: Any) -> bool:
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return False
+        try:
+            return math.isfinite(float(value))
+        except OverflowError:
+            return False
+
+    if not isinstance(usage, dict):
+        return usage, []
+    not_numbers = [
+        key
+        for key in _USAGE_NUMBERS
+        if usage.get(key) is not None and not is_a_number(usage[key])
+    ]
+    if not not_numbers:
+        return usage, []
+    return {key: value for key, value in usage.items() if key not in not_numbers}, not_numbers
+
+
 def _with_cost_from_prices(
     usage: dict[str, Any] | None, prices: dict[str, float]
 ) -> dict[str, Any] | None:
@@ -525,6 +566,8 @@ def _with_cost_from_prices(
         + cache_write * per_token.get("cache_write", per_token["input"])
         + count("output_tokens") * per_token["output"]
     )
+    if not math.isfinite(cost):
+        return usage
     return {**usage, "cost_usd": round(cost, 10), "cost_from": "prices"}
 
 
@@ -534,16 +577,26 @@ def usage_with_cost(
     *,
     config_model: str | None,
     trial_model: str | None,
-) -> tuple[dict[str, Any] | None, str | None]:
-    """`usage` with a cost from the config's prices where they apply, and a warning
-    where they do not: `sift run --model` runs one config with several models, and the
-    config's one price table is right for at most one of them."""
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """`usage` as a trial saves it, and the warnings that go with it.
+
+    Counts and a cost that are not finite numbers are left out. The config's prices
+    give a cost where they apply: `sift run --model` runs one config with several
+    models, and the config's one price table is right for at most one of them.
+    """
+    usage, not_numbers = _usage_with_numbers_only(usage)
+    warnings = (
+        [f"usage: {', '.join(not_numbers)} left out, not a number sift can count"]
+        if not_numbers
+        else []
+    )
     if prices and trial_model != config_model:
-        return usage, (
+        warnings.append(
             f"the config's prices were not applied: they are for its own model "
             f"({config_model or 'none set'}), and this trial ran with {trial_model}"
         )
-    return _with_cost_from_prices(usage, prices), None
+        return usage, warnings
+    return _with_cost_from_prices(usage, prices), warnings
 
 
 def trace_origin(parser: str | None) -> dict[str, Any]:
@@ -574,11 +627,11 @@ def _finalize_trial(
     trace_parser: str | None = None,
 ) -> tuple[Path, RunRecord]:
     suite, task, cfg, run_dir = start.suite, start.task, start.cfg, start.run_dir
-    usage, prices_warning = usage_with_cost(
+    usage, usage_warnings = usage_with_cost(
         usage, cfg.prices, config_model=cfg.model, trial_model=start.model
     )
-    if prices_warning:
-        warnings = [*(warnings or []), prices_warning]
+    if usage_warnings:
+        warnings = [*(warnings or []), *usage_warnings]
     rec = RunRecord(
         schema_version=SCHEMA_VERSION,
         suite=suite.name,
