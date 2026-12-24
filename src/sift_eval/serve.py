@@ -30,16 +30,27 @@ from sift_eval.store import (
     utc_now_iso,
 )
 from sift_eval.undecided import (
+    INCOMPLETE_PREFIX,
+    MATCH_EXACT,
+    Decision,
+    DecisionRefusedError,
     DecisionsFileError,
     behaviour_evidence,
     build_undecided,
+    decision_entry,
+    decisions_path,
+    load_decisions,
+    parse_decision,
     record_gaps,
+    remove_saved_decision,
+    save_decision,
+    saved_decisions_path,
 )
 
 _DEFAULT_EVIDENCE_TRIALS = 5
 _MAX_EVIDENCE_TRIALS = 50
 
-_MAX_ANNOTATE_BODY_BYTES = 64 * 1024
+_MAX_BODY_BYTES = 64 * 1024
 
 
 def _validate_config_slug(slug: str) -> str:
@@ -415,7 +426,11 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             return True
         # A browser puts the sending page's origin on every POST, and only a page this
         # server (or a proxy in front of it) served has an origin equal to Host.
-        origin = urllib.parse.urlsplit(self.headers.get("Origin", "")).netloc
+        try:
+            origin = urllib.parse.urlsplit(self.headers.get("Origin", "")).netloc
+        except ValueError:
+            # Not a URL at all, such as `http://[bad`.
+            origin = ""
         if not origin or origin.lower() != host.lower():
             self._send_error_json(
                 403,
@@ -499,6 +514,18 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
                 suite = self._load_eval(eval_name)
                 grader_name = self._grader_name(suite, query)
                 self._handle_trial_detail(suite, grader_name, task, config_slug, trial_id)
+            case ("GET", ["decisions"]):
+                suite = self._load_eval(eval_name)
+                self._handle_decisions(suite, self._grader_name(suite, query))
+            case ("POST", ["decisions"]):
+                suite = self._load_eval(eval_name)
+                self._handle_save_decision(suite, self._grader_name(suite, query))
+            case ("POST", ["decisions", "coverage"]):
+                suite = self._load_eval(eval_name)
+                self._handle_decision_coverage(suite, self._grader_name(suite, query))
+            case ("POST", ["decisions", "remove"]):
+                suite = self._load_eval(eval_name)
+                self._handle_remove_decision(suite, self._grader_name(suite, query))
             case ("POST", ["trial", task, config_slug, trial_id, "annotate"]):
                 self._handle_annotate(self._load_eval(eval_name), task, config_slug, trial_id)
             case (_, ["trial", *rest]) if "." in rest or ".." in rest:
@@ -688,6 +715,109 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         }
         self._send_json(200, payload)
 
+    def _read_json_object(self) -> dict[str, Any]:
+        """The request's body as a JSON object. Raises _ApiError for any other body."""
+        try:
+            content_length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            content_length = -1
+        if content_length < 0:
+            raise _ApiError(400, "invalid_request", "Missing or invalid Content-Length header")
+        if content_length > _MAX_BODY_BYTES:
+            raise _ApiError(413, "body_too_large", "Request body exceeds 64KB limit")
+        try:
+            data = json.loads(self.rfile.read(content_length).decode("utf-8"))
+        # ValueError also covers a number with more digits than Python will convert.
+        except (ValueError, RecursionError) as exc:
+            raise _ApiError(400, "invalid_request", f"Malformed JSON body: {exc}") from exc
+        if not isinstance(data, dict):
+            raise _ApiError(400, "invalid_request", "Expected JSON object body")
+        return data
+
+    def _handle_decisions(self, suite: SuiteSpec, grader_name: str) -> None:
+        try:
+            decisions, stale = load_decisions(suite, grader_name)
+        except DecisionsFileError as exc:
+            raise _ApiError(500, "decisions_invalid", str(exc)) from exc
+        entries = [
+            {
+                **decision_entry(decision),
+                # Only a decision sift saved can be removed by a request.
+                "source": "saved" if decision.saved_by_sift else "file",
+                "stale": is_stale,
+            }
+            for found, is_stale in ((decisions, False), (stale, True))
+            for decision in found
+        ]
+        self._send_json(
+            200,
+            {
+                "grader": grader_name,
+                "decisions_file": str(decisions_path(suite, grader_name)),
+                "saved_decisions_file": str(saved_decisions_path(suite, grader_name)),
+                "decisions": sorted(entries, key=lambda entry: entry["behaviour"]),
+            },
+        )
+
+    def _decision_in_body(self, suite: SuiteSpec, grader_name: str) -> Decision:
+        try:
+            return parse_decision(suite, grader_name, self._read_json_object())
+        except DecisionRefusedError as exc:
+            raise _ApiError(400, "invalid_request", str(exc)) from exc
+
+    def _handle_save_decision(self, suite: SuiteSpec, grader_name: str) -> None:
+        decision = self._decision_in_body(suite, grader_name)
+        try:
+            saved = save_decision(suite, grader_name, decision)
+        except DecisionsFileError as exc:
+            raise _ApiError(500, "decisions_invalid", str(exc)) from exc
+        self._send_json(200, decision_entry(saved))
+
+    def _handle_decision_coverage(self, suite: SuiteSpec, grader_name: str) -> None:
+        """What saving the decision in the body would take off the undecided list. Saves nothing."""
+        decision = self._decision_in_body(suite, grader_name)
+        try:
+            report = build_undecided(suite, grader_name, tasks=decision.tasks or None)
+        except DecisionsFileError as exc:
+            raise _ApiError(500, "decisions_invalid", str(exc)) from exc
+        covered = [
+            {"task": task, "behaviour": row["behaviour"], "trials": row["trials"]}
+            for task, entry in report["tasks"].items()
+            for row in entry["undecided"]
+            if not row["behaviour"].startswith(INCOMPLETE_PREFIX)
+            and decision.covers(row["behaviour"], task)
+        ]
+        self._send_json(200, {"covered": covered})
+
+    def _handle_remove_decision(self, suite: SuiteSpec, grader_name: str) -> None:
+        data = self._read_json_object()
+        behaviour, match, tasks = (
+            data.get("behaviour"),
+            data.get("match", MATCH_EXACT),
+            data.get("tasks") or [],
+        )
+        is_name_list = isinstance(tasks, list) and all(isinstance(t, str) for t in tasks)
+        if not isinstance(behaviour, str) or not isinstance(match, str) or not is_name_list:
+            raise _ApiError(
+                400, "invalid_request", "Expected 'behaviour', and optionally 'match' and 'tasks'"
+            )
+        try:
+            removed = remove_saved_decision(
+                suite, grader_name, behaviour, match=match, tasks=tasks
+            )
+        except DecisionRefusedError as exc:
+            raise _ApiError(400, "invalid_request", str(exc)) from exc
+        except DecisionsFileError as exc:
+            raise _ApiError(500, "decisions_invalid", str(exc)) from exc
+        if not removed:
+            raise _ApiError(
+                404,
+                "decision_not_found",
+                f"No saved decision for {behaviour!r} with that match and those tasks. "
+                "A decision in the hand-edited file is removed there",
+            )
+        self._send_json(200, {"removed": True})
+
     def _handle_annotate(
         self, suite: SuiteSpec, raw_task: str, raw_cfg: str, raw_tid: str
     ) -> None:
@@ -695,21 +825,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         if segments is None:
             return
 
-        raw_len = self.headers.get("Content-Length")
-        if raw_len is None:
-            self._send_error_json(400, "Missing Content-Length header")
-            return
-        try:
-            content_length = int(raw_len)
-        except ValueError:
-            self._send_error_json(400, "Invalid Content-Length header")
-            return
-        if content_length < 0:
-            self._send_error_json(400, "Invalid Content-Length header")
-            return
-        if content_length > _MAX_ANNOTATE_BODY_BYTES:
-            self._send_error_json(413, "Request body exceeds 64KB limit")
-            return
+        data = self._read_json_object()
 
         trial_dir = self._trial_dir_or_error(suite, segments)
         if trial_dir is None:
@@ -717,17 +833,6 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
 
         if not (trial_dir / "run.json").is_file():
             self._send_error_json(404, "Trial not found", "trial_not_found")
-            return
-
-        raw_body = self.rfile.read(content_length)
-        try:
-            data = json.loads(raw_body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            self._send_error_json(400, f"Malformed JSON body: {exc}")
-            return
-
-        if not isinstance(data, dict):
-            self._send_error_json(400, "Expected JSON object body")
             return
 
         reviewer_raw = data.get("reviewer")
@@ -818,7 +923,7 @@ def serve_paths(
     print(f"sift serve listening on http://{bound_host}:{bound_port}/", flush=True)
     if not server.accepts_writes:
         print(
-            f"Bound to {bound_host}, not a loopback address: reviews cannot be saved. "
+            f"Bound to {bound_host}, not a loopback address: reviews and decisions cannot be saved. "
             "Pass --allow-remote-writes to accept writes from anyone who can reach the port.",
             flush=True,
         )
