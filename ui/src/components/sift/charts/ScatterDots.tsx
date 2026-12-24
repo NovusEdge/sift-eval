@@ -22,6 +22,8 @@ export type ScatterDot = Pick<ChartSeries, "config" | "color"> & {
   y: number
   /** Leave out where a measure is the trial count already, or it is given twice. */
   trials?: number
+  /** The trials behind a pass rate, where a trial count beside it says another number. */
+  graded?: number
   /** Why the figures may not hold, as `rateWarning` gives it. */
   warning?: TrustWarning | null
 }
@@ -270,9 +272,15 @@ export function ScatterDots({
   )
 }
 
-function OwnDetails({ dot: { trials, warning } }: { dot: ScatterDot }) {
+function OwnDetails({ dot: { trials, graded, warning } }: { dot: ScatterDot }) {
   return (
     <>
+      {graded !== undefined && (
+        <>
+          <span className="text-muted">graded</span>
+          <span className="text-right">{graded}</span>
+        </>
+      )}
       {trials !== undefined && (
         <>
           <span className="text-muted">trials</span>
@@ -298,13 +306,14 @@ function SharedDetails({ dots }: { dots: ScatterDot[] }) {
       className="col-span-2 mt-1 grid gap-x-6 gap-y-1.5 border-t border-line pt-2"
       style={{ gridTemplateColumns: `repeat(${columns}, auto)` }}
     >
-      {dots.map(({ config, color, trials, warning }) => (
+      {dots.map(({ config, color, trials, graded, warning }) => (
         <li key={config}>
           <span className="flex justify-between gap-4">
             <span style={{ color: rgb(palette[color].fill) }}>{config}</span>
-            {trials !== undefined && (
-              <span className="text-muted">{trialCount(trials)}</span>
-            )}
+            <span className="text-muted">
+              {trials !== undefined && trialCount(trials)}
+              {graded !== undefined && `${graded} graded`}
+            </span>
           </span>
           {warning && <Caution warning={warning} />}
         </li>
@@ -352,8 +361,9 @@ function describe(
   yMeasure: Measure
 ): string {
   const figures = `${yMeasure.name} ${yMeasure.format(y)}, ${xMeasure.name} ${xMeasure.format(x)}`
-  const detailsOf = ({ trials, warning }: ScatterDot) =>
+  const detailsOf = ({ trials, graded, warning }: ScatterDot) =>
     (trials === undefined ? "" : `, ${trialCount(trials)}`) +
+    (graded === undefined ? "" : `, ${graded} graded`) +
     (warning ? `. Warning: ${reasonsIn(warning)}` : "")
   if (dots.length === 1) return figures + detailsOf(dots[0])
   const items = dots.map((dot) => dot.config + detailsOf(dot))

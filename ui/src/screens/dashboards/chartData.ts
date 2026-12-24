@@ -158,6 +158,8 @@ export function measureDots(
     const xValue = measureValue(group.trials, x)
     const yValue = measureValue(group.trials, y)
     if (xValue === null || yValue === null) return []
+    const graded = countBehind(group.trials, "pass-rate")
+    const isPartlyGraded = graded !== group.trials.length
     return [
       {
         config: group.label,
@@ -165,6 +167,10 @@ export function measureDots(
         x: xValue,
         y: yValue,
         trials: showsTrialCount ? undefined : countBehind(group.trials, y),
+        graded:
+          showsTrialCount && showsPassRate && isPartlyGraded
+            ? graded
+            : undefined,
         warning: showsPassRate
           ? rateWarning(group.trials, summary, {
               threshold,

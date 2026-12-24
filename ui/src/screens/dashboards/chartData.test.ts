@@ -102,6 +102,24 @@ describe("measureDots", () => {
     expect(countBeside("failures", "pass-rate")).toBe(1)
   })
 
+  it("keeps the graded count where the trial count beside a pass rate is larger", () => {
+    const trials = [
+      testTrial({ task: "all graded" }),
+      testTrial({ task: "one error" }),
+      testTrial({ task: "one error", verdict: "error" }),
+    ]
+    const gradedIn = (x: MeasureId, y: MeasureId) =>
+      measureDots(
+        groupTrials(trials, "task", NO_AGENTS),
+        { x, y },
+        () => "silver",
+        { summary: NOTHING_SHAKY, threshold: 0.05 }
+      ).map(({ graded }) => graded)
+    expect(gradedIn("trials", "pass-rate")).toEqual([undefined, 1])
+    expect(gradedIn("pass-rate", "trials")).toEqual([undefined, 1])
+    expect(gradedIn("trials", "failures")).toEqual([undefined, undefined])
+  })
+
   it("warns about a shaky pass rate on either axis, and about no other measure", () => {
     const undecided = testTrial({ task: "undecided", verdict: "uncertain" })
     const trials = [
