@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Started by update-prs.yml for a branch it pushed to: a push made with a job's own
+  # token starts no workflow, and the pull request would wait for checks for ever.
+  workflow_dispatch:
 
 permissions:
   contents: read
