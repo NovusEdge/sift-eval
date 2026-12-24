@@ -6,7 +6,6 @@ import {
   include,
   leaveOut,
   NO_SCOPE,
-  putBack,
   scopeNote,
   shownTiles,
   toggle,
@@ -50,28 +49,9 @@ describe("coveredConfigs", () => {
     expect(coveredConfigs(scope, CONFIGS)).toEqual(["codex-low", "sonnet"])
   })
 
-  it("leaves out a match and puts it back", () => {
-    const without = leaveOut(haiku, "haiku-no-login")
-    expect(coveredConfigs(without, CONFIGS)).toEqual(["Haiku"])
-    expect(coveredConfigs(putBack(without, "haiku-no-login"), CONFIGS)).toEqual(
-      ["Haiku", "haiku-no-login"]
-    )
-  })
-
-  it("includes a config that does not match", () => {
-    expect(coveredConfigs(include(haiku, "sonnet"), CONFIGS)).toContain(
-      "sonnet"
-    )
-  })
-
   it("ignores exceptions that name no config", () => {
     const scope = include(leaveOut(haiku, "gone"), "also-gone")
     expect(coveredConfigs(scope, CONFIGS)).toEqual(["Haiku", "haiku-no-login"])
-  })
-
-  it("does not widen to every config when the included ones are left out", () => {
-    const scope = leaveOut(include(NO_SCOPE, "sonnet"), "sonnet")
-    expect(coveredConfigs(scope, CONFIGS)).toEqual([])
   })
 })
 

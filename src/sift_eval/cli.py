@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import importlib.metadata
+import importlib.resources
 import json
 import os
 import sys
@@ -38,6 +40,7 @@ from sift_eval.store import (
 )
 from sift_eval.trajectory_file import TRAJECTORY_FILE, trajectory_available
 from sift_eval.undecided import build_undecided, format_undecided_text
+from sift_eval.validate import ERROR, validate_suite
 from sift_eval.verdict import describe
 
 _EVAL_NAME_SLOT = "<eval-name>"
@@ -134,6 +137,37 @@ _PYTHON_TEMPLATE: dict[str, str] = {
 }
 
 
+_GUIDE_FILE = "AGENTS.md"
+_GUIDE_WRITTEN_BY = "<!-- Written by sift "
+
+
+def guide_text() -> str:
+    """How an agent uses sift: the text of `sift guide`."""
+    return importlib.resources.files("sift_eval").joinpath("guide.md").read_text(encoding="utf-8")
+
+
+def _guide_file_text() -> str:
+    return (
+        f"{_GUIDE_WRITTEN_BY}{__version__}. `sift init --force` rewrites this file. "
+        f"`sift guide` prints the text for the installed version. -->\n{guide_text()}"
+    )
+
+
+def _is_guide_sift_wrote(path: Path) -> bool:
+    try:
+        # errors="replace": a person's file in another encoding must not fail init.
+        return path.is_file() and path.read_text(encoding="utf-8", errors="replace").startswith(
+            _GUIDE_WRITTEN_BY
+        )
+    except OSError:
+        return False
+
+
+def _cmd_guide(args: argparse.Namespace) -> int:
+    print(guide_text(), end="")
+    return 0
+
+
 def _cmd_init(args: argparse.Namespace) -> int:
     agents = list(dict.fromkeys(args.agent or []))
     if agents and args.template != "coding-agent":
@@ -158,6 +192,16 @@ def _cmd_init(args: argparse.Namespace) -> int:
             )
         dest.write_text(content.replace(_EVAL_NAME_SLOT, eval_name), encoding="utf-8")
         print(f"wrote {dest}")
+    guide = target_dir / _GUIDE_FILE
+    # A person may keep their own AGENTS.md in this folder, and --force is about the files
+    # of the eval. Only a copy sift wrote is refreshed.
+    # A link to a missing file does not "exist", and writing to it would create its target.
+    is_present = guide.exists() or guide.is_symlink()
+    if is_present and not (args.force and _is_guide_sift_wrote(guide)):
+        print(f"skip existing {guide}")
+    else:
+        guide.write_text(_guide_file_text(), encoding="utf-8")
+        print(f"wrote {guide}")
     for agent in agents:
         add_runner(agent, target_dir, force=args.force)
     return 0
@@ -338,6 +382,24 @@ def _cmd_report(args: argparse.Namespace) -> int:
         return 0
     pretty.print_report(console, *report_tables(rep, by_task=args.by_task))
     return 0
+
+
+def _cmd_validate(args: argparse.Namespace) -> int:
+    problems = validate_suite(Path(args.suite))
+    errors = [problem for problem in problems if problem.severity == ERROR]
+    if args.json:
+        _print_json(
+            {"ok": not errors, "problems": [dataclasses.asdict(problem) for problem in problems]}
+        )
+        return 1 if errors else 0
+    for problem in problems:
+        label = "" if problem.severity == ERROR else "warning: "
+        _print_encodable(f"{problem.file}: {label}{problem.message}\n")
+    if problems:
+        print(f"{len(errors)} error(s), {len(problems) - len(errors)} warning(s)")
+    else:
+        print("No problems found.")
+    return 1 if errors else 0
 
 
 def _selfcheck_line(row: dict[str, Any]) -> str:
@@ -632,10 +694,32 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=_version_line())
     sub = p.add_subparsers(dest="command", required=True)
 
+    suite_help = "The eval's folder, the one that holds eval.toml"
+    runs_dir_help = "Folder of the saved trials, in place of runs_dir in eval.toml"
+    grader_help = "Grader to use. Default: default_grader in eval.toml"
+    only_config_help = "Only trials of this config, its NAME@MODEL variants included; repeatable"
+    only_task_help = "Only trials of this task; repeatable"
+    k_help = (
+        "k of pass@k (at least one of k trials passes) and pass^k (all k pass). "
+        "Default: %(default)s"
+    )
+
     p_init = sub.add_parser("init", help="Scaffold a starter evals/ directory")
-    p_init.add_argument("dir", nargs="?", default="evals")
-    p_init.add_argument("--template", choices=["coding-agent", "python-agent"], default="coding-agent")
-    p_init.add_argument("--force", action="store_true")
+    p_init.add_argument(
+        "dir", nargs="?", default="evals", help="Folder to write the eval into. Default: %(default)s"
+    )
+    p_init.add_argument(
+        "--template",
+        choices=["coding-agent", "python-agent"],
+        default="coding-agent",
+        help="coding-agent runs an agent program on a repo; python-agent calls a Python "
+        "function. Default: %(default)s",
+    )
+    p_init.add_argument(
+        "--force",
+        action="store_true",
+        help="Overwrite the eval's files that exist. An AGENTS.md sift did not write is kept",
+    )
     p_init.add_argument(
         "--agent",
         action="append",
@@ -649,8 +733,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_add = runner_sub.add_parser(
         "add", help="Write a runner and its config into an eval", formatter_class=formatter
     )
-    p_add.add_argument("name", choices=list(AGENTS))
-    p_add.add_argument("eval_dir", metavar="eval-dir")
+    p_add.add_argument("name", choices=list(AGENTS), help="The agent program the runner starts")
+    p_add.add_argument("eval_dir", metavar="eval-dir", help=suite_help)
     p_add.add_argument("--force", action="store_true", help="Overwrite both files")
     p_add.set_defaults(func=_cmd_runner_add)
     p_list = runner_sub.add_parser(
@@ -659,14 +743,44 @@ def build_parser() -> argparse.ArgumentParser:
     p_list.set_defaults(func=_cmd_runner_list)
 
     p_run = sub.add_parser("run", help="Execute trials for a suite")
-    p_run.add_argument("suite")
-    p_run.add_argument("-c", "--config", action="append")
-    p_run.add_argument("-t", "--task", action="append")
-    p_run.add_argument("-m", "--model", action="append")
-    p_run.add_argument("-n", type=int, default=None)
-    p_run.add_argument("-j", "--jobs", type=int, default=1)
-    p_run.add_argument("-g", "--grade", nargs="?", const="", default=None)
-    p_run.add_argument("--runs-dir", default=None)
+    p_run.add_argument("suite", help=suite_help)
+    p_run.add_argument(
+        "-c",
+        "--config",
+        action="append",
+        help="Config to run; repeatable. Default: default_config in eval.toml",
+    )
+    p_run.add_argument(
+        "-t", "--task", action="append", help="Task to run; repeatable. Default: every task"
+    )
+    p_run.add_argument(
+        "-m",
+        "--model",
+        action="append",
+        help="Model to run each config with, in place of the config's own; repeatable. "
+        "The trials are saved under CONFIG@MODEL",
+    )
+    p_run.add_argument(
+        "-n",
+        type=int,
+        default=None,
+        help="Run until each task and config has N trials. Saved trials count, except those "
+        "with an infra error. Without -n: one new trial each",
+    )
+    p_run.add_argument(
+        "-j", "--jobs", type=int, default=1, help="Trials to run at one time. Default: %(default)s"
+    )
+    p_run.add_argument(
+        "-g",
+        "--grade",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="GRADER",
+        help="Grade each trial when it ends. Without GRADER: default_grader in eval.toml. "
+        "Put a bare -g after the suite, or the suite is read as GRADER",
+    )
+    p_run.add_argument("--runs-dir", default=None, help=runs_dir_help)
     p_run.add_argument(
         "--experiment",
         default=None,
@@ -676,33 +790,40 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.set_defaults(func=_cmd_run)
 
     p_grade = sub.add_parser("grade", help="Grade saved runs")
-    p_grade.add_argument("suite")
-    p_grade.add_argument("-g", "--grader", default=None)
-    p_grade.add_argument("-c", "--config", action="append")
-    p_grade.add_argument("-t", "--task", action="append")
-    p_grade.add_argument("--regrade", action="store_true")
+    p_grade.add_argument("suite", help=suite_help)
+    p_grade.add_argument("-g", "--grader", default=None, help=grader_help)
+    p_grade.add_argument("-c", "--config", action="append", help=only_config_help)
+    p_grade.add_argument("-t", "--task", action="append", help=only_task_help)
+    p_grade.add_argument(
+        "--regrade",
+        action="store_true",
+        help="Grade again the trials that have a grade. Without it a grade is kept, and "
+        "counted as stale when its grader changed",
+    )
     p_grade.add_argument(
         "--all-checks",
         action="store_true",
         help="Also run judge checks on trials a required check already failed",
     )
-    p_grade.add_argument("-j", "--jobs", type=int, default=1)
-    p_grade.add_argument("--runs-dir", default=None)
+    p_grade.add_argument(
+        "-j", "--jobs", type=int, default=1, help="Trials to grade at one time. Default: %(default)s"
+    )
+    p_grade.add_argument("--runs-dir", default=None, help=runs_dir_help)
     p_grade.add_argument("--json", action="store_true", help="Print counts and each trial's verdict as JSON")
     p_grade.set_defaults(func=_cmd_grade)
 
     p_rep = sub.add_parser("report", help="Summarize metrics across runs")
-    p_rep.add_argument("suite")
-    p_rep.add_argument("-g", "--grader", default=None)
-    p_rep.add_argument("-c", "--config", action="append")
-    p_rep.add_argument("-t", "--task", action="append")
+    p_rep.add_argument("suite", help=suite_help)
+    p_rep.add_argument("-g", "--grader", default=None, help=grader_help)
+    p_rep.add_argument("-c", "--config", action="append", help=only_config_help)
+    p_rep.add_argument("-t", "--task", action="append", help=only_task_help)
     p_rep.add_argument("--batch", default=None, help="Only trials of one `sift run` call")
     p_rep.add_argument("--experiment", default=None, help="Only trials run with this name")
     p_rep.add_argument(
         "--agent", default=None, help="Only trials with this agent id, as `sift inspect` shows it"
     )
-    p_rep.add_argument("--by-task", action="store_true")
-    p_rep.add_argument("--k", type=int, default=1)
+    p_rep.add_argument("--by-task", action="store_true", help="Also print the figures of each task")
+    p_rep.add_argument("--k", type=int, default=1, help=k_help)
     p_rep.add_argument(
         "--compare",
         choices=COMPARE_MODES,
@@ -711,7 +832,11 @@ def build_parser() -> argparse.ArgumentParser:
         "Fisher's test over all trials, or not at all",
     )
     rep_view = p_rep.add_mutually_exclusive_group()
-    rep_view.add_argument("--uncertain", action="store_true")
+    rep_view.add_argument(
+        "--uncertain",
+        action="store_true",
+        help="List the trials graded uncertain, with the checks that were not sure",
+    )
     rep_view.add_argument(
         "--disagreements",
         action="store_true",
@@ -722,28 +847,90 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="List tools called and files changed that decisions/<grader>.toml does not cover",
     )
-    p_rep.add_argument("--json", action="store_true")
-    p_rep.add_argument("--md", action="store_true")
-    p_rep.add_argument("--runs-dir", default=None)
+    p_rep.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the whole report as JSON on stdout, or the --undecided list with that flag",
+    )
+    p_rep.add_argument("--md", action="store_true", help="Print the tables as Markdown")
+    p_rep.add_argument("--runs-dir", default=None, help=runs_dir_help)
     p_rep.set_defaults(func=_cmd_report)
 
     p_gate = sub.add_parser("gate", help="CI release gate over graded runs")
-    p_gate.add_argument("suite")
-    p_gate.add_argument("-g", "--grader", default=None)
-    p_gate.add_argument("-c", "--config", default=None)
-    p_gate.add_argument("--min-trials", type=int, default=1)
-    p_gate.add_argument("--min-pass-rate", type=float, default=None)
-    p_gate.add_argument("--min-pass-all-k", type=float, default=None)
-    p_gate.add_argument("--k", type=int, default=1)
-    p_gate.add_argument("--allow-uncertain", type=int, default=0)
-    p_gate.add_argument("--allow-ungraded", type=int, default=0)
-    p_gate.add_argument("--allow-stale", type=int, default=0)
-    p_gate.add_argument("--max-infra-errors", type=int, default=0)
-    p_gate.add_argument("--baseline", default=None)
-    p_gate.add_argument("--max-regression", type=float, default=0.05)
+    p_gate.add_argument("suite", help=suite_help)
+    p_gate.add_argument("-g", "--grader", default=None, help=grader_help)
+    p_gate.add_argument(
+        "-c",
+        "--config",
+        default=None,
+        help="Config to check. Default: the only config with trials, or else default_config",
+    )
+    p_gate.add_argument(
+        "--min-trials",
+        type=int,
+        default=1,
+        help="Graded trials that every task must have. Default: %(default)s",
+    )
+    p_gate.add_argument(
+        "--min-pass-rate",
+        type=float,
+        default=None,
+        help="Lowest pass rate that passes, from 0 to 1: the mean of the tasks' pass rates. "
+        "Default: not checked",
+    )
+    p_gate.add_argument(
+        "--min-pass-all-k",
+        type=float,
+        default=None,
+        help="Lowest pass^k that passes, from 0 to 1. Default: not checked",
+    )
+    p_gate.add_argument("--k", type=int, default=1, help=k_help)
+    p_gate.add_argument(
+        "--allow-uncertain",
+        type=int,
+        default=0,
+        help="Trials graded uncertain that the gate accepts. Default: %(default)s",
+    )
+    p_gate.add_argument(
+        "--allow-ungraded",
+        type=int,
+        default=0,
+        help="Trials with no grade that the gate accepts. Default: %(default)s",
+    )
+    p_gate.add_argument(
+        "--allow-stale",
+        type=int,
+        default=0,
+        help="Stale grades that the gate accepts. Default: %(default)s",
+    )
+    p_gate.add_argument(
+        "--max-infra-errors",
+        type=int,
+        default=0,
+        help="Trials with an infra error that the gate accepts. Default: %(default)s",
+    )
+    p_gate.add_argument(
+        "--baseline",
+        default=None,
+        help="What to compare the pass rate with: another config's name, or a file saved "
+        "from `sift report --json`",
+    )
+    p_gate.add_argument(
+        "--max-regression",
+        type=float,
+        default=0.05,
+        help="Largest drop in pass rate from the baseline that passes, from 0 to 1. "
+        "Default: %(default)s",
+    )
     p_gate.add_argument("--json", action="store_true", help="Print the result and its reasons as JSON on stdout")
-    p_gate.add_argument("--min-regression-trials", type=int, default=3)
-    p_gate.add_argument("--runs-dir", default=None)
+    p_gate.add_argument(
+        "--min-regression-trials",
+        type=int,
+        default=3,
+        help="With a baseline, a task that passed every trial there and passes none now fails "
+        "the gate, when both sides have this many trials. Default: %(default)s",
+    )
+    p_gate.add_argument("--runs-dir", default=None, help=runs_dir_help)
     p_gate.set_defaults(func=_cmd_gate)
 
     selfcheck_help = "Check that a run which changes nothing fails every task"
@@ -753,16 +940,40 @@ def build_parser() -> argparse.ArgumentParser:
         description=selfcheck_help
         + ". Starts no agent and saves no trial. Exits 1 when a task passes or cannot be graded.",
     )
-    p_self.add_argument("suite")
+    p_self.add_argument("suite", help=suite_help)
     p_self.add_argument("-c", "--config", default=None, help="Config whose sandbox the checks run in")
-    p_self.add_argument("-g", "--grader", default=None)
-    p_self.add_argument("-t", "--task", action="append", default=None)
+    p_self.add_argument("-g", "--grader", default=None, help=grader_help)
+    p_self.add_argument(
+        "-t",
+        "--task",
+        action="append",
+        default=None,
+        help="Task to check; repeatable. Default: every task",
+    )
     p_self.add_argument("--json", action="store_true", help="Print the result as JSON on stdout")
     p_self.set_defaults(func=_cmd_selfcheck)
 
+    p_val = sub.add_parser(
+        "validate", help="Check an eval's files for problems without starting a trial"
+    )
+    p_val.add_argument("suite", help=suite_help)
+    p_val.add_argument("--json", action="store_true", help="Print the problems as JSON on stdout")
+    p_val.set_defaults(func=_cmd_validate)
+
+    p_guide = sub.add_parser(
+        "guide",
+        help="Print how an agent uses sift: the order of work, exit codes, "
+        "what makes a result believable",
+    )
+    p_guide.set_defaults(func=_cmd_guide)
+
     p_insp = sub.add_parser("inspect", help="Inspect a single trial directory")
-    p_insp.add_argument("trial_dir")
-    p_insp.add_argument("--grader", default=None)
+    p_insp.add_argument(
+        "trial_dir", help="A trial's folder, the one that holds run.json; `sift run --json` gives it as dir"
+    )
+    p_insp.add_argument(
+        "--grader", default=None, help="Show this grader's grade only. Default: every grade saved"
+    )
     p_insp.add_argument("--json", action="store_true", help="Print the run record, full trace and grades as JSON")
     p_insp.set_defaults(func=_cmd_inspect)
 
@@ -771,28 +982,72 @@ def build_parser() -> argparse.ArgumentParser:
         "a judge model reads saved trials, no agent runs"
     )
     p_cmp = sub.add_parser("compare", help=compare_help, description=compare_help)
-    p_cmp.add_argument("suite")
-    p_cmp.add_argument("--config-a", required=True)
-    p_cmp.add_argument("--config-b", required=True)
-    p_cmp.add_argument("-t", "--task", action="append")
+    p_cmp.add_argument("suite", help=suite_help)
+    p_cmp.add_argument("--config-a", required=True, help="Name of the first config")
+    p_cmp.add_argument("--config-b", required=True, help="Name of the second config")
+    p_cmp.add_argument("-t", "--task", action="append", help=only_task_help)
     p_cmp.add_argument(
         "--provider",
         choices=["vertex", "ollama", "system_one"],
         default="ollama",
         help="Who serves the judge model. Default: ollama, a server on this machine",
     )
-    p_cmp.add_argument("--model", default=None)
-    p_cmp.add_argument("--project", default=None)
-    p_cmp.add_argument("--location", default="global")
-    p_cmp.add_argument("--endpoint", default=None)
-    p_cmp.add_argument("--api-key-env", default=None)
-    p_cmp.add_argument("--access-token-env", default=None)
-    p_cmp.add_argument("--fields", default="prompt,diff,output")
-    p_cmp.add_argument("--min-confidence", type=float, default=0.70)
-    p_cmp.add_argument("--max-pairs", type=int, default=None)
-    p_cmp.add_argument("--timeout-secs", type=float, default=120.0)
-    p_cmp.add_argument("--json", action="store_true")
-    p_cmp.add_argument("--runs-dir", default=None)
+    p_cmp.add_argument(
+        "--model",
+        default=None,
+        help="Judge model. system_one needs one; vertex and ollama have a default",
+    )
+    p_cmp.add_argument(
+        "--project",
+        default=None,
+        help="vertex: the Google Cloud project. Default: the GOOGLE_CLOUD_PROJECT variable",
+    )
+    p_cmp.add_argument(
+        "--location", default="global", help="vertex: global, us or eu. Default: %(default)s"
+    )
+    p_cmp.add_argument(
+        "--endpoint",
+        default=None,
+        help="URL of the judge. system_one needs one; vertex and ollama have a default",
+    )
+    p_cmp.add_argument(
+        "--api-key-env",
+        default=None,
+        help="system_one: name of the variable that holds the API key. Default: no key is sent",
+    )
+    p_cmp.add_argument(
+        "--access-token-env",
+        default=None,
+        help="vertex: name of the variable that holds an access token. Default: a token from gcloud",
+    )
+    p_cmp.add_argument(
+        "--fields",
+        default="prompt,diff,output",
+        help="What the judge reads of each trial, separated by commas: prompt, expected, diff, "
+        "output, trace_summary. Default: %(default)s",
+    )
+    p_cmp.add_argument(
+        "--min-confidence",
+        type=float,
+        default=0.70,
+        help="A pair is uncertain when the judge's confidence, in either order, is below this. "
+        "Default: %(default)s",
+    )
+    p_cmp.add_argument(
+        "--max-pairs",
+        type=int,
+        default=None,
+        help="Most pairs to judge for one task. Default: as many as the config with fewer "
+        "trials of the task has",
+    )
+    p_cmp.add_argument(
+        "--timeout-secs",
+        type=float,
+        default=120.0,
+        help="Seconds to wait for one answer of the judge. Default: %(default)s",
+    )
+    p_cmp.add_argument("--json", action="store_true", help="Print every pair and the totals as JSON on stdout")
+    p_cmp.add_argument("--runs-dir", default=None, help=runs_dir_help)
     p_cmp.set_defaults(func=_cmd_compare)
 
     p_srv = sub.add_parser("serve", help="Start local web UI inspecting runs/")
@@ -802,9 +1057,14 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="path",
         help="An eval, or a folder whose children are evals. Default: the current folder.",
     )
-    p_srv.add_argument("--host", default="127.0.0.1")
-    p_srv.add_argument("--port", type=int, default=8765)
-    p_srv.add_argument("-g", "--grader", default=None)
+    p_srv.add_argument("--host", default="127.0.0.1", help="Address to listen on. Default: %(default)s")
+    p_srv.add_argument("--port", type=int, default=8765, help="Port to listen on. Default: %(default)s")
+    p_srv.add_argument(
+        "-g",
+        "--grader",
+        default=None,
+        help="Grader whose grades are shown. Default: each eval's default_grader",
+    )
     p_srv.add_argument(
         "--allow-remote-writes",
         action="store_true",

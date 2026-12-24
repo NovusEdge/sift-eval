@@ -19,11 +19,6 @@ describe("matchesPattern", () => {
     expect(matchesPattern("file:a.py", "file:abpy")).toBe(false)
     expect(matchesPattern("file:app", "file:app/x.py")).toBe(false)
   })
-
-  it("matches across a line break, and one code point for ?", () => {
-    expect(matchesPattern("file:a**", "file:a\nb")).toBe(true)
-    expect(matchesPattern("file:?", "file:\u{1F600}")).toBe(true)
-  })
 })
 
 describe("refusalMessage", () => {

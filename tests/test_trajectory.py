@@ -8,7 +8,14 @@ from sift_eval.models import SCHEMA_VERSION, CheckSpec, RunRecord, TaskSpec
 from sift_eval.store import write_trace_jsonl
 
 
-def _ctx(tmp_path: Path, events: list[dict] | None, *, cost: float = 0.02, ms: int = 500) -> CheckContext:
+def _ctx(
+    tmp_path: Path,
+    events: list[dict] | None,
+    *,
+    cost: float = 0.02,
+    ms: int = 500,
+    cost_from: str | None = None,
+) -> CheckContext:
     run_dir = tmp_path / "run"
     run_dir.mkdir(parents=True, exist_ok=True)
     if events is not None:
@@ -28,7 +35,12 @@ def _ctx(tmp_path: Path, events: list[dict] | None, *, cost: float = 0.02, ms: i
         exit_code=0,
         timed_out=False,
         error=None,
-        usage={"input_tokens": 100, "output_tokens": 20, "cost_usd": cost},
+        usage={
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cost_usd": cost,
+            **({"cost_from": cost_from} if cost_from else {}),
+        },
         workspace=None,
         task_snapshot={},
         config_snapshot={},
@@ -61,6 +73,9 @@ def test_a_fail_the_record_shows_is_claimed_and_a_pass_is_not(tmp_path: Path):
     assert claim("many", {"max_tool_calls": 1}, [lookup, delete]) == ("fail", None)
     # A reported cost can be partial, and the rest could only add to it.
     assert claim("dear", {"max_cost_usd": 0.01}, [lookup], cost=0.5) == ("fail", [])
+    # A cost worked out from the config's prices can be too high, so it shows nothing.
+    priced = claim("priced", {"max_cost_usd": 0.01}, [lookup], cost=0.5, cost_from="prices")
+    assert priced == ("fail", None)
     # Sift measures the duration itself, so both answers on it alone stand.
     assert claim("slow", {"max_duration_ms": 100}, [lookup], ms=500) == ("fail", [])
     assert claim("quick", {"max_duration_ms": 900}, [lookup], ms=500) == ("pass", [])

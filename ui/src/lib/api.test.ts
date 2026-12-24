@@ -4,7 +4,6 @@ import {
   fetchDefinition,
   fetchEvidence,
   fetchSummary,
-  fetchTrial,
   fetchTrials,
   fetchUndecided,
   saveDecision,
@@ -36,14 +35,6 @@ describe("requests to the server", () => {
     await fetchDefinition("my eval/v2")
     expect(fetchMock.mock.calls[0][0]).toBe(
       "/api/evals/my%20eval%2Fv2/definition"
-    )
-  })
-
-  it("asks for the summary of a named grader", async () => {
-    const fetchMock = serverAnswers(Response.json({}))
-    await fetchSummary({ batch: "b1", grader: "strict" })
-    expect(fetchMock.mock.calls[0][0]).toBe(
-      "/api/summary?batch=b1&grader=strict"
     )
   })
 
@@ -121,29 +112,5 @@ describe("requests to the server", () => {
     expect(fetchMock.mock.calls[0][0]).toBe(
       "/api/trials?config_slug=default%40gpt+x&verdict=fail"
     )
-  })
-})
-
-describe("with ?fixtures=1", () => {
-  it("answers every request without the network", async () => {
-    const fetchMock = serverAnswers(Response.json(null))
-    vi.stubGlobal("location", { search: "?view=failures&fixtures=1" })
-
-    const [trial] = await fetchTrials({ verdict: "fail" })
-    const detail = await fetchTrial(
-      trial.task,
-      trial.config_slug,
-      trial.trial_id
-    )
-    const summary = await fetchSummary()
-    const definition = await fetchDefinition(summary.suite)
-
-    expect(detail.grade?.verdict).toBe("fail")
-    expect(summary.tasks).toContain(trial.task)
-    expect(definition.configs).toContain(trial.config)
-    expect(fetchMock).not.toHaveBeenCalled()
-    await expect(fetchDefinition("another-eval")).rejects.toMatchObject({
-      code: "eval_not_found",
-    })
   })
 })

@@ -4,6 +4,7 @@ import difflib
 import glob
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -25,6 +26,7 @@ from sift_eval.models import (
     DEFAULT_IGNORE_GLOBS,
     DEFAULT_MAX_DIFF_BYTES,
     ISOLATED_SETTINGS,
+    PRICE_KEYS,
     USER_SETTINGS,
     CheckSpec,
     ConfigSpec,
@@ -266,8 +268,38 @@ def _parse_config(raw: dict[str, Any], source_path: Path) -> ConfigSpec:
         ignore_globs=ignore_globs,
         agent_settings=agent_settings,
         env={str(k): str(v) for k, v in raw.get("env", {}).items()},
+        prices=_load_prices(raw.get("prices"), source_path),
         source_path=source_path,
     )
+
+
+def _load_prices(raw: Any, source_path: Path) -> dict[str, float]:
+    """A config's [prices] table. A table that would give a wrong cost is refused: a
+    misspelled key would price those tokens at nothing, and a cost is compared with
+    `max_cost_usd` and across configs."""
+    if raw is None:
+        return {}
+    problem = None
+    if not isinstance(raw, dict):
+        problem = "must be a table"
+    elif unknown := sorted(set(raw) - set(PRICE_KEYS)):
+        problem = f"has an unknown key {', '.join(unknown)}; its keys are {', '.join(PRICE_KEYS)}"
+    elif missing := [key for key in ("input", "output") if key not in raw]:
+        problem = f"needs {' and '.join(missing)}"
+    elif bad := sorted(key for key, price in raw.items() if not _is_a_price(price)):
+        problem = f"needs a number of 0 or more for {', '.join(bad)}"
+    if problem is not None:
+        raise ValueError(f"prices in {source_path} {problem}")
+    return {key: float(price) for key, price in raw.items()}
+
+
+def _is_a_price(value: Any) -> bool:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    try:
+        return 0 <= float(value) < math.inf
+    except OverflowError:  # an integer too large for a float
+        return False
 
 
 _OUTCOME_KINDS = ("wanted", "forbidden", "watched")

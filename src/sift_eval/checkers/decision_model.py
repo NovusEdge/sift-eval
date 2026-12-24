@@ -10,7 +10,12 @@ import urllib.error
 import urllib.request
 from typing import Any, TypeGuard
 
-from sift_eval.checkers import CheckContext, diff_truncated_result, error_result
+from sift_eval.checkers import (
+    CheckContext,
+    diff_truncated_result,
+    error_result,
+    save_check_log,
+)
 from sift_eval.models import CheckResult, CheckSpec
 from sift_eval.store import load_trace, read_trace_jsonl
 
@@ -350,9 +355,9 @@ def check_decision_model(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     except REQUEST_ERRORS as exc:
         return error_result(check, f"decision_model request failed: {exc}")
 
-    ctx.grade_artifacts_dir.mkdir(parents=True, exist_ok=True)
-    art_path = ctx.grade_artifacts_dir / f"{check.name}.json"
-    art_path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    art_path = save_check_log(
+        ctx, f"{check.name}.json", json.dumps(data, indent=2, sort_keys=True) + "\n"
+    )
 
     # Fail closed on Vertex safety blocks
     pf = data.get("prompt_feedback") if isinstance(data, dict) else None

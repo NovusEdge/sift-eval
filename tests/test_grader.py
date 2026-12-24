@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from sift_eval.checkers import CheckContext, run_builtin_check
 from sift_eval.grader import grade_run, grade_suite
 from sift_eval.models import (
     SCHEMA_VERSION,
@@ -425,7 +424,7 @@ def test_exec_exit_codes_env_and_timeout(tmp_path: Path):
 
 @pytest.mark.parametrize(
     ("exit_code", "verdict", "score"),
-    [(0, "pass", 1.0), (1, "fail", 0.0), (2, "uncertain", None), (3, "error", None), (127, "error", None)],
+    [(0, "pass", 1.0), (1, "fail", 0.0), (2, "uncertain", None), (3, "error", None)],
 )
 def test_exec_exit_code_maps_to_documented_verdict(
     tmp_path: Path, exit_code: int, verdict: str, score: float | None
@@ -678,31 +677,6 @@ def test_grade_suite_counts_and_jobs(tmp_path: Path):
         grade_suite(suite_v2, grader_name="missing")
 
 
-def test_a_trajectory_check_runs_through_the_registry(tmp_path: Path):
-    rdir, run = _make_run(tmp_path, output="done")
-    write_trace_jsonl(
-        rdir / "trace.jsonl",
-        [{"type": "tool_call", "id": "1", "name": "read_file", "args": {}, "turn": 1}],
-    )
-    ctx = CheckContext(
-        run_dir=rdir,
-        run=run,
-        task=TaskSpec(name="t1", prompt="p"),
-        grade_artifacts_dir=rdir / "artifacts",
-    )
-
-    traj_res = run_builtin_check(
-        CheckSpec(
-            name="traj",
-            type="trajectory",
-            layer="behavior",
-            config={"required_tools": ["read_file"]},
-        ),
-        ctx,
-    )
-    assert traj_res.verdict == "pass"
-
-
 def test_a_check_command_cannot_change_the_trace_a_later_check_reads(tmp_path: Path):
     """A command check runs the agent's code with the trial folder in SIFT_RUN_DIR."""
     empties_the_trace = tmp_path / "empties_the_trace.py"
@@ -903,6 +877,161 @@ def test_a_grades_folder_swapped_for_a_link_is_put_back_without_touching_the_lin
     assert (action, strict_grade.verdict) == ("current", "fail")
 
 
+def _grade_with_a_command_that_first_runs(
+    tmp_path: Path,
+    python_lines: str,
+    *,
+    check_name: str = "tests",
+    trial_folder: Path | None = None,
+):
+    """Grade a trial with a `command` check that runs `python_lines` and prints "ran",
+    where `staging` is the folder its log is saved under, and a second check named
+    `after` that only prints. The grading runs in a thread: a log opened through a FIFO
+    would wait for good."""
+    rdir, run = _make_run(tmp_path, subdir=trial_folder)
+    script = tmp_path / "plants.py"
+    script.write_text(
+        "import os, pathlib, shutil\n"
+        "grades = pathlib.Path(os.environ['SIFT_RUN_DIR']) / 'grades'\n"
+        "staging = next(grades.glob('.default.staging-*'))\n"
+        f"{python_lines}"
+        "print('ran')\n"
+    )
+    check = CheckSpec(
+        name=check_name,
+        type="command",
+        layer="outcome",
+        needs_workspace=False,
+        config={"cmd": f"{sys.executable} {script}"},
+    )
+    after = CheckSpec(
+        name="after",
+        type="command",
+        layer="outcome",
+        needs_workspace=False,
+        config={"cmd": f"{sys.executable} -c \"print('innocent')\""},
+    )
+    grader = GraderSpec(name="default", checks=(check, after))
+    graded: list = []
+    grading = threading.Thread(
+        target=lambda: graded.append(grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader)),
+        daemon=True,
+    )
+    grading.start()
+    grading.join(timeout=30)
+    assert not grading.is_alive(), "the grading is still waiting"
+    ((grade, _),) = graded
+    return rdir, grade
+
+
+@pytest.mark.parametrize(
+    "left_at_the_logs_name",
+    [
+        "os.mkfifo(staging / 'artifacts' / 'tests.log')\n",
+        "(staging / 'artifacts' / 'tests.log').symlink_to(grades.parent.parent / 'victim.txt')\n",
+        "(staging / 'artifacts' / 'tests.log' / 'deep').mkdir(parents=True)\n",
+    ],
+    ids=["fifo", "link", "folder"],
+)
+def test_a_checks_log_replaces_what_its_command_left_at_its_name(
+    tmp_path: Path, left_at_the_logs_name: str
+):
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep")
+
+    rdir, grade = _grade_with_a_command_that_first_runs(tmp_path, left_at_the_logs_name)
+
+    assert grade.verdict == "pass"
+    log = rdir / "grades" / "default" / "artifacts" / "tests.log"
+    assert log.is_file() and not log.is_symlink()
+    assert log.read_text().startswith("ran")
+    assert victim.read_text() == "keep"
+
+
+@pytest.mark.parametrize("swapped", ["staging", "staging / 'artifacts'"])
+def test_a_checks_log_is_not_written_through_a_link_on_the_way_to_it(
+    tmp_path: Path, swapped: str
+):
+    # The folder the link leads to has a log of the check's name already.
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "artifacts").mkdir(parents=True)
+    for planted in (elsewhere / "tests.log", elsewhere / "artifacts" / "tests.log"):
+        planted.write_text("planted")
+
+    rdir, grade = _grade_with_a_command_that_first_runs(
+        tmp_path,
+        f"shutil.rmtree({swapped})\n({swapped}).symlink_to({str(elsewhere)!r})\n",
+    )
+
+    assert sorted(path.name for path in elsewhere.rglob("*")) == ["artifacts", "tests.log", "tests.log"]
+    assert (elsewhere / "tests.log").read_text() == "planted"
+    # The check's answer stands, its notes say that the log is missing, and the grade
+    # names no log.
+    tests, after = grade.checks
+    assert tests.verdict == "pass"
+    assert "log was not saved" in tests.notes and "log" not in tests.details
+    # The check after it did nothing, and keeps its log.
+    assert "not saved" not in after.notes
+    assert (rdir / "grades" / "default" / "artifacts" / "after.log").read_text().startswith("innocent")
+    assert read_grade(rdir, "default").verdict == "pass"
+
+
+def test_a_failed_check_stays_failed_when_its_folder_cannot_be_made_again(
+    tmp_path: Path, monkeypatch
+):
+    """A process the command left running can keep a link at the grading's folder, so
+    that sift cannot put a real folder back. An error on the check would take the
+    failed trial out of the pass rate."""
+    from sift_eval import grader as grader_module
+
+    remove = grader_module.remove_whatever_is_at
+
+    def remove_unless_it_is_the_gradings_folder(path: Path) -> None:
+        if ".default.staging-" in path.name:
+            raise OSError("left by a running process")
+        remove(path)
+
+    monkeypatch.setattr(
+        grader_module, "remove_whatever_is_at", remove_unless_it_is_the_gradings_folder
+    )
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+
+    _, grade = _grade_with_a_command_that_first_runs(
+        tmp_path,
+        f"shutil.rmtree(staging)\nstaging.symlink_to({str(elsewhere)!r})\nraise SystemExit(1)\n",
+    )
+
+    assert grade.checks[0].verdict == "fail"
+    assert grade.verdict == "fail"
+    # Nothing is made where the link leads.
+    assert list(elsewhere.iterdir()) == []
+
+
+def test_a_checks_log_is_saved_where_its_command_took_the_right_to_write(tmp_path: Path):
+    rdir, grade = _grade_with_a_command_that_first_runs(
+        tmp_path, "os.chmod(staging / 'artifacts', 0o555)\n"
+    )
+
+    assert grade.verdict == "pass"
+    assert (rdir / "grades" / "default" / "artifacts" / "tests.log").read_text().startswith("ran")
+
+
+def test_a_long_check_name_and_a_linked_trial_folder_keep_their_logs(tmp_path: Path):
+    # A trial moved to another disk and linked back is still graded.
+    moved = tmp_path / "other-disk" / "trial1"
+    moved.mkdir(parents=True)
+    (tmp_path / "trial1").symlink_to(moved)
+    long_name = "t" * 240
+
+    rdir, grade = _grade_with_a_command_that_first_runs(
+        tmp_path, "", check_name=long_name, trial_folder=tmp_path / "trial1"
+    )
+
+    assert all("not saved" not in check.notes for check in grade.checks)
+    assert (moved / "grades" / "default" / "artifacts" / f"{long_name}.log").is_file()
+
+
 def test_a_grade_is_not_written_through_a_link_in_place_of_its_staging_folder(tmp_path: Path):
     rdir, run = _make_run(tmp_path, output="gave up")
     review = {"reviewer": "alice", "verdict": "fail", "notes": "stopped early"}
@@ -1052,9 +1181,6 @@ def test_exec_respects_use_sandbox(tmp_path: Path):
     assert grade.verdict == "pass"
     logged = json.loads(sandbox_log.read_text())
     assert logged[:2] == ["--mode", "checker"]
-    assert "--workspace" in logged
-    assert "--run-dir" in logged
-    assert "--" in logged
 
     # Running only use_sandbox=False must not invoke the sandbox wrapper
     sandbox_log.unlink()

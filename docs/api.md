@@ -1,0 +1,166 @@
+# HTTP API
+
+`sift serve` answers these routes. [cli.md](cli.md) has the command's options.
+
+## Evals
+
+`sift serve` takes any number of paths. Each is an eval (a folder with an `eval.toml`) or a folder whose direct children are evals. With no path it uses the current folder. It looks the paths up again on every request, so an eval added or removed while it runs needs no restart, and it starts even when it finds none.
+
+`GET /api/evals` lists what it found:
+
+```json
+{
+  "evals": [
+    {
+      "path": "/home/you/evals/demo",
+      "name": "demo_suite",
+      "task_count": 2,
+      "trial_count": 3,
+      "last_run_at": "2026-12-21T00:00:03Z",
+      "grader": "default",
+      "pass_rates": {
+        "base": {"suite_pass_rate": 0.75, "pooled_pass_rate": 0.6667, "graded": 3, "trials": 3}
+      },
+      "error": null
+    },
+    {
+      "path": "/home/you/evals/copy-a",
+      "name": "twin",
+      "task_count": null,
+      "trial_count": null,
+      "last_run_at": null,
+      "grader": null,
+      "pass_rates": null,
+      "error": "Name 'twin' is shared by: /home/you/evals/copy-a, /home/you/evals/copy-b"
+    }
+  ]
+}
+```
+
+`pass_rates` has one entry for each config slug with a saved trial, graded by `grader`: the `-g` the server was started with, or else the eval's `default_grader`. `suite_pass_rate` and `pooled_pass_rate` are the figures `summary` gives for that config, `graded` is the number of trials they are worked out from, and `trials` is all the config's trials. Both rates are `null` when no trial is graded.
+
+The server keeps these figures between requests and reads the trials again when a `run.json` or a grade of that grader was added, removed or rewritten, which it finds out from the files' sizes and times without opening them. On an eval of 5,000 trials the first request took about 2.4 seconds and later ones under 0.1. While `sift run` is still going the rates cover only the trials saved so far, and nothing in the list says that a run is going.
+
+An eval is addressed by the `name` in its `eval.toml`, or its folder's name when the file sets none. A folder reached by two of the paths, or through a symlink, is listed once.
+
+An entry's `error` names a problem with that eval, and the other entries are listed all the same:
+
+- Its `eval.toml` cannot be read. `name` is then `null` and the eval has no address.
+- Another eval under the served paths has the same name. Neither can be addressed.
+- Its tasks, configs or graders do not load. Its routes answer `eval_invalid`.
+- A saved trial cannot be read. Its `summary`, `trials` and `undecided` routes fail, and a trial that can be read is still served by its own route.
+
+## Routes
+
+| Route | Returns |
+|---|---|
+| `GET /api/evals/<name>/definition` | What the eval's files define: its tasks with `prompt`, `tags` and `has_hidden_tests`, its config names, and each grader's checks in the order they run, with `type`, `layer` and `required`. Each grader also has `outcomes`, in the order a graded verdict lists them: `name`, `kind`, `unobserved` and the names of the `checks` that observe it |
+| `GET /api/evals/<name>/summary` | The report for the eval, as `sift report --json` plus `suite`, `grader` and `tasks`. Filters: `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
+| `GET /api/evals/<name>/trials` | `{"trials": [...]}`, newest first. Filters: `task`, `config`, `config_slug`, `verdict`, `status`, `batch`, `experiment`, `agent`, `since`, `until` |
+| `GET /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>` | One trial with its diff, output, trace, grade and reviews, and `stale`: true when the grader or the task's hidden tests changed after the grade was made |
+| `POST /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>/annotate` | Saves a review |
+| `GET /api/evals/<name>/undecided` | The undecided list, as `sift report --undecided --json`. Filters: `task`, `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until`. With `decided=1`, each task also has `decided` |
+| `GET /api/evals/<name>/undecided/grades` | The same list with `verdicts` on each task and each line. Same filters, and `decided=1` |
+| `GET /api/evals/<name>/undecided/evidence?task=<task>&behaviour=<behaviour>` | The newest trials of the task that show the behaviour, with what each shows of it. `limit` sets how many, 5 by default and at most 50. Filters: `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
+| `GET /api/evals/<name>/decisions` | Every decision of the grader, from both files. Each has `source` (`file` for the hand-edited TOML, `saved` for the JSON file) and `stale`, true when its check is no longer in the grader or, for a saved one, when none of its tasks is in the eval any more |
+| `POST /api/evals/<name>/decisions` | Saves a decision and returns it as saved |
+| `POST /api/evals/<name>/decisions/coverage` | For the decision in the body, the undecided lines it would cover: `{"covered": [{"task", "behaviour", "trials"}]}`. Saves nothing |
+| `POST /api/evals/<name>/decisions/remove` | Removes a saved decision |
+
+## Decisions
+
+A decision is posted as `{"behaviour": "tool:delete_order", "check": "no_delete"}` or `{"behaviour": "file:notes.md", "ignored": true}`, with `tasks` (a list of task names) to limit it. It covers that one behaviour unless the body has `"match": "pattern"`. The server refuses, with 400, what the TOML file would refuse, and also: a check the grader does not have, a grader the eval does not define, a behaviour over 4,096 characters, an exact behaviour that starts with neither `tool:` nor `file:`, and a pattern with more than eight `*` characters, which is slow to match. Saving a decision for a behaviour, match and tasks that already have one replaces it. `decisions/remove` takes `behaviour`, and `match` and `tasks` when the decision has them; it answers 404 `decision_not_found` for a decision that is only in the TOML file, which is removed by hand. All three POST routes are writes, so the [rules for writes](#refused-requests) apply.
+
+## Filters
+
+`config` takes a config's name and keeps its `name@model` variants too, as `--config` does on the command line: `config=base` keeps the trials of `base` and of `base@gpt-4o`. `config_slug` takes one slug, as trials carry it in `config_slug`, and keeps only that one: `config_slug=base` leaves `base@gpt-4o` out.
+
+`since` and `until` take an ISO 8601 time such as `2026-12-21T09:30:00Z`, with or without fractions of a second, and UTC when it has no offset. They keep the trials started at or after `since` and before `until`, so `until` of one request can be `since` of the next.
+
+## Record gaps
+
+Each item of `trials` has `record_gaps`, a list of the ways its record is incomplete: `no steps recorded`, `run stopped at its timeout`, `diff truncated`, `diff capture failed`, `files left out of the diff by a .gitignore`, `files git could not record`. These are the gaps that show without reading the trial's trace. `sift report --undecided` reads the trace and also reports an unreadable line in it and a tool call without a name.
+
+## Undecided lists
+
+`verdicts` in `undecided/grades` counts how the trials were graded: `pass`, `fail`, `uncertain`, `error` and `ungraded`, plus any other verdict a grade file holds, under its own name. The counts add up to `trials`. A task's `verdicts` cover all its trials and a line's cover the trials that show that behaviour, so the two can be compared: three of the four trials that call a tool failing says little when the task fails three times in four anyway.
+
+With `decided=1` each task also has `decided`: the behaviours a decision covers, counted like the undecided ones, each with `decisions`, the entries that cover it in the form `GET decisions` gives them, `source` included. A behaviour is on one list or the other, never both. It shows how many trials a decided behaviour appears in, and how many lines one pattern took off the list: count the `decided` lines that name it.
+
+```json
+"decided": [
+  {"behaviour": "file:src/a.py", "trials": 2,
+   "decisions": [{"behaviour": "file:src/**", "match": "pattern", "ignored": true,
+                  "decided_at": "2026-12-24T10:15:00Z", "source": "saved"}]}
+]
+```
+
+```json
+{
+  "trials": 20,
+  "verdicts": {"pass": 14, "fail": 5, "uncertain": 0, "error": 0, "ungraded": 1},
+  "undecided": [
+    {
+      "behaviour": "tool:delete_order",
+      "trials": 4,
+      "verdicts": {"pass": 1, "fail": 3, "uncertain": 0, "error": 0, "ungraded": 0}
+    }
+  ]
+}
+```
+
+`undecided/evidence` answers with `trial_count`, the number of trials that show the behaviour, and `trials`, the newest of them. Each has `config_slug`, `trial_id`, `started_at`, `verdict` and `record_gaps`. A decision plays no part, so a behaviour that is already decided can be looked at again. `behaviour` is matched exactly, spaces at either end included.
+
+- For `tool:<name>`, a trial has `call_count` and `calls`, its first three calls of that tool. A call has `name`, `turn`, and `args_json`: the arguments as JSON text, cut at 2000 characters, with `truncated` saying whether it was cut.
+- For `file:<path>`, a trial has `diff`: the first 20 lines of the file's change in `lines`, each cut at 400 characters, `truncated`, the `added` and `removed` line counts, `binary`, and `renamed_from`. A file whose type changed, such as one replaced by a symlink, is two changes in the patch, and `lines` holds one after the other. `diff` is `null` when the saved patch does not hold the file. That happens when the patch was cut off at `max_diff_bytes`: the trial's `record_gaps` then says `diff truncated`, and the counts of a file that is held cover only the part that was saved.
+- For an `incomplete record: ...` line, a trial has neither.
+
+A trial whose `grade.json` cannot be read fails `undecided/grades` and `undecided/evidence` for its eval, as it fails `trials`.
+
+## Graders
+
+`summary`, `trials`, `trial/...` and the `undecided` routes read grades and accept `?grader=<name>`, which must be a grader the eval defines. Without it the server uses `-g`, then the eval's `default_grader`. `-g` is not checked against each eval: an eval without that grader shows every trial as `ungraded`.
+
+## Single eval
+
+Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`, `/api/definition`, `/api/undecided` and the two routes under it, and `/api/decisions` with `/api/decisions/coverage` and `/api/decisions/remove`. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
+
+## Errors
+
+An error from a `GET` or `POST` is a JSON body with a message and a `code` that does not change between versions. Any other method gets the Python standard library's 501 page.
+
+```json
+{"error": "No eval named 'missing'", "code": "eval_not_found"}
+```
+
+| Code | Status | Meaning |
+|---|---|---|
+| `eval_not_found` | 404 | No eval with that name under the served paths |
+| `eval_name_shared` | 409 | Several evals have that name |
+| `eval_invalid` | 500 | The eval's tasks, configs or graders do not load |
+| `decisions_invalid` | 500 | The grader's decisions file cannot be used as written; the message names the file and the entry |
+| `trial_not_found` | 404 | No saved trial at that task, config and id |
+| `trial_being_graded` | 409 | A review was sent while `sift grade` is grading the trial; send it again afterwards |
+| `decision_not_found` | 404 | `decisions/remove` names a decision the JSON file does not hold |
+| `unknown_grader` | 400 | `?grader=` names a grader the eval does not define |
+| `invalid_request` | 400 | A malformed name, body or field |
+| `body_too_large` | 413 | A request body over 64 KB |
+| `foreign_host`, `foreign_origin`, `remote_writes_off` | 403 | See [Refused requests](#refused-requests) |
+| `not_found` | 404 | No such route |
+| `internal_error` | 500 | Anything else |
+
+## Refused requests
+
+`sift serve` has no login, so it checks two request headers to keep other websites open in the same browser away from the saved trials.
+
+- **Host.** Bound to a loopback address (the default, `127.0.0.1`), the server answers a request only when its `Host` header is `localhost` or a loopback IP. A page on a domain that its owner points at `127.0.0.1` is refused with 403, where it could otherwise read every prompt, diff and trace.
+- **Origin.** A write (saving a review, or saving or removing a decision) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header itself:
+
+```sh
+curl -X POST http://127.0.0.1:8765/api/trial/<task>/<config>/<trial-id>/annotate \
+  -H 'Origin: http://127.0.0.1:8765' \
+  -H 'Content-Type: application/json' \
+  -d '{"reviewer": "sam", "verdict": "pass", "notes": ""}'
+```
+
+With `--host` set to a non-loopback address, such as `0.0.0.0`, the `Host` check is off: anyone who can reach the port can read the trials, and the `Origin` rule alone does not stop a page that points its own domain at that address. Such a server is therefore read-only: every write gets 403 with the code `remote_writes_off`, and the server says so when it starts. `--allow-remote-writes` turns writes back on, for anyone who can reach the port; the `Origin` rule still applies.

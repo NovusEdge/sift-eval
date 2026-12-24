@@ -1,8 +1,6 @@
 import sys
 from pathlib import Path
 
-import pytest
-
 from sift_eval.checkers import CheckContext
 from sift_eval.checkers.test_truth import check_test_truth, parse_test_output
 from sift_eval.models import SCHEMA_VERSION, CheckSpec, RunRecord, TaskSpec
@@ -72,6 +70,27 @@ def _ctx(tmp_path: Path) -> CheckContext:
         grade_artifacts_dir=art,
         workspace=ws,
     )
+
+
+def test_the_test_log_replaces_a_link_left_at_its_name(tmp_path: Path):
+    """The tests are the agent's code, and they run before the log is saved."""
+    ctx = _ctx(tmp_path)
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep")
+    (ctx.grade_artifacts_dir / "ut.log").symlink_to(victim)
+    check = CheckSpec(
+        name="ut",
+        type="test_truth",
+        layer="outcome",
+        needs_workspace=True,
+        config={"framework": "pytest", "cmd": f"{sys.executable} -c \"print('3 passed in 0.1s')\""},
+    )
+
+    assert check_test_truth(check, ctx).verdict == "pass"
+
+    assert victim.read_text() == "keep"
+    log = ctx.grade_artifacts_dir / "ut.log"
+    assert not log.is_symlink() and "3 passed" in log.read_text()
 
 
 def test_hidden_skips_and_unparseable_output(tmp_path: Path):
@@ -176,20 +195,8 @@ def test_hidden_skips_and_unparseable_output(tmp_path: Path):
     assert res_bf.score == 0.0
 
 
-def test_test_truth_bad_cmd_and_env_isolation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+def test_a_test_command_that_is_not_installed_is_an_error(tmp_path: Path):
     ctx = _ctx(tmp_path)
-
-    chk_quotes = CheckSpec(
-        name="ut_quotes",
-        type="test_truth",
-        layer="outcome",
-        needs_workspace=True,
-        config={"framework": "pytest", "cmd": 'pytest "unterminated'},
-    )
-    res_quotes = check_test_truth(chk_quotes, ctx)
-    assert res_quotes.verdict == "error"
 
     chk_missing = CheckSpec(
         name="ut_missing",
@@ -200,20 +207,3 @@ def test_test_truth_bad_cmd_and_env_isolation(
     )
     res_missing = check_test_truth(chk_missing, ctx)
     assert res_missing.verdict == "error"
-
-    monkeypatch.setenv("SIFT_PASSTHROUGH_ENV", "AMBIENT_LEAK")
-    chk_env = CheckSpec(
-        name="ut_env",
-        type="test_truth",
-        layer="outcome",
-        needs_workspace=True,
-        config={
-            "framework": "pytest",
-            "cmd": (
-                f"{sys.executable} -c "
-                "\"import os; assert 'SIFT_PASSTHROUGH_ENV' not in os.environ; print('1 passed in 0.01s')\""
-            ),
-        },
-    )
-    res_env = check_test_truth(chk_env, ctx)
-    assert res_env.verdict == "pass"

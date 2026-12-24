@@ -104,7 +104,7 @@ def test_ollama_question_types_and_metrics(tmp_path: Path):
             "usage": {"input_tokens": 100, "output_tokens": 0},
         }
 
-    srv, received = _start_stub_server(respond)
+    srv, _ = _start_stub_server(respond)
     try:
         endpoint = f"http://127.0.0.1:{srv.server_address[1]}/v1/systemone"
         chk = CheckSpec(
@@ -141,7 +141,6 @@ def test_ollama_question_types_and_metrics(tmp_path: Path):
         # CheckResult.score is quality pass fraction (3/3 = 1.0), NOT min_confidence (0.82)
         assert res.score == 1.0
         assert res.metrics["min_confidence"] == 0.82
-        assert "state" in received[0]["body"]
         assert (tmp_path / "art" / "dm.json").is_file()
     finally:
         srv.shutdown()

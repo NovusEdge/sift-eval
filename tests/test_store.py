@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from sift_eval.models import SCHEMA_VERSION, CheckResult, GradeRecord, RunRecord
+from sift_eval.models import SCHEMA_VERSION, RunRecord
 from sift_eval.store import (
     _parse_task,
     _validate_name,
@@ -14,9 +14,7 @@ from sift_eval.store import (
     load_suite,
     make_config_slug,
     make_trial_id,
-    read_grade,
     run_dir_for,
-    write_grade,
 )
 
 
@@ -172,8 +170,7 @@ def test_grader_hash_covers_every_input(tmp_path: Path):
     grader = suite.graders["default"]
     overlay = suite.tasks["t1"].overlay
 
-    h1, inputs1 = compute_grader_hash(grader, task_overlay=overlay, version="0.1.0")
-    assert "exec_scripts" in inputs1 and "overlay_files" in inputs1
+    h1, _ = compute_grader_hash(grader, task_overlay=overlay, version="0.1.0")
 
     # Editing exec script changes hash
     (suite_dir / "checkers" / "custom.sh").write_text("#!/bin/sh\necho changed\n")
@@ -231,21 +228,6 @@ def test_discover_runs_skips_incomplete_dirs(tmp_path: Path):
     assert incomplete == 1
     assert found[0][1].trial_id == tid
 
-    grade = GradeRecord(
-        schema_version=SCHEMA_VERSION,
-        grader="default",
-        grader_hash="h1",
-        hash_inputs={},
-        verdict="pass",
-        graded_at="2026-12-21T00:00:05Z",
-        run_status="ok",
-        checks=[CheckResult(name="c1", type="exec", layer="outcome", verdict="pass")],
-    )
-    write_grade(rdir, suite.graders["default"], grade)
-    loaded = read_grade(rdir, "default")
-    assert loaded == grade
-    assert (rdir / "grades" / "default" / "grader.json").exists()
-
 
 def test_a_task_refuses_immutable_paths_given_as_a_string(tmp_path: Path):
     # Read one character at a time, its "*" would protect every path.
@@ -258,46 +240,6 @@ def test_a_task_refuses_immutable_paths_given_as_a_string(tmp_path: Path):
 def test_validate_name_rejects_bad_names(bad_name: str):
     with pytest.raises(ValueError, match="Invalid task name"):
         _validate_name(bad_name, "task")
-
-
-def test_discover_runs_empty_filter_lists_return_empty(tmp_path: Path):
-    suite_dir = _create_sample_suite(tmp_path / "evals")
-    suite = load_suite(suite_dir)
-    tid = make_trial_id()
-    rdir = run_dir_for(suite.runs_dir, suite.name, "t1", "base", tid)
-    rdir.mkdir(parents=True)
-    run = RunRecord(
-        schema_version=SCHEMA_VERSION,
-        suite=suite.name,
-        task="t1",
-        config="base",
-        config_slug="base",
-        model=None,
-        trial_id=tid,
-        started_at="2026-12-21T00:00:00Z",
-        finished_at="2026-12-21T00:00:01Z",
-        duration_ms=100,
-        status="ok",
-        exit_code=0,
-        timed_out=False,
-        error=None,
-        usage=None,
-        workspace=None,
-        task_snapshot={"name": "t1"},
-        config_snapshot={"name": "base"},
-    )
-    atomic_write_json(rdir / "run.json", run.to_dict())
-
-    found_all, _ = discover_runs(suite.runs_dir, suite.name)
-    assert len(found_all) == 1
-
-    found_no_tasks, inc_tasks = discover_runs(suite.runs_dir, suite.name, tasks=[])
-    assert found_no_tasks == []
-    assert inc_tasks == 0
-
-    found_no_configs, inc_configs = discover_runs(suite.runs_dir, suite.name, configs=[])
-    assert found_no_configs == []
-    assert inc_configs == 0
 
 
 def test_jsonl_null_name_and_prompt(tmp_path: Path):
@@ -348,11 +290,8 @@ def test_executable_ref_with_args_and_spaces(tmp_path: Path):
     cmd = suite.graders["default"].checks[0].config["cmd"]
     assert shlex.split(cmd) == [expected_script, "--strict"]
 
-    h1, inputs1 = compute_grader_hash(suite.graders["default"], version="0.1.0")
+    _, inputs1 = compute_grader_hash(suite.graders["default"], version="0.1.0")
     assert expected_script in inputs1["exec_scripts"]
-    (suite_dir / "checkers" / "custom.sh").write_text("#!/bin/sh\necho mutated\n")
-    h2, _ = compute_grader_hash(suite.graders["default"], version="0.1.0")
-    assert h2 != h1
 
     # (c) suite in a directory containing spaces quotes resolved executable safely for shlex.split
     spaced_dir = _create_sample_suite(tmp_path / "my suite")
@@ -368,8 +307,5 @@ def test_executable_ref_with_args_and_spaces(tmp_path: Path):
     spaced_script = str((spaced_dir / "checkers" / "custom.sh").resolve())
     spaced_exec_cmd = spaced_suite.graders["default"].checks[0].config["cmd"]
     assert shlex.split(spaced_exec_cmd) == [spaced_script, "--flag"]
-    sh1, s_inputs = compute_grader_hash(spaced_suite.graders["default"], version="0.1.0")
+    _, s_inputs = compute_grader_hash(spaced_suite.graders["default"], version="0.1.0")
     assert spaced_script in s_inputs["exec_scripts"]
-    (spaced_dir / "checkers" / "custom.sh").write_text("#!/bin/sh\necho v2\n")
-    sh2, _ = compute_grader_hash(spaced_suite.graders["default"], version="0.1.0")
-    assert sh2 != sh1

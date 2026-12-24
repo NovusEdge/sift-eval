@@ -44,8 +44,8 @@ One file `tasks/<name>.toml` per task, or a `.jsonl` file with one JSON object p
 | `overlay` | path to a folder | none | Files copied into the workspace at grading, after the agent has exited, for the checks that run in the workspace. This is where hidden tests go. A file here replaces the agent's version of the same path. Keep the folder outside the `workspace` folder, or its files are copied into the agent's workspace with the rest |
 | `immutable_paths` | list of globs | `[]` | Paths the agent must not change. A `diff_guard` check in the grader finds a diff that touches one, and the trial fails when that check is `required`. With no `diff_guard` check nothing enforces them |
 | `tags` | list of strings | `[]` | Labels saved with each trial |
-| `expected` | table | `{}` | Reference data for the task. A `decision_model` check shows it to the judge when its `state_fields` list `expected` |
-| any other key | | | Kept under `extra` and passed to the runner in `SIFT_TASK_JSON`, which holds the whole task except the overlay's path |
+| `expected` | table | `{}` | Reference data for the task. A `decision_model` check shows it to the judge when its `state_fields` list `expected`. It never reaches the runner's `SIFT_TASK_JSON`. A Python function passed to `run_suite` as `target` is your own code and gets the whole task, `expected` included |
+| any other key | | | Kept under `extra` and passed to the runner in `SIFT_TASK_JSON`, which holds the whole task except the overlay's path and the contents of `expected` (an empty table there) |
 
 ```toml
 name = "delete-item"
@@ -70,7 +70,7 @@ One file `configs/<name>.toml` per agent setup.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `name` | string | the file's name | The config's name |
-| `runner` | command | none | The command that runs the agent, such as a bundled `run-claude.py`. A first word with a `/` is a path. Not needed when the agent is a Python function passed to `run_suite` |
+| `runner` | command | none | The command that runs the agent, such as a bundled `run-claude.py`. A first word with a `/` is a path. Not needed when the agent is a Python function passed to `run_suite`. A runner of your own must start the agent without the `SIFT_*` variables, which hold the task's extra keys and the config |
 | `model` | string | none | Passed to the runner as `SIFT_MODEL` |
 | `reasoning_effort` | string | none | Passed to the runner as `SIFT_REASONING_EFFORT`. The bundled runners hand it to the program under that program's own flag |
 | `sandbox` | path | none | A wrapper script that runs the runner, and the command of every check that does not set `use_sandbox = false`, inside a sandbox |
@@ -80,8 +80,20 @@ One file `configs/<name>.toml` per agent setup.
 | `inherit_env` | boolean | `true` | Whether the runner gets the environment of `sift run`, without git's repository variables and those of an agent session sift was started from (see [Agent settings](design.md#agent-settings)). With `false` it gets `PATH` and the names in `passthrough_env` |
 | `passthrough_env` | list of names | `[]` | Variables a sandbox wrapper forwards into the sandbox, the ones a runner keeps when `inherit_env = false`, and the `CLAUDE` variables `run-claude.py` does not drop under `agent_settings = "isolated"` |
 | `[env]` | table of strings | `{}` | Variables set for the runner, over the inherited ones. `run.json` saves their names, not their values |
+| `[prices]` | table of numbers | none | US dollars per million tokens, for a trial whose agent program reported no cost. The keys are listed below the table |
 | `ignore_globs` | list of globs | `.git`, `__pycache__`, `.venv`, `node_modules`, `.pytest_cache` | Files left out of the workspace's baseline and of the diff |
 | `max_diff_bytes` | integer | `10485760` | A larger diff is saved truncated. These checks then fail: every check with `needs_workspace = true`, `diff_guard`, and a `decision_model` whose `state_fields` list `diff`. An `exec` check with `needs_workspace = false` still runs, so a script that reads `diff.patch` itself must look at `workspace.diff_truncated` in `run.json` |
+
+`[prices]` is a table of US dollars per million tokens, applied to a trial whose agent program reported token counts and no cost (see [docs/design.md](design.md)):
+
+| Key | Required | Applied to |
+|---|---|---|
+| `input` | yes | Input tokens that were neither read from a cache nor written to one |
+| `output` | yes | Output tokens |
+| `cached_input` | no, then `input` | Input tokens read from a cache |
+| `cache_write` | no, then `input` | Input tokens written to a cache |
+
+A table with another key, without `input` or `output`, or with a price that is not a number of 0 or more does not load.
 
 ```toml
 name = "haiku"
@@ -96,7 +108,7 @@ passthrough_env = ["HOME", "ANTHROPIC_API_KEY"]
 SIFT_CLAUDE_ALLOWED_TOOLS = "Read,Edit,Bash"
 ```
 
-Each trial saves these values, except the values under `[env]`, of which it saves the names. A trial's agent id changes when any saved value does.
+Each trial saves these values, except the values under `[env]`, of which it saves the names. A trial's agent id changes when any saved value does, except the prices.
 
 ## Grader
 
