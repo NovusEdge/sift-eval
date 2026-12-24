@@ -20,7 +20,7 @@ The eval folder (`eval.toml`, `tasks/`, `configs/`, `graders/`, `decisions/`, `r
 5. `sift run <folder> -g -n 3` runs each task until it has three trials, and grades the new ones. One trial per task says little, because an agent that passes one time in three can look the same as one that always passes. `-n` counts trials already saved and the report pools them, so after changing a task or config give `run`, `grade`, `report` and `gate` the same new folder for trials with `--runs-dir`. A relative path there starts from the folder you are in.
 6. `sift report <folder> --json` gives the results. `sift gate <folder> --min-pass-rate 0.8` turns them into an exit code.
 
-`run`, `grade`, `report`, `selfcheck`, `gate`, `inspect`, `compare` and `validate` take `--json` and print one JSON object on stdout.
+`run`, `grade`, `report`, `selfcheck`, `gate`, `inspect`, `compare`, `reparse` and `validate` take `--json` and print one JSON object on stdout.
 
 ## Exit codes
 
