@@ -111,6 +111,25 @@ def _stop_answer(run_status: str, exit_code: int | None, timed_out: bool) -> str
     return BOT
 
 
+def outcome_observers(
+    check_names: Iterable[str],
+    outcome_of: Mapping[str, str] | None = None,
+    outcomes: Iterable[str] | None = None,
+) -> dict[str, list[str]]:
+    """The outcomes of a grader, each with the names of the checks that observe it.
+
+    How the run stopped comes first and has no check. Then each outcome in the order
+    its first check runs, then the declared outcomes that no check observes.
+    """
+    observers: dict[str, list[str]] = {STOPPED_NORMALLY: []}
+    for check_name in check_names:
+        outcome = (outcome_of or {}).get(check_name, check_name)
+        observers.setdefault(outcome, []).append(check_name)
+    for name in outcomes or ():
+        observers.setdefault(name, [])
+    return observers
+
+
 def graded_verdict(
     run_status: str,
     checks: Iterable[Any],
@@ -140,14 +159,12 @@ def graded_verdict(
     checks = list(checks)
     if not checks:
         return None
-    outcome_of = outcome_of or {}
     declared = outcomes or {}
-
-    observers: dict[str, list[Any]] = {STOPPED_NORMALLY: []}
-    for check in checks:
-        observers.setdefault(outcome_of.get(check.name, check.name), []).append(check)
-    for name in declared:
-        observers.setdefault(name, [])
+    by_name = {check.name: check for check in checks}
+    observers = {
+        name: [by_name[check_name] for check_name in check_names]
+        for name, check_names in outcome_observers(by_name, outcome_of, declared).items()
+    }
 
     entries = []
     states = []

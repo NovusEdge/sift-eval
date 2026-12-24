@@ -158,6 +158,13 @@ class GraderSpec:
             data["outcomes"] = [o.to_dict() for o in self.outcomes]
         return data
 
+    def outcome_of(self) -> dict[str, str]:
+        """The outcome each check observes, for the checks that name one."""
+        return {c.name: c.outcome for c in self.checks if c.outcome is not None}
+
+    def declared_outcomes(self) -> dict[str, dict[str, Any]]:
+        return {o.name: o.to_dict() for o in self.outcomes}
+
 
 @dataclass(frozen=True)
 class SuiteSpec:

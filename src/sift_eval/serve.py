@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from sift_eval.metrics import build_report, current_grader_hash
-from sift_eval.models import VALID_HUMAN_VERDICTS, RunRecord, SuiteSpec
+from sift_eval.models import VALID_HUMAN_VERDICTS, GraderSpec, RunRecord, SuiteSpec
 from sift_eval.patch import read_patch
 from sift_eval.store import (
     _validate_name,
@@ -47,6 +47,7 @@ from sift_eval.undecided import (
     save_decision,
     saved_decisions_path,
 )
+from sift_eval.verdict import outcome_observers
 
 _DEFAULT_EVIDENCE_TRIALS = 5
 _MAX_EVIDENCE_TRIALS = 50
@@ -282,10 +283,30 @@ def _eval_definition(suite: SuiteSpec) -> dict[str, Any]:
                     }
                     for check in grader.checks
                 ],
+                "outcomes": _grader_outcomes(grader),
             }
             for grader in suite.graders.values()
         ],
     }
+
+
+def _grader_outcomes(grader: GraderSpec) -> list[dict[str, Any]]:
+    """The outcomes a graded verdict of this grader lists, in the same order."""
+    if not grader.checks:
+        return []
+    declared = grader.declared_outcomes()
+    observers = outcome_observers(
+        [check.name for check in grader.checks], grader.outcome_of(), declared
+    )
+    return [
+        {
+            "name": name,
+            "kind": declared.get(name, {}).get("kind", "wanted"),
+            "unobserved": declared.get(name, {}).get("unobserved", False),
+            "checks": check_names,
+        }
+        for name, check_names in observers.items()
+    ]
 
 
 class _ApiError(Exception):
