@@ -12,6 +12,7 @@ import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Tile } from "@/components/sift/Tile"
 import { consistencyByConfig } from "@/lib/data/consistency"
 import { isGraded } from "@/lib/data/passRate"
+import { ConfigDialog } from "@/screens/overview/ConfigDialog"
 import { ConfigTile } from "@/screens/overview/ConfigTile"
 
 import { hasValues, measureSeries } from "./chartData"
@@ -100,8 +101,12 @@ function ConsistencyTile({ data, menu }: TileProps) {
       trials={data.trials}
       actions={menu}
       className="h-full"
-      chartOf={(trials) => (
-        <ConsistencyChart trials={trials} series={data.series} />
+      chartOf={(trials, { isExpanded }) => (
+        <ConsistencyChart
+          trials={trials}
+          series={data.series}
+          isExpanded={isExpanded}
+        />
       )}
     />
   )
@@ -110,13 +115,15 @@ function ConsistencyTile({ data, menu }: TileProps) {
 function ConsistencyChart({
   trials,
   series,
-}: Pick<DashboardData, "trials" | "series">) {
+  isExpanded,
+}: Pick<DashboardData, "trials" | "series"> & { isExpanded?: boolean }) {
   const rows = consistencyByConfig(trials)
   if (rows.length === 0) return <NothingToDraw>No graded trials</NothingToDraw>
   return (
     <ConsistencyBars
       rows={rows}
       show="passes"
+      isExpanded={isExpanded}
       leadConfig={leadSeries(series)?.config}
     />
   )
@@ -189,7 +196,7 @@ function LineTile({
   )
 }
 
-/** Overview's tile for one config; its dialog draws that config's pass rate over batches. */
+/** Overview's tile for one config, with the same dialog. */
 function ConfigFiguresTile({
   config,
   data,
@@ -198,10 +205,6 @@ function ConfigFiguresTile({
   const tileRef = useRef<HTMLDivElement>(null)
   const [isOpen, setIsOpen] = useState(false)
   const own = data.figures.find((figures) => figures.config === config)
-  const series = useMemo(
-    () => data.series.filter((entry) => entry.config === config),
-    [data.series, config]
-  )
   if (!own) {
     return (
       <Tile title={config} isName actions={menu} className="h-full">
@@ -227,10 +230,15 @@ function ConfigFiguresTile({
           <Maximize2 />
         </SymbolButton>
       </div>
-      <MeasureDialog
-        {...{ data, tileRef, isOpen, setIsOpen, series }}
-        title={`Pass rate of ${config}`}
-        measureId="pass-rate"
+      <ConfigDialog
+        open={isOpen}
+        onOpenChange={setIsOpen}
+        originRef={tileRef}
+        figures={own}
+        trials={data.trials}
+        summary={data.summary}
+        series={data.series}
+        currency={data.currency}
       />
     </div>
   )

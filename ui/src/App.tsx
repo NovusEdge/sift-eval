@@ -27,7 +27,7 @@ export function App() {
   const trials = useApi(() => fetchTrials(), [], { refetchOnFocus: true })
 
   return (
-    <ThemeProvider theme={settings.theme}>
+    <ThemeProvider theme={settings.theme} mode={settings.mode}>
       <EvalDataContext value={{ summary, trials }}>
         <div className="flex">
           <Sidebar />

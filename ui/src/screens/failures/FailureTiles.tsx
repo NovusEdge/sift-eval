@@ -110,6 +110,7 @@ export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
         range={{ value: rangeId, onChange: setRangeId }}
       >
         <FailureConsistency
+          isExpanded
           trials={itemsInRange(trials, rangeId, (trial) => trial.started_at)}
           pickedConfig={filters.config}
           onConfigPick={closeThenFilter}
@@ -124,10 +125,12 @@ function FailureConsistency({
   trials,
   pickedConfig,
   onConfigPick,
+  isExpanded,
 }: {
   trials: TrialListItem[]
   pickedConfig: string | undefined
   onConfigPick: (config: string) => void
+  isExpanded?: boolean
 }) {
   const rows = consistencyByConfig(trials)
   if (rows.length === 0) {
@@ -137,6 +140,7 @@ function FailureConsistency({
     <ConsistencyBars
       rows={rows}
       show="failures"
+      isExpanded={isExpanded}
       pickedConfig={pickedConfig}
       onSegmentClick={onConfigPick}
     />

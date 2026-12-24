@@ -21,13 +21,24 @@ export function CheckList({
   return (
     <div className="flex max-h-full min-h-0 flex-col gap-4 font-mono">
       <ul className="min-h-0 divide-y divide-line overflow-y-auto border-y border-line text-sm">
-        {checks.map(({ name, fail, uncertain, error }) => {
-          const ratio = checkShare(fail, failedTrials)
+        {checks.map(({ name, fail, uncertain, error, ...check }) => {
+          const ratio = checkShare(
+            { fail, failedTrials: check.failedTrials ?? null },
+            failedTrials
+          )
           const share = ratio === null ? null : formatPercent(ratio)
-          const counts = [`${fail} failed`, `${uncertain} undecided`]
+          // The count the share is a share of, so that the two figures of a line agree.
+          const failed = check.failedTrials ?? fail
+          const elsewhere = fail - failed
+          const counts = [`${failed} failed`, `${uncertain} undecided`]
+          if (elsewhere > 0) {
+            counts.push(
+              `${elsewhere} more failed on trials that an error in grading left without a verdict`
+            )
+          }
           if (error) counts.push(gradingErrors(error))
 
-          const spoken = [`${fail} failed`]
+          const spoken = [`${failed} failed`]
           if (share) spoken.push(`${share} of failed trials`)
           if (uncertain > 0) spoken.push(`${uncertain} undecided`)
           if (error) spoken.push(gradingErrors(error))
@@ -45,7 +56,7 @@ export function CheckList({
                   )}
                 </span>
                 <span className="whitespace-nowrap">
-                  {fail}
+                  {failed}
                   {uncertain > 0 && (
                     <span className="text-undecided">
                       {" + "}

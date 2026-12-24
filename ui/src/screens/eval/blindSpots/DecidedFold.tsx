@@ -208,9 +208,14 @@ function whatIsGone(
   decision: ListedDecision,
   staleDecisions: StaleDecision[]
 ): string {
+  const tasksOf = (tasks: string[] = []) => [...tasks].sort().join("\n")
   const entry = staleDecisions.find(
-    ({ behaviour, check }) =>
-      behaviour === decision.behaviour && check === (decision.check ?? null)
+    ({ behaviour, check, tasks }) =>
+      behaviour === decision.behaviour &&
+      check === (decision.check ?? null) &&
+      // Two decisions can name one behaviour and check and differ only in their tasks. An
+      // older server leaves the tasks out, and then the first such entry has to do.
+      (tasks === undefined || tasksOf(tasks) === tasksOf(decision.tasks))
   )
   if (!entry) return "its check or tasks are gone"
   return `${printable(entry.gone)} is not in the eval`

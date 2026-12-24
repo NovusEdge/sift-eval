@@ -3,21 +3,23 @@ import { groupBy } from "./groupBy"
 import { isGraded } from "./passRate"
 
 /**
- * How many of a config's tasks fall under each heading, over graded trials only.
+ * Which of a config's tasks fall under each heading, over graded trials only, by name.
  *
  * An undecided repeat is neither a pass nor a fail, so a task whose repeats are all
- * undecided counts in `tasks` and under no heading.
+ * undecided is under `neverPassed` and `neverFailed`.
  */
 export type Consistency = {
   config: string
   /** Tasks with at least one graded trial. */
   tasks: number
-  passEvery: number
-  /** Includes the tasks in `passEvery`. */
-  passAtLeastOnce: number
-  alwaysFail: number
+  passEvery: string[]
+  /** Passed at least once, but not every time. */
+  passSometimes: string[]
+  neverPassed: string[]
+  alwaysFail: string[]
   /** Failed at least once, but not every time. */
-  sometimesFail: number
+  sometimesFail: string[]
+  neverFailed: string[]
 }
 
 /** One entry for each config with a graded trial, by name. */
@@ -38,17 +40,27 @@ function configConsistency(
   config: string,
   trials: TrialListItem[]
 ): Consistency {
-  const tasks = [...groupBy(trials, (trial) => trial.task).values()]
-  const passed = (trial: TrialListItem) => trial.verdict === "pass"
-  const failed = (trial: TrialListItem) => trial.verdict === "fail"
-  const alwaysFail = tasks.filter((repeats) => repeats.every(failed)).length
-  return {
+  const byTask = groupBy(trials, (trial) => trial.task)
+  const result: Consistency = {
     config,
-    tasks: tasks.length,
-    passEvery: tasks.filter((repeats) => repeats.every(passed)).length,
-    passAtLeastOnce: tasks.filter((repeats) => repeats.some(passed)).length,
-    alwaysFail,
-    sometimesFail:
-      tasks.filter((repeats) => repeats.some(failed)).length - alwaysFail,
+    tasks: byTask.size,
+    passEvery: [],
+    passSometimes: [],
+    neverPassed: [],
+    alwaysFail: [],
+    sometimesFail: [],
+    neverFailed: [],
   }
+  for (const task of [...byTask.keys()].sort()) {
+    const verdicts = byTask.get(task)!.map((trial) => trial.verdict)
+    const passes = verdicts.filter((verdict) => verdict === "pass").length
+    const fails = verdicts.filter((verdict) => verdict === "fail").length
+    if (passes === verdicts.length) result.passEvery.push(task)
+    else if (passes > 0) result.passSometimes.push(task)
+    else result.neverPassed.push(task)
+    if (fails === verdicts.length) result.alwaysFail.push(task)
+    else if (fails > 0) result.sometimesFail.push(task)
+    else result.neverFailed.push(task)
+  }
+  return result
 }

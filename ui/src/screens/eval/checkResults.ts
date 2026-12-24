@@ -80,7 +80,7 @@ export function verdictResults(
 }
 
 function addUp(tallies: CheckTally[]): CheckResults {
-  const total = (key: keyof CheckTally) =>
+  const total = (key: "ran" | "fail" | "uncertain" | "error") =>
     tallies.reduce((sum, tally) => sum + tally[key], 0)
   const ran = total("ran")
   const failed = total("fail")

@@ -131,7 +131,7 @@ export function ConsistencyTile({ trials, series, className }: ChartTileProps) {
         consistencyByConfig(trials).length === 0 && "No graded trials"
       }
       className={className}
-      chartOf={(shown) => {
+      chartOf={(shown, { isExpanded }) => {
         const rows = consistencyByConfig(shown)
         if (rows.length === 0) {
           return <NothingToDraw>No trial has a verdict.</NothingToDraw>
@@ -140,6 +140,7 @@ export function ConsistencyTile({ trials, series, className }: ChartTileProps) {
           <ConsistencyBars
             rows={rows}
             show="passes"
+            isExpanded={isExpanded}
             leadConfig={leadOf(series)}
           />
         )

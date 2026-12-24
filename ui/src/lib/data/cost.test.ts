@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest"
 
-import { averageCost, formatCost } from "./cost"
+import { averageCost, formatCost, totalCost } from "./cost"
 import { testTrial } from "./testTrial"
+
+describe("totalCost", () => {
+  it("says how many trials the sum covers", () => {
+    const trials = [0.2, null, 0.4].map((cost_usd) => testTrial({ cost_usd }))
+    expect(totalCost(trials)?.recordedTrials).toBe(2)
+    expect(totalCost(trials)?.usd).toBeCloseTo(0.6, 10)
+  })
+
+  it("is null, not zero, when no trial has a cost", () => {
+    expect(totalCost([testTrial({ cost_usd: null })])).toBeNull()
+  })
+})
 
 describe("averageCost", () => {
   it("leaves trials without a cost out of the mean", () => {

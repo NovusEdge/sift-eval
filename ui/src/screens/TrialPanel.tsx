@@ -58,7 +58,7 @@ export function TrialPanel({
     >
       <Dialog.Portal keepMounted>
         <Dialog.Backdrop
-          className="fixed inset-0 z-40 bg-surface/60"
+          className="fixed inset-0 z-40 bg-scrim"
           render={
             <motion.div
               initial={{ opacity: 0 }}

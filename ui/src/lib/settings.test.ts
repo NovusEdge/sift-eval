@@ -4,6 +4,7 @@ import { parseSettings, textStore } from "./settings"
 
 const DEFAULTS = {
   theme: "periwinkle",
+  mode: "dark",
   regressionThreshold: 5,
   currency: { symbol: "$", rate: 1 },
 }
@@ -12,6 +13,7 @@ const parse = (saved: unknown) => parseSettings(JSON.stringify(saved))
 it("keeps every value that can be used, the limits of the threshold included", () => {
   const saved = {
     theme: "lavender",
+    mode: "light",
     regressionThreshold: 100,
     currency: { symbol: "kr ", rate: 10.92 },
   }

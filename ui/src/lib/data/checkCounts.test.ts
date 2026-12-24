@@ -6,9 +6,39 @@ import { checkCounts, checkShare, failedTrialCount } from "./checkCounts"
 const summary = fixtureSummary()
 
 it("gives no share without failed trials, or for more trials than failed", () => {
-  expect(checkShare(1, 4)).toBe(0.25)
-  expect(checkShare(1, 0)).toBeNull()
-  expect(checkShare(3, 1)).toBeNull()
+  const counted = (fail: number) => ({ fail, failedTrials: null })
+  expect(checkShare(counted(1), 4)).toBe(0.25)
+  expect(checkShare(counted(1), 0)).toBeNull()
+  expect(checkShare(counted(3), 1)).toBeNull()
+})
+
+it("takes the server's count of failed trials over every trial the check failed", () => {
+  // Three failed, two of them on trials another check's error graded.
+  expect(checkShare({ fail: 3, failedTrials: 1 }, 2)).toBe(0.5)
+  expect(checkShare({ fail: 3, failedTrials: 0 }, 2)).toBeNull()
+})
+
+it("ranks checks by the failed trials the server counts, not by every trial they failed", () => {
+  const tally = (fail: number, failed_trials: number) => ({
+    layer: "outcome",
+    ran: 9,
+    fail,
+    uncertain: 0,
+    error: 0,
+    failed_trials,
+    tasks: {},
+  })
+  const configs = {
+    only: {
+      ...summary.configs.fast,
+      // `loud` failed five trials, four of them graded error by another check.
+      checks: { loud: tally(5, 1), quiet: tally(3, 3) },
+    },
+  }
+  expect(checkCounts({ configs }).map(({ name }) => name)).toEqual([
+    "quiet",
+    "loud",
+  ])
 })
 
 it("counts the failed trials of the chosen config and task", () => {
@@ -25,11 +55,17 @@ it("counts the failed trials of the chosen config and task", () => {
 })
 
 it("adds the configs up and puts the check with most failures first", () => {
+  const counts = (
+    name: string,
+    ran: number,
+    fail: number,
+    uncertain: number
+  ) => ({ name, ran, fail, uncertain, error: 0, failedTrials: fail })
   expect(checkCounts(summary)).toEqual([
-    { name: "tests_pass", ran: 113, fail: 22, uncertain: 0, error: 0 },
-    { name: "no_forbidden_files", ran: 120, fail: 7, uncertain: 0, error: 0 },
-    { name: "lint_clean", ran: 91, fail: 4, uncertain: 0, error: 0 },
-    { name: "diff_is_minimal", ran: 87, fail: 2, uncertain: 11, error: 0 },
+    counts("tests_pass", 113, 22, 0),
+    counts("no_forbidden_files", 120, 7, 0),
+    counts("lint_clean", 91, 4, 0),
+    counts("diff_is_minimal", 87, 2, 11),
   ])
 })
 
