@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
+import { Pager } from "@/components/sift/Pager"
+import { tickedText, usePaged } from "@/components/sift/paging"
 import {
   type Decision,
   type DecisionList,
@@ -162,10 +164,17 @@ function BlindSpotsContent({
     [lines, list.decisions]
   )
 
+  const paged = usePaged(lines, "blindSpots")
+  const onPage = new Set(paged.rows.map((line) => line.behaviour))
+
   const stillTicked = openTicks(ticked, onLine)
   if (stillTicked !== ticked) setTicked(stillTicked)
   const tickedLines = lines.filter((line) => stillTicked.has(line.behaviour))
   const isSelecting = tickedLines.length > 0
+  const countText = tickedText(
+    tickedLines.map((line) => line.behaviour),
+    onPage
+  )
 
   // Not asked while the box is hidden, or each save of a batch would ask again.
   const coverage = useCoverage(isSelecting ? "" : askedPattern, list.decisions)
@@ -178,7 +187,10 @@ function BlindSpotsContent({
     (isSelecting ? tickedLines : coveredOpenLines).map((line) => line.behaviour)
   )
 
-  const shownBehaviours = new Set(lines.map((line) => line.behaviour))
+  const isCovered = (line: UndecidedLine) =>
+    coverage.covered?.behaviours.has(line.behaviour) ?? false
+  const coveredHere = paged.rows.filter(isCovered).length
+  const isCoveringElsewhere = lines.filter(isCovered).length > coveredHere
   // A line just settled is still open in the report, and its new decision covers nothing there.
   const decisionsOnLines = new Set(onLine.values())
   const decidedRows = linesUnderDecided(openLines, lines, decided)
@@ -193,8 +205,7 @@ function BlindSpotsContent({
     )
   // The pattern box shows its own failure.
   const failuresWithoutLine = [...actions.failures].filter(
-    ([behaviour]) =>
-      !shownBehaviours.has(behaviour) && behaviour !== askedPattern
+    ([behaviour]) => !onPage.has(behaviour) && behaviour !== askedPattern
   )
   const isWritingOff = actions.readOnlyMessage !== null
   const isDisabled = (behaviour: string) =>
@@ -202,6 +213,19 @@ function BlindSpotsContent({
 
   const toggle = (behaviour: string) =>
     setOpenBehaviour((open) => (open === behaviour ? null : behaviour))
+
+  // A row that mounts again would act on an old focus request and take the focus off the pager.
+  const pager = {
+    ...paged,
+    goTo(page: number) {
+      setFocusRequest(null)
+      paged.goTo(page)
+    },
+    resize(size: number) {
+      setFocusRequest(null)
+      paged.resize(size)
+    },
+  }
 
   function tick(behaviours: string[], isTicked: boolean) {
     setTicked((held) => {
@@ -296,7 +320,7 @@ function BlindSpotsContent({
     <div className="flex shrink-0 flex-col gap-6">
       {/* Always here, or the first count would not be announced. */}
       <span aria-live="polite" className="sr-only">
-        {isSelecting && `${tickedLines.length} selected`}
+        {isSelecting && countText}
       </span>
       {actions.readOnlyMessage && (
         <p role="alert" className="text-sm break-words">
@@ -325,6 +349,7 @@ function BlindSpotsContent({
                 asked={askedPattern}
                 onAsk={setAskedPattern}
                 coverage={coverage}
+                onThisPage={isCoveringElsewhere ? coveredHere : null}
                 checks={checks}
                 problem={checksProblem}
                 disabled={isWritingOff || actions.pending.has(askedPattern)}
@@ -337,6 +362,7 @@ function BlindSpotsContent({
               <div className="self-start [grid-area:1/1]">
                 <SelectionBar
                   count={tickedLines.length}
+                  countText={countText}
                   checks={checks}
                   problem={checksProblem}
                   disabled={tickedLines.some((line) =>
@@ -359,7 +385,7 @@ function BlindSpotsContent({
             markNote={isSelecting ? null : "covered by the pattern"}
             onNothingToTick={() => requestFocus("selection", "progress")}
             selectAllFocus={requestFor("select-all")}
-            lines={lines}
+            lines={paged.rows}
             trialCount={trialCount}
             onLine={onLine}
             openBehaviour={openBehaviour}
@@ -378,6 +404,7 @@ function BlindSpotsContent({
             )}
             renderEvidence={evidence}
           />
+          <Pager paged={pager} />
         </div>
       ) : (
         <p className="py-10 text-center text-muted">Nothing left to decide.</p>

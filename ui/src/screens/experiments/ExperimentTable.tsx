@@ -5,6 +5,8 @@ import {
   shortBatchId,
 } from "@/components/sift/format"
 import { LinkRow } from "@/components/sift/LinkRow"
+import { Pager } from "@/components/sift/Pager"
+import { usePaged } from "@/components/sift/paging"
 import { PassRate } from "@/components/sift/PassRate"
 import { SplitBar } from "@/components/sift/SplitBar"
 import { TrustMark } from "@/components/sift/TrustMark"
@@ -17,6 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { UNTRACKED } from "@/lib/data/batches"
+import { groupBy } from "@/lib/data/groupBy"
 import { Link } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
@@ -24,8 +27,17 @@ import type { BatchRow, ExperimentGroup } from "./experimentGroups"
 
 const HEAD = "h-10 text-xs font-normal text-muted"
 
-/** One table for every experiment, so that their columns line up. */
+/**
+ * One table for every experiment, so that their columns line up. It is in pages of batch rows,
+ * and an experiment split across two has its heading on both.
+ */
 export function ExperimentTable({ groups }: { groups: ExperimentGroup[] }) {
+  const paged = usePaged(
+    groups.flatMap((group) => group.batches.map((batch) => ({ group, batch }))),
+    "experiments"
+  )
+  const onPage = [...groupBy(paged.rows, ({ group }) => group.name)]
+
   return (
     <div className="rounded-sm border border-line bg-surface">
       <Table className="font-mono [&_td:first-child]:pl-6 [&_td:last-child]:pr-6 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
@@ -53,18 +65,24 @@ export function ExperimentTable({ groups }: { groups: ExperimentGroup[] }) {
             </TableHead>
           </TableRow>
         </TableHeader>
-        {groups.map((group) => (
+        {onPage.map(([name, rows]) => (
           <TableBody
-            key={group.name}
+            key={name}
             className="border-b border-line last:border-b-0"
           >
-            <ExperimentHeading group={group} />
-            {group.batches.map((batch) => (
+            {/* Counts the whole experiment, not the part on this page. */}
+            <ExperimentHeading group={rows[0].group} />
+            {rows.map(({ batch }) => (
               <Row key={batch.id} batch={batch} />
             ))}
           </TableBody>
         ))}
       </Table>
+      <Pager
+        paged={paged}
+        unit="batches"
+        className="border-t border-line px-6 py-3"
+      />
     </div>
   )
 }
