@@ -63,7 +63,7 @@ A tile grid.
 - One tile per config: name, average cost of one trial, pass rate as the large figure, outcome split bar. The large figure covers every trial the filters select. A small line under it gives the last batch's own rate and its change against the previous batch ("last batch 69% ▲ 19"), so the arrow never reads as the large figure's change.
 - The lead config is the one with the highest pass rate among configs with at least 3 graded trials.
 - Pass rate against cost: one dot per config.
-- A trial whose grading errored is in no pass rate. A config tile says how many there are ("5 could not be graded") in muted text, and the Failures by-check bars say the same per check.
+- A trial whose grading errored is in no pass rate. A config tile says how many there are ("5 grading errors") in muted text, and the Failures by-check bars say the same per check.
 - Consistency: per config, the share of tasks passing every repeat and at least once.
 
 ### Failures
