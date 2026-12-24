@@ -22,6 +22,7 @@ from sift_eval.metrics import (
 from sift_eval.models import RunRecord, SuiteSpec
 from sift_eval.pairwise import compare_configs, format_pairwise_text
 from sift_eval.runner import run_suite
+from sift_eval.selfcheck import grade_unchanged_runs
 from sift_eval.serve import serve_paths
 from sift_eval.store import (
     _validate_name,
@@ -303,6 +304,41 @@ def _cmd_report(args: argparse.Namespace) -> int:
         return 0
     pretty.print_report(console, *report_tables(rep, by_task=args.by_task))
     return 0
+
+
+def _selfcheck_line(row: dict[str, Any]) -> str:
+    def checks_with(wanted: str) -> str:
+        return ", ".join(name for name, verdict in row["checks"].items() if verdict == wanted)
+
+    verdict = row["verdict"]
+    if verdict == "fail":
+        return f"fails ({checks_with('fail')})"
+    if verdict == "pass":
+        return "PASSES: its checks hold before any work is done"
+    if verdict is None:
+        return f"not graded: {escape_unprintable(row['error'])}"
+    return f"cannot tell: graded {verdict} ({checks_with(verdict)})"
+
+
+def _cmd_selfcheck(args: argparse.Namespace) -> int:
+    try:
+        result = grade_unchanged_runs(
+            args.suite, config=args.config, grader=args.grader, tasks=args.task
+        )
+    except KeyError as exc:
+        print(f"Error: {exc.args[0]}", file=sys.stderr)
+        return 2
+    if args.json:
+        _print_json(result)
+        return 0 if result["ok"] else 1
+    print(f"A run that changes nothing, graded by {result['grader']} as {result['config']}:")
+    width = max((len(row["task"]) for row in result["tasks"]), default=0)
+    for row in result["tasks"]:
+        print(f"  {row['task']:<{width}}  {_selfcheck_line(row)}")
+    not_failing = sum(1 for row in result["tasks"] if row["verdict"] != "fail")
+    if not_failing:
+        print(f"{not_failing} of {len(result['tasks'])} task(s) do not fail a run that changes nothing")
+    return 0 if result["ok"] else 1
 
 
 def _cmd_gate(args: argparse.Namespace) -> int:
@@ -645,6 +681,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_gate.add_argument("--min-regression-trials", type=int, default=3)
     p_gate.add_argument("--runs-dir", default=None)
     p_gate.set_defaults(func=_cmd_gate)
+
+    selfcheck_help = "Check that a run which changes nothing fails every task"
+    p_self = sub.add_parser(
+        "selfcheck",
+        help=selfcheck_help,
+        description=selfcheck_help
+        + ". Starts no agent and saves no trial. Exits 1 when a task passes or cannot be graded.",
+    )
+    p_self.add_argument("suite")
+    p_self.add_argument("-c", "--config", default=None, help="Config whose sandbox the checks run in")
+    p_self.add_argument("-g", "--grader", default=None)
+    p_self.add_argument("-t", "--task", action="append", default=None)
+    p_self.add_argument("--json", action="store_true", help="Print the result as JSON on stdout")
+    p_self.set_defaults(func=_cmd_selfcheck)
 
     p_insp = sub.add_parser("inspect", help="Inspect a single trial directory")
     p_insp.add_argument("trial_dir")
