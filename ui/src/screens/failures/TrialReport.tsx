@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 
-import { batchLabel, formatDay } from "@/components/sift/format"
+import { formatDay } from "@/components/sift/format"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { RunRecord, TrialDetail } from "@/lib/api"
 import { UNTRACKED } from "@/lib/data/batches"
@@ -138,6 +138,8 @@ function Origin({ run }: { run: RunRecord }) {
   const program = [run.agent?.program, run.agent?.version]
     .filter(Boolean)
     .join(" ")
+  // Not `batchLabel`: its text starts with "batch", which the row's own label already says.
+  const batch = run.batch_id?.split("-").at(-1) ?? UNTRACKED
   const time = run.started_at.slice(
     "YYYY-MM-DDT".length,
     "YYYY-MM-DDTHH:MM".length
@@ -149,9 +151,7 @@ function Origin({ run }: { run: RunRecord }) {
       </Fact>
       <Fact name="Experiment">{run.experiment ?? UNTRACKED}</Fact>
       <Fact name="Batch" detail={`${formatDay(run.started_at)}, ${time} UTC`}>
-        <span title={run.batch_id ?? undefined}>
-          {batchLabel(run.batch_id ?? UNTRACKED)}
-        </span>
+        <span title={run.batch_id ?? undefined}>{batch}</span>
       </Fact>
     </dl>
   )

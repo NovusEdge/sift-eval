@@ -44,10 +44,7 @@ function Check({
         </span>
       </div>
       {notes && (
-        <p
-          title={notes}
-          className="line-clamp-2 pl-[22px] font-sans text-xs break-words text-muted"
-        >
+        <p className="pl-[22px] font-sans text-xs break-words whitespace-pre-wrap text-muted">
           {notes}
         </p>
       )}
