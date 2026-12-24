@@ -214,6 +214,59 @@ def test_the_folder_named_after_an_option_a_sign_or_a_file_url_is_found(command:
 @pytest.mark.parametrize(
     "command",
     [
+        "ls /usr/share{E}/foo",
+        "gcc -I/usr/share{E}/include x.c",
+        "cat --file=/var/lib{E}/x",
+        "cat ~/backup{E}/x",
+        "cat $HOME/backup{E}/x",
+        "cat ${{HOME}}/backup{E}/x",
+        "curl file:///usr/share{E}/x",
+        "curl file://localhost/usr/share{E}/x",
+    ],
+)
+def test_an_absolute_path_elsewhere_that_holds_the_folders_path_is_not_the_folder(
+    command: str, tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    folder = tmp_path.resolve() / "app"
+    events = [_call("bash", {"command": command.format(E=folder)})]
+
+    assert calls_naming_folder(events, folder, own_folders=[folder / "runs" / "id1"]) == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -C{E} log",
+        "tool --dir={E}/graders",
+        "curl file://{E}/graders",
+        "cat ../..{E}/graders",
+        "cat /x/..{E}/graders",
+        "gcc -I../x{E}/include x.c",
+        "cat {E}/graders/g.toml",
+        "cat $ROOT/sub{E}/g.toml",
+        "cat ${{ROOT}}/sub{E}/g.toml",
+        "cat {link}{E}/graders/g.toml",
+    ],
+)
+def test_a_path_that_reaches_the_folder_from_its_start_is_found(command: str, tmp_path: Path):
+    folder = tmp_path.resolve() / "app"
+    link = tmp_path.resolve() / "link"
+    link.symlink_to("/")
+    events = [_call("bash", {"command": command.format(E=folder, link=link)})]
+
+    assert calls_naming_folder(events, folder, own_folders=[folder / "runs" / "id1"])
+
+
+def test_hidden_tests_named_inside_a_path_elsewhere_are_still_found():
+    events = [_call("bash", {"command": f"ls /usr/share{OVERLAY}"})]
+
+    assert calls_naming_folder(events, OVERLAY)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
         "PYTHONPATH=/srv/evals/w:/srv/evals/graders python",
         "PYTHONPATH=/srv/evals/w/lib:/srv/evals/graders python",
         "docker run -v /srv/evals/w/a:/srv/evals/graders x",

@@ -176,23 +176,43 @@ _URL_BEFORE = re.compile(r"""([A-Za-z][\w+.-]*)://[^\s"'=]*\Z""")
 _LOOK_BEHIND = 4096
 
 
-def _is_tail_of_another(text: str, start: int) -> bool:
-    """Whether the folder's path at ``start`` only ends a relative path or a URL, such as
-    ``./evals``, ``a/evals`` or ``https://host/evals``. Those lead elsewhere.
+def _path_before(text: str, start: int) -> str | None:
+    """What the folder's path at ``start`` is the rest of. "" where the path starts there,
+    or cannot be told to start elsewhere; an absolute path where the whole leads somewhere
+    of its own; None where it only ends a relative path or a URL, such as ``a/evals`` or
+    ``https://host/evals``.
     """
     if start == 0 or not _NAME_CHARACTER.match(text[start - 1]):
-        return False
+        return ""
     since = max(0, start - _LOOK_BEHIND)
     url = _URL_BEFORE.search(text, since, start)
     if url:
-        return not url.group(1).lower().endswith("file")
+        if not url.group(1).lower().endswith("file"):
+            return None
+        # The path of a file URL starts after its host.
+        _host, slash, path = url.group(0).partition("://")[2].partition("/")
+        return slash + path
     run = _RUN_BEFORE.search(text, since, start)
-    before = run.group(0) if run else ""
-    # An option such as -C, an absolute path and a variable are not relative paths, and
+    before, begins = (run.group(0), run.start()) if run else ("", start)
     # ".." can climb back to the folder.
-    return not before.startswith(("-", "/", "\\", "~", "$")) and ".." not in re.split(
-        r"[/\\]", before
-    )
+    if any(part.endswith("..") for part in re.split(r"[/\\]", before)):
+        return ""
+    # The run stops at a brace: ${HOME}/x, or another variable or substitution.
+    if begins > since and text[begins - 1] in "})":
+        if not text.endswith("${HOME}", since, begins):
+            return ""
+        before = "${HOME}" + before
+    if before.startswith("-"):
+        # An option is glued in front of its path, as in -I/usr. One in -C. is relative.
+        option, slash, path = before.partition("/")
+        return "" if option.endswith(".") else slash + path
+    if before.startswith(("~", "$")):
+        if before.partition("/")[0] not in ("~", "$HOME", "${HOME}"):
+            return ""
+        return _from_home(before)
+    if os.path.isabs(before) or before.startswith("\\"):
+        return before
+    return None
 
 
 def calls_naming_folder(
@@ -207,7 +227,8 @@ def calls_naming_folder(
     A path that leads into one of ``own_folders``, the agent's own, is left out. ``folder``
     itself, and a folder above one of them, still counts. With own folders given, the
     folder's path inside a path of the agent's own, or ending a relative path or a URL,
-    is not a name of the folder.
+    is not a name of the folder, and in the middle of an absolute path it is judged by where
+    the whole path leads.
 
     Any tool counts. A path argument is normalised and judged by where it leads, with a
     relative one read from ``workspace``, the folder the agent worked in, when that is
@@ -243,6 +264,13 @@ def calls_naming_folder(
         # virtual environment, stays its own. One that leads into it does not.
         return is_within(written, own_roots) and not is_within(real, roots)
 
+    def leads_into_folder(absolute_path: str) -> bool:
+        """Into ``folder``, and not into one of the agent's own folders."""
+        placed = _placed(absolute_path)
+        return not is_within(placed[1], own_roots) and any(
+            is_within(path, roots) and not is_within(path, own_roots) for path in placed
+        )
+
     def without_punctuation(path: str) -> str:
         # What prose or a tool's output format put after the path. The dots of a last ".."
         # are part of it: without them own/.. reads as own.
@@ -271,11 +299,16 @@ def calls_naming_folder(
                 before = bisect_right(starts, match.start())
                 if before and match.start() < reaches[before - 1]:
                     continue
-                if own_roots and _is_tail_of_another(text, match.start()):
+                path_before = _path_before(text, match.start()) if own_roots else ""
+                if path_before is None:
                     continue
                 longer = (own.match(text, match.start()) for own in named_as_own)
                 path = without_punctuation(next(filter(None, longer), match).group(0))
-                if not leads_into_own_folder(path):
+                if path_before and not any(part == ".." for part in re.split(r"[/\\]", path)):
+                    whole = path_before + path
+                    if leads_into_folder(whole):
+                        found.add(whole)
+                elif not leads_into_own_folder(path):
                     found.add(path)
         return found
 

@@ -148,7 +148,8 @@ It can still go looking. Without a `sandbox` in the config the agent runs as the
   - Under a config with a `sandbox`, the trace holds the sandbox's own paths. Only the overlay's path on this machine is searched for, and a trial with no such call passes whatever else its trace holds or lacks. That is right for a wrapper that hides the disk. A wrapper that leaves it in view, such as `snippets/sandboxes/nix-develop.py`, is covered only as far as the agent names the folder by its full path, or by `~` or `$HOME`. A Python target is never run in the config's sandbox.
 - An `eval_guard` check searches the same way for the whole eval folder, recorded as `suite_dir` in `run.json`, and fails a call that names it or anything in it, another trial's folder included, apart from the trial's workspace and trial folder.
   - It misses the same reads as `overlay_guard`, except a call that names the eval folder or a folder in it above the overlay.
-  - A path that only ends like the eval folder's is left alone where it lies inside one of the trial's own paths, or ends a relative path without `..` or a URL other than `file:`.
+  - A path that only ends like the eval folder's is left alone where it lies inside one of the trial's own paths, or ends a relative path without `..` or a URL other than `file:`. In the middle of an absolute path without `..`, as `/app` is in `/usr/share/app`, it is judged by where the whole path leads.
+  - On Windows it misses a second path joined to one of the trial's own as `=C:\...`.
   - It fails two kinds of trial that stayed out: one whose trial folder was moved out of the eval folder before grading, since its own folder is then no longer where the trace says, and one that wrote a space in its own folder's path with a shell escape (`my\ runs`).
 
 Only a sandbox that does not mount the eval folder keeps the hidden tests unread.
