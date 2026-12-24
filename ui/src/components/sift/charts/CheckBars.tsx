@@ -9,7 +9,14 @@ export type CheckCount = { name: string } & Pick<
  * One bar for each check, in the order given. Plain HTML, because dither-kit draws
  * vertical bars only.
  */
-export function CheckBars({ checks }: { checks: CheckCount[] }) {
+export function CheckBars({
+  checks,
+  note,
+}: {
+  checks: CheckCount[]
+  /** Added to the title of every bar, such as which trials the counts cover. */
+  note?: string
+}) {
   const longest = Math.max(
     1,
     ...checks.map(({ fail, uncertain }) => fail + uncertain)
@@ -17,11 +24,11 @@ export function CheckBars({ checks }: { checks: CheckCount[] }) {
   const widthOf = (count: number) => `${(count / longest) * 100}%`
 
   return (
-    <ul className="flex flex-col gap-4 font-mono text-sm">
+    <ul className="flex max-h-full flex-col gap-4 overflow-y-auto font-mono text-sm">
       {checks.map(({ name, fail, uncertain }) => (
         <li
           key={name}
-          title={`${name}: ${fail} failed, ${uncertain} undecided`}
+          title={`${name}: ${fail} failed, ${uncertain} undecided${note ? `, ${note}` : ""}`}
           className="flex flex-col gap-2"
         >
           <div className="flex justify-between gap-4">
