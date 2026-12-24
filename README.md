@@ -127,7 +127,7 @@ Runners and sandboxes are single scripts in `snippets/`. Copy one into your repo
 
 ## Human review
 
-- `sift serve my-eval` opens a local page with each trial's diff, trace and grade, and a queue of the `uncertain` trials for a person to review.
+- `sift serve my-eval` opens a local page with each trial's diff, trace and grade, and a queue of the `uncertain` trials for a person to review. Given a folder of evals, it serves each one's trials as JSON under `/api/evals/<name>/`.
 - `sift report my-eval --disagreements` lists the trials where a reviewer and the grader gave different verdicts.
 
 Reviews do not change grades or pass rates. They show which check to fix.

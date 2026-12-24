@@ -233,6 +233,16 @@ def _parse_grader(raw: dict[str, Any], source_path: Path) -> GraderSpec:
     return GraderSpec(name=name, checks=tuple(checks), source_path=source_path)
 
 
+def _suite_name(meta: dict[str, Any], root: Path) -> str:
+    return _validate_name(str(meta.get("name") or root.name), "suite")
+
+
+def read_suite_name(suite_dir: Path) -> str:
+    """An eval's name, from its `eval.toml` alone: `name`, or the folder's name without one."""
+    root = suite_dir.resolve()
+    return _suite_name(_load_toml(root / "eval.toml"), root)
+
+
 def load_suite(
     suite_dir: Path, *, runs_dir_override: Path | None = None
 ) -> SuiteSpec:
@@ -241,7 +251,7 @@ def load_suite(
     if not eval_toml.is_file():
         raise FileNotFoundError(f"Missing eval.toml in {root}")
     meta = _load_toml(eval_toml)
-    suite_name = _validate_name(str(meta.get("name") or root.name), "suite")
+    suite_name = _suite_name(meta, root)
     description = str(meta.get("description", ""))
     default_config = str(meta.get("default_config", "default"))
     default_grader = str(meta.get("default_grader", "default"))

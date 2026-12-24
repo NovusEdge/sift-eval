@@ -11,7 +11,7 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift gate <suite> [--min-pass-rate R] [--min-trials N] [--baseline FILE] [--max-regression R] [--json] ...` | Exit 1 if a CI threshold is not met |
 | `sift inspect <trial_dir> [--grader GRADER] [--json]` | Print one trial and its grades |
 | `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders |
-| `sift serve <suite> [--host HOST] [--port PORT] [-g GRADER]` | Local web UI for diffs, traces and human review |
+| `sift serve [path ...] [--host HOST] [--port PORT] [-g GRADER]` | Local web UI and JSON API for diffs, traces and human review. A path is an eval or a folder of evals; see [Serving several evals](#serving-several-evals) |
 
 With `rich` and `rich-argparse` installed, as they are by default, the plain `report` tables, `gate` results, the grades in `inspect`, `--help`, and the progress bar and summary line of `run` are styled on a terminal. Piped, `--json` and `--md` output are unchanged.
 
@@ -88,6 +88,67 @@ The list shows only what the record holds:
 - Tool names are whatever the agent program prints.
 
 `--json` prints the same data: `tasks` (each with `trials` and `undecided`), `unused_decisions` (`null` under `-t` or `-c`), `stale_decisions` (each skipped entry's `behaviour` and `check`), `incomplete_dirs`, `custom_ignore_globs` and `decisions_file`. `--undecided` cannot be combined with `--uncertain`, `--disagreements`, `--md` or `--by-task`.
+
+## Serving several evals
+
+`sift serve` takes any number of paths. Each is an eval (a folder with an `eval.toml`) or a folder whose direct children are evals. With no path it uses the current folder. It looks the paths up again on every request, so an eval added or removed while it runs needs no restart, and it starts even when it finds none.
+
+`GET /api/evals` lists what it found:
+
+```json
+{
+  "evals": [
+    {
+      "path": "/home/you/evals/demo",
+      "name": "demo_suite",
+      "task_count": 2,
+      "trial_count": 3,
+      "last_run_at": "2026-12-21T00:00:03Z",
+      "error": null
+    },
+    {
+      "path": "/home/you/evals/copy-a",
+      "name": "twin",
+      "task_count": null,
+      "trial_count": null,
+      "last_run_at": null,
+      "error": "Name 'twin' is shared by: /home/you/evals/copy-a, /home/you/evals/copy-b"
+    }
+  ]
+}
+```
+
+An eval is addressed by the `name` in its `eval.toml`, or its folder's name when the file sets none. An entry with an `error` cannot be served: its files do not load, or another eval under the served paths has the same name.
+
+| Route | Returns |
+|---|---|
+| `GET /api/evals/<name>/summary` | The report for the eval, as `sift report --json` plus `suite`, `grader` and `tasks` |
+| `GET /api/evals/<name>/trials` | `{"trials": [...]}`, newest first. Filters: `task`, `config`, `verdict`, `status`, `batch`, `experiment`, `agent` |
+| `GET /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>` | One trial with its diff, output, trace, grade and reviews |
+| `POST /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>/annotate` | Saves a review |
+
+Every route that reads grades accepts `?grader=<name>`, which must be a grader the eval defines. Without it the server uses `-g`, then the eval's `default_grader`.
+
+Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
+
+An error is a JSON body with a message and a `code` that does not change between versions:
+
+```json
+{"error": "No eval named 'missing'", "code": "eval_not_found"}
+```
+
+| Code | Status | Meaning |
+|---|---|---|
+| `eval_not_found` | 404 | No eval with that name under the served paths |
+| `eval_name_shared` | 409 | Several evals have that name |
+| `eval_invalid` | 500 | The eval's files do not load |
+| `trial_not_found` | 404 | No saved trial at that task, config and id |
+| `unknown_grader` | 400 | `?grader=` names a grader the eval does not define |
+| `invalid_request` | 400 | A malformed name, body or field |
+| `body_too_large` | 413 | A review over 64 KB |
+| `foreign_host`, `foreign_origin` | 403 | See the next section |
+| `not_found` | 404 | No such route |
+| `internal_error` | 500 | Anything else |
 
 ## Requests `sift serve` refuses
 

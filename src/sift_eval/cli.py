@@ -20,7 +20,7 @@ from sift_eval.metrics import (
 from sift_eval.models import RunRecord
 from sift_eval.pairwise import compare_configs, format_pairwise_text
 from sift_eval.runner import run_suite
-from sift_eval.serve import serve_suite
+from sift_eval.serve import serve_paths
 from sift_eval.store import load_suite, load_trace, read_grade, read_trace_jsonl
 from sift_eval.trajectory_file import TRAJECTORY_FILE, trajectory_available
 from sift_eval.undecided import build_undecided, format_undecided_text
@@ -439,8 +439,8 @@ def _cmd_compare(args: argparse.Namespace) -> int:
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
-    return serve_suite(
-        Path(args.suite),
+    return serve_paths(
+        [Path(path) for path in args.paths] or [Path.cwd()],
         host=args.host,
         port=args.port,
         grader=args.grader,
@@ -570,7 +570,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.set_defaults(func=_cmd_compare)
 
     p_srv = sub.add_parser("serve", help="Start local web UI inspecting runs/")
-    p_srv.add_argument("suite")
+    p_srv.add_argument(
+        "paths",
+        nargs="*",
+        metavar="path",
+        help="An eval, or a folder whose children are evals. Default: the current folder.",
+    )
     p_srv.add_argument("--host", default="127.0.0.1")
     p_srv.add_argument("--port", type=int, default=8765)
     p_srv.add_argument("-g", "--grader", default=None)
