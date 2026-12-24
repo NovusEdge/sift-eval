@@ -91,6 +91,20 @@ class _EvalFolder:
     """Why the eval cannot be served by name, when it cannot."""
 
 
+# What reading an eval's files or saved trials raises when one is missing, unreadable,
+# malformed, or holds a value of the wrong type. One such eval must not stop the others
+# from being listed.
+_LOAD_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError)
+
+
+def _has_eval_toml(folder: Path) -> bool:
+    try:
+        return (folder / "eval.toml").is_file()
+    except OSError:
+        # A folder the user may not enter.
+        return False
+
+
 def _find_eval_folders(served_paths: Sequence[Path]) -> list[_EvalFolder]:
     """Every eval under the served paths: a path that is an eval, or its direct children that are.
 
@@ -100,22 +114,26 @@ def _find_eval_folders(served_paths: Sequence[Path]) -> list[_EvalFolder]:
     """
     folders: list[Path] = []
     for served in served_paths:
-        if (served / "eval.toml").is_file():
+        if _has_eval_toml(served):
             candidates = [served]
-        elif served.is_dir():
-            candidates = sorted(c for c in served.iterdir() if (c / "eval.toml").is_file())
         else:
-            candidates = []
+            try:
+                candidates = sorted(c for c in served.iterdir() if _has_eval_toml(c))
+            except OSError:
+                candidates = []
         for candidate in candidates:
-            if candidate not in folders:
-                folders.append(candidate)
+            # Resolved, so that an eval reached by two paths, such as a symlink beside
+            # it, is one eval and not two that share a name.
+            folder = candidate.resolve()
+            if folder not in folders:
+                folders.append(folder)
 
     found: list[_EvalFolder] = []
     paths_by_name: dict[str, list[Path]] = {}
     for folder in folders:
         try:
             name = read_suite_name(folder)
-        except (OSError, ValueError) as exc:
+        except _LOAD_ERRORS as exc:
             found.append(_EvalFolder(folder, None, str(exc)))
             continue
         found.append(_EvalFolder(folder, name, None))
@@ -143,8 +161,8 @@ def _eval_list_entry(folder: _EvalFolder) -> dict[str, Any]:
     try:
         suite = load_suite(folder.path)
         runs, _ = discover_runs(suite.runs_dir, suite.name)
-    except (OSError, ValueError, KeyError) as exc:
-        entry["error"] = str(exc)
+    except _LOAD_ERRORS as exc:
+        entry["error"] = str(exc) or type(exc).__name__
         return entry
     entry["task_count"] = len(suite.tasks)
     entry["trial_count"] = len(runs)
@@ -238,7 +256,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             eval_dir = matches[0].path
         try:
             return load_suite(eval_dir)
-        except (OSError, ValueError, KeyError) as exc:
+        except _LOAD_ERRORS as exc:
             raise _ApiError(500, "eval_invalid", f"Cannot load {eval_dir}: {exc}") from exc
 
     def _grader_name(self, suite: SuiteSpec, query: dict[str, list[str]]) -> str:
@@ -291,15 +309,18 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             self._answer("POST")
 
     def _answer(self, method: str) -> None:
-        parsed = urllib.parse.urlsplit(self.path)
-        query = urllib.parse.parse_qs(parsed.query, keep_blank_values=False)
-        # Split before unquoting, so an encoded slash stays inside its segment.
-        segments = [urllib.parse.unquote(s) for s in parsed.path.split("/")[1:]]
         try:
+            parsed = urllib.parse.urlsplit(self.path)
+            if not parsed.path.startswith("/"):
+                raise _ApiError(404, "not_found", "Not found")
+            query = urllib.parse.parse_qs(parsed.query, keep_blank_values=False)
+            # Split before unquoting, so an encoded slash stays inside its segment.
+            segments = [urllib.parse.unquote(s) for s in parsed.path.split("/")[1:]]
             self._route(method, segments, query)
         except _ApiError as exc:
             self._send_error_json(exc.status, str(exc), exc.code)
-        except (OSError, ValueError, KeyError) as exc:
+        except Exception as exc:  # noqa: BLE001
+            # Whatever a handler raised, the client gets an answer and the server lives on.
             self._send_error_json(500, f"Internal server error: {exc}")
 
     def _route(self, method: str, segments: list[str], query: dict[str, list[str]]) -> None:
@@ -322,19 +343,25 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             eval_name, route = segments[2], segments[3:]
         else:
             eval_name, route = None, segments[1:]
-        suite = self._load_eval(eval_name)
-        grader_name = self._grader_name(suite, query)
 
+        # Each branch loads the eval itself, so an unknown route is a 404 whatever state
+        # the eval is in, and only the routes that read grades look at `?grader=`.
         match (method, route):
             case ("GET", ["summary"]):
-                self._handle_summary(suite, grader_name, query)
+                suite = self._load_eval(eval_name)
+                self._handle_summary(suite, self._grader_name(suite, query), query)
             case ("GET", ["trials"]):
+                suite = self._load_eval(eval_name)
                 # The named route wraps the list so that fields can be added beside it.
-                self._handle_trials(suite, grader_name, query, wrapped=eval_name is not None)
+                self._handle_trials(
+                    suite, self._grader_name(suite, query), query, wrapped=eval_name is not None
+                )
             case ("GET", ["trial", task, config_slug, trial_id]):
+                suite = self._load_eval(eval_name)
+                grader_name = self._grader_name(suite, query)
                 self._handle_trial_detail(suite, grader_name, task, config_slug, trial_id)
             case ("POST", ["trial", task, config_slug, trial_id, "annotate"]):
-                self._handle_annotate(suite, task, config_slug, trial_id)
+                self._handle_annotate(self._load_eval(eval_name), task, config_slug, trial_id)
             case (_, ["trial", *rest]) if "." in rest or ".." in rest:
                 raise _ApiError(400, "invalid_request", "Invalid trial path")
             case _:
@@ -561,7 +588,8 @@ def create_server(
     an eval name, and that eval must load. Otherwise it starts with whatever it finds,
     which may be nothing.
     """
-    served_paths = [Path(path).resolve() for path in paths]
+    # A path given twice is one path, and so still counts as "started on one eval".
+    served_paths = list(dict.fromkeys(Path(path).resolve() for path in paths))
     for served in served_paths:
         if not served.is_dir():
             raise FileNotFoundError(f"Not a folder: {served}")

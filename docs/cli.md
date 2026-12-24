@@ -118,7 +118,14 @@ The list shows only what the record holds:
 }
 ```
 
-An eval is addressed by the `name` in its `eval.toml`, or its folder's name when the file sets none. An entry with an `error` cannot be served: its files do not load, or another eval under the served paths has the same name.
+An eval is addressed by the `name` in its `eval.toml`, or its folder's name when the file sets none. A folder reached by two of the paths, or through a symlink, is listed once.
+
+An entry's `error` names a problem with that eval, and the other entries are listed all the same:
+
+- Its `eval.toml` cannot be read. `name` is then `null` and the eval has no address.
+- Another eval under the served paths has the same name. Neither can be addressed.
+- Its tasks, configs or graders do not load. Its routes answer `eval_invalid`.
+- A saved trial cannot be read. Its `summary` and `trials` fail, and a trial that can be read is still served by its own route.
 
 | Route | Returns |
 |---|---|
@@ -127,11 +134,11 @@ An eval is addressed by the `name` in its `eval.toml`, or its folder's name when
 | `GET /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>` | One trial with its diff, output, trace, grade and reviews |
 | `POST /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>/annotate` | Saves a review |
 
-Every route that reads grades accepts `?grader=<name>`, which must be a grader the eval defines. Without it the server uses `-g`, then the eval's `default_grader`.
+The three `GET` routes read grades and accept `?grader=<name>`, which must be a grader the eval defines. Without it the server uses `-g`, then the eval's `default_grader`. `-g` is not checked against each eval: an eval without that grader shows every trial as `ungraded`.
 
 Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
 
-An error is a JSON body with a message and a `code` that does not change between versions:
+An error from a `GET` or `POST` is a JSON body with a message and a `code` that does not change between versions. Any other method gets the Python standard library's 501 page.
 
 ```json
 {"error": "No eval named 'missing'", "code": "eval_not_found"}
@@ -141,7 +148,7 @@ An error is a JSON body with a message and a `code` that does not change between
 |---|---|---|
 | `eval_not_found` | 404 | No eval with that name under the served paths |
 | `eval_name_shared` | 409 | Several evals have that name |
-| `eval_invalid` | 500 | The eval's files do not load |
+| `eval_invalid` | 500 | The eval's tasks, configs or graders do not load |
 | `trial_not_found` | 404 | No saved trial at that task, config and id |
 | `unknown_grader` | 400 | `?grader=` names a grader the eval does not define |
 | `invalid_request` | 400 | A malformed name, body or field |
