@@ -4,8 +4,12 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
+The version is part of each grade's hash, so grades saved by an earlier version show as stale. Run `sift grade <suite> --regrade`. Version 0.1.3 was never tagged; its changes are in this release too.
+
 ### Added
-- Each commit on `main` is published as a wheel with the React UI in it, on the `rolling` prerelease with a `latest.json`, after it was installed on Linux, macOS and Windows. A `vX.Y.Z` tag publishes to its own release. See [docs/releasing.md](docs/releasing.md).
+- Each commit on `main` is published as a wheel with the React UI in it, on the `rolling` prerelease with a `latest.json`, after it was installed on Linux and Windows. A `vX.Y.Z` tag publishes to its own release. See [docs/releasing.md](docs/releasing.md).
 - `sift serve` started on one eval serves the web UI when the installed package carries it (`sift_eval/ui/`), at `/` and at each screen's path, and the built-in page otherwise. See [api.md](docs/api.md).
 - `sift update` moves a uv tool install to the published wheel of `main`, after checking its SHA-256, and keeps its extras; `--check` only says whether a different build is published. On Windows, where uv cannot replace a running sift, the install starts after the command ends and `--json` says `scheduled`. `sift info` shows what is installed and how. `src/sift_eval/install.py`, which `sift update` uses, can also be piped into Python to install sift. See [docs/cli.md](docs/cli.md#the-installed-sift).
 - `sift reparse` writes the saved trials' `trace.jsonl` and usage again from `stdout.txt` with the current parser. After a parser fix, trials saved before it kept the old numbers: 90 saved Codex trials counted 885 tool calls where the current parser gives 444. A trial that comes out different keeps its old trace as `trace.jsonl.before-reparse` and its grades become stale. Each trial now saves `trace_from` (the parser, its revision, the sift version), `sift report` notes the trials a config has from another parser revision, and `sift inspect` shows a trial's. ([#119](https://github.com/NovusEdge/sift-eval/issues/119))
