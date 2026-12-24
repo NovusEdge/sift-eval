@@ -79,6 +79,10 @@ The agent did not run again. `sift gate` exits 1, so it can fail a CI job.
 
 To evaluate a real agent, write its runner and config with `sift runner add claude my-eval` (or `codex`, `pi`, `opencode`), give the task a `workspace`, and run with `-c claude`. [quickstart.md](docs/quickstart.md) has both, and [reference.md](docs/reference.md) lists every key of each file.
 
+## Agent guide
+
+Tell the agent to run `sift guide`. It prints, for the installed version, the order of work, the exit codes, and what has to hold before a pass rate is worth reporting. `sift init` leaves the same text in the new eval folder as `AGENTS.md`.
+
 ## Trial files
 
 ```text
