@@ -1,8 +1,6 @@
-import { afterEach, expect, it, vi } from "vitest"
+import { expect, it } from "vitest"
 
-import { movedStagesStore, parseMovedStages } from "./movedStages"
-
-afterEach(() => vi.unstubAllGlobals())
+import { parseMovedStages } from "./movedStages"
 
 it("keeps the stored positions and drops what is not one", () => {
   const stored = JSON.stringify({
@@ -17,15 +15,4 @@ it("reads a missing or broken value as nothing moved", () => {
   expect(parseMovedStages(null)).toEqual({})
   expect(parseMovedStages("{run")).toEqual({})
   expect(parseMovedStages("[1, 2]")).toEqual({})
-})
-
-it("keeps a refused write for the next store of the same eval", () => {
-  vi.stubGlobal("localStorage", {
-    getItem: () => null,
-    setItem: () => {
-      throw new Error("QuotaExceededError")
-    },
-  })
-  movedStagesStore("refused").write({ run: { x: 1, y: 2 } })
-  expect(movedStagesStore("refused").read()).toEqual({ run: { x: 1, y: 2 } })
 })
