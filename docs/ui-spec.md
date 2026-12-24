@@ -51,7 +51,7 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 
 - A left sidebar, 232px expanded and 72px collapsed, with a control at the bottom that switches. Top: the sift logo (mark alone when collapsed). Then the eval's name, then Overview, Failures, Eval, Undecided, Agents, Experiments, Dashboards, with Settings above the collapse control.
 - A filter bar in the header of every screen but Settings: experiment, batch, agent, config, task, dates. It lives in the URL query, so a link carries it. The config filter means exactly one config: it is sent as `config_slug`, so `fast` does not include `fast@model`. A batch is listed by its start time (UTC) and short id.
-- Dates go to the server as `since` and `until` on the summary and the trial list, so every figure follows the date filter. Undecided is the exception, because its routes take no dates.
+- Dates go to the server as `since` and `until` on the summary, the trial list and the undecided routes, so every figure follows the date filter.
 
 ## Screens
 
@@ -137,7 +137,7 @@ Decided:
 - A decision saved from the UI has an Undo. One from the hand-edited file is marked with that file's name and has none, because sift never writes that file.
 - A decision whose check or tasks are gone from the eval carries a warning that names what is gone. It covers nothing, and its behaviours are back in the list. The section's header counts these. A decision that matches no trial says so; under a filter this is not known and not shown.
 
-Filters: experiment, batch, agent, config and task. The date controls are not shown. When the address carries dates from another screen, a line under the header says that the list covers all dates.
+Filters: every filter of the bar, the dates included. Evidence follows them too.
 
 States:
 
@@ -216,7 +216,7 @@ A bare figure with the chosen symbol: the mean of `cost_usd` over trials that ha
 | Change against the previous batch, average cost, time series | Computed in the UI from `/api/trials` |
 | Check order, type and required mark; task prompt, tags, hidden tests | `/api/evals/<name>/definition` |
 | Date range | `since` and `until` on the summary and the trial list |
-| Undecided behaviours with their verdicts, incomplete records, decisions in use | `/api/undecided/grades`, filtered by `task`, `config_slug`, `batch`, `experiment`, `agent` |
+| Undecided behaviours with their verdicts, incomplete records, decisions in use | `/api/undecided/grades`, filtered by `task`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
 | What a trial shows of a behaviour | `/api/undecided/evidence` |
 | Decisions from both files; saving and removing one | `/api/decisions`, `/api/decisions/remove` |
 
