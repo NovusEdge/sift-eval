@@ -509,6 +509,46 @@ def test_env_secrets_are_not_saved(tmp_path: Path):
     assert secret not in (summary_py.runs[0][0] / "run.json").read_text(encoding="utf-8")
 
 
+def test_a_program_that_failed_before_any_model_call_is_not_the_agents_failure(tmp_path: Path):
+    # Real output of opencode 1.18.33 whose saved login could not be renewed.
+    no_login = {"name": "UnknownError", "data": {"message": "Token refresh failed: 401"}}
+    error_only = json.dumps({"type": "error", "sessionID": "ses_1", "error": no_login})
+    suite = _make_suite(tmp_path, f"print({error_only!r})\nraise SystemExit(1)")
+    config = suite / "configs" / "default.toml"
+    config.write_text(config.read_text() + 'trace_parser = "opencode"\n')
+
+    summary = run_suite(suite, tasks=["t1"], n=1)
+
+    (_, never_started), = summary.runs
+    assert never_started.status == "infra_error"
+    assert "before any model call" in never_started.error
+    assert summary.infra_error == 1 and summary.agent_error == 0
+
+    # The same exit code after the agent had worked is the agent's failure. This output
+    # is a real opencode session with tool calls.
+    worked = (Path(__file__).parent / "fixtures" / "opencode_stream.jsonl").read_text("utf-8")
+    (suite / "run.py").write_text(
+        f"#!{sys.executable}\nimport sys\nsys.stdout.write({worked!r})\nraise SystemExit(1)\n"
+    )
+    (_, failed_at_work), = run_suite(suite, tasks=["t2"], n=1).runs
+    assert failed_at_work.status == "agent_error"
+
+    # So is one that changed the workspace, whatever its output says.
+    (suite / "run.py").write_text(
+        f"#!{sys.executable}\nimport pathlib\npathlib.Path('made.txt').write_text('x')\n"
+        f"print({error_only!r})\nraise SystemExit(1)\n"
+    )
+    # n stays 1: the trial that never started does not count towards it, so it is run again.
+    (_, left_a_diff), = run_suite(suite, tasks=["t1"], n=1).runs
+    assert left_a_diff.status == "agent_error"
+
+    # With no parser to read the output, nothing is known about it.
+    (suite / "run.py").write_text(f"#!{sys.executable}\nprint({error_only!r})\nraise SystemExit(1)\n")
+    config.write_text(config.read_text().replace('"opencode"', '"none"'))
+    (_, unread), = run_suite(suite, tasks=["t2"], n=2).runs
+    assert unread.status == "agent_error"
+
+
 def test_sync_target_timeout_and_jobs(tmp_path: Path):
     import threading
     import time

@@ -255,11 +255,20 @@ A run ends in one of three states:
 |---|---|---|
 | `ok` | Runner exited 0 | Yes, graded normally |
 | `agent_error` | Non-zero exit, or `timeout_secs` exceeded | Yes, always graded `fail` |
-| `infra_error` | Runner exited 75 (`EX_TEMPFAIL`), or setup failed before the agent started | No, reported separately |
+| `infra_error` | Runner exited 75 (`EX_TEMPFAIL`), setup failed before the agent started, or the agent program failed before any model call | No, reported separately |
 
 An agent that loops until the timeout has failed the task. If timeouts dropped out of the denominator, an agent that gave up on hard tasks would score higher than one that tried. Checks still run on `agent_error` trials so `diff_guard` can flag what the agent changed before it died.
 
 The bundled runners exit 75 for problems that are not the agent's fault: a missing API key, HTTP 401, 403 or 429, a DNS failure. Those trials are not graded and do not count toward `-n`, and `sift gate` fails if there are more than `--max-infra-errors` (default 0).
+
+A runner recognises such a problem by its wording, and a new wording gets past it: eight opencode trials whose saved login could not be renewed exited 1 and were graded as failures. So sift also reads the trial itself. A non-zero exit is saved as `infra_error`, with "failed before any model call" in its error, when all of these hold:
+
+- the trial did not time out;
+- a trace parser read the program's output, and it holds no tool call;
+- no input or output tokens were reported;
+- the workspace has no diff.
+
+Such a trial says nothing about the agent, because no model took part in it. The rule can err in one direction: an agent that answered in text alone, in a program that reported no tokens, and then exited non-zero is taken for a trial that never started. That is rare and it is not silent, since `sift run` exits 1 on an `infra_error` and `sift gate` fails on one. A timeout stays the agent's failure even with an empty trace, and so does a trial whose output no parser could read.
 
 ## The core has no runtime dependencies
 
