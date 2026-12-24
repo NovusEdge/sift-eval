@@ -468,6 +468,29 @@ def test_trials_and_summary_filter_by_start_time(tmp_path: Path) -> None:
         assert (status, body["code"]) == (400, "invalid_request")
 
 
+def test_a_config_is_served_alone_or_with_its_model_variants(tmp_path: Path) -> None:
+    eval_dir = tmp_path / "orders"
+    _make_eval(eval_dir, "orders", [])
+    runs_dir = load_suite(eval_dir).runs_dir
+    _seed_trial(runs_dir, "orders", "t1", "base", "base", "plain")
+    _seed_trial(runs_dir, "orders", "t1", "base", "base@tiny", "with-model")
+
+    with _running_server(eval_dir) as addr:
+
+        def trial_ids(query: str) -> list[str]:
+            _, body = _get_json(addr, f"/api/evals/orders/trials?{query}")
+            return sorted(trial["trial_id"] for trial in body["trials"])
+
+        assert trial_ids("config=base") == ["plain", "with-model"]
+        assert trial_ids("config_slug=base") == ["plain"]
+        assert trial_ids("config_slug=base@tiny") == ["with-model"]
+
+        _, summary = _get_json(addr, "/api/evals/orders/summary?config_slug=base")
+        assert list(summary["configs"]) == ["base"]
+        _, undecided = _get_json(addr, "/api/evals/orders/undecided?config_slug=base")
+        assert undecided["tasks"]["t1"]["trials"] == 1
+
+
 def test_trials_name_the_gaps_in_each_record(tmp_path: Path) -> None:
     sdir = _make_suite(tmp_path)
     suite = load_suite(sdir)
