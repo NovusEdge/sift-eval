@@ -4,7 +4,7 @@ import { AnimatePresence } from "motion/react"
 import { PrunePanel } from "@/components/sift/PrunePanel"
 import { ThemeProvider } from "@/components/theme-provider"
 import { fetchSummary, fetchTrials } from "@/lib/api"
-import { type Route, useRoute, useSearch } from "@/lib/route"
+import { findingIn, type Route, useRoute, useSearch } from "@/lib/route"
 import { useSettings } from "@/lib/settings"
 import { useApi } from "@/lib/useApi"
 import { Agents } from "@/screens/Agents"
@@ -34,7 +34,7 @@ export function App() {
           <Sidebar />
           <main className="min-w-0 flex-1">
             <ScreenErrorBoundary address={location.pathname + search}>
-              <Screen route={route} />
+              <Screen route={route} search={search} />
             </ScreenErrorBoundary>
           </main>
         </div>
@@ -45,7 +45,7 @@ export function App() {
   )
 }
 
-function Screen({ route }: { route: Route }) {
+function Screen({ route, search }: { route: Route; search: string }) {
   switch (route.screen) {
     case "overview":
       return <Overview />
@@ -63,6 +63,8 @@ function Screen({ route }: { route: Route }) {
                 task={route.task}
                 configSlug={route.configSlug}
                 trialId={route.trialId}
+                // A prop, so the panel keeps it while it slides out.
+                findingId={findingIn(search) ?? undefined}
               />
             )}
           </AnimatePresence>

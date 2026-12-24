@@ -172,6 +172,44 @@ describe("taskSetChange", () => {
     expect(said(previous, now)).toBe(sentence)
   })
 
+  const ranBy = (config_slug: string, count: number, from = 0) =>
+    Array.from({ length: count }, (_, i) =>
+      testTrial({ config_slug, task: `t${from + i}` })
+    )
+
+  it("counts the configs that changed when all configs together did not", () => {
+    // Graded tasks per config, before and now.
+    const sizes = [
+      ["glm", 11, 10],
+      ["inkling", 1, 11],
+      ["muse", 1, 11],
+      ["nemotron", 1, 11],
+      ["kimi", 11, 11],
+      ["qwen", 11, 11],
+    ] as const
+    const before = sizes.flatMap(([config, count]) => ranBy(config, count))
+    const now = sizes.flatMap(([config, , count]) => ranBy(config, count))
+    expect(taskSetChange(now, before)).toEqual({
+      reason: "of 6 configs ran different tasks before",
+      count: 4,
+    })
+  })
+
+  it("marks two configs that swap tasks", () => {
+    const before = [...ranBy("a", 1), ...ranBy("b", 1, 1)]
+    const now = [...ranBy("a", 1, 1), ...ranBy("b", 1)]
+    expect(taskSetChange(now, before)?.count).toBe(2)
+    expect(taskSetChange(before, before)).toBeNull()
+  })
+
+  it("says so when a config ran in only one of the two batches", () => {
+    const before = [...ranBy("a", 1), ...ranBy("b", 1)]
+    expect(taskSetChange(ranBy("a", 1), before)).toEqual({
+      reason: "of 2 configs ran in only one of the two batches",
+      count: 1,
+    })
+  })
+
   it("counts only tasks with a graded trial", () => {
     const errored = testTrial({ task: "b", verdict: "error" })
     expect(taskSetChange([...ran("a"), errored], ran("a"))).toBeNull()

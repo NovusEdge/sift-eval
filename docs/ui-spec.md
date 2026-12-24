@@ -231,6 +231,18 @@ Each named experiment and its batches, newest first: when, trials, pass rate, ch
 
 A tile grid the person arranges. A custom chart is a measure, a grouping and a chart type, with a second measure for scatter and a second grouping for grid. Chart types: line, bar, dot with range, scatter, strip, split, grid, radar. Dashboards are saved in the browser, separately for each eval name. A tile moves by its header or its grip, and a mouse click on the grip does nothing else. A right click on the tile opens edit, move, resize and remove; so do Enter or Space on the grip and a tap on it, since the keyboard and touch have no right click. A grid cell draws its newest 20 trials and counts the rest, and its marks show the same hover card as the marks on Failures. A chart of failures by check counts what By check on Failures counts. Scatter dots at the same position are drawn as one dot with a count, and its readout lists each item. A config tile shows the name, average cost, pass rate, outcome split and last batch, and its expand button opens the dialog Overview's rows open.
 
+- Scope: a dashboard can be about some of the configs. Beside its name are the field "Configs containing" and a count ("4 of 24 configs"). The text matches config names, ignoring case; terms separated by commas match any of them. The count opens the list of those configs, each with Leave out or Put back, and Add a config for one that does not match. A left-out config stays out whatever else holds. With an empty field and nothing added, the dashboard is about every config; with an empty field and configs added, it is about those. The scope narrows every tile on top of the screen's filters, the counts by check included, and hides the config tiles outside it. Changes apply and are saved as typed. A scope that covers no config puts one sentence where the tiles were.
+- New dashboard offers templates. A template only sets where a dashboard starts; its tiles can then be changed as on any other.
+
+  | Template | Asks for | Tiles | Name |
+  | --- | --- | --- | --- |
+  | Overview | nothing | those of the default dashboard | Overview |
+  | One family | the text to match | pass rate over batches, pass rate by task and config (grid), pass rate against average cost, Consistency, a config tile per config | the text |
+  | Head to head | two configs | radar, pass rate over batches, both config tiles | "a vs b" |
+  | One config | a config | its config tile, pass rate over batches, its grid by task | the config |
+  | Blank | nothing | none | Dashboard N |
+
+  Dashboards from One family, Head to head and One config get a config tile for each config that enters their scope, also one that first runs later. A config tile removed by hand is not added again. Reset to default tiles ends this.
 - Radar is offered for pass rate by task only. Each task is a spoke and each config a dithered polygon in its series colour, with the config's shape on its corners; configs with the same rate on a spoke have their shapes side by side. The outer ring is 100%. A spoke needs a graded trial from every drawn config, and a note counts the tasks left out. With fewer than 3 spokes a sentence stands in the chart's place.
   - A tile draws up to five configs in rank order, passing over one that would leave fewer than 3 tasks in common, which the note names. The legend names the drawn ones and counts the rest.
   - The expanded chart has a time range and the config button of the line charts, and opens on the tile's five. A picked set is drawn as it is.
@@ -251,7 +263,7 @@ A tile grid the person arranges. A custom chart is a measure, a grouping and a c
 
 Every chart tile opens in a dialog over the dimmed screen: time range (7d, 30d, 90d, all), a choice of which series are drawn, axes, the previous batch as a dashed line where it applies, a crosshair with each series' value and trial count, and a click on a point that opens its trials. The dialog grows out of its tile and shrinks back, in about 300ms.
 
-- A line chart's header has one button that says how many configs are drawn ("5 of 15 configs"). It opens a searchable list with a check for each config, its shape and its pass rate in the chosen time range, in rank order, with "Top 5" and "All" above it. The dialog opens on the top five, and a legend names the drawn ones. Scatter and consistency charts label each config directly.
+- A line chart's header has one button that says how many configs are drawn ("5 of 15 configs"). It opens a searchable grid, three configs to a row in rank order, each cell with the config's shape, its name, its pass rate in the chosen time range and a check when it is drawn, with "Top 5" and "All" above it. The arrow keys move by row and column. The dialog opens on the top five, and a legend names the drawn ones. Scatter and consistency charts label each config directly.
 - A pass rate axis of the lines always runs from 0 to 100%.
 - A pass rate dialog has a switch beside the config button: lines, failures, trials. Each choice is an icon whose name shows on hover and is its accessible name. The config choice and the time range apply to all three. It opens on the form its tile shows; where the tile has no switch, it opens on lines, unless every config of the top five is at 90% or more in every batch it has a rate in, when it opens on trials. A change of form in the dialog does not change the tile's. A later choice of configs or range does not change the form. A line chart of another measure has lines only.
 - "failures" draws the share not passed as dithered bars, a group for each batch in time order. A group holds the shown configs that ran in that batch, each with its shape on top. A config that ran and failed nothing has its shape on the baseline, and one that did not run takes no room. The axis starts at zero and ends at a round number above the largest value, never below 10%. A batch where no shown config ran is left out. The readout gives each config's share and "N of M passed", and in the dialog a click on a bar or its shape opens those trials. The tile's bars open nothing and are not buttons.
@@ -261,7 +273,7 @@ Every chart tile opens in a dialog over the dimmed screen: time range (7d, 30d, 
 
 ## Trust marks
 
-A number gets a warning mark only when shaky trials could change the conclusion.
+A number gets a warning mark only when shaky trials could change the conclusion, or when it is a change that compares different tasks.
 
 - Shaky trials are stale ones, undecided ones, and graded ones whose record gap could change the verdict (`record_gaps` on the trial list: timed out, diff truncated, diff capture failed). Each trial counts once.
 - "No steps recorded" is not shaky: a runner without step recording gives every trial that gap, which would put a 0 to 100% range on every rate. A check that needs steps (a trajectory check, or a judge check given the step summary) grades such a trial as an error, which is in no pass rate. The trial panel still shows the gap.
@@ -269,7 +281,7 @@ A number gets a warning mark only when shaky trials could change the conclusion.
 - The range runs from the pass rate if every shaky trial failed to the pass rate if every one passed.
 - Mark the rate when the range is wider than the threshold.
 - Mark the change arrow instead when the range crosses the value it is compared with.
-- Also mark the change arrow when the two batches graded different sets of tasks. The figure stays as computed. The mark's reason reads "8 tasks before, 3 other tasks now" when none are shared, "8 tasks before, 3 of them now" when the last ran a subset, and "3 tasks before, 11 now, 3 shared" otherwise. A task counts when it has a graded trial. On Experiments the sets are those of all the batch's configs against all their previous batches. A change marked for this and another reason has one mark that lists both.
+- Also mark the change arrow when the two batches graded different sets of tasks. The figure stays as computed. The mark's reason reads "8 tasks before, 3 other tasks now" when none are shared, "8 tasks before, 3 of them now" when the last ran a subset, and "3 tasks before, 11 now, 3 shared" otherwise. A task counts when it has a graded trial. Experiments and Agents put several configs behind one change, so they compare pairs of config and task: on Experiments the batch's configs against each one's previous batch, on Agents the agent's last batch against the one before. When the pairs differ but the tasks of all configs together do not, the reason reads "4 of 6 configs ran different tasks before", or "1 of 2 configs ran in only one of the two batches" when a config is missing from one side. A change marked for this and another reason has one mark that lists both.
 - Mark any number built on fewer than 3 trials. A change is built on two batches, so either one being that small marks it.
 - When a rate and a change on one tile cover different trials (a config tile's large figure against its last-batch line), each carries its own mark, with reasons counted over its own trials.
 - Below those lines there is no mark; the range still shows as a faint band on a bar.

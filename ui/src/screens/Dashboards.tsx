@@ -29,6 +29,15 @@ import {
   type TileContent,
   useDashboards,
 } from "./dashboards/savedDashboards"
+import {
+  coveredConfigs,
+  NO_SCOPE,
+  type Scope,
+  shownTiles,
+  withShownTiles,
+} from "./dashboards/scope"
+import { ScopeControl } from "./dashboards/ScopeControl"
+import { fromTemplate, type TemplateChoice } from "./dashboards/templates"
 import { useConfigFigures } from "./overview/useConfigFigures"
 
 export function Dashboards() {
@@ -38,13 +47,23 @@ export function Dashboards() {
     evalTrials,
     ...useFilteredData()
   )
-  const defaults = useMemo(
-    () => defaultTiles(configsOf(evalTrials.data ?? [])),
+  const configs = useMemo(
+    () => configsOf(evalTrials.data ?? []),
     [evalTrials.data]
   )
+  const defaults = useMemo(() => defaultTiles(configs), [configs])
   const { saved, save } = useDashboards(summary.data?.suite ?? null, defaults)
   const { selectedId, dashboards } = saved
   const selected = dashboards.find(({ id }) => id === selectedId)!
+  const scope = selected.scope ?? NO_SCOPE
+  const covered = useMemo(
+    () => coveredConfigs(selected.scope ?? NO_SCOPE, configs),
+    [selected.scope, configs]
+  )
+  const tiles = useMemo(
+    () => shownTiles(selected, covered),
+    [selected, covered]
+  )
   const [notice, setNotice] = useState<Notice | null>(null)
 
   /** Saves, and says what happened. `isUndoable` where the change loses something. */
@@ -59,10 +78,16 @@ export function Dashboards() {
     ),
   })
 
-  function addDashboard() {
+  function addDashboard(choice: TemplateChoice) {
     const id = freshId("dashboard", dashboards)
-    const added = { id, name: `Dashboard ${dashboards.length + 1}`, tiles: [] }
+    const context = { configs, count: dashboards.length }
+    const added = { id, ...fromTemplate(choice, context) }
     change({ selectedId: id, dashboards: [...dashboards, added] })
+  }
+  function changeScope(next: Scope) {
+    const isEveryConfig =
+      !next.match && next.leftOut.length === 0 && next.included.length === 0
+    change(withSelected({ scope: isEveryConfig ? undefined : next }))
   }
   function deleteDashboard() {
     const others = dashboards.filter(({ id }) => id !== selectedId)
@@ -75,7 +100,7 @@ export function Dashboards() {
       <ScreenFrame
         // Which dashboards there are is known only once the eval's name is.
         title={summary.data ? selected.name : "Dashboards"}
-        loading={loading && <DashboardSkeleton tiles={selected.tiles} />}
+        loading={loading && <DashboardSkeleton tiles={tiles} />}
         error={error}
         data={data}
         empty={data && noTrialsMessage(data[1], data[2])}
@@ -85,12 +110,13 @@ export function Dashboards() {
           evalTrials.data && (
             <DashboardSwitcher
               saved={saved}
+              configs={configs}
               onSelect={(id) => change({ selectedId: id, dashboards })}
-              onAdd={addDashboard}
+              onCreate={addDashboard}
               onRename={(name) => change(withSelected({ name }))}
               onReset={() =>
                 change(
-                  withSelected({ tiles: defaults }),
+                  withSelected({ tiles: defaults, scopeTiles: undefined }),
                   `Reset ${selected.name}`,
                   true
                 )
@@ -99,17 +125,39 @@ export function Dashboards() {
             />
           )
         }
+        titleAside={
+          summary.data &&
+          evalTrials.data && (
+            <ScopeControl
+              key={selectedId}
+              scope={scope}
+              configs={configs}
+              onChange={changeScope}
+            />
+          )
+        }
       >
-        {data && (
-          <DashboardBoard
-            key={selectedId}
-            tiles={selected.tiles}
-            answers={data}
-            onChange={(tiles, text, isUndoable) =>
-              change(withSelected({ tiles }), text, isUndoable)
-            }
-          />
-        )}
+        {data &&
+          (covered.length === 0 ? (
+            <p className="m-auto max-w-lg text-center text-muted">
+              This dashboard covers no config.
+            </p>
+          ) : (
+            <DashboardBoard
+              key={selectedId}
+              tiles={tiles}
+              savedTiles={selected.tiles}
+              covered={selected.scope ? covered : null}
+              answers={data}
+              onChange={(next, text, isUndoable) =>
+                change(
+                  withSelected(withShownTiles(selected, covered, next)),
+                  text,
+                  isUndoable
+                )
+              }
+            />
+          ))}
       </ScreenFrame>
       {/* Outside the frame, which draws no children when the filters match nothing. */}
       <NoticeBar
@@ -149,14 +197,20 @@ type Building = { tileId: string | null; origin: Element | null }
 
 function DashboardBoard({
   tiles,
+  savedTiles,
+  covered,
   answers,
   onChange,
 }: {
   tiles: DashboardTile[]
+  /** Those hidden by the scope too, whose ids are taken. */
+  savedTiles: DashboardTile[]
+  /** The configs in scope, or null where the dashboard has none. */
+  covered: string[] | null
   answers: Answers
   onChange: (tiles: DashboardTile[], text: string, isUndoable?: boolean) => void
 }) {
-  const data = useDashboardData(answers)
+  const data = useDashboardData(answers, covered)
   const addRef = useRef<HTMLButtonElement>(null)
   const boardRef = useRef<HTMLDivElement>(null)
   const originRef = useRef<Element>(null)
@@ -180,7 +234,8 @@ function DashboardBoard({
     }
     const size = newTileSize(content)
     const place = freePlace(tiles, size.w)
-    const added = { id: freshId("tile", tiles), ...place, ...size, content }
+    const id = freshId("tile", [...tiles, ...savedTiles])
+    const added = { id, ...place, ...size, content }
     onChange([...tiles, added], `Added ${title}`)
   }
 
@@ -235,19 +290,40 @@ const tileElement = (
   { id }: DashboardTile
 ) => board.current?.querySelector(`[data-tile="${CSS.escape(id)}"]`) ?? null
 
-function useDashboardData([
-  summary,
-  evalTrials,
-  trials,
-  filteredSummary,
-]: Answers): DashboardData {
+function useDashboardData(
+  [summary, evalTrials, allTrials, allFiltered]: Answers,
+  covered: string[] | null
+): DashboardData {
   const { filters } = useFilters()
+  const trials = useMemo(
+    () =>
+      covered
+        ? allTrials.filter(({ config_slug }) => covered.includes(config_slug))
+        : allTrials,
+    [allTrials, covered]
+  )
+  // The counts by check are read from the summary's configs, not from the trials.
+  const filteredSummary = useMemo(
+    () =>
+      covered
+        ? {
+            ...allFiltered,
+            configs: Object.fromEntries(
+              Object.entries(allFiltered.configs).filter(([config]) =>
+                covered.includes(config)
+              )
+            ),
+          }
+        : allFiltered,
+    [allFiltered, covered]
+  )
   const configFigures = useConfigFigures({ summary, evalTrials, trials })
   const agentNames = useMemo(
     () => agentLabels(evalTrials, summary),
     [evalTrials, summary]
   )
-  const configs = useMemo(() => configsOf(evalTrials), [evalTrials])
+  const evalConfigs = useMemo(() => configsOf(evalTrials), [evalTrials])
+  const configs = covered ?? evalConfigs
   return {
     trials,
     summary,
