@@ -8,7 +8,7 @@ import type { EvalDefinition, Summary } from "@/lib/api"
 import { useFilters } from "@/lib/filters"
 import { cn } from "@/lib/utils"
 
-import { type ChainCheck, checkChain, type CheckResults } from "./checkChain"
+import { type ChainCheck, checkChain, type CheckResults } from "./checkResults"
 
 export function CheckChain({
   definition,

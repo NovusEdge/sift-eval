@@ -7,7 +7,7 @@ import {
   fixtureTrials,
 } from "@/lib/fixtures"
 
-import { checkChain } from "./checkChain"
+import { checkChain } from "./checkResults"
 
 const summary = fixtureSummary()
 const grader = fixtureDefinition(summary.suite)!.graders[0]
