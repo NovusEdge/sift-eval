@@ -130,9 +130,10 @@ export function rateWarning(
 }
 
 /**
- * How the tasks behind the two rates of a change differ, or null when they are the same or
- * one side graded nothing. `count` is the number of tasks before, which `reason` reads after.
- * Only graded trials count, because no other is in either rate.
+ * How the tasks behind the two rates of a change differ, or null when every config ran the
+ * same ones or one side graded nothing. `reason` reads after `count`: the tasks before, or
+ * the configs that differ when the tasks of all configs together do not. Only graded trials
+ * count, because no other is in either rate.
  */
 export function taskSetChange(
   trials: readonly TrialListItem[],
@@ -144,7 +145,38 @@ export function taskSetChange(
   const before = gradedTasks(previousTrials)
   if (now.size === 0 || before.size === 0) return null
   const shared = [...now].filter((task) => before.has(task)).length
-  if (shared === now.size && shared === before.size) return null
+  if (shared === now.size && shared === before.size) {
+    // Over several configs, one can cover the tasks another no longer runs.
+    const byConfig = (own: readonly TrialListItem[]) =>
+      groupBy(own.filter(isGraded), (trial) => trial.config_slug)
+    const nowByConfig = byConfig(trials)
+    const beforeByConfig = byConfig(previousTrials)
+    const configs = [
+      ...new Set([...nowByConfig.keys(), ...beforeByConfig.keys()]),
+    ]
+    const oneSided = configs.filter(
+      (config) => !nowByConfig.has(config) || !beforeByConfig.has(config)
+    )
+    if (oneSided.length > 0) {
+      return {
+        reason: `of ${configs.length} configs ran in only one of the two batches`,
+        count: oneSided.length,
+      }
+    }
+    const changed = configs.filter((config) => {
+      const ran = gradedTasks(nowByConfig.get(config)!)
+      const ranBefore = gradedTasks(beforeByConfig.get(config)!)
+      return (
+        ran.size !== ranBefore.size ||
+        [...ran].some((task) => !ranBefore.has(task))
+      )
+    })
+    if (changed.length === 0) return null
+    return {
+      reason: `of ${configs.length} configs ran different tasks before`,
+      count: changed.length,
+    }
+  }
 
   const tasks = (count: number) => (count === 1 ? "task" : "tasks")
   let since = `${now.size} now, ${shared} shared`
