@@ -1043,7 +1043,8 @@ def serve_paths(
     print(f"sift serve listening on http://{bound_host}:{bound_port}/", flush=True)
     if not server.accepts_writes:
         print(
-            f"Bound to {bound_host}, not a loopback address: reviews and decisions cannot be saved. "
+            f"Bound to {bound_host}, not a loopback address: reviews, decisions and UI settings "
+            "cannot be saved. "
             "Pass --allow-remote-writes to accept writes from anyone who can reach the port.",
             flush=True,
         )

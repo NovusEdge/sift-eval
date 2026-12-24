@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -127,6 +129,66 @@ def test_a_damaged_file_is_reported_and_left_alone(tmp_path: Path, damaged: byte
         status, _, raw = _put(addr, "/api/settings", {}, '"anything"')
         assert (status, json.loads(raw)["code"]) == (500, "settings_unreadable")
     assert (folder / "ui.json").read_bytes() == damaged
+
+
+def _nested(depth: int) -> bytes:
+    """A small object holding `depth` containers, itself included."""
+    return b'{"a": ' + b"[" * (depth - 1) + b"]" * (depth - 1) + b"}"
+
+
+def test_a_document_nested_past_64_levels_is_refused(tmp_path: Path) -> None:
+    folder = _eval_at(tmp_path)
+    stored = folder / "ui.json"
+    with _running_server(folder) as addr:
+        tag = _tag(addr, "/api/settings")
+        status, _, raw = _put(addr, "/api/settings", _nested(65), tag)
+        assert (status, json.loads(raw)["code"]) == (400, "invalid_request")
+        assert not stored.exists()
+        assert _put(addr, "/api/settings", _nested(64), tag)[0] == 200
+
+        stored.write_bytes(_nested(65))
+        status, _, raw = _request(addr, "/api/settings")
+        assert (status, json.loads(raw)["code"]) == (500, "settings_unreadable")
+
+
+def test_a_write_never_stores_a_file_too_large_to_read(tmp_path: Path) -> None:
+    folder = _eval_at(tmp_path)
+    # 10 KB as sent, over 600 KB once every item is on its own indented line.
+    body = b'{"a": ' + b"[" * 60 + b",".join([b"0"] * 5000) + b"]" * 60 + b"}"
+    with _running_server(folder) as addr:
+        status, _, _ = _put(addr, "/api/settings", body, _tag(addr, "/api/settings"))
+        assert status == 400
+    assert not (folder / "ui.json").exists()
+
+
+def test_a_file_over_1_mb_is_refused(tmp_path: Path) -> None:
+    folder = _eval_at(tmp_path)
+    # Valid JSON, so only its size can be the reason.
+    (folder / "ui.json").write_bytes(b"{}" + b" " * (1024 * 1024))
+    with _running_server(folder) as addr:
+        status, _, raw = _request(addr, "/api/settings")
+    assert (status, json.loads(raw)["code"]) == (500, "settings_unreadable")
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        Path.mkdir,
+        pytest.param(
+            getattr(os, "mkfifo", None),
+            marks=pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs here"),
+        ),
+    ],
+    ids=["folder", "fifo"],
+)
+def test_a_ui_json_that_is_no_regular_file_is_refused(
+    tmp_path: Path, make: Callable[[Path], None]
+) -> None:
+    folder = _eval_at(tmp_path)
+    make(folder / "ui.json")
+    with _running_server(folder) as addr:
+        status, _, raw = _request(addr, "/api/settings")
+    assert (status, json.loads(raw)["code"]) == (500, "settings_unreadable")
 
 
 def test_a_write_from_another_site_is_refused(tmp_path: Path) -> None:

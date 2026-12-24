@@ -100,7 +100,7 @@ curl -X PUT http://127.0.0.1:8765/api/preferences \
 | 412 `settings_changed` | The tag is not the document's current one. `ETag` carries the current one: read again and retry. `If-Match: *` is not supported and gets this too |
 | 428 `precondition_required` | No `If-Match` |
 
-The file is written with sorted keys and two-space indents, so an eval's `ui.json` reads well in a diff. A file that is there and is not a JSON object makes both `GET` and `PUT` answer `settings_unreadable`, and is left as it is. A `PUT` is a write, so the [rules for writes](#refused-requests) apply. Two `sift serve` processes that write the same file are not guarded against each other.
+The file is written with sorted keys and two-space indents, so an eval's `ui.json` reads well in a diff. A document may nest objects and lists at most 64 levels deep, the outer object included, and take at most 512 KB once indented; a `PUT` past either gets 400. A `ui.json` that is not a JSON object, is nested or indented past those limits, is over 1 MB or is not a regular file makes both `GET` and `PUT` answer `settings_unreadable`, and is left as it is. A `PUT` is a write, so the [rules for writes](#refused-requests) apply. Two `sift serve` processes that write the same file are not guarded against each other.
 
 ## Filters
 
@@ -198,4 +198,4 @@ curl -X POST http://127.0.0.1:8765/api/trial/<task>/<config>/<trial-id>/annotate
   -d '{"reviewer": "sam", "verdict": "pass", "notes": ""}'
 ```
 
-With `--host` set to a non-loopback address, such as `0.0.0.0`, the `Host` check is off: anyone who can reach the port can read the trials, and the `Origin` rule alone does not stop a page that points its own domain at that address. Such a server is therefore read-only: every write gets 403 with the code `remote_writes_off`, and the server says so when it starts. `--allow-remote-writes` turns writes back on, for anyone who can reach the port; the `Origin` rule still applies.
+With `--host` set to a non-loopback address, such as `0.0.0.0`, the `Host` check is off: anyone who can reach the port can read the trials and, as with every `GET`, the [UI settings](#ui-settings), the person's included, and the `Origin` rule alone does not stop a page that points its own domain at that address. Such a server is therefore read-only: every write gets 403 with the code `remote_writes_off`, and the server says so when it starts. `--allow-remote-writes` turns writes back on, for anyone who can reach the port; the `Origin` rule still applies.
