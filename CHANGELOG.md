@@ -50,6 +50,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - `sift serve` saves and removes decisions for the undecided list: `GET` and `POST /api/evals/<name>/decisions`, `POST .../decisions/remove`, and `POST .../decisions/coverage`, which reports what a decision would cover without saving it. They go to a second file, `decisions/<grader>.json`, one decision on each line; sift never writes the hand-edited `decisions/<grader>.toml`, and `sift report --undecided` reads both. A saved decision covers the one behaviour it names unless it is saved with `"match": "pattern"`. See [docs/cli.md](docs/cli.md#listing-what-no-decision-covers).
 
 ### Changed
+- The README installs sift with one command that pipes `install.py` into Python, on Linux, macOS and Windows, and keeps the git install as the route with no script. `sift guide` has a section on `sift info` and `sift update`.
 - The checks of one grading share one rebuilt workspace, and the docs now say so: a later check finds the files an earlier check of the same grader wrote, so one check can build and the next can test what it built. sift already worked this way; it is now a promise with a test. See [docs/design.md](docs/design.md).
 - The routes of `sift serve` moved from `docs/cli.md` to their own page, `docs/api.md`. `docs/quickstart.md` no longer repeats the README, and no longer says sift has no dependencies.
 - `sift <command> --help` describes every option and argument, with its default. 70 of 89 had no description.
