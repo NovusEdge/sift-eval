@@ -1,5 +1,10 @@
 name = "example-task"
 prompt = """Fix the bug without modifying tests."""
 # workspace = "../fixtures/example-repo"
+# Fails a trial that edits a test. Right for a bug fix, where the tests are the
+# specification. For a task where the agent should add tests, remove this line and
+# put the tests that decide the grade in an overlay folder: they are copied in
+# after the agent has exited.
 immutable_paths = ["tests/**"]
+# overlay = "../hidden/example-task"
 tags = ["regression"]
