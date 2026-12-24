@@ -1,4 +1,4 @@
-import { type ReactNode, useRef } from "react"
+import { type ReactNode, useEffect, useRef } from "react"
 
 import { formatDay } from "@/components/sift/format"
 import type { ListedDecision, StaleDecision } from "@/lib/api"
@@ -14,6 +14,7 @@ export function DecidedFold({
   unusedBehaviours,
   decisionsFile,
   renderUndo,
+  focusRequest,
 }: {
   decisions: ListedDecision[]
   staleDecisions: StaleDecision[]
@@ -22,9 +23,14 @@ export function DecidedFold({
   /** The path of the hand-edited file. */
   decisionsFile: string
   renderUndo?: (decision: ListedDecision) => ReactNode
+  /** Each new object moves the focus into the section, for when an undone row is gone. */
+  focusRequest?: object | null
 }) {
-  // Its first button is the section's header, where focus can go when an undone row is gone.
   const wrapper = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    // The first button is the section's header.
+    if (focusRequest) wrapper.current?.querySelector("button")?.focus()
+  }, [focusRequest])
   const staleCount = decisions.filter(({ stale }) => stale).length
   const fileName = decisionsFile.split(/[\\/]/).at(-1) ?? decisionsFile
 

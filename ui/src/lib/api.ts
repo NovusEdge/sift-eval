@@ -338,10 +338,10 @@ export type TrialDetail = {
   human_annotations: Record<string, HumanAnnotation>
 }
 
-/** The filters the undecided routes read. They ignore the dates without an error. */
+/** The filters the undecided routes read. */
 export type UndecidedFilters = Pick<
   TrialFilters,
-  "task" | "config" | "batch" | "experiment" | "agent"
+  "task" | "config" | "batch" | "experiment" | "agent" | "since" | "until"
 >
 
 /** A grade file written by something else than sift can add its own verdict names. */
@@ -514,12 +514,12 @@ export async function fetchDefinition(
 export async function fetchUndecided(
   filters: UndecidedFilters = {}
 ): Promise<UndecidedReport> {
-  const sent = undecidedFilters(filters)
   if (usesFixtures()) {
     const { fixtureUndecided } = await import("./undecidedFixtures")
-    return fixtureUndecided(sent)
+    return fixtureUndecided(filters)
   }
-  return getJson<UndecidedReport>(`/api/undecided/grades${queryString(sent)}`)
+  const query = queryString(filters)
+  return getJson<UndecidedReport>(`/api/undecided/grades${query}`)
 }
 
 /** `task` replaces the filter's task. */
@@ -528,7 +528,7 @@ export async function fetchEvidence(
   behaviour: string,
   filters: UndecidedFilters = {}
 ): Promise<BehaviourEvidence> {
-  const sent = { ...undecidedFilters(filters), task }
+  const sent = { ...filters, task }
   if (usesFixtures()) {
     const { fixtureEvidence } = await import("./undecidedFixtures")
     return fixtureEvidence(task, behaviour, sent)
@@ -566,17 +566,6 @@ export async function removeDecision(decision: Decision): Promise<void> {
 /** True when `fixtures=1` in the address replaces the server's answers with sample data. */
 export function usesFixtures(): boolean {
   return new URLSearchParams(location.search).get("fixtures") === "1"
-}
-
-/** The screens' filters also carry dates, which these routes would silently ignore. */
-function undecidedFilters({
-  task,
-  config,
-  batch,
-  experiment,
-  agent,
-}: UndecidedFilters): UndecidedFilters {
-  return { task, config, batch, experiment, agent }
 }
 
 /** Values go untrimmed: a behaviour with a trailing space names another file. */

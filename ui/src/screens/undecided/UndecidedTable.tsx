@@ -41,6 +41,7 @@ export function UndecidedTable({
   renderRow = (_line, cells) => <TableRow>{cells}</TableRow>,
   renderControls,
   renderEvidence,
+  failures,
 }: {
   lines: UndecidedLine[]
   /** Every trial the filters select, which a bar's length is a share of. */
@@ -53,6 +54,8 @@ export function UndecidedTable({
   renderControls?: (line: UndecidedLine) => ReactNode
   /** What shows in a full-width row under the open line. */
   renderEvidence?: (line: UndecidedLine) => ReactNode
+  /** Why the last save or undo of a line failed, by behaviour. */
+  failures?: ReadonlyMap<string, string>
 }) {
   const [isShowingAll, setIsShowingAll] = useState(false)
   const shown = isShowingAll ? lines : lines.slice(0, SHOWN_AT_FIRST)
@@ -87,6 +90,7 @@ export function UndecidedTable({
         <TableBody>
           {shown.map((line) => {
             const isOpen = line.behaviour === openBehaviour
+            const failure = failures?.get(line.behaviour)
             const cells = (
               <LineCells
                 line={line}
@@ -100,19 +104,15 @@ export function UndecidedTable({
             return (
               <Fragment key={line.behaviour}>
                 {renderRow(line, cells)}
+                {failure && (
+                  <FullWidthRow>
+                    <p role="alert" className="break-words">
+                      {failure}
+                    </p>
+                  </FullWidthRow>
+                )}
                 {isOpen && renderEvidence && (
-                  <TableRow className="hover:bg-transparent">
-                    <TableCell
-                      colSpan={COLUMNS}
-                      className="font-sans whitespace-normal"
-                    >
-                      {/* Takes the table's width and adds none, so that a long line of
-                          evidence cannot widen the columns. */}
-                      <div className="w-0 min-w-full">
-                        {renderEvidence(line)}
-                      </div>
-                    </TableCell>
-                  </TableRow>
+                  <FullWidthRow>{renderEvidence(line)}</FullWidthRow>
                 )}
               </Fragment>
             )
@@ -129,6 +129,18 @@ export function UndecidedTable({
         </button>
       )}
     </div>
+  )
+}
+
+function FullWidthRow({ children }: { children: ReactNode }) {
+  return (
+    <TableRow className="hover:bg-transparent">
+      <TableCell colSpan={COLUMNS} className="font-sans whitespace-normal">
+        {/* Takes the table's width and adds none, so that a long line of text cannot
+            widen the columns. */}
+        <div className="w-0 min-w-full">{children}</div>
+      </TableCell>
+    </TableRow>
   )
 }
 

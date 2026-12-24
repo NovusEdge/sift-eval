@@ -26,7 +26,7 @@ type ChoiceName = Exclude<FilterName, "from" | "to">
 
 const CHOICES: ChoiceName[] = ["experiment", "batch", "agent", "config", "task"]
 
-export function FilterBar({ showDates = true }: { showDates?: boolean }) {
+export function FilterBar() {
   const { summary, trials } = useEvalData()
   const { filters, setFilters, clearFilters } = useFilters()
   const options = filterOptions(trials.data ?? [], summary.data)
@@ -51,27 +51,23 @@ export function FilterBar({ showDates = true }: { showDates?: boolean }) {
           onChange={(value) => setFilters({ [name]: value })}
         />
       ))}
-      {showDates && (
-        <>
-          <DateInput
-            name="from"
-            label="From date (UTC)"
-            value={filters.from}
-            max={filters.to}
-            onChange={(from) => setFilters({ from })}
-          />
-          <span aria-hidden className="text-xs text-muted">
-            to
-          </span>
-          <DateInput
-            name="to"
-            label="To date (UTC)"
-            value={filters.to}
-            min={filters.from}
-            onChange={(to) => setFilters({ to })}
-          />
-        </>
-      )}
+      <DateInput
+        name="from"
+        label="From date (UTC)"
+        value={filters.from}
+        max={filters.to}
+        onChange={(from) => setFilters({ from })}
+      />
+      <span aria-hidden className="text-xs text-muted">
+        to
+      </span>
+      <DateInput
+        name="to"
+        label="To date (UTC)"
+        value={filters.to}
+        min={filters.from}
+        onChange={(to) => setFilters({ to })}
+      />
       {Object.keys(filters).length > 0 && (
         <Button
           variant="secondary"

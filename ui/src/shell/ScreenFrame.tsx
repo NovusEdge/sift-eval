@@ -18,15 +18,12 @@ type ScreenStates = RequestResult & {
 export function ScreenFrame({
   title,
   showFilters = true,
-  showDates = true,
   actions,
   ...states
 }: ScreenStates & {
   title: string
   /** Off where no filter could change what is shown. */
   showFilters?: boolean
-  /** Off where the server's figures cannot be limited by date. */
-  showDates?: boolean
   /** The screen's own controls, at the right end of the header. */
   actions?: ReactNode
 }) {
@@ -46,7 +43,7 @@ export function ScreenFrame({
       <header className="mb-6 flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-medium">{title}</h1>
         <div className="flex flex-wrap items-center gap-4">
-          {showFilters && <FilterBar showDates={showDates} />}
+          {showFilters && <FilterBar />}
           {actions}
         </div>
       </header>

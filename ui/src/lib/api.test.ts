@@ -6,6 +6,7 @@ import {
   fetchSummary,
   fetchTrial,
   fetchTrials,
+  fetchUndecided,
   saveDecision,
 } from "./api"
 
@@ -95,6 +96,23 @@ describe("requests to the server", () => {
     expect(fetchMock.mock.calls[0][0]).toBe(
       "/api/undecided/evidence?task=t&behaviour=file%3Asrc%2Fb.py+"
     )
+  })
+
+  it("limits the undecided routes to a time range", async () => {
+    const fetchMock = serverAnswers(Response.json({}))
+    const range = {
+      since: "2026-12-10T00:00:00Z",
+      until: "2026-12-12T00:00:00Z",
+    }
+    await fetchUndecided(range)
+    fetchMock.mockResolvedValue(Response.json({}))
+    await fetchEvidence("t", "tool:Bash", range)
+
+    for (const [url] of fetchMock.mock.calls) {
+      const sent = new URL(url as string, "http://sift").searchParams
+      expect(sent.get("since")).toBe(range.since)
+      expect(sent.get("until")).toBe(range.until)
+    }
   })
 
   it("sends only the filters that are set, a config as an exact slug", async () => {
