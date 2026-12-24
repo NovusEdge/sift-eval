@@ -486,6 +486,35 @@ def _capture_trial_diff(
     return ws_meta, "agent_error", f"{error}; {diff_error}" if error else diff_error
 
 
+def _with_cost_from_prices(
+    usage: dict[str, Any] | None, prices: dict[str, float]
+) -> dict[str, Any] | None:
+    """`usage` with a cost worked out from the config's prices, where the agent program
+    reported token counts and no cost. A cost the program reported is kept: it knows
+    what it was charged, and the prices are the person's reading of a price list.
+
+    `input_tokens` holds the tokens read from a cache and written to one, for every
+    parser, so those are taken out before the input price is applied.
+    """
+    if not usage or not prices or usage.get("cost_usd") is not None:
+        return usage
+
+    def count(key: str) -> int:
+        tokens = usage.get(key)
+        return tokens if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens > 0 else 0
+
+    cache_read, cache_write = count("cache_read_tokens"), count("cache_write_tokens")
+    fresh_input = max(count("input_tokens") - cache_read - cache_write, 0)
+    per_token = {key: price / 1_000_000 for key, price in prices.items()}
+    cost = (
+        fresh_input * per_token["input"]
+        + cache_read * per_token.get("cached_input", per_token["input"])
+        + cache_write * per_token.get("cache_write", per_token["input"])
+        + count("output_tokens") * per_token["output"]
+    )
+    return {**usage, "cost_usd": round(cost, 10), "cost_from": "prices"}
+
+
 def _finalize_trial(
     start: _TrialStart,
     *,
@@ -504,6 +533,7 @@ def _finalize_trial(
     trace_written_by: str | None = None,
 ) -> tuple[Path, RunRecord]:
     suite, task, cfg, run_dir = start.suite, start.task, start.cfg, start.run_dir
+    usage = _with_cost_from_prices(usage, cfg.prices)
     rec = RunRecord(
         schema_version=SCHEMA_VERSION,
         suite=suite.name,

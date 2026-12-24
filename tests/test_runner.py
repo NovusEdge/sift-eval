@@ -571,6 +571,69 @@ def test_agent_env_is_recorded_only_where_sift_knows_what_the_agent_got(
     assert in_a_sandbox.agent_env is None
 
 
+_PRICES = "[prices]\ninput = 2.0\noutput = 10.0\ncached_input = 0.5\ncache_write = 2.5\n"
+
+
+def test_a_configs_prices_give_a_cost_to_a_trial_whose_program_printed_none(tmp_path: Path):
+    """Codex prints token counts and no cost, so its trials had no cost, a `max_cost_usd`
+    limit never applied to them, and their config had no cost per solved task."""
+    printed = {
+        "type": "turn.completed",
+        # Codex's input_tokens holds the cached part.
+        "usage": {"input_tokens": 1_000_000, "cached_input_tokens": 400_000, "output_tokens": 100_000},
+    }
+    suite = _make_suite(tmp_path, f"print({json.dumps(json.dumps(printed))})")
+    config = suite / "configs" / "default.toml"
+    plain = 'name = "default"\nrunner = "../run.py"\ntrace_parser = "codex"\n'
+
+    config.write_text(plain)
+    (_, without_prices), = run_suite(suite, tasks=["t1"], n=1).runs
+    assert "cost_usd" not in without_prices.usage
+
+    config.write_text(plain + _PRICES)
+    (_, priced), = run_suite(suite, tasks=["t1"], n=2).runs
+    # 600,000 fresh input at 2.0, 400,000 cached at 0.5 and 100,000 output at 10.0.
+    assert priced.usage["cost_usd"] == pytest.approx(1.2 + 0.2 + 1.0)
+    assert priced.usage["cost_from"] == "prices"
+    # Prices change what a trial cost and not what produced it.
+    assert priced.agent_id == without_prices.agent_id
+
+
+def test_a_cost_the_program_printed_is_kept(tmp_path: Path):
+    printed = {
+        "type": "result",
+        "total_cost_usd": 9.0,
+        "usage": {"input_tokens": 1_000_000, "output_tokens": 100_000},
+    }
+    suite = _make_suite(tmp_path, f"print({json.dumps(json.dumps(printed))})")
+    (suite / "configs" / "default.toml").write_text(
+        'name = "default"\nrunner = "../run.py"\ntrace_parser = "claude"\n' + _PRICES
+    )
+
+    (_, rec), = run_suite(suite, tasks=["t1"], n=1).runs
+
+    assert rec.usage["cost_usd"] == 9.0
+    assert "cost_from" not in rec.usage
+
+
+@pytest.mark.parametrize(
+    "prices",
+    [
+        "[prices]\ninput = 2.0\n",
+        "[prices]\ninput = 2.0\noutput = -1\n",
+        '[prices]\ninput = "2"\noutput = 10\n',
+        "[prices]\ninput = 2.0\noutput = 10.0\nreasoning = 3.0\n",
+    ],
+    ids=["no-output", "negative", "text", "unknown-key"],
+)
+def test_a_price_table_that_cannot_be_applied_is_refused(tmp_path: Path, prices: str):
+    suite = _make_suite(tmp_path, "print('done')")
+    (suite / "configs" / "default.toml").write_text('name = "default"\nrunner = "../run.py"\n' + prices)
+
+    with pytest.raises(ValueError, match="prices"):
+        run_suite(suite, tasks=["t1"], n=1)
+
+
 def test_a_trial_leaves_nothing_in_the_temp_folder(tmp_path: Path, monkeypatch):
     temp_folder = tmp_path / "temp"
     temp_folder.mkdir()

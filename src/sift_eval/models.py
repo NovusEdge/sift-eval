@@ -20,6 +20,9 @@ DEFAULT_IGNORE_GLOBS: tuple[str, ...] = (
 )
 USER_SETTINGS = "user"
 ISOLATED_SETTINGS = "isolated"
+# The keys of a config's [prices] table. `input` is for input tokens that were neither
+# read from a cache nor written to one; the two cache prices fall back to it.
+PRICE_KEYS = ("input", "output", "cached_input", "cache_write")
 
 VALID_RUN_STATUSES = frozenset({"ok", "agent_error", "infra_error"})
 VALID_VERDICTS = frozenset({"pass", "fail", "uncertain", "error", "skipped"})
@@ -103,6 +106,9 @@ class ConfigSpec:
     # (USER_SETTINGS) or with none of them (ISOLATED_SETTINGS). The runner carries it out.
     agent_settings: str = USER_SETTINGS
     env: dict[str, str] = field(default_factory=dict)
+    # US dollars per million tokens, by PRICE_KEYS. Applied to the token counts of a
+    # trial whose agent program reported no cost; sift ships no prices of its own.
+    prices: dict[str, float] = field(default_factory=dict)
     source_path: Path | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -125,6 +131,8 @@ class ConfigSpec:
             data["reasoning_effort"] = self.reasoning_effort
         if self.agent_settings != USER_SETTINGS:
             data["agent_settings"] = self.agent_settings
+        if self.prices:
+            data["prices"] = dict(self.prices)
         return data
 
 
@@ -364,14 +372,15 @@ class RunRecord:
 
         It is worked out from fields the record already holds and is never saved, so trials
         from before it existed have one and the recipe can change. Editing any config value
-        gives a new id.
+        gives a new id, except the prices: they change what a trial cost and nothing
+        about what produced it.
         """
         agent = self.agent or {}
         parts = {
             "program": agent.get("program"),
             "version": agent.get("version"),
             "model": agent.get("model") or self.model,
-            "config": self.config_snapshot,
+            "config": {k: v for k, v in self.config_snapshot.items() if k != "prices"},
         }
         canonical = json.dumps(parts, sort_keys=True, separators=(",", ":"), default=str)
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
