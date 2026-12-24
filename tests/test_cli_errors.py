@@ -1,6 +1,9 @@
 """A command that cannot run: one line, a JSON error under --json, and exit 2 or 3."""
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -77,6 +80,7 @@ def test_an_unknown_name_is_the_callers_mistake(options, suite, capsys):
     error = json.loads(out)["error"]
     assert (code, error["kind"]) == (2, "unknown_name")
     assert "nope" in error["message"]
+    assert suite.name in error["message"]
     assert len(err.strip().splitlines()) == 1
 
 
@@ -89,6 +93,97 @@ def test_a_file_that_does_not_parse_is_named(suite, capsys):
     assert (code, error["kind"]) == (2, "invalid")
     assert "example.toml" in error["message"]
     assert len(err.strip().splitlines()) == 1
+
+
+def test_a_file_in_another_encoding_is_named(suite, capsys):
+    (suite / "tasks" / "example.toml").write_bytes('name = "caf\xe9"\nprompt = "p"\n'.encode("latin-1"))
+
+    code, out, _ = _run(capsys, ["report", str(suite), "--json"])
+
+    error = json.loads(out)["error"]
+    assert (code, error["kind"]) == (2, "invalid")
+    assert "example.toml" in error["message"]
+
+
+def test_a_saved_trial_that_does_not_parse_is_named(suite, capsys):
+    assert main(["run", str(suite)]) == 0
+    capsys.readouterr()
+    (run_json,) = (suite / "runs").rglob("run.json")
+    run_json.write_text(run_json.read_text()[:30])
+
+    code, out, _ = _run(capsys, ["report", str(suite), "--json"])
+
+    error = json.loads(out)["error"]
+    assert (code, error["kind"]) == (2, "invalid")
+    assert str(run_json) in error["message"]
+
+
+def test_a_decisions_file_that_cannot_be_used_is_named(suite, capsys):
+    (suite / "decisions").mkdir(exist_ok=True)
+    (suite / "decisions" / "default.toml").write_text("this is = = not toml\n")
+
+    code, out, _ = _run(capsys, ["report", str(suite), "--undecided", "--json"])
+
+    error = json.loads(out)["error"]
+    assert (code, error["kind"]) == (2, "invalid")
+    assert "default.toml" in error["message"]
+
+
+def test_what_the_operating_system_refuses_is_not_called_a_bug(tmp_path, capsys):
+    in_the_way = tmp_path / "orders"
+    in_the_way.write_text("a file where the eval folder should go\n")
+
+    code, _, err = _run(capsys, ["init", str(in_the_way)])
+
+    assert code == 2
+    assert "Traceback" not in err and err.startswith("sift init: ")
+
+
+def test_a_reader_that_closes_the_pipe_ends_the_command_quietly(suite):
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+    try:
+        done = subprocess.run(
+            [sys.executable, "-m", "sift_eval.cli", "report", str(suite), "--json"],
+            stdout=write_end,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=60,
+        )
+    finally:
+        os.close(write_end)
+
+    assert (done.returncode, done.stderr) == (141, "")
+
+
+@pytest.mark.parametrize(
+    ("command", "argv", "named"),
+    [
+        ("init", ["init", "{dir}/new", "--agent", "claude", "--template", "python-agent"], "coding-agent"),
+        ("runner", ["runner", "add", "claude", "{dir}/nowhere"], "eval.toml"),
+        ("runner", ["runner", "add", "claude", "{dir}/orders"], "--force"),
+    ],
+)
+def test_init_and_runner_add_report_like_the_other_commands(command, argv, named, suite, capsys):
+    argv = [part.format(dir=suite.parent) for part in argv]
+    if named == "--force":
+        assert main(argv) == 0
+        capsys.readouterr()
+
+    code, _, err = _run(capsys, argv)
+
+    assert code == 2
+    assert err.startswith(f"sift {command}: ") and named in err
+    assert len(err.strip().splitlines()) == 1
+
+
+def test_compare_reads_trials_from_another_folder(suite, tmp_path, capsys):
+    argv = ["compare", str(suite), "--config-a", "a", "--config-b", "b"]
+
+    code, _, err = _run(capsys, [*argv, "--runs-dir", str(tmp_path / "elsewhere")])
+
+    # No trial of either config is there, which is an answer and not a failure.
+    assert code == 1 and "Traceback" not in err
 
 
 def test_a_usage_mistake_a_command_finds_itself_is_reported_the_same_way(suite, capsys):

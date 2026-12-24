@@ -51,11 +51,13 @@ The `kind` of a JSON error says which, and a caller can branch on it:
 | `kind` | Exit code | When |
 |---|---|---|
 | `not_found` | 2 | A folder or file is not there: an eval with no `eval.toml`, a trial folder with no `run.json` |
-| `unknown_name` | 2 | A task, config or grader name the eval does not have |
-| `invalid` | 2 | A file that does not parse or holds a key sift does not read, or options that cannot be combined |
-| `internal` | 3 | A bug in sift |
+| `unknown_name` | 2 | A task, config or grader name the eval does not have, given to `sift run`, to `sift grade -g` or to `sift selfcheck`. Elsewhere a name filters the saved trials, and one that matches nothing gives an empty result |
+| `invalid` | 2 | A file that does not parse or holds a key sift does not read, options that cannot be combined, or something the operating system refused: a file that cannot be read, a port already in use |
+| `internal` | 3 | sift failed in a way it does not explain: a bug, or a value in a file that it does not check |
 
 A wrong command line, such as a flag that does not exist, is reported by the argument parser: usage on stderr, exit 2, and no JSON. `SIFT_DEBUG=1` adds the traceback to an exit 2.
+
+A reader that closes the pipe early, as `head` does, ends the command with exit code 141 and no message.
 
 ## Comparing grades with human reviews
 

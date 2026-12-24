@@ -30,6 +30,7 @@ from sift_eval.selfcheck import grade_unchanged_runs
 from sift_eval.serve import serve_paths
 from sift_eval.store import (
     _validate_name,
+    load_json,
     load_suite,
     load_trace,
     read_grade,
@@ -131,8 +132,7 @@ _PYTHON_TEMPLATE: dict[str, str] = {
 def _cmd_init(args: argparse.Namespace) -> int:
     agents = list(dict.fromkeys(args.agent or []))
     if agents and args.template != "coding-agent":
-        print("--agent needs the coding-agent template", file=sys.stderr)
-        return 2
+        raise ValueError("--agent needs the coding-agent template")
     target_dir = Path(args.dir).resolve()
     files = _PYTHON_TEMPLATE if args.template == "python-agent" else _CODING_TEMPLATE
     # Named after its folder, so that two evals scaffolded side by side differ: `sift
@@ -161,12 +161,10 @@ def _cmd_init(args: argparse.Namespace) -> int:
 def _cmd_runner_add(args: argparse.Namespace) -> int:
     eval_dir = Path(args.eval_dir).resolve()
     if not (eval_dir / "eval.toml").is_file():
-        print(f"No eval.toml in {eval_dir}; `sift init` makes one", file=sys.stderr)
-        return 2
+        raise FileNotFoundError(f"No eval.toml in {eval_dir}; `sift init` makes one")
     existing = [str(path) for path in runner_paths(args.name, eval_dir) if path.exists()]
     if existing and not args.force:
-        print(f"Already exists: {', '.join(existing)}; --force overwrites", file=sys.stderr)
-        return 2
+        raise FileExistsError(f"Already exists: {', '.join(existing)}; --force overwrites")
     add_runner(args.name, eval_dir, force=args.force)
     return 0
 
@@ -386,7 +384,7 @@ def _cmd_gate(args: argparse.Namespace) -> int:
     if args.baseline:
         bp = Path(args.baseline)
         if bp.is_file():
-            baseline_obj = json.loads(bp.read_text(encoding="utf-8"))
+            baseline_obj = load_json(bp)
         else:
             baseline_obj = args.baseline
 
@@ -454,7 +452,7 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     run_json = trial_dir / "run.json"
     if not run_json.is_file():
         raise FileNotFoundError(f"Missing run.json in {trial_dir}")
-    run = RunRecord.from_dict(json.loads(run_json.read_text(encoding="utf-8")))
+    run = RunRecord.from_dict(load_json(run_json))
     if args.json:
         _print_json(_inspect_payload(trial_dir, run, args.grader))
         return 0
@@ -542,7 +540,7 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
 
 
 def _cmd_compare(args: argparse.Namespace) -> int:
-    suite = load_suite(Path(args.suite), runs_dir_override=args.runs_dir)
+    suite = _load_suite_arg(args)
     judge_cfg: dict[str, object] = {"provider": args.provider}
     if args.model:
         judge_cfg["model"] = args.model
@@ -807,18 +805,6 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-# What a command raises for a mistake in what the caller gave it: a folder or file that
-# is not there, a file that does not parse or holds a key sift does not read, a name the
-# eval does not have. Anything else is a failure of sift itself.
-_INPUT_ERRORS = (
-    UnknownNameError,
-    FileNotFoundError,
-    NotADirectoryError,
-    PermissionError,
-    ValueError,
-)
-
-
 def _report_failure(command: str, exc: Exception, *, as_json: bool) -> int:
     """Say on one line why a command could not run, and return its exit code.
 
@@ -829,7 +815,10 @@ def _report_failure(command: str, exc: Exception, *, as_json: bool) -> int:
         kind = "unknown_name"
     elif isinstance(exc, (FileNotFoundError, NotADirectoryError)):
         kind = "not_found"
-    elif isinstance(exc, _INPUT_ERRORS):
+    elif isinstance(exc, (OSError, ValueError)) and not isinstance(exc, UnicodeEncodeError):
+        # What the caller can correct: a file or an option that is wrong, or something
+        # the operating system refused, such as a port in use. An encode error is sift
+        # writing what the terminal cannot show, which is sift's to fix.
         kind = "invalid"
     else:
         kind = "internal"
@@ -846,7 +835,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        return int(args.func(args))
+        code = int(args.func(args))
+        # A short output is still in the buffer here. Flushing inside the try lets a
+        # closed pipe be handled below instead of at exit.
+        sys.stdout.flush()
+        return code
+    except BrokenPipeError:
+        # The reader closed the pipe, as `head` does. Python flushes stdout once more at
+        # exit, and that flush must have somewhere to go. 141 is what a shell reports for
+        # a program stopped by a closed pipe.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 141
     except Exception as exc:  # noqa: BLE001
         # The one place a failure becomes an exit code. KeyboardInterrupt and argparse's
         # SystemExit are not Exceptions and pass through.

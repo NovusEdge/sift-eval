@@ -629,6 +629,9 @@ def test_gate_without_config_takes_the_default_or_exits_2(tmp_path: Path, capsys
     assert "pass -c/--config" in captured.err
     assert "GATE" not in captured.out + captured.err
 
+    assert main(["gate", str(suite_dir), "--json"]) == 2
+    assert json.loads(capsys.readouterr().out)["error"]["kind"] == "invalid"
+
     eval_toml = suite_dir / "eval.toml"
     eval_toml.write_text(eval_toml.read_text().replace('default_config = "default"', 'default_config = "c"'))
     assert main(["gate", str(suite_dir), "--json"]) == 0
