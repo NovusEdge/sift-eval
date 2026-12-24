@@ -34,7 +34,9 @@ export function ScreenFrame({
       aria-label={title}
       className="relative flex h-svh flex-col overflow-y-auto px-10 pt-7 pb-10"
     >
-      <header className="mb-6 flex min-h-9 flex-wrap items-center justify-between gap-4">
+      {/* min-h-9 lets a flex item shrink below its content, so without shrink-0 a tall body
+          would cover a wrapped filter bar. */}
+      <header className="mb-6 flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-medium">{title}</h1>
         <div className="flex flex-wrap items-center gap-4">
           {showFilters && <FilterBar />}
