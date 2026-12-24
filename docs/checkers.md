@@ -17,6 +17,8 @@ When the agent's diff is larger than the config's `max_diff_bytes` (10 MiB by de
 | `decision_model` | outcome | Evaluates `boolean`/`noul`, `choice`, and `score` rubrics via Vertex AI (`gemini-decision-2`), Ollama (`pplx-decider-flash`), or generic System One. |
 | `exec` | custom | Runs any external executable; reads JSON verdict on stdout or falls back to exit code (`0=pass`, `1=fail`, `2=uncertain`, other=`error`). |
 
+For `trajectory`, `max_turns` counts model replies. `ordered_pairs = [["read", "write"]]` requires a successful `read` earlier in the trace than each `write`, and in an earlier reply unless `allow_same_turn = true`, since a model cannot use a result within the reply that asked for it. A `tool_args` rule answers `uncertain` where the arguments of a call were not recorded and no recorded call settles it. See [design.md](design.md) for what a reply is in each program's output.
+
 In the graded verdict, a `diff_guard` fail for a changed protected path is graded `checked`, and so is a `trajectory` fail for a forbidden tool call or an exceeded cost or duration limit. Their passes and the other checkers' answers are `judged`. See [design.md](design.md#an-answer-is-checked-when-its-assumptions-hold).
 
 ## Example Grader: `diff_guard` + `ael` + Vertex `decision_model`

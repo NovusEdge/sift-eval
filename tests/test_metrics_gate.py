@@ -201,6 +201,81 @@ def test_report_gives_the_pass_rate_range_of_the_graded_verdict(tmp_path: Path):
     assert "100.0%-" not in format_report_text(build_report(settled, "default", k=1))
 
 
+def _seed_counts(suite: SuiteSpec, slug: str, per_task: dict[str, tuple[int, int]]) -> None:
+    """For each task, `passes` passing trials out of `trials`."""
+    for task, (passes, trials) in per_task.items():
+        for i in range(trials):
+            verdict = "pass" if i < passes else "fail"
+            _seed_trial(
+                suite.runs_dir, suite.name, task, slug, f"{slug}-{task}-{i}",
+                status="ok", verdict=verdict,
+            )
+
+
+def test_report_says_whether_the_trials_can_separate_two_configs(tmp_path: Path, capsys):
+    suite = _one_task_suite(tmp_path)
+    # "strong" wins every one of 6 tasks. A seventh, which only it ran, is not compared.
+    _seed_counts(suite, "strong", {f"t{i}": (2, 2) for i in range(1, 8)})
+    _seed_counts(suite, "weak", {f"t{i}": (1, 2) for i in range(1, 7)})
+
+    report = build_report(suite, "default")
+    assert report["all_passed"] is False
+    assert report["configs"]["strong"]["pass_interval"]["level"] == 0.95
+    assert report["comparisons"] == [
+        {
+            "a": "strong",
+            "b": "weak",
+            "method": "per-task",
+            "p_value": 2 / 64,
+            "separated": True,
+            "better": "strong",
+            "tasks_compared": 6,
+            "a_higher": 6,
+            "b_higher": 0,
+        }
+    ]
+    text = format_report_text(report)
+    assert "strong passes more than weak (per task: 6 of 6 differing tasks, p=0.031)" in text
+
+    assert main(["report", str(suite.root_dir), "--compare", "pooled", "--json"]) == 0
+    (row,) = json.loads(capsys.readouterr().out)["comparisons"]
+    assert (row["a_pass"], row["a_not_pass"], row["b_pass"], row["b_not_pass"]) == (14, 0, 6, 6)
+    assert row["better"] == "strong"
+
+    assert main(["report", str(suite.root_dir), "--compare", "none"]) == 0
+    assert " than " not in capsys.readouterr().out
+
+
+def test_trials_of_one_task_do_not_separate_configs_per_task(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    _seed_counts(suite, "strong", {"t1": (10, 10)})
+    _seed_counts(suite, "weak", {"t1": (0, 10)})
+
+    (by_task,) = build_report(suite, "default")["comparisons"]
+    assert (by_task["separated"], by_task["better"]) == (False, None)
+    pooled = build_report(suite, "default", compare="pooled")
+    assert pooled["comparisons"][0]["separated"] is True
+    assert "strong vs weak: these trials cannot separate them" in format_report_text(
+        build_report(suite, "default")
+    )
+
+
+def test_report_notes_tasks_that_every_trial_passes(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+    _seed_counts(suite, "one", {"t1": (6, 6)})
+    _seed_counts(suite, "two", {"t1": (6, 6)})
+
+    report = build_report(suite, "default")
+    assert report["all_passed"] is True
+    text = format_report_text(report)
+    assert "Note: every graded trial passed, so these tasks separate nothing" in text
+    assert "54.1-100.0%" in text
+
+    # A grade error is left out of the pooled rate, which stays 100%, but it is no pass.
+    _seed_trial(suite.runs_dir, suite.name, "t1", "one", "broken", status="ok", verdict="error")
+    assert build_report(suite, "default")["all_passed"] is False
+
+
 def test_markdown_and_gate_thresholds(tmp_path: Path):
     sdir = tmp_path / "evals"
     (sdir / "tasks").mkdir(parents=True)

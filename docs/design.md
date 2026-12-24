@@ -8,6 +8,12 @@ Each section below is a choice sift has already shipped, the reason for it, and 
 
 Steps come from the agent program's own output. `trace_parser` in a config names the parser (`claude`, `codex`, `pi` or `opencode`) and defaults to `auto`, which uses the `program` the runner reports in `agent.json` when that is one of these. The bundled runners report it, so their trials have steps without any setting. `trace_parser = "none"` turns parsing off, and a runner can write `trace.jsonl` itself. When sift parses the output, `output.txt` holds the agent's final message and `stdout.txt` holds everything the program printed, so a later parser can read the trial again. When the runner wrote `trace.jsonl` or parsing is off, `output.txt` holds everything the runner printed. A trial with no `trace.jsonl` says so in `sift inspect`, and `sift report` counts such trials. An empty `trace.jsonl` means steps were recorded and the agent made no tool call. A Python target always gets the file, so one that never calls `ctx.trace` looks the same as an agent that used no tools.
 
+`turn` in a step counts model replies, starting at 1, so two calls a model made in one reply have the same number. Claude Code prints one row per part of a reply, all with the reply's message id; pi prints one message per reply and opencode one step. `codex exec --json` marks no boundary, so sift counts a new reply at the first reasoning, message or call that starts after a call's result has arrived.
+
+In a Codex trace, one command or file change is one call. Codex prints an `exec` call around the commands and file changes one piece of code makes; sift leaves that wrapper out, gives the calls inside it one turn, and keeps an `exec` that wraps nothing. A finished call always has a `tool_result`, with empty output where Codex printed none, as for a file change. A call with no `tool_result` was cut off before it finished. A call whose arguments Codex did not print has `"args_recorded": false`, and a `tool_args` rule on it answers `uncertain`. An item of a type sift does not know is saved as an `unknown_item` event, which no check counts.
+
+A trace saved by an earlier sift keeps its turn numbers and its doubled Codex calls. `sift grade --regrade` reads `trace.jsonl`, and no command rebuilds it from `stdout.txt`.
+
 `run.json` also says what produced the trial, so later analysis can leave out trials from an older agent or model:
 
 - `batch_id` names the `sift run` call that started the trial. Every trial of one call has the same value.
@@ -121,7 +127,7 @@ Each `git` call after the agent has 10 minutes, so a FIFO left where git reads a
 
 ## A grade knows when it is out of date
 
-Every `grade.json` stores a `grader_hash`: a SHA-256 over the resolved grader spec, the sift version, the contents of every `exec` checker script it calls, and a manifest of the task's overlay files. If any of those change, the stored grade no longer matches and `sift grade` reports it as stale instead of reusing it. `sift gate` counts stale grades against `--allow-stale` (default 0) and fails when there are more.
+Every `grade.json` stores a `grader_hash`: a SHA-256 over the resolved grader spec, the sift version, the contents of every `exec` checker script it calls, a manifest of the task's overlay files, and the parts of the task file that a check reads: `immutable_paths` for `diff_guard`, `prompt` and `expected` for `decision_model`, and the whole task for an `exec` checker, which gets it in `SIFT_TASK_JSON`. If any of those change, the stored grade no longer matches and `sift grade` reports it as stale instead of reusing it. `sift gate` counts stale grades against `--allow-stale` (default 0) and fails when there are more.
 
 Without this, editing a checker script would leave old grades looking current, and a gate could pass on results the current grader never produced.
 
@@ -225,7 +231,7 @@ Otherwise its fail stays a judged fail. It does not become `unknown`, with or wi
 
 Two rare cases still give a checked fail for a file the agent did not write. In the first, the fixture has a `.gitignore` that ignores itself, such as `tests/out/.gitignore` holding `*`, and the agent deletes it: the fixture's ignored files beside it show as added. In the second, the fixture's `.gitignore` or the config's `ignore_globs` covers `.gitattributes`, and the agent adds one: an untouched file can show as modified while the change that caused it is not listed.
 
-Every other answer of these two checks is judged: a `diff_guard` pass, a fail from its pattern scan alone, and a `trajectory` answer that turns on `required_tools`, `ordered_pairs`, `tool_args`, `max_turns`, `max_tool_calls` or `max_tool_errors`. The first three need a whole trace. Turn numbers do not mean the same thing across agent programs, and the Codex parser records one action as two calls, so the counts are not claimed either.
+Every other answer of these two checks is judged: a `diff_guard` pass, a fail from its pattern scan alone, and a `trajectory` answer that turns on `required_tools`, `ordered_pairs`, `tool_args`, `max_turns`, `max_tool_calls` or `max_tool_errors`. The first three need a whole trace. A trace saved by an earlier sift counts turns differently per agent program and records one Codex action as two calls, so the counts are not claimed either.
 
 A check can also list assumptions that sift tests on the record. Where one fails, the claim is void and so is the answer: the check counts as unable to tell. No built-in check lists one today.
 
@@ -246,6 +252,22 @@ What a checked answer takes on trust:
 In practice a passing trial is graded `judged`, because at least one of its checks is. What the checked grade adds today is on the other side: it marks the fails that the record itself shows.
 
 `sift report` counts the graded verdicts of each config (`graded_verdicts` in `--json`) and prints a `Range` column from them (`pass_range`). A trial whose graded verdict is `unknown` may or may not be acceptable, so the pass rate is at least passes / n and at most (passes + unknown) / n, with n every graded trial that is not an infrastructure error. `Pooled` is a different figure: it leaves `error` trials out of n and counts `uncertain` ones as not passing. The range covers the unsettled trials only and says nothing about how far n trials can be from the agent's true rate.
+
+## Intervals and comparisons
+
+`95% CI` is the Clopper-Pearson interval for the pooled pass rate, over the same trials `Pooled` counts. It treats each of them as an independent draw with one pass probability. Trials of one task tend to pass or fail together, so across several tasks the interval is narrower than the evidence supports. It covers sampling only; unsettled trials are what `Range` covers.
+
+`sift report` also says, for each pair of configs, whether the trials can tell them apart at p below 0.05. `--compare` picks the test.
+
+| Mode | Test | Assumes |
+|---|---|---|
+| `per-task` (default) | Two-sided sign test on the tasks both configs have graded trials for and pass at different rates | Tasks are independent. It counts which config did better on each task, not by how much |
+| `pooled` | Two-sided Fisher's exact test on passes and not-passes | Every trial is independent |
+| `none` | No comparison | |
+
+With `per-task`, fewer than 6 differing tasks cannot reach 0.05 however large the gap on each is, so two configs can have intervals that do not overlap and still not be separated. Not separated means the trials do not show which is better; it does not show the two are equal.
+
+No correction is made for testing several pairs. With many configs, some pair can come out separated by chance.
 
 ## A timeout counts as a failure, a broken harness does not
 

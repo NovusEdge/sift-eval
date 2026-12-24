@@ -2,7 +2,7 @@
 
 Parts 2, 3 and 7 of [docs/formalism.md](../docs/formalism.md) in Lean 4: the combine rule, the verdict and the trusted checker as definitions that run, with the doc's claims about them proved. It uses core Lean only, with no Mathlib, and a clean build takes about 20 seconds.
 
-Sift's Python implements the combine rule, state and verdict in `src/sift_eval/verdict.py`, and `tests/test_verdict.py` checks it against every row of `table.json`. A grader file can declare outcomes, their kind and the unobserved mark, which `graded_verdict` in the same module reads as `Sift/Spec.lean` does. Three observers list assumptions that sift tests on each record, which gives the checked grade. Not in the Python yet: assumptions about the setup, confirmed observers, and the checker of part 7.
+Sift's Python implements the combine rule, state and verdict in `src/sift_eval/verdict.py`, and `tests/test_verdict.py` checks it against every row of `table.json`. A grader file can declare outcomes, their kind and the unobserved mark, which `graded_verdict` in the same module reads as `Sift/Spec.lean` does; the `spec` rows of the table test that. Three observers list assumptions that sift tests on each record, which gives the checked grade. Not in the Python yet: assumptions about the setup, confirmed observers, and the checker of part 7.
 
 ## Usage
 
@@ -57,17 +57,23 @@ The theorems depend on Lean's standard axioms only (`propext`, `Quot.sound`, `Cl
 
 ## Table
 
-`table.json` has three lists:
+`table.json` has four lists:
 
 | List | Rows | Function |
 |---|---|---|
 | `combine` | 16, one per set of (answer, grade) pairs the observers of an outcome can give | `Present.combine` |
 | `state` | 14, one per kind of outcome and combined answer | `state` |
 | `verdict` | 128, one per set of outcome states | `verdict` |
+| `spec` | 166 specs with one record each | `Spec.grade`, `Spec.profile` |
 
 `combine` and `verdict` read their input only through those sets (`present`, `verdict_congr`), so the rows cover every input. The `verdict` rows with a bad answer at grade unobserved cannot arise from a spec (`OutcomeDecl.answer_unobserved`); they are kept so that the list covers the whole function.
 
-The table does not cover how a spec turns into those inputs: which observers count (the confirmed ones), the unobserved mark, and how the flags of several outcomes join. A Python test needs its own cases for those; `Sift/Examples.lean` has a few.
+The `spec` rows cover how a spec turns into those inputs: the role of an outcome, the unobserved mark, and how the flags of several outcomes join. Each row gives every outcome's answer and the verdict.
+
+- 102 rows have one outcome: each role, with and without the mark, over each of the 16 sets of answers its observers can give. Where no observer answers, the outcome appears once with no observer and once with an observer that cannot tell.
+- 64 rows have two outcomes, every ordered pair from eight outcomes that differ in role, state and flags. They show which flags reach the verdict and that a watched outcome stays out of it.
+
+The rows with two outcomes are chosen, not exhaustive. Every observer in a row is confirmed, since sift's Python has no unconfirmed observers; `Sift/Examples.lean` has cases for those. A row with no observer at all has a verdict in Lean, and `graded_verdict` returns nothing for it.
 
 ## Choices
 
