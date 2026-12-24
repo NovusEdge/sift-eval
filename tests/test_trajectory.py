@@ -55,8 +55,9 @@ def test_a_fail_the_record_shows_is_claimed_and_a_pass_is_not(tmp_path: Path):
     assert claim("absent", forbids, [lookup]) == ("pass", None)
     # A missing call is not shown by a trace that may be short.
     assert claim("needs", {"required_tools": ["refund"]}, [lookup]) == ("fail", None)
-    # More of the record could only raise a count or a cost.
-    assert claim("many", {"max_tool_calls": 1}, [lookup, delete]) == ("fail", [])
+    # The Codex parser records one action twice, so a count over its limit is not shown.
+    assert claim("many", {"max_tool_calls": 1}, [lookup, delete]) == ("fail", None)
+    # A reported cost can be partial, and the rest could only add to it.
     assert claim("dear", {"max_cost_usd": 0.01}, [lookup], cost=0.5) == ("fail", [])
     # Sift measures the duration itself, so both answers on it alone stand.
     assert claim("slow", {"max_duration_ms": 100}, [lookup], ms=500) == ("fail", [])

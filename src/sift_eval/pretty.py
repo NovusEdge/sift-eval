@@ -12,7 +12,7 @@ from collections import Counter
 from contextlib import contextmanager
 from typing import Any, Iterator, TextIO
 
-from sift_eval.verdict import describe, failed_assumptions
+from sift_eval.verdict import describe
 
 try:
     from rich import box
@@ -157,8 +157,6 @@ def print_grade(console: Console, grader_name: str, grade: Any) -> None:
                 f"] {check.name} ({check.type}/{check.layer}){score}: {check.notes}",
             )
         )
-        for name in failed_assumptions(check):
-            console.print(Text(f"      does not hold: {name}", style="dim"))
 
 
 class _RunProgress:

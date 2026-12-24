@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 from sift_eval.checkers import CheckContext, run_builtin_check
-from sift_eval.cli import main
 from sift_eval.grader import grade_run, grade_suite
 from sift_eval.models import (
     SCHEMA_VERSION,
@@ -282,12 +281,12 @@ def test_a_changed_protected_path_fails_a_forbidden_outcome_at_grade_checked(tmp
     assert GradeRecord.from_dict(stored).graded_verdict["grade"] == "checked"
 
 
-def test_inspect_names_the_assumption_that_does_not_hold(tmp_path: Path, capsys):
-    rdir, grade = _guarded_trial(tmp_path, ["tests/win.txt", ".gitattributes"])
+def test_a_fail_the_record_does_not_show_stays_a_judged_fail(tmp_path: Path):
+    # An agent must not escape the fail by also editing a .gitattributes.
+    _, grade = _guarded_trial(tmp_path, ["tests/test_a.py", ".gitattributes"])
 
-    assert (grade.verdict, grade.graded_verdict["verdict"]) == ("fail", "unknown")
-    assert main(["inspect", str(rdir)]) == 0
-    assert "does not hold: no_gitattributes_changed" in capsys.readouterr().out
+    graded = grade.graded_verdict
+    assert (grade.verdict, graded["verdict"], graded["grade"]) == ("fail", "fail", "judged")
 
 
 def test_an_exec_checker_cannot_grade_its_own_answer_checked(tmp_path: Path):

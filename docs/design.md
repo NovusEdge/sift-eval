@@ -185,18 +185,26 @@ An answer is `checked` when the check lists what the answer rests on and sift ha
 
 A check claims an answer only where the record shows it and more of the record could not undo it. In practice that is a fail, because a record can be short: a diff leaves out ignored files, a trace loses a line when the run is killed. So "the agent did X" can be read off the record, and "the agent did not do X" cannot.
 
-| Observer | Checked answer | Rests on |
-|---|---|---|
-| `stopped_normally` | Either | Nothing: sift reads the runner's exit code and the timeout flag |
-| `diff_guard` | Fail: a protected path is in the list of changed files | No `.gitattributes` was added, changed or removed, since that makes git list files the agent never wrote to |
-| `trajectory` | Fail: a forbidden tool's call is in the trace, or `max_tool_calls`, `max_tool_errors`, `max_cost_usd` or `max_duration_ms` is exceeded | Nothing |
-| | Pass, when `max_duration_ms` is the only rule | Nothing: sift measures the duration |
+| Observer | Checked answer |
+|---|---|
+| `stopped_normally` | Either: sift reads the runner's exit code and the timeout flag |
+| `diff_guard` | Fail, where the list of changed files shows the agent changed a protected path (see below) |
+| `trajectory` | Fail, where a forbidden tool's call is in the trace, the reported cost is over `max_cost_usd`, or the duration is over `max_duration_ms` |
+| | Pass, when `max_duration_ms` is the only rule: sift measures the duration |
 
-Every other answer of these two checks is judged: a `diff_guard` pass, a fail from its pattern scan alone, and a `trajectory` answer that turns on `required_tools`, `ordered_pairs`, `tool_args` or `max_turns`. The first three need a whole trace. Turn numbers do not mean the same thing across agent programs, so `max_turns` is not claimed either way.
+Git can list a file the agent never wrote to. With a line removed from a `.gitignore`, a fixture's own ignored file shows as added; with a `.gitattributes` changed, an untouched file shows as modified. So `diff_guard` claims a protected path only when it is:
 
-Where an assumption fails, the claim is void and so is the answer: the check counts as unable to tell, and `sift inspect` prints `does not hold:` with the assumption's name under the check.
+- deleted, or
+- modified, in a trial that changed no `.gitignore` and no `.gitattributes`, or
+- added, in a trial that changed no `.gitignore`.
 
-A protected path that changed gives a checked fail even when the diff was truncated, because the list of changed files is whole when the patch text is not. Without this an agent could turn the fail into `unknown` by writing one large file.
+Otherwise its fail stays a judged fail. It does not become `unknown`, so editing one of those two files gets an agent nothing.
+
+Every other answer of these two checks is judged: a `diff_guard` pass, a fail from its pattern scan alone, and a `trajectory` answer that turns on `required_tools`, `ordered_pairs`, `tool_args`, `max_turns`, `max_tool_calls` or `max_tool_errors`. The first three need a whole trace. Turn numbers do not mean the same thing across agent programs, and the Codex parser records one action as two calls, so the counts are not claimed either.
+
+A check can also list assumptions that sift tests on the record. Where one fails, the claim is void and so is the answer: the check counts as unable to tell. No built-in check lists one today.
+
+A protected path the agent changed gives a checked fail even when the diff was truncated, because the list of changed files is whole when the patch text is not.
 
 `test_truth`, `command`, `ael`, `output`, `decision_model` and `exec` list no assumptions, so their answers are judged. Sift never reads assumptions from an `exec` checker's output, so a checker run as a program cannot vouch for itself.
 
@@ -204,7 +212,8 @@ With checked answers the two flags can be set. `conflict` means two checked answ
 
 What a checked answer takes on trust:
 
-- Sift's own code, the trace parsers included.
+- Sift's own code, the trace parsers included: a forbidden call counts as present because a parser put it in the trace.
+- That a duration reflects the agent. For a Python target under heavy load it includes time spent waiting for a free thread.
 - That `run.json` and `grade.json` were not edited by hand.
 - For `stopped_normally`, that the runner's exit code reflects the agent: a runner that exits 0 after its agent gave up reads as stopped normally.
 - That the agent did not write the trace or the usage file itself, which a run without a sandbox allows. An agent that does so can remove a checked fail and get a judged pass. It cannot get a checked pass, since the only one comes from the duration sift measures.

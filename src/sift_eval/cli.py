@@ -33,7 +33,7 @@ from sift_eval.store import (
 )
 from sift_eval.trajectory_file import TRAJECTORY_FILE, trajectory_available
 from sift_eval.undecided import DecisionsFileError, build_undecided, format_undecided_text
-from sift_eval.verdict import describe, failed_assumptions
+from sift_eval.verdict import describe
 
 _EVAL_NAME_SLOT = "<eval-name>"
 _DEFAULT_EVAL_NAMES = {"coding-agent": "my-coding-eval", "python-agent": "my-agent-eval"}
@@ -512,8 +512,6 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
             print(
                 f"  - [{chk.verdict}] {chk.name} ({chk.type}/{chk.layer}){score_s}{uncounted}: {chk.notes}"
             )
-            for name in failed_assumptions(chk):
-                print(f"      does not hold: {name}")
     return 0
 
 
