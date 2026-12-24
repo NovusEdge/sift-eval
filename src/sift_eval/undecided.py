@@ -8,8 +8,10 @@ if it did, one check that lists every tool would empty the list with nobody deci
 
 from __future__ import annotations
 
+import json
 import re
 import tomllib
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
@@ -18,7 +20,8 @@ from typing import Any
 
 from sift_eval.metrics import escape_unprintable
 from sift_eval.models import DEFAULT_IGNORE_GLOBS, RunRecord, SuiteSpec
-from sift_eval.store import discover_runs, load_trace
+from sift_eval.patch import patch_files, read_patch
+from sift_eval.store import discover_runs, load_trace, read_grade
 
 INCOMPLETE_PREFIX = "incomplete record: "
 
@@ -49,6 +52,10 @@ class Decision:
         return in_scope and _pattern_regex(self.behaviour).fullmatch(behaviour) is not None
 
 
+class DecisionsFileError(ValueError):
+    """A decisions file that cannot be used as written. The message names the file."""
+
+
 def decisions_path(suite: SuiteSpec, grader_name: str) -> Path:
     return suite.root_dir / "decisions" / f"{grader_name}.toml"
 
@@ -66,10 +73,10 @@ def load_decisions(suite: SuiteSpec, grader_name: str) -> tuple[list[Decision], 
     check_names = {check.name for check in grader.checks} if grader else set()
     try:
         entries = tomllib.loads(path.read_text(encoding="utf-8")).get("decisions", [])
-    except tomllib.TOMLDecodeError as exc:
-        raise ValueError(f"{path}: {exc}") from exc
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+        raise DecisionsFileError(f"{path}: {exc}") from exc
     if not isinstance(entries, list):
-        raise ValueError(f"{path}: 'decisions' must be a list of tables")
+        raise DecisionsFileError(f"{path}: 'decisions' must be a list of tables")
 
     decisions: list[Decision] = []
     stale: list[Decision] = []
@@ -77,26 +84,26 @@ def load_decisions(suite: SuiteSpec, grader_name: str) -> tuple[list[Decision], 
         where = f"{path}: decision {number}"
         behaviour = entry.get("behaviour") if isinstance(entry, dict) else None
         if not isinstance(behaviour, str) or not behaviour:
-            raise ValueError(f"{where} needs a 'behaviour' such as \"tool:Bash\" or \"file:src/**\"")
+            raise DecisionsFileError(f"{where} needs a 'behaviour' such as \"tool:Bash\" or \"file:src/**\"")
         where = f"{where} ({behaviour})"
         # A misspelled key such as `task` would otherwise widen the entry to every task.
         unknown_keys = sorted(set(entry) - _DECISION_KEYS)
         if unknown_keys:
-            raise ValueError(f"{where} has unknown key(s): {', '.join(unknown_keys)}")
+            raise DecisionsFileError(f"{where} has unknown key(s): {', '.join(unknown_keys)}")
         check = entry.get("check")
         ignored = entry.get("ignored", False)
         if not isinstance(ignored, bool) or not isinstance(check, str | None):
-            raise ValueError(f"{where} needs 'ignored' as true or false and 'check' as a name")
+            raise DecisionsFileError(f"{where} needs 'ignored' as true or false and 'check' as a name")
         if (check is None) == (not ignored):
-            raise ValueError(f"{where} needs either check = \"<name>\" or ignored = true")
+            raise DecisionsFileError(f"{where} needs either check = \"<name>\" or ignored = true")
         tasks = entry.get("tasks")
         if tasks is not None:
             is_name_list = isinstance(tasks, list) and all(isinstance(t, str) for t in tasks)
             if not is_name_list or not tasks:
-                raise ValueError(f"{where} needs 'tasks' as a non-empty list of task names")
+                raise DecisionsFileError(f"{where} needs 'tasks' as a non-empty list of task names")
             unknown_tasks = sorted(set(tasks) - set(suite.tasks))
             if unknown_tasks:
-                raise ValueError(f"{where} names unknown task(s): {', '.join(unknown_tasks)}")
+                raise DecisionsFileError(f"{where} names unknown task(s): {', '.join(unknown_tasks)}")
         decision = Decision(behaviour=behaviour, check=check, tasks=tuple(tasks or ()))
         is_stale = check is not None and check not in check_names
         (stale if is_stale else decisions).append(decision)
@@ -144,6 +151,131 @@ def trial_behaviours(trial_dir: Path, run: RunRecord) -> set[str]:
     return behaviours
 
 
+UNGRADED = "ungraded"
+_VERDICTS = ("pass", "fail", "uncertain", "error", UNGRADED)
+
+
+def _trial_verdict(trial_dir: Path, grader_name: str) -> str:
+    grade = read_grade(trial_dir, grader_name)
+    return grade.verdict if grade is not None else UNGRADED
+
+
+# A tool's arguments can be a whole file and a changed line a whole minified bundle, and
+# evidence is read as a sample, so each part is cut to what fits on a screen.
+_EVIDENCE_CALLS_PER_TRIAL = 3
+_EVIDENCE_ARGS_CHARS = 2000
+_EVIDENCE_DIFF_LINES = 20
+_EVIDENCE_LINE_CHARS = 400
+
+
+def _tool_call_evidence(trial_dir: Path, tool_name: str) -> dict[str, Any]:
+    events, _ = load_trace(trial_dir / "trace.jsonl")
+    calls = [
+        event
+        for event in events
+        if event.get("type") == "tool_call" and str(event.get("name") or "") == tool_name
+    ]
+    shown: list[dict[str, Any]] = []
+    for event in calls[:_EVIDENCE_CALLS_PER_TRIAL]:
+        args_json = json.dumps(event.get("args"), ensure_ascii=False)
+        turn = event.get("turn")
+        shown.append(
+            {
+                "name": tool_name,
+                # The runner's parser writes a count; anything else came from elsewhere.
+                "turn": turn if type(turn) is int else None,
+                "args_json": args_json[:_EVIDENCE_ARGS_CHARS],
+                "truncated": len(args_json) > _EVIDENCE_ARGS_CHARS,
+            }
+        )
+    return {"call_count": len(calls), "calls": shown}
+
+
+def _file_diff_evidence(trial_dir: Path, path: str) -> dict[str, Any] | None:
+    """The start of a file's change in the saved patch, or None when the patch lacks it.
+
+    A patch cut off at the config's `max_diff_bytes` can lack the file or hold part of
+    it, and the line counts cover only what was saved.
+    """
+    patch_path = trial_dir / "diff.patch"
+    if not patch_path.is_file():
+        return None
+    # A renamed file is listed as its old path deleted and its new path added, and is
+    # found under either. A file swapped for a symlink is two changes of one path.
+    changes = patch_files(read_patch(patch_path), only_paths={path})
+    if not changes:
+        return None
+    hunk_text = "\n".join(change.hunk_text for change in changes if change.hunk_text)
+    lines = hunk_text.split("\n", _EVIDENCE_DIFF_LINES) if hunk_text else []
+    shown = lines[:_EVIDENCE_DIFF_LINES]
+    return {
+        "lines": [line[:_EVIDENCE_LINE_CHARS] for line in shown],
+        "truncated": len(lines) > len(shown)
+        or any(len(line) > _EVIDENCE_LINE_CHARS for line in shown),
+        "added": sum(change.added for change in changes),
+        "removed": sum(change.removed for change in changes),
+        "binary": any(change.is_binary for change in changes),
+        "renamed_from": next((c.renamed_from for c in changes if c.renamed_from), None),
+    }
+
+
+def behaviour_evidence(
+    suite: SuiteSpec,
+    grader_name: str,
+    task: str,
+    behaviour: str,
+    *,
+    limit: int,
+    configs: Sequence[str] | None = None,
+    batch: str | None = None,
+    experiment: str | None = None,
+    agent: str | None = None,
+) -> dict[str, Any]:
+    """The newest trials of a task that show a behaviour, with what each shows of it.
+
+    A tool's trials carry some of its calls, a file's the start of its diff. Whether a
+    decision covers the behaviour plays no part, so a decided one can be looked at again.
+    """
+    runs, _ = discover_runs(
+        suite.runs_dir,
+        suite.name,
+        tasks=[task],
+        configs=configs,
+        batch=batch,
+        experiment=experiment,
+        agent=agent,
+    )
+    showing = [
+        (trial_dir, run)
+        for trial_dir, run in runs
+        if run.status != "infra_error" and behaviour in trial_behaviours(trial_dir, run)
+    ]
+    showing.sort(key=lambda trial: (trial[1].started_at, trial[1].trial_id), reverse=True)
+
+    kind, _, subject = behaviour.partition(":")
+    trials: list[dict[str, Any]] = []
+    for trial_dir, run in showing[:limit]:
+        trial: dict[str, Any] = {
+            "config_slug": run.config_slug,
+            "trial_id": run.trial_id,
+            "started_at": run.started_at,
+            "verdict": _trial_verdict(trial_dir, grader_name),
+            "record_gaps": record_gaps(trial_dir, run),
+        }
+        if kind == "tool":
+            trial.update(_tool_call_evidence(trial_dir, subject))
+        elif kind == "file":
+            trial["diff"] = _file_diff_evidence(trial_dir, subject)
+        trials.append(trial)
+    return {
+        "task": task,
+        "behaviour": behaviour,
+        "grader": grader_name,
+        "trial_count": len(showing),
+        "trials": trials,
+    }
+
+
 def build_undecided(
     suite: SuiteSpec,
     grader_name: str,
@@ -153,7 +285,14 @@ def build_undecided(
     batch: str | None = None,
     experiment: str | None = None,
     agent: str | None = None,
+    with_verdicts: bool = False,
 ) -> dict[str, Any]:
+    """The undecided list per task.
+
+    `with_verdicts` adds, to each task and each of its lines, how the trials counted there
+    were graded, so a line can be set against its task: 3 of the 4 trials that call a tool
+    failing means little until the task as a whole is seen to fail 3 in 20.
+    """
     decisions, stale_decisions = load_decisions(suite, grader_name)
     runs, incomplete_dirs = discover_runs(
         suite.runs_dir,
@@ -165,15 +304,17 @@ def build_undecided(
         agent=agent,
     )
 
-    trial_counts: dict[str, int] = {}
-    undecided_counts: dict[str, dict[str, int]] = {}
+    # Per task, the verdict of each trial, and of each trial that shows an undecided behaviour.
+    task_verdicts: dict[str, list[str]] = {}
+    undecided_verdicts: dict[str, dict[str, list[str]]] = {}
     used_decisions: set[Decision] = set()
     custom_ignore_globs: set[str] = set()
     for trial_dir, run in runs:
         if run.status == "infra_error":
             continue
-        trial_counts[run.task] = trial_counts.get(run.task, 0) + 1
-        task_counts = undecided_counts.setdefault(run.task, {})
+        verdict = _trial_verdict(trial_dir, grader_name) if with_verdicts else UNGRADED
+        task_verdicts.setdefault(run.task, []).append(verdict)
+        behaviour_verdicts = undecided_verdicts.setdefault(run.task, {})
         custom_ignore_globs.update(
             set(run.config_snapshot.get("ignore_globs", ())) - set(DEFAULT_IGNORE_GLOBS)
         )
@@ -185,7 +326,15 @@ def build_undecided(
             )
             used_decisions.update(covering)
             if not covering:
-                task_counts[behaviour] = task_counts.get(behaviour, 0) + 1
+                behaviour_verdicts.setdefault(behaviour, []).append(verdict)
+
+    def counted(verdicts: list[str]) -> dict[str, Any]:
+        entry: dict[str, Any] = {"trials": len(verdicts)}
+        if with_verdicts:
+            # A grade written by something other than sift can hold any verdict; it is
+            # counted under its own name, so the counts always add up to `trials`.
+            entry["verdicts"] = {**dict.fromkeys(_VERDICTS, 0), **Counter(verdicts)}
+        return entry
 
     return {
         "suite": suite.name,
@@ -193,15 +342,15 @@ def build_undecided(
         "decisions_file": str(decisions_path(suite, grader_name)),
         "tasks": {
             task: {
-                "trials": trial_counts[task],
+                **counted(task_verdicts[task]),
                 "undecided": [
-                    {"behaviour": behaviour, "trials": count}
-                    for behaviour, count in sorted(
-                        undecided_counts[task].items(), key=lambda item: (-item[1], item[0])
+                    {"behaviour": behaviour, **counted(verdicts)}
+                    for behaviour, verdicts in sorted(
+                        undecided_verdicts[task].items(), key=lambda item: (-len(item[1]), item[0])
                     )
                 ],
             }
-            for task in sorted(trial_counts)
+            for task in sorted(task_verdicts)
         },
         "incomplete_dirs": incomplete_dirs,
         # Under a task or config filter an entry can look unused while other trials use it.
