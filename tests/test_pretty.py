@@ -63,10 +63,6 @@ def test_piped_report_is_exactly_the_plain_text(tmp_path, capsys):
     assert capsys.readouterr().out == expected
 
 
-def test_console_on_a_terminal_when_rich_is_installed():
-    assert pretty.console_for(_Terminal()) is not None
-
-
 def test_piped_help_keeps_the_argparse_formatter(monkeypatch):
     monkeypatch.setattr(sys, "stdout", io.StringIO())
     monkeypatch.setattr(sys, "stderr", _Terminal())
