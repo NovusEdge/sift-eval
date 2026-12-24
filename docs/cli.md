@@ -18,6 +18,8 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift inspect <trial_dir> [--grader GRADER] [--json]` | Print one trial and its grades |
 | `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders, by a judge model over saved trials; no agent runs. The judge is served by Ollama on this machine unless `--provider` says otherwise. Exits 1 when no pair was judged |
 | `sift serve [path ...] [--host HOST] [--port PORT] [-g GRADER] [--allow-remote-writes]` | Local web UI and JSON API for diffs, traces and human review. A path is an eval or a folder of evals; [api.md](api.md) lists the routes |
+| `sift update [--check] [--from SOURCE] [--json]` | [Update the installed sift](#the-installed-sift) to the newest build of `main`. No eval is touched |
+| `sift info [--json]` | Show how the [installed sift](#the-installed-sift) was installed |
 
 With `rich` and `rich-argparse` installed, as they are by default, the plain `report` tables, `gate` results, the grades in `inspect`, `--help`, and the progress bar and summary line of `run` are styled on a terminal. Piped, `--json` and `--md` output are unchanged.
 
@@ -47,7 +49,7 @@ sift run evals -n 3 -g --json | jq -r '.trials[] | select(.status != "ok") | .di
 | Code | Meaning |
 |---|---|
 | 0 | The command ran. Where it answers a question, the answer is yes |
-| 1 | The command ran and the answer is no: `sift gate` missed a threshold, `sift validate` found an error, `sift selfcheck` found a task that does not fail a run that changes nothing, `sift run` had a trial with an infra error, `sift compare` found no trials to pair or the judge answered for no pair |
+| 1 | The command ran and the answer is no: `sift gate` missed a threshold, `sift validate` found an error, `sift selfcheck` found a task that does not fail a run that changes nothing, `sift run` had a trial with an infra error, `sift compare` found no trials to pair or the judge answered for no pair, `sift update --check` found a newer build |
 | 2 | The command could not run because of what it was given |
 | 3 | sift itself failed. The traceback is on stderr |
 
@@ -63,6 +65,33 @@ The `kind` of a JSON error says which, and a caller can branch on it:
 A wrong command line, such as a flag that does not exist, is reported by the argument parser: usage on stderr, exit 2, and no JSON. `SIFT_DEBUG=1` adds the traceback to an exit 2.
 
 A reader that closes the pipe early, as `head` does, ends the command with exit code 141 and no message.
+
+## The installed sift
+
+`sift update` and `sift info` act on the sift that is installed, not on an eval. No other `sift` command checks for a newer build.
+
+`sift update` reads `latest.json`, which names the wheel built from the newest commit on `main`, and compares that commit with the installed one. When they differ it downloads the wheel, checks its SHA-256 and installs it with `uv tool install`, keeping the extras the install has. `--from` reads another `latest.json`, a file or a URL.
+
+| Command | Exit 0 | Exit 1 | Exit 2 |
+|---|---|---|---|
+| `sift update --check` | The installed commit is the newest | A newer build exists | `latest.json` could not be read |
+| `sift update` | Updated, or already current | | No network, a hash that differs, `uv` not found or failed, or an install that is not a uv tool |
+
+`--check` changes nothing and works for every install. An install that is not a uv tool, such as an editable checkout, is never changed: the message gives the command that installs the newest build.
+
+`sift update --json` prints `installed` and `latest` (each with `version` and `commit`), `update_available` and `updated`.
+
+`sift info` reads no network. `--json` prints:
+
+| Key | Value |
+|---|---|
+| `version` | The installed version |
+| `commit` | The installed commit, or `null` when none is recorded |
+| `install_dir` | The Python environment sift runs from |
+| `managed_by` | `uv-tool`, `editable` or `other` |
+| `extras` | The extras of a uv tool install, or an empty list |
+| `has_ui` | Whether the package carries the built web UI |
+| `uv` | The `uv` that `sift update` would call, or `null` |
 
 ## Checking an eval's files
 
