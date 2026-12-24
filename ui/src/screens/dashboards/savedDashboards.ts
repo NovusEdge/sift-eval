@@ -11,6 +11,7 @@ import {
   unavailableReason,
   withType,
 } from "./chartDefinition"
+import type { Scope } from "./scope"
 
 const VERSION = 1
 // Moving a tile tries one row after another, so an absurd row in the saved text would hang it.
@@ -24,7 +25,15 @@ export type TileContent =
 
 export type DashboardTile = Placed & { content: TileContent }
 
-export type Dashboard = { id: string; name: string; tiles: DashboardTile[] }
+export type Dashboard = {
+  id: string
+  name: string
+  tiles: DashboardTile[]
+  /** Absent where the dashboard is about every config. */
+  scope?: Scope
+  /** Present where each config in scope gets a tile; `removed` are those taken away. */
+  scopeTiles?: { removed: string[] }
+}
 
 /** `selectedId` always names one of the dashboards, and there is at least one. */
 export type Dashboards = { selectedId: string; dashboards: Dashboard[] }
@@ -178,14 +187,32 @@ function parseDashboard({
   id,
   name,
   tiles: savedTiles,
+  scope,
+  scopeTiles,
 }: Record<string, unknown>): Dashboard | null {
   if (typeof id !== "string" || typeof name !== "string") return null
   if (!Array.isArray(savedTiles)) return null
   const tiles = listOf(savedTiles, parseTile)
   // One left with nothing would look as if its tiles had been removed on purpose.
   if (tiles.length === 0 && savedTiles.length > 0) return null
-  return { id, name, tiles }
+  const dashboard: Dashboard = { id, name, tiles }
+  if (isRecord(scope) && typeof scope.match === "string") {
+    dashboard.scope = {
+      match: scope.match,
+      leftOut: stringsOf(scope.leftOut),
+      included: stringsOf(scope.included),
+    }
+  }
+  if (isRecord(scopeTiles)) {
+    dashboard.scopeTiles = { removed: stringsOf(scopeTiles.removed) }
+  }
+  return dashboard
 }
+
+const stringsOf = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : []
 
 function parseTile({
   id,

@@ -19,6 +19,7 @@ export function ScreenFrame({
   title,
   showFilters = true,
   actions,
+  titleAside,
   tabs,
   documentTitle = title,
   ...states
@@ -26,6 +27,8 @@ export function ScreenFrame({
   title: string
   /** For the browser tab, where one screen has several addresses. */
   documentTitle?: string
+  /** Controls of what the title names, beside it. */
+  titleAside?: ReactNode
   /** Links between those addresses, under the filters. */
   tabs?: ReactNode
   /** Off where no filter could change what is shown. */
@@ -46,7 +49,10 @@ export function ScreenFrame({
     >
       <header className="mb-6 flex flex-col gap-4">
         <div className="flex min-h-9 flex-wrap items-center justify-between gap-4">
-          <h1 className="text-2xl font-medium">{title}</h1>
+          <div className="flex min-w-0 flex-wrap items-center gap-4">
+            <h1 className="text-2xl font-medium">{title}</h1>
+            {titleAside}
+          </div>
           <div className="flex flex-wrap items-center gap-4">{actions}</div>
         </div>
         {showFilters && <FilterBar />}
