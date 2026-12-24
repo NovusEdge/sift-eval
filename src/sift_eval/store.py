@@ -706,22 +706,39 @@ else:
         fcntl.flock(fd, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
 
 
+def _lock_until(fd: int, give_up_at: float | None) -> None:
+    if give_up_at is None:
+        _lock_whole_file(fd, wait=True)
+        return
+    while True:
+        try:
+            _lock_whole_file(fd, wait=False)
+            return
+        except BlockingIOError:
+            if time.monotonic() >= give_up_at:
+                raise
+            time.sleep(0.02)
+
+
 @contextmanager
-def trial_grades_lock(run_dir: Path, *, wait: bool = True) -> Iterator[None]:
-    """Held by whatever writes under a trial's `grades` folder: a grading, or a saved review.
+def trial_grades_lock(run_dir: Path, *, wait_secs: float | None = None) -> Iterator[None]:
+    """Held by whatever reads or writes a trial's `grades` folder as sift's own: a
+    grading, or a saved review.
 
     While a grading holds it, a file that changes there was written by a check's command,
     so the grading can put the folder back without undoing a review or another grading.
-    With `wait` unset, raises BlockingIOError when another writer holds the lock.
+    Without `wait_secs` this waits for as long as another holder takes. With it, it
+    raises BlockingIOError once the lock has been held by another for that long.
 
     The lock file is beside `grades`, not in it: a grading replaces that folder when a
     command changed it, and a second writer would then lock a new file.
     """
     lock_path = run_dir / ".grades.lock"
+    give_up_at = None if wait_secs is None else time.monotonic() + wait_secs
     while True:
         fd = _open_lock_file(lock_path)
         try:
-            _lock_whole_file(fd, wait=wait)
+            _lock_until(fd, give_up_at)
             # The file may have been set aside or deleted while this waited for it, and
             # whoever opens the path now locks another one.
             if os.path.samestat(os.fstat(fd), os.lstat(lock_path)):
@@ -753,7 +770,11 @@ def _open_lock_file(path: Path) -> int:
         pass
     else:
         if not stat.S_ISREG(mode):
-            set_aside(path)
+            try:
+                set_aside(path)
+            except FileNotFoundError:
+                # Another sift process set the same entry aside first.
+                pass
         elif stat.S_IMODE(mode) & 0o600 != 0o600:
             os.chmod(path, stat.S_IMODE(mode) | 0o600)
     flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)

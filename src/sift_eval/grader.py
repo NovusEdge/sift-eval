@@ -5,6 +5,7 @@ import os
 import secrets
 import shutil
 import stat
+from collections import deque
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -196,20 +197,26 @@ def _read_grades_tree(
     file's bytes, a link's target as text, or `_NOT_A_READABLE_FILE` for a special file.
     This grading's own staging folder is left out.
 
+    A file's bytes are held only up to `_MOST_BYTES_HELD_OF_A_FILE`, and all of them up
+    to `_MOST_BYTES_HELD`: an artifact that an earlier command left, such as a sparse
+    file of 4 TB, would otherwise end every later grading of the trial with MemoryError.
+    A file past either limit is held as `_file_identity`, which tells whether it
+    changed and cannot write it again.
+
     With `saved`, the folder is read after a check's command, to compare it with `saved`,
     and the command must not decide how much work that is. A folder `saved` does not
-    have is not entered and a file is read only at the size `saved` has for it: a sparse
-    file of 4 TB ended the grading with MemoryError, and 3,000 nested folders with
-    RecursionError. Those entries are `_NOT_AS_SAVED`, and so is whatever cannot be
-    listed or read, which may hold anything.
+    have is not entered and a file is read only at the size `saved` has for it, as 3,000
+    nested folders ended the grading with RecursionError. Those entries are
+    `_NOT_AS_SAVED`, and so is whatever cannot be listed or read, which may hold anything.
     """
-    # ponytail: every file's bytes are held in memory for the length of the grading;
-    # compare sizes and hashes instead if a grader's artifacts grow past a few megabytes.
     unreadable = _NOT_A_READABLE_FILE if saved is None else _NOT_AS_SAVED
     tree: dict[str, object] = {}
-    folders = [""]
+    bytes_held = 0
+    # A folder's files before the folders in it: every grader's grade is read before
+    # any artifact, while there is room to hold it.
+    folders = deque([""])
     while folders:
-        folder = folders.pop()
+        folder = folders.popleft()
         try:
             names = os.listdir(grades_root / folder)
         except OSError:
@@ -217,6 +224,9 @@ def _read_grades_tree(
             # what it cannot list.
             tree[folder.rstrip("/")] = unreadable
             continue
+        if folder == "":
+            # Reviews first: they are the one thing here that sift cannot make again.
+            names.sort(key=lambda name: name != "_human")
         for name in names:
             below = folder + name
             if below == staging_name:
@@ -234,10 +244,20 @@ def _read_grades_tree(
                     tree[below] = os.readlink(grades_root / below)
                 elif not stat.S_ISREG(status.st_mode):
                     tree[below] = _NOT_A_READABLE_FILE
-                elif saved is None or (
-                    isinstance(before, bytes) and status.st_size == len(before)
-                ):
+                elif saved is None:
+                    fits = (
+                        status.st_size <= _MOST_BYTES_HELD_OF_A_FILE
+                        and bytes_held + status.st_size <= _MOST_BYTES_HELD
+                    )
+                    if fits:
+                        tree[below] = (grades_root / below).read_bytes()
+                        bytes_held += status.st_size
+                    else:
+                        tree[below] = _file_identity(status)
+                elif isinstance(before, bytes) and status.st_size == len(before):
                     tree[below] = (grades_root / below).read_bytes()
+                elif isinstance(before, tuple):
+                    tree[below] = _file_identity(status)
                 else:
                     tree[below] = _NOT_AS_SAVED
             except OSError:
@@ -247,6 +267,14 @@ def _read_grades_tree(
 
 _FILES_OF_A_GRADE = ("grade.json", "grader.json")
 _MOST_CHANGES_NAMED = 20
+_MOST_BYTES_HELD_OF_A_FILE = 1 << 20
+_MOST_BYTES_HELD = 64 << 20
+
+
+def _file_identity(status: os.stat_result) -> tuple[int, int, int, int]:
+    # The change time is the part a command cannot set back: any write, also one that
+    # keeps the size and restores the modification time, moves it.
+    return status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns
 
 
 def _make_writable(folder: Path) -> None:
@@ -348,9 +376,16 @@ def _restore_grades(
             (grades_root / below).write_bytes(state)
         elif isinstance(state, str):
             (grades_root / below).symlink_to(state)
+        elif isinstance(state, tuple) and found.get(below) == state and kept_as is not None:
+            # Held by identity only and not changed: the file itself comes back.
+            try:
+                (kept_as / below).rename(grades_root / below)
+                saved[below] = _file_identity(os.lstat(grades_root / below))
+            except OSError:
+                del saved[below]
         else:
-            # A special file or an unreadable entry from before the grading stays with
-            # what is set aside: sift writes neither, and could not write it again.
+            # A special file, an unreadable entry, or a file too large to hold that has
+            # changed stays with what is set aside: sift cannot write any of them again.
             del saved[below]
     staging_dir.mkdir()
     if kept_as is not None and _is_real_folder(kept_as):
@@ -429,20 +464,12 @@ def grade_run(
     required failure they are skipped unless ``all_checks`` is set.
     """
     grader_hash, hash_inputs = compute_grader_hash(grader, task=task)
-
-    def saved_grade() -> tuple[GradeRecord, str] | None:
-        existing = None if regrade else read_grade(run_dir, grader.name)
-        if existing is None:
-            return None
-        return existing, "current" if existing.grader_hash == grader_hash else "stale"
-
-    # A pass over trials that are all graded takes no lock, so it never refuses a review.
-    if (saved := saved_grade()) is not None:
-        return saved
+    # Held to read a saved grade too. While another grader's command runs, the file can
+    # be one that command planted, and its grading removes it before it lets the lock go.
     with trial_grades_lock(run_dir):
-        # Another `sift grade` may have graded the trial while this one waited.
-        if (saved := saved_grade()) is not None:
-            return saved
+        existing = None if regrade else read_grade(run_dir, grader.name)
+        if existing is not None:
+            return existing, "current" if existing.grader_hash == grader_hash else "stale"
         return _grade_locked_trial(
             run_dir,
             run,
@@ -574,17 +601,19 @@ def _grade_locked_trial(
                 finally:
                     # Before the next check reads the record, and so a later regrade
                     # does too. Also when the person stops the grading during a check.
-                    try:
-                        if saved_grades is not None:
-                            # A command that made the trial folder read-only kept sift
-                            # from renaming or replacing anything in it.
-                            _make_writable(run_dir)
-                            # Before the record: a record file that cannot be put back
-                            # must not leave a planted grade where it is.
+                    # Each in its own try: one that fails must not leave the other undone.
+                    if saved_grades is not None:
+                        # A command that made the trial folder read-only kept sift
+                        # from renaming or replacing anything in it.
+                        _make_writable(run_dir)
+                        try:
                             changed, grades_kept_as = _restore_grades(saved_grades, staging_dir)
+                        except OSError as exc:
+                            restore_error = exc
+                    try:
                         changed = _restore_trial_record(run_dir, trial_record) + changed
                     except OSError as exc:
-                        restore_error = exc
+                        restore_error = restore_error or exc
                 if restore_error is not None:
                     res = error_result(
                         chk,

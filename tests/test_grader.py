@@ -850,6 +850,10 @@ def test_a_check_command_cannot_change_a_saved_review_or_another_graders_grade(t
     atomic_write_json(rdir / "grades" / "_human" / "alice.json", review)
     strict_latest = rdir / "grades" / "strict" / "artifacts" / "latest"
     strict_latest.symlink_to("run1")
+    # Too large for sift to hold while the checks run, and untouched by the command.
+    large_export = rdir / "grades" / "export.bin"
+    with large_export.open("wb") as export:
+        export.truncate(8 << 20)
     tampers = _grader_whose_command_runs(
         tmp_path,
         "own_log = pathlib.Path(os.environ['SIFT_GRADE_DIR']) / 'artifacts' / 'own.log'\n"
@@ -868,6 +872,7 @@ def test_a_check_command_cannot_change_a_saved_review_or_another_graders_grade(t
     strict_grade, action = grade_run(rdir, run, task, _STRICT_GRADER)
     assert (action, strict_grade.verdict) == ("current", "fail")
     assert os.readlink(strict_latest) == "run1"
+    assert large_export.stat().st_size == 8 << 20
     # The command's own check still has its grade and its log, written after the folder
     # was put back.
     assert read_grade(rdir, "default").verdict == "pass"
@@ -929,6 +934,9 @@ def test_a_grading_keeps_what_a_checker_wrote_and_leaves_other_graders_artifacts
         "(staging / 'report.html').write_text('<p>ok</p>')\n"
         "(staging / 'artifacts' / 'run1.log').write_text('first')\n"
         "(staging / 'artifacts' / 'latest.log').symlink_to('run1.log')\n"
+        # More than a later grading can hold in memory while its own checks run.
+        "with open(staging / 'artifacts' / 'core', 'wb') as core:\n"
+        "    core.truncate(1 << 42)\n"
         # A test suite that tidies up after itself, and takes sift's right to write along.
         "os.chmod(staging / 'artifacts', 0o555)\n"
         "os.chmod(grades, 0o555)\n",
@@ -942,6 +950,7 @@ def test_a_grading_keeps_what_a_checker_wrote_and_leaves_other_graders_artifacts
         graded = rdir / "grades" / grader_name
         assert (graded / "report.html").read_text() == "<p>ok</p>"
         assert (graded / "artifacts" / "latest.log").read_text() == "first"
+        assert (graded / "artifacts" / "core").stat().st_size == 1 << 42
     # A link that is as it was before the check is no change of the check's command.
     assert "trial_record_restored" not in grade.checks[0].details
     assert not (rdir / "grades.found").exists()
@@ -971,7 +980,7 @@ def test_a_grading_holds_the_trials_lock_while_a_check_runs(tmp_path: Path):
         tmp_path,
         "from sift_eval.store import trial_grades_lock\n"
         "try:\n"
-        "    with trial_grades_lock(grades.parent, wait=False):\n"
+        "    with trial_grades_lock(grades.parent, wait_secs=0):\n"
         "        raise SystemExit(1)\n"
         "except BlockingIOError:\n"
         "    pass\n",
