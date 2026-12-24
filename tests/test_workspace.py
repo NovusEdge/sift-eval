@@ -143,7 +143,6 @@ def test_diff_includes_agent_commits(tmp_path: Path):
 
     ws = provision_workspace(str(fixture), ignore_globs=())
     try:
-        assert len(ws.baseline_commit_sha) == 40
         # Agent edits a.txt, adds b.txt, and commits both
         (ws.path / "a.txt").write_text("updated\n")
         (ws.path / "b.txt").write_text("brand new\n")

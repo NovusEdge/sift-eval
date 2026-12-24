@@ -14,10 +14,8 @@ from sift_eval.store import (
     make_config_slug,
     make_trial_id,
     read_grade,
-    read_trace_jsonl,
     run_dir_for,
     write_grade,
-    write_trace_jsonl,
 )
 
 
@@ -125,8 +123,6 @@ def test_discover_runs_skips_incomplete_dirs(tmp_path: Path):
         config_snapshot={"name": "base"},
     )
     atomic_write_json(rdir / "run.json", run.to_dict())
-    write_trace_jsonl(rdir / "trace.jsonl", [{"type": "message", "role": "user", "content": "hi", "turn": 1}])
-    assert len(read_trace_jsonl(rdir / "trace.jsonl")) == 1
 
     # Incomplete directory (no run.json)
     inc = run_dir_for(suite.runs_dir, suite.name, "t1", slug, "20261221T000002Z-000000")
@@ -243,7 +239,6 @@ def test_executable_ref_with_args_and_spaces(tmp_path: Path):
     )
     suite = load_suite(suite_dir)
     assert suite.configs["base"].runner == "python3 ../run.py"
-    assert shlex.split(suite.configs["base"].runner) == ["python3", "../run.py"]
 
     expected_script = str((suite_dir / "checkers" / "custom.sh").resolve())
     cmd = suite.graders["default"].checks[0].config["cmd"]

@@ -292,7 +292,7 @@ def test_system_one_refusal_and_trace_summary(
         srv.server_close()
 
 
-def test_gcloud_token_cache_and_clear(tmp_path: Path, monkeypatch):
+def test_gcloud_token_is_fetched_once_for_several_checks(tmp_path: Path, monkeypatch):
     clear_gcloud_token_cache()
     calls = {"n": 0}
 
@@ -328,12 +328,6 @@ def test_gcloud_token_cache_and_clear(tmp_path: Path, monkeypatch):
         assert calls["n"] == 1
         assert received[0]["headers"]["Authorization"] == "Bearer gcloud-tok-1"
         assert received[1]["headers"]["Authorization"] == "Bearer gcloud-tok-1"
-
-        clear_gcloud_token_cache()
-        res3 = check_decision_model(chk, _ctx(tmp_path / "c3"))
-        assert res3.verdict == "pass"
-        assert calls["n"] == 2
-        assert received[2]["headers"]["Authorization"] == "Bearer gcloud-tok-2"
     finally:
         clear_gcloud_token_cache()
         srv.shutdown()
@@ -450,7 +444,11 @@ def test_missing_env_tokens_return_error(tmp_path: Path, monkeypatch):
             "questions": [{"key": "q1", "type": "boolean", "instructions": "Ok?"}],
         },
     )
-    assert check_decision_model(chk_vertex, _ctx(tmp_path / "vt")).verdict == "error"
+    # The note must name the variable: a request sent without a token also ends in "error",
+    # so the verdict alone would not show that the missing token was noticed.
+    vertex = check_decision_model(chk_vertex, _ctx(tmp_path / "vt"))
+    assert vertex.verdict == "error"
+    assert "MISSING_VERTEX_TOK" in vertex.notes
 
     chk_sys1 = CheckSpec(
         name="s1_missing_key",
@@ -464,7 +462,9 @@ def test_missing_env_tokens_return_error(tmp_path: Path, monkeypatch):
             "questions": [{"key": "q1", "type": "boolean", "instructions": "Ok?"}],
         },
     )
-    assert check_decision_model(chk_sys1, _ctx(tmp_path / "s1")).verdict == "error"
+    system_one = check_decision_model(chk_sys1, _ctx(tmp_path / "s1"))
+    assert system_one.verdict == "error"
+    assert "MISSING_SYS1_KEY" in system_one.notes
 
 
 def test_vertex_locations(

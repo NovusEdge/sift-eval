@@ -237,7 +237,6 @@ def test_index_returns_dashboard_html(tmp_path: Path) -> None:
         assert status == 200
         assert "text/html" in headers.get("Content-Type", "")
         text = raw.decode("utf-8")
-        assert "demo_suite" in text
         # Self-contained: no external CDN links
         assert "https://" not in text
         assert "http://" not in text

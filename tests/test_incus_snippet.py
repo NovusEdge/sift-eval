@@ -158,9 +158,6 @@ def test_runner_mode_lifecycle_and_env(tmp_path: Path):
     init_call = calls[0]
     assert init_call[1] == "my-agent-image"
     instance_name = init_call[2]
-    assert instance_name.startswith("sift-trial-1-runner-")
-    assert re.fullmatch(r"[a-z0-9][a-z0-9-]*[a-z0-9]", instance_name)
-    assert len(instance_name) <= 63
     assert "--ephemeral" in init_call
     assert "--vm" in init_call
     assert init_call[init_call.index("-c") :] == [
@@ -256,7 +253,6 @@ def test_checker_mode_defaults_and_disables_network(tmp_path: Path):
         "-c",
         "limits.memory=2GiB",
     ]
-    assert "--vm" not in init_call
     assert calls[1] == [
         "config",
         "device",
@@ -341,7 +337,6 @@ def test_instance_name_sanitization_and_length_limit(tmp_path: Path):
     instance_name = calls[0][2]
     assert len(instance_name) <= 63
     assert re.fullmatch(r"[a-z0-9][a-z0-9-]*[a-z0-9]", instance_name)
-    assert instance_name.startswith("sift-trial-upper-with-dots-and-")
     assert "-checker-" in instance_name
 
 

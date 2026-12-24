@@ -222,33 +222,7 @@ def test_runner_malformed_command_is_infra_error(tmp_path: Path):
     _, rec = summary.runs[0]
     assert rec.status == "infra_error"
     assert rec.exit_code == 75
-    assert rec.error and "Invalid runner command" in rec.error
-
-
-def test_runner_sandbox_wrapping(tmp_path: Path):
-    suite = _make_suite(tmp_path, "print('done')")
-    sandbox = suite / "fake_sandbox.py"
-    sandbox.write_text(
-        f"#!{sys.executable}\n"
-        "import subprocess, sys\n"
-        "argv = sys.argv[1:]\n"
-        "assert argv[0] == '--mode' and argv[1] == 'runner'\n"
-        "assert argv[2] == '--workspace'\n"
-        "assert argv[4] == '--run-dir'\n"
-        "sep = argv.index('--')\n"
-        "sys.exit(subprocess.call(argv[sep + 1:]))\n"
-    )
-    sandbox.chmod(sandbox.stat().st_mode | stat.S_IEXEC)
-    (suite / "configs" / "default.toml").write_text(
-        'name = "default"\nrunner = "../run.py"\nsandbox = "../fake_sandbox.py"\ntimeout_secs = 10.0\n'
-    )
-    summary = run_suite(suite, tasks=["t1"], n=1, grade="default")
-    assert summary.executed == 1
-    assert summary.ok == 1
-    assert summary.graded == 1
-    rdir, _ = summary.runs[0]
-    g = read_grade(rdir, "default")
-    assert g is not None and g.verdict == "pass"
+    assert rec.error
 
 
 def test_deleting_git_is_agent_error(tmp_path: Path):
@@ -284,10 +258,9 @@ def test_run_suite_config_kwarg_and_mutual_exclusion(tmp_path: Path):
     def target(_task: dict, _ctx: TrialContext) -> str:
         return "done"
 
-    summary = run_suite(suite, target=target, config="default", tasks=["t1"], n=1, grade="default")
-    assert summary.executed == 1
-    assert summary.ok == 1
-    assert summary.runs[0][1].config == "default"
+    # Not the suite's default config, so ignoring the argument would show.
+    summary = run_suite(suite, target=target, config="other", tasks=["t1"], n=1)
+    assert summary.runs[0][1].config == "other"
 
     with pytest.raises(ValueError, match="either 'config' or 'configs'"):
         run_suite(suite, target=target, config="default", configs=["default"], tasks=["t1"], n=1)

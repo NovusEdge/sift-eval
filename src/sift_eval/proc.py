@@ -9,7 +9,6 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO
 
 
 @dataclass(frozen=True)
@@ -89,21 +88,13 @@ def run_process(
     cwd: Path,
     env: Mapping[str, str] | None = None,
     timeout_secs: float = 300.0,
-    stdin_text: str | None = None,
     grace_secs: float = 5.0,
 ) -> ProcResult:
     """Run argv in a new session; on timeout send SIGTERM -> grace -> SIGKILL to process group."""
     started = time.monotonic()
-    stdin_f: IO[bytes] | None = None
     stdout_f = tempfile.TemporaryFile(mode="w+b")
     stderr_f = tempfile.TemporaryFile(mode="w+b")
     try:
-        if stdin_text is not None:
-            stdin_f = tempfile.TemporaryFile(mode="w+b")
-            stdin_f.write(stdin_text.encode("utf-8"))
-            stdin_f.flush()
-            stdin_f.seek(0)
-
         popen_kwargs: dict[str, object] = {}
         if os.name == "posix":
             popen_kwargs["start_new_session"] = True
@@ -114,7 +105,7 @@ def run_process(
             _normalize_argv(argv),
             cwd=str(cwd),
             env=dict(env) if env is not None else None,
-            stdin=stdin_f if stdin_f is not None else subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL,
             stdout=stdout_f,
             stderr=stderr_f,
             **popen_kwargs,  # type: ignore[arg-type]
@@ -142,8 +133,6 @@ def run_process(
         stdout = stdout_f.read().decode("utf-8", errors="replace")
         stderr = stderr_f.read().decode("utf-8", errors="replace")
     finally:
-        if stdin_f is not None:
-            stdin_f.close()
         stdout_f.close()
         stderr_f.close()
 
