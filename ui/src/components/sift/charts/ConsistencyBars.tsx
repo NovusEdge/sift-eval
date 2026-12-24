@@ -44,9 +44,9 @@ export function ConsistencyBars({
   }))
 
   return (
-    <div className="flex h-full flex-col justify-between gap-4 font-mono">
+    <div className="@container flex h-full flex-col justify-between gap-4 font-mono">
       {/* The padding keeps a focused segment's outline inside the scrolling box. */}
-      <ul className="-m-1 grid min-h-0 grid-cols-[minmax(0,auto)_minmax(50%,1fr)] gap-x-3 gap-y-3.5 overflow-y-auto p-1 text-sm">
+      <ul className="-m-1 grid min-h-0 grid-cols-[minmax(0,auto)_minmax(50%,1fr)] gap-x-3 gap-y-3.5 overflow-y-auto p-1 text-sm @min-[400px]:grid-cols-[minmax(0,auto)_minmax(50%,1fr)_auto]">
         {bars.map(({ config, tasks, segments }) => {
           const label = segments
             .map((segment) => `${segment.tasks} ${segment.label}`)
@@ -55,9 +55,9 @@ export function ConsistencyBars({
             <li
               key={config}
               title={`${config}, ${tasks} tasks: ${label}`}
-              className="col-span-2 grid grid-cols-subgrid items-center"
+              className="col-span-full grid grid-cols-subgrid items-center"
             >
-              <span className="truncate">{config}</span>
+              <span className="wrap-anywhere">{config}</span>
               <span
                 // An image hides its content from a screen reader, buttons included.
                 role={onSegmentClick ? "group" : "img"}
@@ -94,6 +94,19 @@ export function ConsistencyBars({
                       />
                     )
                   })}
+              </span>
+              {/* The bar's label says the same. A tile under 400px has no room for it. */}
+              <span
+                aria-hidden
+                className="hidden text-right text-xs whitespace-nowrap text-muted @min-[400px]:block"
+              >
+                <span className="@min-[800px]:hidden">
+                  {segments.map((segment) => segment.tasks).join(" + ")} of{" "}
+                  {tasks}
+                </span>
+                <span className="hidden @min-[800px]:inline">
+                  {label}, of {tasks} {tasks === 1 ? "task" : "tasks"}
+                </span>
               </span>
             </li>
           )
