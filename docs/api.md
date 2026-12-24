@@ -71,6 +71,37 @@ An entry's `error` names a problem with that eval, and the other entries are lis
 
 A decision is posted as `{"behaviour": "tool:delete_order", "check": "no_delete"}` or `{"behaviour": "file:notes.md", "ignored": true}`, with `tasks` (a list of task names) to limit it. It covers that one behaviour unless the body has `"match": "pattern"`. The server refuses, with 400, what the TOML file would refuse, and also: a check the grader does not have, a grader the eval does not define, a behaviour over 4,096 characters, an exact behaviour that starts with neither `tool:` nor `file:`, and a pattern with more than eight `*` characters, which is slow to match. Saving a decision for a behaviour, match and tasks that already have one replaces it. `decisions/remove` takes `behaviour`, and `match` and `tasks` when the decision has them; it answers 404 `decision_not_found` for a decision that is only in the TOML file, which is removed by hand. All three POST routes are writes, so the [rules for writes](#refused-requests) apply.
 
+## UI settings
+
+`sift serve` keeps two JSON documents for the UI. It does not look inside either: each is one JSON object.
+
+| Route | Document | File |
+|---|---|---|
+| `GET` and `PUT /api/preferences` | The person's. Answers with any number of evals, and with none | `ui.json` in sift's configuration folder |
+| `GET` and `PUT /api/evals/<name>/settings` | That eval's | `ui.json` in the eval folder, beside `eval.toml` |
+
+sift's configuration folder is `%APPDATA%\sift` on Windows (`AppData\Roaming\sift` under the home folder when `APPDATA` is not set), `~/Library/Application Support/sift` on macOS, and elsewhere `$XDG_CONFIG_HOME/sift` when that variable holds an absolute path, else `~/.config/sift`.
+
+`GET` answers with the document and an `ETag` header. With no file it answers `{}`, with the tag of the empty document, and creates nothing.
+
+`PUT` replaces the whole document. Its body is one JSON object of at most 64 KB, and it needs `If-Match` with the tag last read, with or without the quotes:
+
+```sh
+curl -X PUT http://127.0.0.1:8765/api/preferences \
+  -H 'Origin: http://127.0.0.1:8765' \
+  -H 'If-Match: "<tag>"' \
+  -H 'Content-Type: application/json' \
+  -d '{"theme": "dark"}'
+```
+
+| Status | When |
+|---|---|
+| 200 | Saved. The body is `{"saved": true}` and `ETag` is the new tag |
+| 412 `settings_changed` | The tag is not the document's current one. `ETag` carries the current one: read again and retry. `If-Match: *` is not supported and gets this too |
+| 428 `precondition_required` | No `If-Match` |
+
+The file is written with sorted keys and two-space indents, so an eval's `ui.json` reads well in a diff. A file that is there and is not a JSON object makes both `GET` and `PUT` answer `settings_unreadable`, and is left as it is. A `PUT` is a write, so the [rules for writes](#refused-requests) apply. Two `sift serve` processes that write the same file are not guarded against each other.
+
 ## Filters
 
 `config` takes a config's name and keeps its `name@model` variants too, as `--config` does on the command line: `config=base` keeps the trials of `base` and of `base@gpt-4o`. `config_slug` takes one slug, as trials carry it in `config_slug`, and keeps only that one: `config_slug=base` leaves `base@gpt-4o` out.
@@ -123,11 +154,11 @@ A trial whose `grade.json` cannot be read fails `undecided/grades` and `undecide
 
 ## Single eval
 
-Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`, `/api/definition`, `/api/undecided` and the two routes under it, and `/api/decisions` with `/api/decisions/coverage` and `/api/decisions/remove`. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
+Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`, `/api/definition`, `/api/settings`, `/api/undecided` and the two routes under it, and `/api/decisions` with `/api/decisions/coverage` and `/api/decisions/remove`. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
 
 ## Errors
 
-An error from a `GET` or `POST` is a JSON body with a message and a `code` that does not change between versions. Any other method gets the Python standard library's 501 page.
+An error from a `GET`, `POST` or `PUT` is a JSON body with a message and a `code` that does not change between versions. Any other method gets the Python standard library's 501 page.
 
 ```json
 {"error": "No eval named 'missing'", "code": "eval_not_found"}
@@ -142,6 +173,10 @@ An error from a `GET` or `POST` is a JSON body with a message and a `code` that 
 | `trial_not_found` | 404 | No saved trial at that task, config and id |
 | `trial_being_graded` | 409 | A review was sent while `sift grade` is grading the trial; send it again afterwards |
 | `decision_not_found` | 404 | `decisions/remove` names a decision the JSON file does not hold |
+| `settings_changed` | 412 | See [UI settings](#ui-settings) |
+| `precondition_required` | 428 | A `PUT` with no `If-Match` |
+| `settings_unreadable` | 500 | A `ui.json` cannot be read or is not a JSON object; the message names the file |
+| `no_home_folder` | 500 | `/api/preferences` on a machine with no home folder to keep the file under |
 | `unknown_grader` | 400 | `?grader=` names a grader the eval does not define |
 | `invalid_request` | 400 | A malformed name, body or field |
 | `body_too_large` | 413 | A request body over 64 KB |
@@ -154,7 +189,7 @@ An error from a `GET` or `POST` is a JSON body with a message and a `code` that 
 `sift serve` has no login, so it checks two request headers to keep other websites open in the same browser away from the saved trials.
 
 - **Host.** Bound to a loopback address (the default, `127.0.0.1`), the server answers a request only when its `Host` header is `localhost` or a loopback IP. A page on a domain that its owner points at `127.0.0.1` is refused with 403, where it could otherwise read every prompt, diff and trace.
-- **Origin.** A write (saving a review, or saving or removing a decision) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header itself:
+- **Origin.** A write (saving a review, saving or removing a decision, or a `PUT` of UI settings) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header itself:
 
 ```sh
 curl -X POST http://127.0.0.1:8765/api/trial/<task>/<config>/<trial-id>/annotate \

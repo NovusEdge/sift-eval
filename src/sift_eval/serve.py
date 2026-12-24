@@ -30,6 +30,15 @@ from sift_eval.store import (
     trial_grades_lock,
     utc_now_iso,
 )
+from sift_eval.ui_settings import (
+    SETTINGS_FILE_NAME,
+    SettingsChangedError,
+    SettingsUnreadableError,
+    document_tag,
+    encode_document,
+    read_document,
+    replace_document,
+)
 from sift_eval.undecided import (
     INCOMPLETE_PREFIX,
     MATCH_EXACT,
@@ -48,6 +57,7 @@ from sift_eval.undecided import (
     save_decision,
     saved_decisions_path,
 )
+from sift_eval.user_config import user_config_dir
 from sift_eval.verdict import outcome_observers
 
 _DEFAULT_EVIDENCE_TRIALS = 5
@@ -374,23 +384,35 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         return
 
     def _send_bytes(
-        self, status: int, content_type: str, payload: bytes, *, no_store: bool = False
+        self,
+        status: int,
+        content_type: str,
+        payload: bytes,
+        *,
+        no_store: bool = False,
+        etag: str | None = None,
     ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(payload)))
         if no_store:
             self.send_header("Cache-Control", "no-store")
+        if etag is not None:
+            self.send_header("ETag", f'"{etag}"')
         self.end_headers()
         self.wfile.write(payload)
 
-    def _send_json(self, status: int, data: Any) -> None:
+    def _send_json(self, status: int, data: Any, *, etag: str | None = None) -> None:
         payload = json.dumps(data, indent=2, sort_keys=True).encode("utf-8")
-        self._send_bytes(status, "application/json; charset=utf-8", payload, no_store=True)
+        self._send_bytes(
+            status, "application/json; charset=utf-8", payload, no_store=True, etag=etag
+        )
 
-    def _send_error_json(self, status: int, message: str, code: str | None = None) -> None:
+    def _send_error_json(
+        self, status: int, message: str, code: str | None = None, *, etag: str | None = None
+    ) -> None:
         self._send_json(
-            status, {"error": message, "code": code or _DEFAULT_ERROR_CODES[status]}
+            status, {"error": message, "code": code or _DEFAULT_ERROR_CODES[status]}, etag=etag
         )
 
     def _load_eval(self, eval_name: str | None) -> SuiteSpec:
@@ -480,6 +502,10 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         if not self._refuse_foreign_request(is_write=True):
             self._answer("POST")
 
+    def do_PUT(self) -> None:
+        if not self._refuse_foreign_request(is_write=True):
+            self._answer("PUT")
+
     def _answer(self, method: str) -> None:
         try:
             parsed = urllib.parse.urlsplit(self.path)
@@ -511,6 +537,13 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             ]
             self._send_json(200, {"evals": entries})
             return
+        if method in ("GET", "PUT") and segments == ["api", "preferences"]:
+            try:
+                folder = user_config_dir()
+            except RuntimeError as exc:
+                raise _ApiError(500, "no_home_folder", str(exc)) from exc
+            self._handle_document(method, folder / SETTINGS_FILE_NAME)
+            return
 
         # /api/evals/<name>/<route> addresses an eval by name; /api/<route> addresses the
         # one eval the server was started on.
@@ -522,6 +555,9 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         # Each branch loads the eval itself, so an unknown route is a 404 whatever state
         # the eval is in, and only the routes that read grades look at `?grader=`.
         match (method, route):
+            case ("GET" | "PUT", ["settings"]):
+                suite = self._load_eval(eval_name)
+                self._handle_document(method, suite.root_dir / SETTINGS_FILE_NAME)
             case ("GET", ["definition"]):
                 self._send_json(200, _eval_definition(self._load_eval(eval_name)))
             case ("GET", ["summary"]):
@@ -778,6 +814,39 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         if not isinstance(data, dict):
             raise _ApiError(400, "invalid_request", "Expected JSON object body")
         return data
+
+    def _handle_document(self, method: str, path: Path) -> None:
+        """GET or PUT of one `ui.json`. A PUT replaces only the version its If-Match names."""
+        try:
+            if method == "GET":
+                payload = read_document(path)
+                self._send_bytes(
+                    200,
+                    "application/json; charset=utf-8",
+                    payload,
+                    no_store=True,
+                    etag=document_tag(payload),
+                )
+                return
+            # The body is read before any refusal: closing on unread bytes resets the
+            # connection and the client never sees the answer.
+            document = self._read_json_object()
+            if_match = self.headers.get("If-Match")
+            if if_match is None:
+                raise _ApiError(
+                    428, "precondition_required", "A write needs If-Match with the ETag last read"
+                )
+            try:
+                payload = encode_document(document)
+            except ValueError as exc:
+                raise _ApiError(400, "invalid_request", f"Cannot store the body: {exc}") from exc
+            replace_document(path, payload, if_match.strip().strip('"'))
+        except SettingsUnreadableError as exc:
+            raise _ApiError(500, "settings_unreadable", str(exc)) from exc
+        except SettingsChangedError as exc:
+            self._send_error_json(412, str(exc), "settings_changed", etag=exc.current_tag)
+            return
+        self._send_json(200, {"saved": True}, etag=document_tag(payload))
 
     def _handle_decisions(self, suite: SuiteSpec, grader_name: str) -> None:
         try:
