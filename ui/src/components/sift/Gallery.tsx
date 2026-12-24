@@ -1,0 +1,297 @@
+import { Plus, Undo2 } from "lucide-react"
+import { type ReactNode, useRef, useState } from "react"
+
+import type { TrialListItem } from "@/lib/api"
+import { groupByBatch, changeAgainstPrevious } from "@/lib/data/batches"
+import { consistencyByConfig } from "@/lib/data/consistency"
+import { averageCost } from "@/lib/data/cost"
+import { passRateRange, shakyTrialIds } from "@/lib/data/passRate"
+import { passRateSeries, type SeriesPoint } from "@/lib/data/series"
+import { trustReasons } from "@/lib/data/trust"
+import { fixtureSummary, fixtureTrials } from "@/lib/fixtures"
+
+import { ChangeArrow } from "./ChangeArrow"
+import { ChartDialog } from "./ChartDialog"
+import { CheckIcon } from "./CheckIcon"
+import { CheckBars } from "./charts/CheckBars"
+import { ConsistencyBars } from "./charts/ConsistencyBars"
+import {
+  type ChartSeries,
+  PassRateLine,
+  type ReferenceRate,
+} from "./charts/PassRateLine"
+import { ScatterDots } from "./charts/ScatterDots"
+import { Cost } from "./Cost"
+import { SplitBar } from "./SplitBar"
+import { SymbolButton } from "./SymbolButton"
+import { Tag } from "./Tag"
+import { Tile } from "./Tile"
+import { TrustMark } from "./TrustMark"
+import { VerdictMark } from "./VerdictMark"
+
+const DOLLARS = { symbol: "$", rate: 1 }
+
+const SERIES: ChartSeries[] = [
+  { config: "careful", color: "accent" },
+  { config: "default", color: "silver" },
+  { config: "fast", color: "grey", isDotted: true },
+]
+
+const summary = fixtureSummary()
+const trials = fixtureTrials()
+const batches = groupByBatch(trials)
+const fixturePoints = passRateSeries(trials)
+
+/**
+ * Batches five days apart. The fixtures hold three, too few for the time ranges, and no
+ * config that joins late (careful), skips a batch (default) or stops (fast).
+ */
+const longHistory: SeriesPoint[] = Array.from({ length: 24 }, (_, i) => {
+  const configs: SeriesPoint["configs"] = {}
+  const wave = Math.sin(i * 1.7) * 0.04
+  if (i >= 3) configs.careful = { rate: 0.5 + i * 0.012 + wave, trials: 24 }
+  if (i % 5 !== 2) configs.default = { rate: 0.58 + wave / 2, trials: 24 }
+  if (i <= 20) configs.fast = { rate: 0.52 - i * 0.006 - wave, trials: 24 }
+  return {
+    batchId: `sample-${i}`,
+    startedAt: new Date(Date.UTC(2026, 7, 28 + i * 5)).toISOString(),
+    configs,
+  }
+})
+
+/** Every shared unit on one page, from the fixtures. Open it at /gallery.html. */
+export function Gallery() {
+  return (
+    <main className="mx-auto flex max-w-[1160px] flex-col gap-10 p-10 text-sm">
+      <Section title="VerdictMark">
+        {([18, 10] as const).map((size) => (
+          <div key={size} className="flex items-center gap-2">
+            <VerdictMark size={size} verdict="fail" />
+            <VerdictMark size={size} verdict="uncertain" />
+            <VerdictMark size={size} verdict="pass" />
+            <VerdictMark size={size} verdict="error" />
+            <VerdictMark size={size} verdict="ungraded" />
+          </div>
+        ))}
+        <ClickableMarks />
+      </Section>
+
+      <Section title="ChangeArrow">
+        <ChangeArrow rate={0.73} previousRate={0.69} />
+        <ChangeArrow rate={0.53} previousRate={0.59} />
+        <ChangeArrow rate={0.604} previousRate={0.6} />
+        <ChangeArrow rate={0.6} previousRate={null} />
+      </Section>
+
+      <Section title="TrustMark, Cost, Tag, SymbolButton">
+        <TrustMark
+          reasons={trustReasons(trials, summary)}
+          shakyTrials={shakyTrialIds(summary).size}
+        />
+        <Cost usd={0.3} {...DOLLARS} />
+        <Cost usd={0.3} symbol="€" rate={0.9} />
+        <Cost usd={null} {...DOLLARS} />
+        <Tag>bugfix</Tag>
+        <Tag>python</Tag>
+        <SymbolButton label="Undo">
+          <Undo2 />
+        </SymbolButton>
+        <SymbolButton label="Add chart" size="small">
+          <Plus />
+        </SymbolButton>
+      </Section>
+
+      <Section title="CheckIcon">
+        {[
+          "command",
+          "test_truth",
+          "diff_guard",
+          "output",
+          "trajectory",
+          "decision_model",
+          "ael",
+          "my_own_checker",
+        ].map((type) => (
+          <CheckIcon key={type} type={type} />
+        ))}
+      </Section>
+
+      <Section title="SplitBar">
+        <div className="flex w-80 flex-col gap-4">
+          <SplitBar passed={73} undecided={10} failed={17} />
+          <SplitBar
+            passed={60}
+            undecided={13}
+            failed={27}
+            range={{ low: 0.55, high: 0.75 }}
+          />
+          <SplitBar passed={8} undecided={0} failed={0} />
+          <SplitBar passed={0} undecided={0} failed={0} />
+        </div>
+      </Section>
+
+      <Section title="Tile, one per config">
+        {SERIES.map(({ config }) => (
+          <ConfigTile key={config} config={config} />
+        ))}
+      </Section>
+
+      <Section title="PassRateLine and ChartDialog">
+        <ExpandableChart title="Pass rate" points={fixturePoints} />
+        <ExpandableChart
+          title="Pass rate, long history"
+          points={longHistory}
+          reference={{ rate: 0.67, label: "previous 67%" }}
+        />
+      </Section>
+
+      <Section title="ScatterDots, ConsistencyBars, CheckBars">
+        <Tile title="Pass rate against cost" className="h-72 w-[348px]">
+          <ScatterDots
+            currency={DOLLARS}
+            dots={SERIES.flatMap(({ config, color }) => {
+              const own = trialsOf(config)
+              const rate = summary.configs[config]?.suite_pass_rate ?? null
+              const costUsd = averageCost(own)
+              return rate === null || costUsd === null
+                ? []
+                : [{ config, color, rate, costUsd }]
+            })}
+          />
+        </Tile>
+        <Tile title="Consistency" className="h-72 w-[348px]">
+          <ConsistencyBars
+            rows={consistencyByConfig(trials)}
+            show="passes"
+            leadConfig="careful"
+          />
+        </Tile>
+        <Tile title="Consistency" className="h-72 w-[348px]">
+          <ConsistencyBars rows={consistencyByConfig(trials)} show="failures" />
+        </Tile>
+        <Tile title="By check" className="w-[348px]">
+          <CheckBars checks={checkCounts()} />
+        </Tile>
+      </Section>
+    </main>
+  )
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-4">
+      <h1 className="text-base font-medium">{title}</h1>
+      <div className="flex flex-wrap items-center gap-6">{children}</div>
+    </section>
+  )
+}
+
+function ClickableMarks() {
+  const [opened, setOpened] = useState("nothing opened")
+  return (
+    <div className="flex items-center gap-2">
+      {(["fail", "uncertain", "pass"] as const).map((verdict, i) => (
+        <VerdictMark
+          key={verdict}
+          verdict={verdict}
+          subject={`trial ${i + 1}`}
+          onClick={() => setOpened(`opened trial ${i + 1}`)}
+        />
+      ))}
+      <span className="text-xs text-muted">{opened}</span>
+    </div>
+  )
+}
+
+function ConfigTile({ config }: { config: string }) {
+  const latest = batches[batches.length - 1]
+  const own = latest.trials.filter((trial) => trial.config_slug === config)
+  const change = changeAgainstPrevious(batches, latest.id, config)
+  const range = passRateRange(own, shakyTrialIds(summary))
+  const count = (verdict: TrialListItem["verdict"]) =>
+    own.filter((trial) => trial.verdict === verdict).length
+  if (!range) return null
+  return (
+    <Tile
+      title={config}
+      isName
+      actions={<Cost usd={averageCost(own)} {...DOLLARS} />}
+      className="w-[348px] px-6 py-4"
+    >
+      <div className="flex flex-col gap-2">
+        <div className="flex items-baseline gap-2.5">
+          <span className="text-[64px] leading-14 font-bold tracking-tighter">
+            {Math.round(range.rate * 100)}
+          </span>
+          <span className="text-2xl font-light text-muted">%</span>
+          {change && <ChangeArrow {...change} />}
+          <span className="self-center">
+            <TrustMark reasons={trustReasons(own, summary)} />
+          </span>
+        </div>
+        <SplitBar
+          passed={count("pass")}
+          undecided={count("uncertain")}
+          failed={count("fail")}
+          range={range}
+        />
+      </div>
+    </Tile>
+  )
+}
+
+function ExpandableChart({
+  title,
+  points,
+  reference,
+}: {
+  title: string
+  points: SeriesPoint[]
+  reference?: ReferenceRate
+}) {
+  const tileRef = useRef<HTMLElement>(null)
+  const [isOpen, setIsOpen] = useState(false)
+  const [clicked, setClicked] = useState("no point clicked")
+  return (
+    <Tile
+      ref={tileRef}
+      title={title}
+      onExpand={() => setIsOpen(true)}
+      actions={<span className="text-xs text-muted">{clicked}</span>}
+      className="h-80 w-[528px]"
+    >
+      <PassRateLine points={points} series={SERIES} />
+      <ChartDialog
+        open={isOpen}
+        onOpenChange={setIsOpen}
+        originRef={tileRef}
+        title={title}
+        points={points}
+        series={SERIES}
+        reference={reference}
+        onPointClick={(config, index) =>
+          setClicked(`${config}, ${points[index].batchId}`)
+        }
+      />
+    </Tile>
+  )
+}
+
+const trialsOf = (config: string) =>
+  trials.filter((trial) => trial.config_slug === config)
+
+function checkCounts() {
+  const totals = new Map<string, { fail: number; uncertain: number }>()
+  for (const { checks } of Object.values(summary.configs)) {
+    for (const [name, { fail, uncertain }] of Object.entries(checks)) {
+      const total = totals.get(name) ?? { fail: 0, uncertain: 0 }
+      totals.set(name, {
+        fail: total.fail + fail,
+        uncertain: total.uncertain + uncertain,
+      })
+    }
+  }
+  return [...totals]
+    .map(([name, total]) => ({ name, ...total }))
+    .sort((a, b) => b.fail + b.uncertain - (a.fail + a.uncertain))
+}
