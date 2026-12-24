@@ -1,13 +1,13 @@
 import { expect, it } from "vitest"
 
-import type { GraderDefinition } from "@/lib/api"
+import type { GraderDefinition, TrialListItem } from "@/lib/api"
 import {
   fixtureDefinition,
   fixtureSummary,
   fixtureTrials,
 } from "@/lib/fixtures"
 
-import { checkChain } from "./checkResults"
+import { checkChain, runCounts, verdictResults } from "./checkResults"
 
 const summary = fixtureSummary()
 const grader = fixtureDefinition(summary.suite)!.graders[0]
@@ -82,6 +82,35 @@ it("has no results for a check that never ran, instead of zero failures", () => 
     checks: [...grader.checks, added],
   }
   expect(checkChain(withNewCheck, summary).at(-1)?.results).toBeNull()
+})
+
+it("counts the verdicts of graded trials, and the ungraded ones apart", () => {
+  const [trial] = fixtureTrials()
+  const verdicts = ["pass", "pass", "uncertain", "fail", "error", "ungraded"]
+  const trials = verdicts.map(
+    (verdict) => ({ ...trial, verdict }) as TrialListItem
+  )
+  expect(verdictResults(trials)).toEqual({
+    ran: 5,
+    passed: 2,
+    undecided: 1,
+    failed: 1,
+    errors: 1,
+    ungraded: 1,
+  })
+})
+
+it("counts the runs that ended in an error by whose error it was", () => {
+  const [trial] = fixtureTrials()
+  const statuses = ["ok", "agent_error", "agent_error", "infra_error"]
+  const trials = statuses.map(
+    (status) => ({ ...trial, status }) as TrialListItem
+  )
+  expect(runCounts(trials)).toEqual({
+    trials: 4,
+    agentErrors: 2,
+    infraErrors: 1,
+  })
 })
 
 it("does not use counts that come from another grader", () => {

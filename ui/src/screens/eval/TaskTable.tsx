@@ -6,36 +6,29 @@ import { Tag } from "@/components/sift/Tag"
 import type { TaskDefinition } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
+/** Expects a parent that names it, such as the drawer it is shown in. */
 export function TaskTable({ tasks }: { tasks: TaskDefinition[] }) {
+  if (tasks.length === 0) {
+    return <p className="text-sm text-muted">This eval defines no tasks.</p>
+  }
   return (
-    <section
-      aria-label="Tasks"
-      className="rounded-sm border border-line px-6 text-sm"
-    >
-      {tasks.length > 0 ? (
-        <table aria-label="Tasks" className="w-full text-left">
-          <thead className="text-muted">
-            <tr>
-              <th className="w-3/10 py-3 pr-4 font-normal">
-                Tasks <span className="ml-2 font-mono">{tasks.length}</span>
-              </th>
-              <th className="py-3 pr-4 font-normal">Tags</th>
-              <th className="w-32 py-3 pr-4 font-normal">Hidden tests</th>
-              <th className="w-6 py-3">
-                <span className="sr-only">Prompt</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {tasks.map((task) => (
-              <TaskRows key={task.name} task={task} />
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <p className="py-4 text-muted">This eval defines no tasks.</p>
-      )}
-    </section>
+    <table aria-label="Tasks" className="w-full text-left text-sm">
+      <thead className="text-muted">
+        <tr>
+          <th className="w-2/5 py-3 pr-4 font-normal">Task</th>
+          <th className="py-3 pr-4 font-normal">Tags</th>
+          <th className="w-28 py-3 pr-4 font-normal">Hidden tests</th>
+          <th className="w-6 py-3">
+            <span className="sr-only">Prompt</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {tasks.map((task) => (
+          <TaskRows key={task.name} task={task} />
+        ))}
+      </tbody>
+    </table>
   )
 }
 

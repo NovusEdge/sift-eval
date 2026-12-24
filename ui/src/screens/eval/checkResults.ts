@@ -1,4 +1,9 @@
-import type { CheckTally, GraderDefinition, Summary } from "@/lib/api"
+import type {
+  CheckTally,
+  GraderDefinition,
+  Summary,
+  TrialListItem,
+} from "@/lib/api"
 import { matchesConfig } from "@/lib/data/matchesConfig"
 
 /** Trials by what the check said about them. */
@@ -39,6 +44,40 @@ export function checkChain(
     })
     return { ...check, results: tallies.length > 0 ? addUp(tallies) : null }
   })
+}
+
+/** How the trials' runs ended, before any grading. */
+export type RunCounts = {
+  trials: number
+  agentErrors: number
+  infraErrors: number
+}
+
+export function runCounts(trials: readonly TrialListItem[]): RunCounts {
+  const withStatus = (status: TrialListItem["status"]) =>
+    trials.filter((trial) => trial.status === status).length
+  return {
+    trials: trials.length,
+    agentErrors: withStatus("agent_error"),
+    infraErrors: withStatus("infra_error"),
+  }
+}
+
+/** The trials' verdicts in the shape of a check's results; `ran` counts the graded ones. */
+export function verdictResults(
+  trials: readonly TrialListItem[]
+): CheckResults & { ungraded: number } {
+  const withVerdict = (verdict: TrialListItem["verdict"]) =>
+    trials.filter((trial) => trial.verdict === verdict).length
+  const ungraded = withVerdict("ungraded")
+  return {
+    ran: trials.length - ungraded,
+    passed: withVerdict("pass"),
+    undecided: withVerdict("uncertain"),
+    failed: withVerdict("fail"),
+    errors: withVerdict("error"),
+    ungraded,
+  }
 }
 
 function addUp(tallies: CheckTally[]): CheckResults {
