@@ -53,7 +53,7 @@ export type ConfigDialogData = {
   currency: Currency
 }
 
-/** Everything about one config under the current filters, grown out of its tile. */
+/** Everything about one config under the current filters, grown out of its row or tile. */
 export function ConfigDialog({
   open,
   onOpenChange,

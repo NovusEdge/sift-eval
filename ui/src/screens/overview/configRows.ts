@@ -1,0 +1,87 @@
+import type { TrialListItem } from "@/lib/api"
+import type { Consistency } from "@/lib/data/consistency"
+
+import type { ConfigFigures } from "./figures"
+
+/** What one config's row in the Overview table is drawn from. */
+export type ConfigRow = {
+  figures: ConfigFigures
+  trials: TrialListItem[]
+  /** Over graded trials only, so it is undefined when none was graded. */
+  consistency: Consistency | undefined
+}
+
+export type SortKey =
+  "passRate" | "lastBatch" | "outcomes" | "cost" | "trials" | "tasks"
+
+export type Sort = { key: SortKey; direction: "ascending" | "descending" }
+
+/** The direction of a column's first click: the best first. */
+export const FIRST_DIRECTION: Record<SortKey, Sort["direction"]> = {
+  passRate: "descending",
+  lastBatch: "descending",
+  outcomes: "descending",
+  cost: "ascending",
+  trials: "descending",
+  tasks: "descending",
+}
+
+/** The values a column compares, the first that differs deciding. Null sorts last. */
+const SORT_VALUES: Record<SortKey, (row: ConfigRow) => (number | null)[]> = {
+  passRate: ({ figures }) => [figures.passRate?.rate ?? null],
+  lastBatch: ({ figures }) => [figures.lastBatch?.rate ?? null],
+  // Most passed, then fewest failed.
+  outcomes: ({ figures }) => [figures.passed, -figures.failed],
+  cost: ({ figures }) => [figures.averageCostUsd],
+  trials: ({ trials }) => [trials.length],
+  // By share, so a config that ran more tasks does not lead for that alone.
+  tasks: ({ consistency }) =>
+    consistency
+      ? [
+          consistency.passEvery.length / consistency.tasks,
+          consistency.passSometimes.length / consistency.tasks,
+          consistency.tasks,
+        ]
+      : [null],
+}
+
+function compareBy(sort: Sort, a: ConfigRow, b: ConfigRow): number {
+  const sign = sort.direction === "ascending" ? 1 : -1
+  const left = SORT_VALUES[sort.key](a)
+  const right = SORT_VALUES[sort.key](b)
+  for (const [index, value] of left.entries()) {
+    const other = right[index]
+    if (value === other) continue
+    // A missing value is last in both directions.
+    if (value === null) return 1
+    if (other === null || other === undefined) return -1
+    return sign * (value - other)
+  }
+  return 0
+}
+
+/** Equal rows go best pass rate first, then most trials, then by name. */
+function compareTied(a: ConfigRow, b: ConfigRow): number {
+  return (
+    (b.figures.passRate?.rate ?? -1) - (a.figures.passRate?.rate ?? -1) ||
+    b.trials.length - a.trials.length ||
+    (a.figures.config < b.figures.config ? -1 : 1)
+  )
+}
+
+/**
+ * The rows with a pass rate and the rows without one, each in the sort's order. They are
+ * apart so that a config with nothing graded never ranks among the graded ones.
+ */
+export function rankConfigRows(
+  rows: readonly ConfigRow[],
+  sort: Sort
+): { rated: ConfigRow[]; unrated: ConfigRow[] } {
+  const sorted = [...rows].sort(
+    (a, b) => compareBy(sort, a, b) || compareTied(a, b)
+  )
+  return {
+    rated: sorted.filter(({ figures }) => figures.passRate !== null),
+    unrated: sorted.filter(({ figures }) => figures.passRate === null),
+  }
+}

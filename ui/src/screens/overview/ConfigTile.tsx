@@ -1,5 +1,3 @@
-import { type ComponentProps, type MouseEvent, useRef, useState } from "react"
-
 import { ChangeArrow } from "@/components/sift/ChangeArrow"
 import { Cost } from "@/components/sift/Cost"
 import {
@@ -14,65 +12,18 @@ import { Tile } from "@/components/sift/Tile"
 import { TrustMark } from "@/components/sift/TrustMark"
 import type { Batch } from "@/lib/data/batches"
 import type { Currency } from "@/lib/data/cost"
-import { cn } from "@/lib/utils"
 
-import { ConfigDialog, type ConfigDialogData } from "./ConfigDialog"
 import type { ConfigFigures, LastBatch } from "./figures"
-
-/** The tile with its dialog, which a click anywhere off a control opens. */
-export function ExpandingConfigTile({
-  className,
-  ...data
-}: ConfigDialogData & { className?: string }) {
-  const tileRef = useRef<HTMLElement>(null)
-  const expandRef = useRef<HTMLButtonElement>(null)
-  const [isOpen, setIsOpen] = useState(false)
-
-  function openFromTile(event: MouseEvent<HTMLDivElement>) {
-    const target = event.target as Element
-    // React also reports clicks in the dialog and in a trust mark's popover here, though
-    // both are drawn elsewhere.
-    const isInTile = event.currentTarget.contains(target)
-    if (!isInTile || target.closest("a, button")) return
-    // A drag that selects text in the tile ends in a click too.
-    if (window.getSelection()?.toString()) return
-    // The dialog returns focus to where it was when it opened.
-    expandRef.current?.focus({ preventScroll: true })
-    setIsOpen(true)
-  }
-
-  return (
-    <div className="contents" onClick={openFromTile}>
-      <ConfigTile
-        ref={tileRef}
-        figures={data.figures}
-        currency={data.currency}
-        expandRef={expandRef}
-        onExpand={() => setIsOpen(true)}
-        className={cn("cursor-pointer hover:border-muted", className)}
-      />
-      <ConfigDialog
-        {...data}
-        open={isOpen}
-        onOpenChange={setIsOpen}
-        originRef={tileRef}
-      />
-    </div>
-  )
-}
 
 export function ConfigTile({
   figures,
   currency,
   className,
-  ref,
-  onExpand,
-  expandRef,
 }: {
   figures: ConfigFigures
   currency: Currency
   className?: string
-} & Pick<ComponentProps<typeof Tile>, "ref" | "onExpand" | "expandRef">) {
+}) {
   const { config, averageCostUsd, passRate, warning, lastBatch } = figures
   const { passed, undecided, failed, errored, ungraded } = figures
   const graded = passed + undecided + failed
@@ -82,9 +33,6 @@ export function ConfigTile({
 
   return (
     <Tile
-      ref={ref}
-      onExpand={onExpand}
-      expandRef={expandRef}
       title={config}
       isName
       actions={<Cost usd={averageCostUsd} {...currency} />}
