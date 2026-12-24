@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 
-import { formatDay } from "@/components/sift/format"
+import { batchLabel, formatDay } from "@/components/sift/format"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { RunRecord, TrialDetail } from "@/lib/api"
 import { UNTRACKED } from "@/lib/data/batches"
@@ -100,7 +100,7 @@ function Outcome({ detail: { run, grade } }: { detail: TrialDetail }) {
 }
 
 function Reason({
-  reason: { verdict, title, isCheck, isRequired, note },
+  reason: { verdict, title, isCheck, aside, note, failedChecks },
 }: {
   reason: VerdictReason
 }) {
@@ -116,11 +116,19 @@ function Reason({
         <span className={cn("min-w-0 break-words", isCheck && "font-mono")}>
           {title}
         </span>
-        {isRequired && (
-          <span className="font-mono text-xs text-muted">required</span>
+        {aside && (
+          <span className="shrink-0 font-mono text-xs text-muted">{aside}</span>
         )}
       </h3>
       {note && <p className="break-words whitespace-pre-wrap">{note}</p>}
+      {failedChecks.length > 0 && (
+        <p className="text-muted">
+          Also failed:{" "}
+          <span className="font-mono break-words text-text">
+            {failedChecks.join(", ")}
+          </span>
+        </p>
+      )}
     </section>
   )
 }
@@ -130,8 +138,6 @@ function Origin({ run }: { run: RunRecord }) {
   const program = [run.agent?.program, run.agent?.version]
     .filter(Boolean)
     .join(" ")
-  // The first part of a batch id repeats its start time.
-  const batch = run.batch_id?.split("-").at(-1) ?? UNTRACKED
   const time = run.started_at.slice(
     "YYYY-MM-DDT".length,
     "YYYY-MM-DDTHH:MM".length
@@ -143,7 +149,9 @@ function Origin({ run }: { run: RunRecord }) {
       </Fact>
       <Fact name="Experiment">{run.experiment ?? UNTRACKED}</Fact>
       <Fact name="Batch" detail={`${formatDay(run.started_at)}, ${time} UTC`}>
-        <span title={run.batch_id ?? undefined}>{batch}</span>
+        <span title={run.batch_id ?? undefined}>
+          {batchLabel(run.batch_id ?? UNTRACKED)}
+        </span>
       </Fact>
     </dl>
   )

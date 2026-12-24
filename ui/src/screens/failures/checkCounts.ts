@@ -1,10 +1,10 @@
-import type { CheckTally, Summary } from "@/lib/api"
-
-type CheckCount = { name: string } & Pick<CheckTally, "fail" | "uncertain">
+import type { CheckCount } from "@/components/sift/charts/CheckBars"
+import type { Summary } from "@/lib/api"
 
 /**
- * How many trials each check decided, the most failures first. `config` and `task` are applied
- * here because the summary endpoint has no such filters.
+ * How many trials each check failed or left undecided, the most failures first. A trial counts
+ * under every counted check that failed it. `config` and `task` are applied here because the
+ * summary endpoint has no such filters.
  */
 export function checkCounts(
   summary: Pick<Summary, "configs">,

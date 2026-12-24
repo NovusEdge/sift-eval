@@ -31,17 +31,26 @@ function Check({
   const wasSkipped = verdict === "skipped"
   const outcome = VERDICT_TEXT[verdict]
   return (
-    <li
-      title={notes || undefined}
-      className={cn("flex items-center gap-3", !counted && "opacity-50")}
-    >
-      <span aria-hidden className="flex">
-        <VerdictMark verdict={wasSkipped ? "ungraded" : verdict} size={10} />
-      </span>
-      <span className="min-w-0 truncate">{name}</span>
-      <span className="ml-auto text-xs whitespace-nowrap text-muted">
-        {counted || wasSkipped ? outcome : `${outcome} · not counted`}
-      </span>
+    <li className="flex flex-col gap-1">
+      <div className="flex items-center gap-3">
+        <span aria-hidden className={cn("flex", !counted && "opacity-50")}>
+          <VerdictMark verdict={wasSkipped ? "ungraded" : verdict} size={10} />
+        </span>
+        <span className={cn("min-w-0 truncate", !counted && "text-muted")}>
+          {name}
+        </span>
+        <span className="ml-auto text-xs whitespace-nowrap text-muted">
+          {counted || wasSkipped ? outcome : `${outcome} · not counted`}
+        </span>
+      </div>
+      {notes && (
+        <p
+          title={notes}
+          className="line-clamp-2 pl-[22px] font-sans text-xs break-words text-muted"
+        >
+          {notes}
+        </p>
+      )}
     </li>
   )
 }

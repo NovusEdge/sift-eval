@@ -75,7 +75,7 @@ export function TrialPanel({
           finalFocus={() => markOf(openedTrialId)}
           className="fixed inset-y-0 right-0 z-40 flex w-[560px] max-w-full [scrollbar-width:thin] flex-col overflow-y-auto border-l border-line bg-surface px-8 pb-10 text-text outline-none"
           render={
-            <motion.aside
+            <motion.div
               initial={{ x: "100%" }}
               animate={{ x: 0 }}
               exit={{ x: "100%" }}

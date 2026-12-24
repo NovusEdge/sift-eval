@@ -31,25 +31,53 @@ it("names the counted check that failed, and not a later uncounted one", () => {
     "fail"
   expect(verdictReason(detail)).toMatchObject({
     title: "tests_pass",
-    isRequired: true,
+    aside: "required",
   })
 })
 
 it("names the check that could not decide", () => {
   expect(verdictReason(trialWith(hasVerdict("uncertain")))).toMatchObject({
     title: "diff_is_minimal",
-    isRequired: false,
+    aside: null,
   })
 })
 
-it("gives the run's error when the agent failed and every check passed", () => {
-  const detail = trialWith(hasVerdict("pass"))
-  detail.run.status = "agent_error"
-  detail.run.error = "exit code 1"
-  detail.grade!.verdict = "fail"
+it("gives the crash as the reason when a check failed too", () => {
+  const detail = trialWith(
+    ({ run, grade }) =>
+      run.status === "ok" &&
+      (grade?.checks.some(
+        (check) => check.name === "tests_pass" && check.verdict === "fail"
+      ) ??
+        false)
+  )
+  Object.assign(detail.run, {
+    status: "agent_error",
+    exit_code: 1,
+    error: "TypeError: cannot read the config",
+  })
   expect(verdictReason(detail)).toMatchObject({
+    title: "The agent crashed",
     isCheck: false,
-    note: "exit code 1",
+    aside: "exit code 1",
+    note: "TypeError: cannot read the config",
+    failedChecks: ["tests_pass"],
+  })
+})
+
+it("does not call a timeout or a lost diff a crash", () => {
+  const timedOut = trialWith(({ run }) => run.timed_out)
+  expect(verdictReason(timedOut)?.title).toBe("The agent timed out")
+
+  const lostDiff = trialWith(hasVerdict("pass"))
+  lostDiff.grade!.verdict = "fail"
+  Object.assign(lostDiff.run, {
+    status: "agent_error",
+    error: "Workspace diff capture failed (corrupted or deleted .git)",
+  })
+  expect(verdictReason(lostDiff)).toMatchObject({
+    title: "The diff could not be captured",
+    failedChecks: [],
   })
 })
 

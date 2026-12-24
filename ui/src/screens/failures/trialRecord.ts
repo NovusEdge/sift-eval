@@ -1,19 +1,23 @@
-import type { GradeVerdict, TrialDetail } from "@/lib/api"
+import type { GradeVerdict, RunRecord, TrialDetail } from "@/lib/api"
 
 export type VerdictReason = {
   verdict: GradeVerdict
-  /** The deciding check's name, or what went wrong when no check decided. */
+  /** The deciding check's name, or what went wrong with the run or the grader. */
   title: string
   /** True when the title is a check's name. */
   isCheck: boolean
-  isRequired: boolean
+  /** Shown beside the title: "required" for such a check, or the agent's exit code. */
+  aside: string | null
   note: string
+  /** The counted checks that failed as well, when the agent's own failure is the reason. */
+  failedChecks: string[]
 }
 
 /**
- * What settled a verdict other than pass: the first counted check, in run order, that has the
- * trial's own verdict. sift fails a trial whose agent errored even when every check passed, and
- * does not grade one its own setup broke, so there the run's error is the reason.
+ * What settled a verdict other than pass. sift fails a trial whose agent errored before it looks
+ * at the checks, so that error comes first. Otherwise it is the first counted check, in run
+ * order, that has the trial's own verdict. A trial that sift's own setup broke has no grade, so
+ * there the run's error is the reason.
  */
 export function verdictReason({
   run,
@@ -21,6 +25,19 @@ export function verdictReason({
 }: Pick<TrialDetail, "run" | "grade">): VerdictReason | null {
   const verdict = grade?.verdict ?? "error"
   if (verdict === "pass") return null
+  if (run.status === "agent_error") {
+    const failed = grade?.checks.filter(
+      (result) => result.counted && result.verdict === "fail"
+    )
+    return {
+      verdict,
+      title: agentErrorTitle(run),
+      isCheck: false,
+      aside: run.exit_code === null ? null : `exit code ${run.exit_code}`,
+      note: run.error ?? "",
+      failedChecks: failed?.map(({ name }) => name) ?? [],
+    }
+  }
   const check = grade?.checks.find(
     (result) => result.counted && result.verdict === verdict
   )
@@ -32,8 +49,9 @@ export function verdictReason({
       verdict,
       title: check.name,
       isCheck: true,
-      isRequired: spec?.required ?? false,
+      aside: spec?.required ? "required" : null,
       note: check.notes,
+      failedChecks: [],
     }
   }
   const note = run.error ?? grade?.checker_errors.join(", ") ?? ""
@@ -42,9 +60,20 @@ export function verdictReason({
     verdict,
     title: run.error ? "The run failed" : "The grader failed",
     isCheck: false,
-    isRequired: false,
+    aside: null,
     note,
+    failedChecks: [],
   }
+}
+
+/** sift records a timeout and a lost diff as `agent_error` too, and neither is a crash. */
+function agentErrorTitle({ timed_out, error }: RunRecord): string {
+  if (timed_out) return "The agent timed out"
+  // An agent that also crashed has its own error in front of this text.
+  if (error?.startsWith("Workspace diff capture failed")) {
+    return "The diff could not be captured"
+  }
+  return "The agent crashed"
 }
 
 export type DiffState = "complete" | "truncated" | "not captured"

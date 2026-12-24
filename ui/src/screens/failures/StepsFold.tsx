@@ -10,13 +10,16 @@ import { Warning } from "./Warning"
 
 type StepLook = StepKind | "failedCommand"
 
-/** In the order of the legend. Height and fill differ, so no kind rests on colour alone. */
+/**
+ * In the order of the legend. Each kind has its own height, and a failed command is a hollow
+ * command, so none rests on colour alone.
+ */
 const LOOKS: Record<StepLook, { label: string; bar: string }> = {
   read: { label: "read", bar: "h-2.5 bg-muted-foreground" },
-  edit: { label: "edit", bar: "h-5 bg-primary" },
+  edit: { label: "edit", bar: "h-3.5 bg-primary" },
   command: { label: "command", bar: "h-5 bg-text" },
   failedCommand: { label: "command failed", bar: "h-5 border border-text" },
-  other: { label: "other", bar: "h-1 bg-muted-foreground" },
+  other: { label: "other", bar: "h-1.5 border border-muted-foreground" },
 }
 
 function lookOf({ kind, failed }: Step): StepLook {
@@ -64,8 +67,8 @@ function StepStrip({ steps }: { steps: Step[] }) {
       </div>
       <ul className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs text-muted">
         {looks.map(({ look }) => (
-          <li key={look} className="flex items-center gap-1.5">
-            <span className={cn("w-2", LOOKS[look].bar, "h-2.5")} />
+          <li key={look} className="flex items-end gap-1.5">
+            <StepBar look={look} />
             {LOOKS[look].label}
           </li>
         ))}
