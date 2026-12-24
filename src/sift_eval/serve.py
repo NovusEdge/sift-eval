@@ -27,6 +27,7 @@ from sift_eval.store import (
     read_trace_jsonl,
     run_dir_for,
     saved_trials_fingerprint,
+    trial_grades_lock,
     utc_now_iso,
 )
 from sift_eval.undecided import (
@@ -909,7 +910,17 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             self._send_error_json(400, "Invalid reviewer path")
             return
 
-        atomic_write_json(target, annotation)
+        try:
+            # Not waiting: a grading holds the lock for as long as its checks run.
+            with trial_grades_lock(trial_dir, wait=False):
+                atomic_write_json(target, annotation)
+        except BlockingIOError:
+            self._send_error_json(
+                409,
+                "This trial is being graded. Save the review again once the grading is done.",
+                "trial_being_graded",
+            )
+            return
         self._send_json(200, annotation)
 
 

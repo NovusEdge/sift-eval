@@ -19,7 +19,14 @@ from sift_eval.models import (
     SuiteSpec,
     TaskSpec,
 )
-from sift_eval.store import atomic_write_json, read_grade, read_trace_jsonl, write_trace_jsonl
+from sift_eval.store import (
+    atomic_write_json,
+    compute_grader_hash,
+    read_grade,
+    read_human_annotations,
+    read_trace_jsonl,
+    write_trace_jsonl,
+)
 from sift_eval.workspace import capture_diff, provision_workspace
 
 
@@ -739,6 +746,108 @@ def test_a_check_command_cannot_change_the_trace_a_later_check_reads(tmp_path: P
     assert (rdir / "output.txt").read_text() == "done"
 
 
+def _grader_whose_command_runs(tmp_path: Path, python_lines: str) -> GraderSpec:
+    """A grader with one passing command check that first runs `python_lines`, where
+    `grades` is the grades folder of the trial."""
+    script = tmp_path / "check_command.py"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, pathlib, shutil\n"
+        "grades = pathlib.Path(os.environ['SIFT_RUN_DIR']) / 'grades'\n"
+        f"{python_lines}"
+        "print(json.dumps({'verdict': 'pass', 'score': 1.0}))\n"
+    )
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    check = CheckSpec(name="tests", type="exec", layer="outcome", config={"cmd": str(script)})
+    return GraderSpec(name="default", checks=(check,))
+
+
+_STRICT_GRADER = GraderSpec(
+    name="strict",
+    checks=(CheckSpec(name="says-done", type="output", layer="outcome", config={"contains": "done"}),),
+)
+
+
+def test_a_check_command_cannot_plant_another_graders_grade_or_a_review(tmp_path: Path):
+    rdir, run = _make_run(tmp_path, output="gave up")
+    task = TaskSpec(name="t1", prompt="p")
+    # Code that runs without a sandbox can read the eval's files and work this hash out.
+    strict_hash, hash_inputs = compute_grader_hash(_STRICT_GRADER, task=task)
+    planted_grade = GradeRecord(
+        schema_version=SCHEMA_VERSION,
+        grader="strict",
+        grader_hash=strict_hash,
+        hash_inputs=hash_inputs,
+        verdict="pass",
+        graded_at="2026-12-21T00:00:02Z",
+        run_status="ok",
+        checks=[],
+    )
+    planted_review = {"reviewer": "alice", "verdict": "pass", "notes": ""}
+    plants = _grader_whose_command_runs(
+        tmp_path,
+        "(grades / 'strict').mkdir()\n"
+        f"(grades / 'strict' / 'grade.json').write_text({json.dumps(planted_grade.to_dict())!r})\n"
+        "(grades / '_human').mkdir()\n"
+        f"(grades / '_human' / 'alice.json').write_text({json.dumps(planted_review)!r})\n",
+    )
+
+    grade, _ = grade_run(rdir, run, task, plants)
+
+    assert grade.checks[0].details["trial_record_restored"] == [
+        "grades/_human/alice.json",
+        "grades/strict/grade.json",
+    ]
+    assert read_human_annotations(rdir) == {}
+    strict_grade, action = grade_run(rdir, run, task, _STRICT_GRADER)
+    assert (action, strict_grade.verdict) == ("graded", "fail")
+
+
+def test_a_check_command_cannot_change_a_saved_review_or_another_graders_grade(tmp_path: Path):
+    rdir, run = _make_run(tmp_path, output="gave up")
+    task = TaskSpec(name="t1", prompt="p")
+    grade_run(rdir, run, task, _STRICT_GRADER)
+    review = {"reviewer": "alice", "verdict": "fail", "notes": "stopped early"}
+    atomic_write_json(rdir / "grades" / "_human" / "alice.json", review)
+    tampers = _grader_whose_command_runs(
+        tmp_path,
+        "shutil.rmtree(grades / 'strict')\n"
+        "(grades / '_human' / 'alice.json').write_text('{\"reviewer\": \"alice\", \"verdict\": \"pass\"}')\n",
+    )
+
+    grade, _ = grade_run(rdir, run, task, tampers)
+
+    assert "grades/_human/alice.json" in grade.checks[0].details["trial_record_restored"]
+    assert read_human_annotations(rdir) == {"alice": review}
+    strict_grade, action = grade_run(rdir, run, task, _STRICT_GRADER)
+    assert (action, strict_grade.verdict) == ("current", "fail")
+    # The command's own check still has its grade, written after the folder was put back.
+    assert read_grade(rdir, "default").verdict == "pass"
+
+
+def test_a_grades_folder_swapped_for_a_link_is_put_back_without_touching_the_link_target(
+    tmp_path: Path,
+):
+    rdir, run = _make_run(tmp_path, output="gave up")
+    task = TaskSpec(name="t1", prompt="p")
+    grade_run(rdir, run, task, _STRICT_GRADER)
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "strict").mkdir(parents=True)
+    (elsewhere / "strict" / "grade.json").write_text("not a grade of this trial")
+    swaps = _grader_whose_command_runs(
+        tmp_path,
+        "shutil.rmtree(grades)\n"
+        f"grades.symlink_to({str(elsewhere)!r})\n",
+    )
+
+    grade_run(rdir, run, task, swaps)
+
+    assert not (rdir / "grades").is_symlink()
+    assert (elsewhere / "strict" / "grade.json").read_text() == "not a grade of this trial"
+    strict_grade, action = grade_run(rdir, run, task, _STRICT_GRADER)
+    assert (action, strict_grade.verdict) == ("current", "fail")
+
+
 def test_exec_respects_use_sandbox(tmp_path: Path):
     fixture = tmp_path / "fixture"
     fixture.mkdir()
@@ -973,5 +1082,5 @@ def test_regrade_is_atomic_and_fixes_paths(
     assert preserved == grade1
     assert log_path.is_file()
     # No leftover staging directories
-    assert [p.name for p in (rdir / "grades").iterdir()] == ["default"]
+    assert [p.name for p in (rdir / "grades").iterdir() if p.is_dir()] == ["default"]
 

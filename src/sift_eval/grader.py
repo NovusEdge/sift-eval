@@ -29,9 +29,11 @@ from sift_eval.models import (
 )
 from sift_eval.proc import run_process
 from sift_eval.store import (
+    GRADES_LOCK_NAME,
     compute_grader_hash,
     discover_runs,
     read_grade,
+    trial_grades_lock,
     utc_now_iso,
     write_grade_to_dir,
 )
@@ -173,6 +175,76 @@ def _restore_trial_record(run_dir: Path, saved: dict[str, object]) -> list[str]:
     return changed
 
 
+_A_FOLDER = object()
+
+
+def _read_grades_tree(grades_root: Path, staging_name: str) -> dict[str, object]:
+    """What is under the trial's grades folder, by path below it: a folder, or a file's
+    state as `_record_file_state` gives it.
+
+    Left out are the lock and this grading's own staging folder, where its checks write
+    their artifacts.
+    """
+    # ponytail: every file's bytes are held in memory for the length of the grading;
+    # compare sizes and hashes instead if a grader's artifacts grow past a few megabytes.
+    tree: dict[str, object] = {}
+    for folder, subfolders, files in os.walk(grades_root):
+        if Path(folder) == grades_root:
+            subfolders[:] = [name for name in subfolders if name != staging_name]
+            files[:] = [name for name in files if name != GRADES_LOCK_NAME]
+        for name in (*subfolders, *files):
+            path = Path(folder) / name
+            is_real_folder = path.is_dir() and not path.is_symlink()
+            state = _A_FOLDER if is_real_folder else _record_file_state(path)
+            if state is not None:
+                tree[path.relative_to(grades_root).as_posix()] = state
+    return tree
+
+
+def _restore_grades_tree(
+    grades_root: Path, saved: dict[str, object], staging_name: str
+) -> list[str]:
+    """Remove what appeared under the grades folder since `saved` was read, put back
+    what changed or went, and name the files.
+
+    The caller holds the trial's grades lock, so nothing but a check's command wrote there.
+    """
+    if grades_root.is_symlink() or not grades_root.is_dir():
+        # Walking a link would compare, and then delete, files of the folder it points to.
+        grades_root.unlink(missing_ok=True)
+        grades_root.mkdir()
+    found = _read_grades_tree(grades_root, staging_name)
+    differing = sorted(
+        (
+            below
+            for below in saved.keys() | found.keys()
+            if saved.get(below) != found.get(below)
+            and saved.get(below) is not _NOT_A_READABLE_FILE
+        ),
+        key=lambda below: below.count("/"),
+    )
+    # A folder before what is in it: once a link that took a folder's place is gone, the
+    # paths below it name nothing, where removing them first would reach through the link.
+    for below in differing:
+        path = grades_root / below
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
+    for below in differing:
+        state = saved.get(below)
+        if state is _A_FOLDER:
+            (grades_root / below).mkdir()
+        elif isinstance(state, tuple):
+            (grades_root / below).write_bytes(state[1])
+            saved[below] = (False, state[1])
+    return sorted(
+        f"grades/{below}"
+        for below in differing
+        if _A_FOLDER not in (saved.get(below), found.get(below))
+    )
+
+
 def _combine_grade_verdict(run_status: str, checks: list[CheckResult]) -> tuple[str, list[str]]:
     if not checks:
         checker_errors = ["grader has zero checks"]
@@ -241,12 +313,47 @@ def grade_run(
     required failure they are skipped unless ``all_checks`` is set.
     """
     grader_hash, hash_inputs = compute_grader_hash(grader, task=task)
-    existing = read_grade(run_dir, grader.name)
-    if existing is not None and not regrade:
-        if existing.grader_hash == grader_hash:
-            return existing, "current"
-        return existing, "stale"
 
+    def saved_grade() -> tuple[GradeRecord, str] | None:
+        existing = None if regrade else read_grade(run_dir, grader.name)
+        if existing is None:
+            return None
+        return existing, "current" if existing.grader_hash == grader_hash else "stale"
+
+    # A pass over trials that are all graded takes no lock, so it never refuses a review.
+    if (saved := saved_grade()) is not None:
+        return saved
+    with trial_grades_lock(run_dir):
+        # Another `sift grade` may have graded the trial while this one waited.
+        if (saved := saved_grade()) is not None:
+            return saved
+        return _grade_locked_trial(
+            run_dir,
+            run,
+            task,
+            grader,
+            grader_hash,
+            hash_inputs,
+            sandbox=sandbox,
+            passthrough_env=passthrough_env,
+            config_env=config_env,
+            all_checks=all_checks,
+        )
+
+
+def _grade_locked_trial(
+    run_dir: Path,
+    run: RunRecord,
+    task: TaskSpec,
+    grader: GraderSpec,
+    grader_hash: str,
+    hash_inputs: dict[str, object],
+    *,
+    sandbox: Path | None,
+    passthrough_env: Sequence[str],
+    config_env: Mapping[str, str] | None,
+    all_checks: bool,
+) -> tuple[GradeRecord, str]:
     grades_root = run_dir / "grades"
     grades_root.mkdir(parents=True, exist_ok=True)
     grade_dir = grades_root / grader.name
@@ -270,6 +377,7 @@ def grade_run(
 
     runs_a_command = any(c.type not in _CHECK_TYPES_THAT_RUN_NO_COMMAND for c in grader.checks)
     trial_record = _read_trial_record(run_dir) if runs_a_command else {}
+    saved_grades = _read_grades_tree(grades_root, staging_dir.name) if runs_a_command else None
 
     try:
         try:
@@ -349,6 +457,10 @@ def grade_run(
                     # does too. Also when the person stops the grading during a check.
                     try:
                         changed = _restore_trial_record(run_dir, trial_record)
+                        if saved_grades is not None:
+                            changed += _restore_grades_tree(
+                                grades_root, saved_grades, staging_dir.name
+                            )
                     except OSError as exc:
                         restore_error = exc
                 if restore_error is not None:
@@ -364,7 +476,7 @@ def grade_run(
                         for note in (
                             res.notes,
                             f"this check's command changed {', '.join(changed)} in the trial "
-                            "folder, and sift put back what the trial saved",
+                            "folder, and sift put back what was there before the check",
                         )
                         if note
                     )

@@ -10,8 +10,10 @@ import secrets
 import shlex
 import sys
 import tempfile
+import time
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -650,6 +652,46 @@ def saved_trials_fingerprint(runs_dir: Path, suite: str, grader_name: str) -> tu
             times += status.st_mtime_ns
             inodes += status.st_ino
     return trial_dirs, files, sizes, times, inodes
+
+
+GRADES_LOCK_NAME = ".lock"
+
+if sys.platform == "win32":
+    import msvcrt
+
+    def _lock_whole_file(fd: int, *, wait: bool) -> None:
+        # LK_LOCK gives up after ten tries a second apart, so waiting is a loop here.
+        while True:
+            try:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                return
+            except OSError as exc:
+                if not wait:
+                    raise BlockingIOError(str(exc)) from exc
+                time.sleep(0.1)
+
+else:
+    import fcntl
+
+    def _lock_whole_file(fd: int, *, wait: bool) -> None:
+        # flock, not lockf: a lockf lock belongs to the process, so a second thread gets
+        # it too, and it is dropped when any other descriptor of the file is closed.
+        fcntl.flock(fd, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+
+
+@contextmanager
+def trial_grades_lock(run_dir: Path, *, wait: bool = True) -> Iterator[None]:
+    """Held by whatever writes under a trial's `grades` folder: a grading, or a saved review.
+
+    While a grading holds it, a file that changes there was written by a check's command,
+    so the grading can put the folder back without undoing a review or another grading.
+    With `wait` unset, raises BlockingIOError when another writer holds the lock.
+    """
+    lock_path = run_dir / "grades" / GRADES_LOCK_NAME
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("ab") as lock_file:
+        _lock_whole_file(lock_file.fileno(), wait=wait)
+        yield
 
 
 def read_grade(run_dir: Path, grader_name: str) -> GradeRecord | None:
