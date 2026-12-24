@@ -1,5 +1,5 @@
 import { ChevronRight, Lock } from "lucide-react"
-import { Fragment, useId, useState } from "react"
+import { Fragment, type MouseEvent, useId, useState } from "react"
 
 import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Tag } from "@/components/sift/Tag"
@@ -47,11 +47,20 @@ function TaskRows({
   const [isOpen, setIsOpen] = useState(false)
   const promptId = useId()
   const hiddenTests = hasHiddenTests ? "Has hidden tests" : "No hidden tests"
+
+  function toggle(event: MouseEvent<HTMLTableRowElement>) {
+    const isOnButton = (event.target as Element).closest("button") !== null
+    // A drag that selects text in the row ends in a click too.
+    const hasSelection = !!window.getSelection()?.toString()
+    if (hasSelection && !isOnButton) return
+    setIsOpen(!isOpen)
+  }
+
   return (
     <Fragment>
       {/* The button has no handler of its own: its click, by key too, bubbles to the row. */}
       <tr
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={toggle}
         className="cursor-pointer border-t border-line hover:bg-raised"
       >
         <th

@@ -403,7 +403,8 @@ export async function fetchDefinition(
   return getJson<EvalDefinition>(`/api/evals/${name}/definition`)
 }
 
-function usesFixtures(): boolean {
+/** True when `fixtures=1` in the address replaces the server's answers with sample data. */
+export function usesFixtures(): boolean {
   return new URLSearchParams(location.search).get("fixtures") === "1"
 }
 

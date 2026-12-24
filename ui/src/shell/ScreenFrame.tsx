@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { type ReactNode, useEffect } from "react"
 
 import { FilterBar } from "./FilterBar"
 
@@ -27,6 +27,10 @@ export function ScreenFrame({
   /** The screen's own controls, at the right end of the header. */
   actions?: ReactNode
 }) {
+  useEffect(() => {
+    document.title = `${title} · sift`
+  }, [title])
+
   return (
     // Without `relative`, absolutely positioned content below the fold, such as sr-only text,
     // is placed against the page and gives it a second scrollbar.

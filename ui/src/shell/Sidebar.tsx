@@ -14,6 +14,7 @@ import {
 
 import { Moon } from "@/components/fabricui/moon"
 import { Skeleton } from "@/components/fabricui/skeleton"
+import { usesFixtures } from "@/lib/api"
 import { Link, matchRoute, type ScreenPath, useRoute } from "@/lib/route"
 import { textStore } from "@/lib/settings"
 import { useIsAnyRequestLoading } from "@/lib/useApi"
@@ -60,7 +61,7 @@ export function Sidebar() {
     isCollapsed ? "gap-2" : "gap-0.5"
   )
   const ToggleIcon = isCollapsed ? PanelLeftOpen : PanelLeftClose
-  const toggleLabel = isCollapsed ? "Expand" : "Collapse"
+  const toggleLabel = isCollapsed ? "Expand sidebar" : "Collapse sidebar"
 
   return (
     <aside
@@ -95,7 +96,6 @@ export function Sidebar() {
           type="button"
           onClick={toggle}
           title={toggleLabel}
-          aria-expanded={!isCollapsed}
           className={cn(ROW, QUIET_ROW, "cursor-pointer", rowHeight)}
         >
           <ToggleIcon aria-hidden className="size-5 shrink-0" />
@@ -120,7 +120,7 @@ function EvalName({ isHidden }: { isHidden: boolean }) {
     activity = `Could not refresh: ${failedRefetch.error?.message}`
 
   return (
-    <div className="flex h-6 items-center gap-3 overflow-hidden px-2.5">
+    <div className="flex min-h-6 items-center gap-3 overflow-hidden px-2.5">
       <Moon
         size={20}
         state={isLoading ? "thinking" : "idle"}
@@ -134,6 +134,11 @@ function EvalName({ isHidden }: { isHidden: boolean }) {
         ) : (
           <span title={name} className="font-mono text-base">
             {name}
+          </span>
+        )}
+        {usesFixtures() && (
+          <span className="block font-mono text-xs text-muted">
+            sample data
           </span>
         )}
       </FadingText>
