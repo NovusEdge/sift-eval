@@ -1,6 +1,6 @@
 # CLI reference
 
-Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by every command that reads or writes trials.
+Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by every command that reads or writes trials. `sift --version` prints the installed version, followed by the commit when sift was installed from git.
 
 | Command | Does |
 |---|---|

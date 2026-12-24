@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import json
 import sys
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
-from sift_eval import pretty
+from sift_eval import __version__, pretty
 from sift_eval.grader import grade_suite
 from sift_eval.metrics import (
     UNTRACKED,
@@ -494,6 +495,18 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     )
 
 
+def _version_line() -> str:
+    line = f"sift {__version__}"
+    # Several commits on main share one version number. An install from git records its
+    # commit in direct_url.json (PEP 610); other installs record none.
+    try:
+        recorded = importlib.metadata.distribution("sift-eval").read_text("direct_url.json")
+    except importlib.metadata.PackageNotFoundError:
+        return line
+    commit = json.loads(recorded).get("vcs_info", {}).get("commit_id") if recorded else None
+    return f"{line} (commit {commit})" if commit else line
+
+
 def build_parser() -> argparse.ArgumentParser:
     formatter = pretty.help_formatter()
     p = argparse.ArgumentParser(
@@ -501,6 +514,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Contract-first AI and agent evaluation CLI",
         formatter_class=formatter,
     )
+    p.add_argument("--version", action="version", version=_version_line())
     sub = p.add_subparsers(dest="command", required=True)
 
     p_init = sub.add_parser("init", help="Scaffold a starter evals/ directory")

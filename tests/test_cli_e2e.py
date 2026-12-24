@@ -5,6 +5,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+from sift_eval import __version__
 from sift_eval.cli import main
 from sift_eval.store import load_suite
 
@@ -291,6 +294,13 @@ def test_gate_without_config_takes_the_default_or_exits_2(tmp_path: Path, capsys
     eval_toml.write_text(eval_toml.read_text().replace('default_config = "default"', 'default_config = "c"'))
     assert main(["gate", str(suite_dir), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["config"] == "c"
+
+
+def test_version_flag_prints_the_installed_version(capsys):
+    with pytest.raises(SystemExit) as stopped:
+        main(["--version"])
+    assert stopped.value.code == 0
+    assert capsys.readouterr().out.startswith(f"sift {__version__}")
 
 
 def test_docker_missing_and_multiline_prompt(
