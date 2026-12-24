@@ -445,7 +445,7 @@ def test_exec_exit_code_maps_to_documented_verdict(
     assert grade.verdict == verdict
 
 
-def test_checks_share_one_workspace(
+def test_a_later_check_sees_the_files_an_earlier_check_wrote(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     fixture = tmp_path / "fixture"
@@ -498,6 +498,7 @@ def test_checks_share_one_workspace(
                         "\"from pathlib import Path; "
                         "assert Path('app.py').read_text().strip() == 'VAL = 2'; "
                         "assert Path('hidden.txt').read_text().strip() == 'secret-check'; "
+                        "Path('built.txt').write_text('by the first check'); "
                         "print('WS OK')\""
                     ),
                     "stdout_contains": "WS OK",
@@ -514,6 +515,7 @@ def test_checks_share_one_workspace(
                         "\"import json, os; "
                         "from pathlib import Path; "
                         "assert os.environ['SIFT_WORKSPACE'] == str(Path.cwd()); "
+                        "assert Path('built.txt').read_text() == 'by the first check'; "
                         "print(json.dumps({'verdict': 'pass', 'score': 1.0}))\""
                     ),
                 },
