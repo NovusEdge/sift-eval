@@ -384,10 +384,17 @@ def _restore_grades(
         # This grading's own folder is left out of what is compared, and the next check
         # saves its log there: a link or a file the command left in its place would cost
         # every later check its log.
-        for folder in (staging_dir, artifacts_dir):
-            if not _is_real_folder(folder):
-                remove_whatever_is_at(folder)
-                folder.mkdir()
+        # An error here would replace the check's answer with an error, and a process the
+        # command left running can cause one: a failed check would leave the pass rate.
+        # The cost of going on is a later check's log. `artifacts` is not made once the
+        # folder above it could not be: that would make it wherever a link leads.
+        try:
+            for folder in (staging_dir, artifacts_dir):
+                if not _is_real_folder(folder):
+                    remove_whatever_is_at(folder)
+                    folder.mkdir()
+        except OSError:
+            pass
         return [], None
     # The command's folder goes first. Whatever fails or is stopped after this, a full
     # disk included, no planted grade is where a grade is read, and what was there is

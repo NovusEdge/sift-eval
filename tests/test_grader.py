@@ -1002,6 +1002,38 @@ def test_a_checks_log_is_not_written_through_a_link_on_the_way_to_it(
     assert read_grade(rdir, "default").verdict == "pass"
 
 
+def test_a_failed_check_stays_failed_when_its_folder_cannot_be_made_again(
+    tmp_path: Path, monkeypatch
+):
+    """A process the command left running can keep a link at the grading's folder, so
+    that sift cannot put a real folder back. An error on the check would take the
+    failed trial out of the pass rate."""
+    from sift_eval import grader as grader_module
+
+    remove = grader_module.remove_whatever_is_at
+
+    def remove_unless_it_is_the_gradings_folder(path: Path) -> None:
+        if ".default.staging-" in path.name:
+            raise OSError("left by a running process")
+        remove(path)
+
+    monkeypatch.setattr(
+        grader_module, "remove_whatever_is_at", remove_unless_it_is_the_gradings_folder
+    )
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+
+    _, grade = _grade_with_a_command_that_first_runs(
+        tmp_path,
+        f"shutil.rmtree(staging)\nstaging.symlink_to({str(elsewhere)!r})\nraise SystemExit(1)\n",
+    )
+
+    assert grade.checks[0].verdict == "fail"
+    assert grade.verdict == "fail"
+    # Nothing is made where the link leads.
+    assert list(elsewhere.iterdir()) == []
+
+
 def test_a_checks_log_is_saved_where_its_command_took_the_right_to_write(tmp_path: Path):
     rdir, grade = _grade_with_a_command_that_first_runs(
         tmp_path, "os.chmod(staging / 'artifacts', 0o555)\n"
