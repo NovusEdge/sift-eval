@@ -42,7 +42,7 @@ provider = "vertex"          # or "ollama"
 project = "my-gcp-project"   # or GOOGLE_CLOUD_PROJECT env var
 location = "global"
 model = "gemini-decision-2"
-fields = ["prompt", "diff", "output"]
+state_fields = ["prompt", "diff", "output"]
 
 [[checks.questions]]
 key = "minimal_fix"
