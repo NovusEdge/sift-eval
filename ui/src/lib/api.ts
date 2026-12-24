@@ -327,6 +327,8 @@ export type HumanAnnotation = {
 export type TrialDetail = {
   run: RunRecord
   grade: GradeRecord | null
+  /** The grader has changed since this trial was graded. */
+  stale: boolean
   /** Empty when no diff was captured. */
   diff: string
   output: string

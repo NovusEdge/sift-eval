@@ -489,6 +489,7 @@ function writeDetail(plan: TrialPlan): TrialDetail {
       checks,
       checker_errors: [],
     },
+    stale: gradedBeforeChange,
     diff,
     output: timedOut
       ? ""
@@ -875,9 +876,7 @@ function checkLayers(details: TrialDetail[]): ConfigReport["layers"] {
   return layers
 }
 
-function isStale({ run, grade }: TrialDetail): boolean {
-  return grade !== null && grade.grader_hash !== currentGraderHash(run.task)
-}
+const isStale = ({ stale }: TrialDetail) => stale
 
 function trialRef({ run }: TrialDetail) {
   return {
