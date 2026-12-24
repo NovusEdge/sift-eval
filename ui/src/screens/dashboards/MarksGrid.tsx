@@ -1,0 +1,147 @@
+import { formatDay } from "@/components/sift/format"
+import { VerdictMark } from "@/components/sift/VerdictMark"
+import type { TrialListItem, TrialVerdict } from "@/lib/api"
+import { type Currency, formatCost } from "@/lib/data/cost"
+
+import { measureValue, type TrialGrid } from "./chartData"
+import type { MeasureId } from "./chartDefinition"
+import { useMarkNavigation } from "./useMarkNavigation"
+
+const LEGEND: { label: string; verdicts: TrialVerdict[] }[] = [
+  { label: "failed", verdicts: ["fail"] },
+  { label: "undecided", verdicts: ["uncertain"] },
+  { label: "passed", verdicts: ["pass"] },
+  { label: "no verdict", verdicts: ["ungraded", "error"] },
+]
+
+const FIGURE_MEANING: Record<MeasureId, string> = {
+  "pass-rate": "passed / trials",
+  "average-cost": "average cost of one trial",
+  trials: "trials",
+  failures: "failed trials",
+}
+
+/** Two groupings against each other, one mark for each trial. A mark opens its trial. */
+export function MarksGrid({
+  grid: { columns, rows },
+  measure,
+  currency,
+  onTrialOpen,
+}: {
+  grid: TrialGrid
+  /** What the figure beside each cell's marks says. */
+  measure: MeasureId
+  currency: Currency
+  onTrialOpen: (trial: TrialListItem) => void
+}) {
+  const trials = rows.flatMap(({ cells }) => cells.flat())
+  const { tabIndexOf, navigationProps } = useMarkNavigation(
+    trials.map(({ trial_id }) => trial_id)
+  )
+  const legend = LEGEND.filter(({ verdicts }) =>
+    trials.some(({ verdict }) => verdicts.includes(verdict))
+  )
+
+  return (
+    <div className="flex size-full min-h-0 flex-col gap-4">
+      {/* The scroll padding keeps a mark that gets the focus clear of the sticky header. */}
+      <div className="min-h-0 flex-1 scroll-pt-10 [scrollbar-width:thin] overflow-auto">
+        <table
+          className="w-full border-separate border-spacing-0 font-mono"
+          {...navigationProps}
+        >
+          <thead className="sticky top-0 z-10 bg-surface">
+            <tr className="text-left [&>*]:h-8 [&>*]:border-b [&>*]:border-line">
+              <td />
+              {columns.map(({ key, label }) => (
+                <th
+                  key={key}
+                  scope="col"
+                  className="px-2 font-normal whitespace-nowrap"
+                >
+                  {label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ key, label, cells }) => (
+              <tr
+                key={key}
+                data-mark-row
+                className="h-10 [&:not(:last-child)>*]:border-b [&>*]:border-line"
+              >
+                <th
+                  scope="row"
+                  className="pr-2 text-left font-normal whitespace-nowrap"
+                >
+                  {label}
+                </th>
+                {cells.map((own, i) => (
+                  <td key={columns[i].key} className="px-2 py-1">
+                    {own.length > 0 && (
+                      <div className="flex items-center gap-3">
+                        <ul className="flex flex-wrap gap-1">
+                          {own.map((trial) => (
+                            <li
+                              key={trial.trial_id}
+                              data-mark-id={trial.trial_id}
+                              className="flex"
+                            >
+                              <VerdictMark
+                                verdict={trial.verdict}
+                                subject={`Open ${trial.task} with ${trial.config_slug}, ${formatDay(trial.started_at)}`}
+                                tabIndex={tabIndexOf(trial.trial_id)}
+                                onClick={() => onTrialOpen(trial)}
+                              />
+                            </li>
+                          ))}
+                        </ul>
+                        <span className="text-xs text-muted">
+                          {cellFigure(own, measure, currency)}
+                        </span>
+                      </div>
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex flex-wrap justify-between gap-x-6 gap-y-2 font-mono text-xs text-muted">
+        <ul className="flex flex-wrap gap-x-6 gap-y-2">
+          {legend.map(({ label, verdicts }) => (
+            <li key={label} className="flex items-center gap-2">
+              <span aria-hidden className="flex">
+                <VerdictMark verdict={verdicts[0]} size={10} />
+              </span>
+              {label}
+            </li>
+          ))}
+        </ul>
+        <span>one mark per trial · {FIGURE_MEANING[measure]}</span>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Passes over trials in place of a pass rate: most cells hold too few trials for a rate, and
+ * each of those would need a warning mark.
+ */
+function cellFigure(
+  trials: TrialListItem[],
+  measure: MeasureId,
+  currency: Currency
+): string {
+  if (measure === "pass-rate") {
+    const passed = trials.filter(({ verdict }) => verdict === "pass").length
+    return `${passed}/${trials.length}`
+  }
+  const value = measureValue(trials, measure)
+  if (value === null) return "–"
+  return measure === "average-cost"
+    ? formatCost(value, currency)
+    : String(value)
+}
