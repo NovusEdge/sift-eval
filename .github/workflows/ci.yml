@@ -41,9 +41,6 @@ jobs:
 
   test:
     runs-on: ${{ matrix.os }}
-    # Windows has never run the suite. Its job reports and does not block until the
-    # failures it shows are fixed; then this line goes.
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -52,8 +49,6 @@ jobs:
         include:
           - os: macos-latest
             python-version: "3.13"
-          - os: windows-latest
-            python-version: "3.13"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -61,6 +56,21 @@ jobs:
           python-version: ${{ matrix.python-version }}
       # No git identity is set here: tests/conftest.py gives each test its own home
       # folder with one, so a test that needs the machine's settings fails here too.
+      - name: Run pytest
+        run: uv run --group dev pytest -v
+
+  # On main only, and it reports without blocking: 201 tests fail on Windows (issue
+  # 161), so on a pull request the job told nothing and took a job slot from a queue
+  # that was 18 runs long. Back into the matrix above once it is green.
+  test-windows:
+    if: github.event_name == 'push'
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
       - name: Run pytest
         run: uv run --group dev pytest -v
 
