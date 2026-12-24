@@ -101,10 +101,16 @@ def run_process(
         else:
             popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
 
+        # A child started with `cwd` still has the caller's PWD, and some programs take
+        # their working folder from it: opencode worked in the folder sift was started
+        # from, read the hidden tests there and edited the repository under test.
+        child_env = dict(os.environ if env is None else env)
+        child_env["PWD"] = os.path.abspath(cwd)
+        child_env.pop("OLDPWD", None)
         proc = subprocess.Popen(
             _normalize_argv(argv),
             cwd=str(cwd),
-            env=dict(env) if env is not None else None,
+            env=child_env,
             stdin=subprocess.DEVNULL,
             stdout=stdout_f,
             stderr=stderr_f,

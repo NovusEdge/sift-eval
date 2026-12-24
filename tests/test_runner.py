@@ -287,6 +287,34 @@ def test_an_agent_given_the_users_environment_commits_to_its_workspace(
     assert rec.workspace["changed_files"]["added"] == ["made.txt"]
 
 
+def test_a_trial_is_told_it_works_in_its_workspace_not_where_sift_was_started(
+    tmp_path: Path, monkeypatch
+):
+    """Some agent programs take their working folder from PWD, not from where they start."""
+    started_from = tmp_path / "the-persons-project"
+    started_from.mkdir()
+    monkeypatch.chdir(started_from)
+    monkeypatch.setenv("PWD", str(started_from))
+    monkeypatch.setenv("OLDPWD", str(tmp_path))
+    code = (
+        "import json, os\n"
+        "print(json.dumps({'pwd': os.environ.get('PWD'), 'cwd': os.getcwd(),"
+        " 'oldpwd': os.environ.get('OLDPWD')}))\n"
+    )
+    suite = _make_suite(tmp_path, code)
+    (suite / "configs" / "default.toml").write_text(
+        'name = "default"\nrunner = "../run.py"\ninherit_env = true\n'
+    )
+
+    (trial_dir, _), = run_suite(suite, tasks=["t1"], n=1).runs
+
+    seen = json.loads((trial_dir / "output.txt").read_text())
+    # The workspace is gone by now, so the two are compared as paths.
+    assert os.path.realpath(seen["pwd"]) == os.path.realpath(seen["cwd"])
+    assert os.path.realpath(seen["pwd"]) != os.path.realpath(started_from)
+    assert seen["oldpwd"] is None
+
+
 def test_a_trial_started_from_an_agent_session_does_not_get_that_sessions_variables(
     tmp_path: Path, monkeypatch
 ):

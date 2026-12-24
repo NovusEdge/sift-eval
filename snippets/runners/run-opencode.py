@@ -28,7 +28,8 @@ TRANSIENT_RE = re.compile(
     r"((HTTP[/ ]+(1\.[01] )?|status[_ ]?(code)?[ :=]+|error[_ ]?(code)?[ :=]+)"
     r"(401|403|429|502|503)\b|rate[_ -]?limit|too many requests|overloaded_error|"
     r"invalid[_ -]?api[_ -]?key|api key not valid|authentication[_ -]?error|unauthorized|"
-    r"ProviderAuthError|oauth.{0,20}(expired|invalid|failed)|ECONNREFUSED|ENOTFOUND|"
+    r"ProviderAuthError|oauth.{0,20}(expired|invalid|failed)|token refresh failed|"
+    r"ECONNREFUSED|ENOTFOUND|"
     r"ETIMEDOUT|could not resolve host)",
     re.IGNORECASE,
 )
@@ -112,7 +113,9 @@ def main() -> int:
     _write_agent_json("opencode", opencode_bin)
 
     # --thinking makes opencode print the model's reasoning, which the trajectory records.
-    args = [opencode_bin, "run", "--format", "json", "--thinking"]
+    # --dir, because opencode takes its working folder from PWD and not from the folder
+    # it is started in. sift sets PWD too; this holds when the runner is started without it.
+    args = [opencode_bin, "run", "--format", "json", "--thinking", "--dir", os.getcwd()]
     if os.environ.get("SIFT_OPENCODE_AUTO", "1").strip() != "0":
         args.append("--auto")
     model = os.environ.get("SIFT_MODEL", "").strip()
