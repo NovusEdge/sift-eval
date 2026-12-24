@@ -103,19 +103,34 @@ def load_decisions(suite: SuiteSpec, grader_name: str) -> tuple[list[Decision], 
     return decisions, stale
 
 
+def record_gaps(trial_dir: Path, run: RunRecord) -> list[str]:
+    """Ways a trial's record is incomplete that show without reading its trace.
+
+    Two more need the trace read and are found only by `trial_behaviours`: an unreadable
+    line in it, and a tool call without a name.
+    """
+    gaps: list[str] = []
+    if not (trial_dir / "trace.jsonl").is_file():
+        gaps.append("no steps recorded")
+    if run.timed_out:
+        # The trace parsers drop a line cut off by the kill, so the trace can look whole.
+        gaps.append("run stopped at its timeout")
+    workspace = run.workspace or {}
+    if workspace.get("diff_truncated"):
+        gaps.append("diff truncated")
+    # Trials saved before the flag existed carry only the error text.
+    if workspace.get("diff_capture_failed") or "diff capture failed" in (run.error or ""):
+        gaps.append("diff capture failed")
+    return gaps
+
+
 def trial_behaviours(trial_dir: Path, run: RunRecord) -> set[str]:
     """What one trial shows. An incomplete record adds a behaviour no decision can cover,
     because the missing part could hold anything."""
-    behaviours: set[str] = set()
-    trace_path = trial_dir / "trace.jsonl"
-    events, bad_lines = load_trace(trace_path)
-    if not trace_path.is_file():
-        behaviours.add(INCOMPLETE_PREFIX + "no steps recorded")
+    behaviours = {INCOMPLETE_PREFIX + gap for gap in record_gaps(trial_dir, run)}
+    events, bad_lines = load_trace(trial_dir / "trace.jsonl")
     if bad_lines:
         behaviours.add(INCOMPLETE_PREFIX + "unreadable line in trace.jsonl")
-    if run.timed_out:
-        # The trace parsers drop a line cut off by the kill, so the trace can look whole.
-        behaviours.add(INCOMPLETE_PREFIX + "run stopped at its timeout")
     for event in events:
         if event.get("type") != "tool_call":
             continue
@@ -123,11 +138,6 @@ def trial_behaviours(trial_dir: Path, run: RunRecord) -> set[str]:
         behaviours.add(f"tool:{name}" if name else INCOMPLETE_PREFIX + "tool call without a name")
 
     workspace = run.workspace or {}
-    if workspace.get("diff_truncated"):
-        behaviours.add(INCOMPLETE_PREFIX + "diff truncated")
-    # Trials saved before the flag existed carry only the error text.
-    if workspace.get("diff_capture_failed") or "diff capture failed" in (run.error or ""):
-        behaviours.add(INCOMPLETE_PREFIX + "diff capture failed")
     changed = workspace.get("changed_files") or {}
     for kind in ("added", "modified", "deleted"):
         behaviours.update(f"file:{path}" for path in changed.get(kind, []))

@@ -22,7 +22,7 @@ This installs `rich` and `rich-argparse` for coloured tables and a progress bar 
 uv pip install --no-deps "git+https://github.com/NovusEdge/sift-eval"
 ```
 
-The `trajectory` extra, on Python 3.12 or later, also saves each Claude Code, Codex or pi trial as an [ATIF](https://github.com/harbor-framework/atif) trajectory file: the session id, the model, token counts, every step, and each subagent on its own. Install it with `uv tool install "sift-eval[trajectory] @ git+https://github.com/NovusEdge/sift-eval"`.
+The `trajectory` extra, on Python 3.12 or later, also saves each Claude Code, Codex, pi or opencode trial as an [ATIF](https://github.com/harbor-framework/atif) trajectory file: the session id, the model, token counts, every step, and each subagent on its own. Install it with `uv tool install "sift-eval[trajectory] @ git+https://github.com/NovusEdge/sift-eval"`.
 
 ## Quickstart
 
@@ -120,14 +120,14 @@ A grader is an ordered list of checks. A failed check marked `required` skips th
 
 ## Agents and sandboxes
 
-- **Agents:** `pi`, `claude`, `codex`, any executable, or a Python function called in-process (a Pydantic AI adapter is included).
+- **Agents:** `pi`, `claude`, `codex`, `opencode` (run only against a stand-in model provider so far), any executable, or a Python function called in-process (a Pydantic AI adapter is included).
 - **Sandboxes:** a local copy of the workspace, Docker, Incus, Daytona or Nix.
 
 Runners and sandboxes are single scripts in `snippets/`. Copy one into your repo and edit it.
 
 ## Human review
 
-- `sift serve my-eval` opens a local page with each trial's diff, trace and grade, and a queue of the `uncertain` trials for a person to review.
+- `sift serve my-eval` opens a local page with each trial's diff, trace and grade, and a queue of the `uncertain` trials for a person to review. Given a folder of evals, it serves each one's trials as JSON under `/api/evals/<name>/`.
 - `sift report my-eval --disagreements` lists the trials where a reviewer and the grader gave different verdicts.
 
 Reviews do not change grades or pass rates. They show which check to fix.

@@ -5,6 +5,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `sift serve`: `GET /api/evals/<name>/definition` returns the eval's tasks, config names and each grader's checks in run order. `summary` and `trials` accept `since` and `until`, and each item of `trials` lists its `record_gaps`. See [Serving several evals](docs/cli.md#serving-several-evals).
 - `sift report --undecided` lists, per task, each tool the agent called and each file it changed that no decision covers, with the number of trials that show it. Decisions are written by hand in `<suite>/decisions/<grader>.toml`: a behaviour or pattern is read by a named check or ignored. A trial with an incomplete record gets a line no decision can cover. See [docs/cli.md](docs/cli.md#listing-what-no-decision-covers).
 - `run.json` records `batch_id`, the same for every trial one `sift run` call starts, and `experiment`, the name given with the new `sift run --experiment <name>`. With an experiment, `-n` counts only that experiment's trials. `sift report` takes `--batch` and `--experiment` to read only those trials. Trials saved earlier have neither and are counted as `untracked`.
 - An agent id, a hash of the agent program, its version, the model and the saved config, worked out when a trial is read. `sift inspect`, `sift report --json` (per config: `agents`, `batches`, `experiments`) and the review server's trial list show it. See [docs/design.md](docs/design.md).
@@ -14,16 +15,24 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - A `trajectory` extra (`sift-eval[trajectory]`, Python 3.12 or later) that saves each Claude Code, Codex or pi trial as `trajectory.atif.jsonl`, an [ATIF 2.0](https://github.com/harbor-framework/atif) file beside `trace.jsonl`: session id, model, token counts, each step with its tool calls and results, and each Claude Code subagent as its own trajectory. No check reads it, and without the extra nothing changes. See [docs/design.md](docs/design.md).
 - With a trajectory file, `agent` in `run.json` gains `session_id`, `provider`, `models`, `reasoning_effort` and `subagents`, and `sift inspect` prints a `Trajectory:` line. The agent id is unchanged by them.
 - A config key `reasoning_effort`. The bundled runners pass it to Claude Code (`--effort`), Codex (`-c model_reasoning_effort=`) and pi (`--thinking`), and a custom runner reads it from `SIFT_REASONING_EFFORT`. It changes the agent id; configs without the key keep theirs. The trajectory file records it.
+- A bundled runner for opencode, `snippets/runners/run-opencode.py`, with a trace parser (`trace_parser = "opencode"`, or `auto`) and a trajectory file. It passes `--auto` unless `SIFT_OPENCODE_AUTO=0`, the model as `--model` and `reasoning_effort` as `--variant`. With `SIFT_OPENCODE_AUTO=0` opencode stops at the first request it rejects and still exits 0. Written against opencode 1.18.33 and run with it against a stand-in model provider, not a real one.
 
 ### Changed
+- `sift serve` takes any number of paths, each an eval or a folder of evals, and none means the current folder. `GET /api/evals` lists the evals found, and each is served under `/api/evals/<name>/` (`summary`, `trials`, `trial/...`, `annotate`), where `trials` returns `{"trials": [...]}`. Evals are looked up on every request, so the server starts with none and picks up new ones. Started on one eval it works as before; started on a folder, the built-in page and the routes without an eval name answer 404. See [Serving several evals](docs/cli.md#serving-several-evals).
+- Every error body of `sift serve` has a stable `code` beside its message, and `?grader=<name>` picks the grader for one request.
 - An entry in a decisions file that names a check the grader no longer has is skipped with a warning, and listed under `stale_decisions` in `sift report --undecided --json`. It used to stop the whole file from loading.
 - `rich` and `rich-argparse` are installed by default, so the styled terminal output needs no extra. For an install with no dependencies, use `uv pip install --no-deps` (or `pip install --no-deps`); sift then prints plain text. The `pretty` extra is now empty and still resolves.
 - A trial whose steps were recorded has a `trace.jsonl` even when it holds no event, so a run that made no tool call differs from one that was not recorded. A Python target always gets the file. With a trace parser the file is written whenever the parser could read the agent's output.
 - `run.json` sets `workspace.diff_capture_failed` when the diff could not be captured, for example after the agent deleted `.git`. Such a trial used to look like one that changed no file.
 
+### Security
+- `sift serve` refuses requests another website's page could send. Bound to a loopback address, it answers only a request whose `Host` header is `localhost` or a loopback IP; before, a page on a domain pointed at `127.0.0.1` could read every saved prompt, diff and trace. Saving a review now needs an `Origin` header that matches `Host`; before, any open website could post a review. A script that posts reviews must add the header. See [Requests `sift serve` refuses](docs/cli.md#requests-sift-serve-refuses).
+
 ### Fixed
+- On a terminal, the line `sift run` ends on left out `batch=<id>`, which the piped line prints and `sift report --batch` needs.
 - A trial whose diff could not be captured is `agent_error` in `run.json`, but its trajectory file said `completed`. The trajectory now says `failed`.
 - Writing the trajectory file takes 10 to 30% less time. The steps no longer go through a temporary file.
+- An agent message containing a Unicode line separator (U+2028, U+2029 or U+0085) was dropped from `trace.jsonl`, and when it was the final answer, an earlier message was saved as `output.txt`. This affected every trace parser.
 - A `trace.jsonl` with an unreadable line, such as a last line cut off when the runner was killed, no longer stops `sift grade` for the whole suite. The readable events are kept, `sift inspect` warns, and a `trajectory` check with tool rules returns `error` for that trial.
 
 ## [0.1.3] - 2026-12-24

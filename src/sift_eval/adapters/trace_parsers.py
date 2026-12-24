@@ -5,7 +5,7 @@ from typing import Any
 
 from sift_eval.models import TraceRecorder
 
-KNOWN_PARSERS = ("claude", "codex", "pi")
+KNOWN_PARSERS = ("claude", "codex", "pi", "opencode")
 
 
 def resolve_parser(configured: str, agent: dict[str, Any] | None) -> str:
@@ -21,7 +21,7 @@ def _as_int(v: Any, default: int = 0) -> int:
         return default
     try:
         return int(v)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         return default
 
 
@@ -36,7 +36,9 @@ def _as_float(v: Any) -> float | None:
 
 def _parse_json_lines(raw_text: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for line in raw_text.splitlines():
+    # Not splitlines: it also breaks on U+2028 and U+0085, which JSON allows raw inside a
+    # string, so a message holding one would be cut in two and dropped.
+    for line in raw_text.split("\n"):
         s = line.strip()
         if not s or not s.startswith("{"):
             continue
@@ -220,6 +222,48 @@ def parse_agent_output(
                         is_error=bool(msg.get("isError", False)),
                         turn=max(turn, 1),
                     )
+
+    elif kind == "opencode":
+        # `opencode run --format json` prints one finished part per line, each under `part`.
+        for row in rows:
+            rtype = str(row.get("type", ""))
+            raw_part = row.get("part")
+            part: dict[str, Any] = raw_part if isinstance(raw_part, dict) else {}
+            if rtype == "step_start":
+                turn += 1
+            # A synthetic part is text opencode wrote itself, such as the "Continue if you
+            # have next steps" prompt after it compacts the context. It is not the agent's.
+            elif rtype == "text" and part.get("synthetic") is not True:
+                txt = part.get("text")
+                if isinstance(txt, str) and txt:
+                    last_text = txt
+                    rec.message("assistant", txt, turn=max(turn, 1))
+            elif rtype == "tool_use":
+                raw_state = part.get("state")
+                state: dict[str, Any] = raw_state if isinstance(raw_state, dict) else {}
+                cid = str(part.get("callID", ""))
+                name = str(part.get("tool", ""))
+                raw_input = state.get("input")
+                rec.tool_call(
+                    cid, name, raw_input if isinstance(raw_input, dict) else {}, turn=max(turn, 1)
+                )
+                failed = state.get("status") == "error"
+                rec.tool_result(
+                    cid,
+                    name,
+                    state.get("error", "") if failed else state.get("output", ""),
+                    is_error=failed,
+                    turn=max(turn, 1),
+                )
+            elif rtype == "step_finish":
+                raw_tokens = part.get("tokens")
+                tokens = raw_tokens if isinstance(raw_tokens, dict) else {}
+                in_tok += _as_int(tokens.get("input"))
+                # opencode reports reasoning tokens apart from output; they are billed as output.
+                out_tok += _as_int(tokens.get("output")) + _as_int(tokens.get("reasoning"))
+                cost_val = _as_float(part.get("cost"))
+                if cost_val is not None:
+                    total_cost = (total_cost or 0.0) + cost_val
     else:
         return raw_text, [], None, [f"Unknown trace_parser {kind!r}; kept raw output"]
 

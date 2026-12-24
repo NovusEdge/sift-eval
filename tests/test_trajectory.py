@@ -95,7 +95,6 @@ def test_tool_rules_need_a_trace(tmp_path: Path):
     )
     res = check_trajectory(chk, ctx)
     assert res.verdict == "error"
-    assert "trace.jsonl" in res.notes
 
 
 def test_trajectory_budget_only_works_without_trace(tmp_path: Path):

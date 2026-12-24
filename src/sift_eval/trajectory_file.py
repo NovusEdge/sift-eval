@@ -13,13 +13,16 @@ import math
 from pathlib import Path
 from typing import Any
 
+from sift_eval.trajectory_opencode import opencode_events
 from sift_eval.trajectory_pi import pi_events
 
 TRAJECTORY_FILE = "trajectory.atif.jsonl"
 
 # Agent programs the atif package converts itself, by the name of its adapter.
 _ADAPTER_FORMATS = {"claude": "claude-code", "codex": "codex"}
-_CONVERTED_PROGRAMS = {*_ADAPTER_FORMATS, "pi"}
+_CONVERTED_PROGRAMS = {*_ADAPTER_FORMATS, "pi", "opencode"}
+# Programs that print no model name, so the config's model stands in for it.
+_PRINTS_NO_MODEL = {"codex", "opencode"}
 # ATIF keys an extension by a reverse-DNS name its writer owns.
 _EXTENSION = "dev.sift-eval"
 
@@ -235,6 +238,8 @@ def _convert(
         agent_patch.update(_claude_loaded(objects))
     elif program == "pi":
         events = pi_events([obj for _, obj in objects])
+    elif program == "opencode":
+        events = opencode_events([obj for _, obj in objects])
     elif objects:
         lines = b"\n".join(line for line, _ in objects)
         events = list(adapters.iter_events_bytes(lines, from_format=_ADAPTER_FORMATS[program]))
@@ -242,10 +247,10 @@ def _convert(
         events = []
     if not events:
         return False
-    # Claude Code and Codex do not print the effort they ran with, and Codex prints no model
-    # name either, so the config's values stand in, marked as requested. pi prints both.
+    # Only pi prints the effort it ran with, and Codex and opencode print no model name
+    # either, so the config's values stand in, marked as requested.
     requested: dict[str, str] = {}
-    if requested_model and program == "codex":
+    if requested_model and program in _PRINTS_NO_MODEL:
         requested["name"] = requested_model
     if requested_effort and program != "pi":
         requested["reasoning_effort"] = requested_effort

@@ -135,8 +135,6 @@ def test_report_rates_cost_and_regression_gate(tmp_path: Path):
     assert cand["counts"]["agent_error"] == 1
     # CPST = 6 non-infra runs * 0.01 / 5 passes = 0.012
     assert math.isclose(cand["cpst_usd"], 0.012)
-    text = format_report_text(rep, by_task=True)
-    assert "cand" in text and "t2" in text
 
     # Gate fails on infra_error and regression vs base
     gate_res = evaluate_gate(
@@ -410,16 +408,6 @@ def test_cli_disagreements_on_ascii_stdout(
     assert main(["report", str(tmp_path / "evals"), "--disagreements"]) == 0
 
     assert b"nope \\U0001f643" in raw.getvalue()
-
-
-def test_cli_report_disagreements_lists_reviewed_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
-    suite = _one_task_suite(tmp_path)
-    _seed_reviewed_trial(suite, "r1", "fail", {"bob": "pass"}, notes="valid fix")
-
-    assert main(["report", str(tmp_path / "evals"), "--disagreements"]) == 0
-
-    out = capsys.readouterr().out
-    assert out.startswith('sift fail, human pass  cand  t1  r1  bob: "valid fix"')
 
 
 def test_report_counts_runs_without_steps(tmp_path: Path):

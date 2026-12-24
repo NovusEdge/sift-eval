@@ -22,7 +22,7 @@ sift gate my-eval --min-pass-rate 0.80 --min-trials 3
 sift inspect my-eval/runs/<suite>/<task>/<config>/<trial_id>
 ```
 
-Point a config at one of the bundled cross-OS Python runners (`snippets/runners/run-{pi,claude,codex}.py`) and an optional sandbox wrapper (`snippets/sandboxes/{docker,incus,daytona,nix-develop}.py`):
+Point a config at one of the bundled cross-OS Python runners (`snippets/runners/run-{pi,claude,codex,opencode}.py`) and an optional sandbox wrapper (`snippets/sandboxes/{docker,incus,daytona,nix-develop}.py`):
 
 ```toml
 # configs/pi.toml

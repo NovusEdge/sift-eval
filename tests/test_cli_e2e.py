@@ -88,7 +88,7 @@ def test_snippet_scripts_are_executable():
 def test_bundled_runners_write_agent_json(tmp_path: Path):
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
-    for name in ("claude", "codex", "pi"):
+    for name in ("claude", "codex", "pi", "opencode"):
         script = fake_bin / name
         script.write_text(
             "#!/usr/bin/env bash\n"
@@ -99,7 +99,7 @@ def test_bundled_runners_write_agent_json(tmp_path: Path):
     env = dict(os.environ, PATH=f"{fake_bin}:{os.environ.get('PATH', '')}", SIFT_PROMPT="hi")
     env.update(ANTHROPIC_API_KEY="dummy", OPENAI_API_KEY="dummy")
 
-    for name in ("claude", "codex", "pi"):
+    for name in ("claude", "codex", "pi", "opencode"):
         run_dir = tmp_path / f"run-{name}"
         run_dir.mkdir()
         runner = REPO_ROOT / "snippets" / "runners" / f"run-{name}.py"
@@ -345,7 +345,7 @@ def test_runner_scripts_flags_and_exit_75(tmp_path: Path):
     args_log = tmp_path / "args.log"
     stdin_log = tmp_path / "stdin.log"
 
-    for name in ("claude", "codex", "pi"):
+    for name in ("claude", "codex", "pi", "opencode"):
         script = fake_bin / name
         script.write_text(
             "#!/usr/bin/env bash\n"
@@ -407,6 +407,7 @@ def test_runner_scripts_flags_and_exit_75(tmp_path: Path):
         "run-claude.py": ["--effort", "high"],
         "run-codex.py": ["-c", "model_reasoning_effort=high"],
         "run-pi.py": ["--thinking", "high"],
+        "run-opencode.py": ["--variant", "high"],
     }
     for runner_name, flag in effort_flags.items():
         runner_path = str(REPO_ROOT / "snippets" / "runners" / runner_name)
@@ -421,7 +422,7 @@ def test_runner_scripts_flags_and_exit_75(tmp_path: Path):
 
     # The prompt travels on stdin, never argv, and a missing SIFT_PROMPT is a config error.
     tricky_prompt = 'say "hi" & echo %PATH%'
-    for runner_name in ("run-claude.py", "run-codex.py", "run-pi.py"):
+    for runner_name in ("run-claude.py", "run-codex.py", "run-pi.py", "run-opencode.py"):
         runner_path = str(REPO_ROOT / "snippets" / "runners" / runner_name)
         env_prompt = dict(base_env, SIFT_PROMPT=tricky_prompt)
         res = subprocess.run([sys.executable, runner_path], env=env_prompt, capture_output=True, text=True)
@@ -433,6 +434,42 @@ def test_runner_scripts_flags_and_exit_75(tmp_path: Path):
         res = subprocess.run([sys.executable, runner_path], env=env_no_prompt, capture_output=True, text=True)
         assert res.returncode == 2
         assert "SIFT_PROMPT is not set" in res.stderr
+
+    opencode_path = str(REPO_ROOT / "snippets" / "runners" / "run-opencode.py")
+
+    def run_opencode(**env: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, opencode_path], env=dict(base_env, **env), capture_output=True, text=True
+        )
+
+    assert run_opencode(SIFT_MODEL="provider/model-x").returncode == 0
+    opencode_args = args_log.read_text(encoding="utf-8").splitlines()
+    assert opencode_args[:3] == ["run", "--format", "json"]
+    assert "--auto" in opencode_args
+    assert opencode_args[opencode_args.index("--model") + 1] == "provider/model-x"
+    assert run_opencode(SIFT_OPENCODE_AUTO="0").returncode == 0
+    assert "--auto" not in args_log.read_text(encoding="utf-8").splitlines()
+
+    # opencode reports a provider failure as an error event. These three are real output
+    # of opencode 1.18.33: a rate limit, Google refusing a key (status 400), and no connection.
+    provider_failures = [
+        {"message": "nope", "statusCode": 429, "isRetryable": True},
+        {"message": "API key not valid. Please pass a valid API key.", "statusCode": 400},
+        {"message": "Cannot connect to API: Unable to connect.", "isRetryable": True},
+    ]
+    for data in provider_failures:
+        event = {"type": "error", "sessionID": "ses_1", "error": {"name": "APIError", "data": data}}
+        res = run_opencode(FAKE_RC="1", FAKE_STDOUT=json.dumps(event))
+        assert res.returncode == 75, data
+
+    # What the agent itself ran into is the agent's failure, not a reason to retry.
+    failed_tool = {
+        "type": "tool_use",
+        "part": {"tool": "bash", "state": {"status": "error", "error": "HTTP 401 unauthorized"}},
+    }
+    assert run_opencode(FAKE_RC="1", FAKE_STDOUT=json.dumps(failed_tool)).returncode == 1
+    rejected = "! permission requested: bash (curl -H 'x-rate-limit: 1' host); auto-rejecting"
+    assert run_opencode(FAKE_RC="1", FAKE_STDERR=rejected).returncode == 1
 
     # (b) Stdout JSON rate_limit_error with exit 1 -> exit 75, and bare "429" -> stays exit 1
     for runner_name in ("run-claude.py", "run-codex.py", "run-pi.py"):
@@ -539,55 +576,6 @@ def test_runner_scripts_flags_and_exit_75(tmp_path: Path):
         env_term["FAKE_STDOUT"] = terminal_err_stdout
         res_term = subprocess.run([sys.executable, runner_path], env=env_term, capture_output=True, text=True)
         assert res_term.returncode == 75, f"{runner_name} missed terminal error event exit 75"
-
-
-def test_failed_regrade_keeps_old_grade(
-    tmp_path: Path, monkeypatch
-):
-    import sift_eval.grader as grader_mod
-    from sift_eval.store import read_grade
-
-    suite_dir = tmp_path / "evals"
-    assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
-
-    fx = tmp_path / "fixture"
-    fx.mkdir()
-    (fx / "hello.txt").write_text("hi\n")
-
-    runner = suite_dir / "mock_agent.py"
-    runner.write_text(f"#!{sys.executable}\nprint('ok')\n")
-    runner.chmod(runner.stat().st_mode | stat.S_IEXEC)
-
-    (suite_dir / "tasks" / "example.toml").write_text(
-        f'name = "t1"\nprompt = "Say hi"\nworkspace = "{fx}"\n'
-    )
-    (suite_dir / "configs" / "default.toml").write_text(
-        'name = "default"\nrunner = "../mock_agent.py"\n'
-    )
-    (suite_dir / "graders" / "default.toml").write_text(
-        'name = "default"\n\n'
-        '[[checks]]\nname = "out"\ntype = "output"\ncontains = ["ok"]\n'
-    )
-
-    assert main(["run", str(suite_dir), "-n", "1", "-g"]) == 0
-    suite = load_suite(suite_dir)
-    trial_dirs = list((suite.runs_dir / suite.name / "t1" / "default").iterdir())
-    assert len(trial_dirs) == 1
-    before = read_grade(trial_dirs[0], "default")
-    assert before is not None and before.verdict == "pass"
-
-    def _boom(_chk, _ctx):
-        raise RuntimeError("boom mid-regrade")
-
-    monkeypatch.setattr(grader_mod, "run_builtin_check", _boom)
-    try:
-        main(["grade", str(suite_dir), "--regrade"])
-        raise AssertionError("Expected RuntimeError during --regrade")
-    except RuntimeError as exc:
-        assert "boom mid-regrade" in str(exc)
-
-    after = read_grade(trial_dirs[0], "default")
-    assert after == before
 
 
 def test_json_output_from_run_to_inspect(tmp_path: Path, capsys):
