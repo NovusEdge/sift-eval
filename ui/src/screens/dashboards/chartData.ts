@@ -5,7 +5,7 @@ import type { CheckTally, Summary, TrialListItem } from "@/lib/api"
 import { distinctAgents } from "@/lib/data/agents"
 import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
 import { averageCost } from "@/lib/data/cost"
-import { failuresGrid } from "@/lib/data/grid"
+import { failuresGrid, type GridRow } from "@/lib/data/grid"
 import { groupBy } from "@/lib/data/groupBy"
 import { matchesConfig } from "@/lib/data/matchesConfig"
 import { isGraded, suitePassRate } from "@/lib/data/passRate"
@@ -193,8 +193,11 @@ export function checkTotals(
 
 export type TrialGrid = {
   columns: { key: string; label: string }[]
-  /** The row with the lowest share of passes first. Cells follow `columns`. */
-  rows: { key: string; label: string; cells: TrialListItem[][] }[]
+  /**
+   * The row with the lowest share of passes first. `task` holds the row's key, and a cell's
+   * `config` its column's. Cells follow `columns`.
+   */
+  rows: (GridRow & { label: string })[]
 }
 
 /** The Failures grid with any two groupings in place of task and config. */
@@ -226,14 +229,14 @@ export function trialGrid(
   const columns = [...columnLabels].map(([key, label]) => ({ key, label }))
   return {
     columns,
-    rows: rows.map(({ task: key, cells }) => ({
-      key,
-      label: rowLabels.get(key)!,
-      cells: columns.map((column) =>
-        cells[columnKeys.indexOf(column.key)].trials.map(({ trial_id }) =>
-          trialsById.get(trial_id)!
-        )
-      ),
+    rows: rows.map((row) => ({
+      ...row,
+      label: rowLabels.get(row.task)!,
+      cells: columns.map(({ key }) => {
+        const cell = row.cells[columnKeys.indexOf(key)]
+        const own = cell.trials.map(({ trial_id }) => trialsById.get(trial_id)!)
+        return { ...cell, trials: own }
+      }),
     })),
   }
 }

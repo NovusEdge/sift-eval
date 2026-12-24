@@ -2,6 +2,7 @@ import { formatDay } from "@/components/sift/format"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { TrialListItem, TrialVerdict } from "@/lib/api"
 import { type Currency, formatCost } from "@/lib/data/cost"
+import { nextMark } from "@/screens/failures/nextMark"
 
 import { measureValue, type TrialGrid } from "./chartData"
 import type { MeasureId } from "./chartDefinition"
@@ -34,9 +35,11 @@ export function MarksGrid({
   currency: Currency
   onTrialOpen: (trial: TrialListItem) => void
 }) {
-  const trials = rows.flatMap(({ cells }) => cells.flat())
+  const trials = rows.flatMap(({ cells }) => cells.flatMap((c) => c.trials))
+  // Not by position: the marks of a cell wrap onto several lines in a narrow tile.
   const { tabIndexOf, navigationProps } = useMarkNavigation(
-    trials.map(({ trial_id }) => trial_id)
+    trials.map(({ trial_id }) => trial_id),
+    (id, key) => nextMark(rows, id, key)?.trial_id ?? null
   )
   const legend = LEGEND.filter(({ verdicts }) =>
     trials.some(({ verdict }) => verdicts.includes(verdict))
@@ -65,10 +68,9 @@ export function MarksGrid({
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ key, label, cells }) => (
+            {rows.map(({ task: key, label, cells }) => (
               <tr
                 key={key}
-                data-mark-row
                 className="h-10 [&:not(:last-child)>*]:border-b [&>*]:border-line"
               >
                 <th
@@ -77,8 +79,8 @@ export function MarksGrid({
                 >
                   {label}
                 </th>
-                {cells.map((own, i) => (
-                  <td key={columns[i].key} className="px-2 py-1">
+                {cells.map(({ config: columnKey, trials: own }) => (
+                  <td key={columnKey} className="px-2 py-1">
                     {own.length > 0 && (
                       <div className="flex items-center gap-3">
                         <ul className="flex flex-wrap gap-1">
@@ -120,7 +122,9 @@ export function MarksGrid({
             </li>
           ))}
         </ul>
-        <span>one mark per trial · {FIGURE_MEANING[measure]}</span>
+        <span>
+          one mark per trial · {FIGURE_MEANING[measure]} · arrow keys move
+        </span>
       </div>
     </div>
   )

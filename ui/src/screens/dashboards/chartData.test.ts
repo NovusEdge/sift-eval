@@ -141,9 +141,13 @@ describe("trialGrid", () => {
       NO_AGENTS
     )
     expect(columns.map(({ key }) => key)).toEqual(["z", "y"])
-    expect(rows.map(({ key, cells }) => ({ key, cells }))).toEqual([
-      { key: "b", cells: [[], [late]] },
-      { key: "a", cells: [[early], []] },
+    const trialsIn = rows.map(({ task, cells }) => ({
+      task,
+      cells: cells.map(({ trials }) => trials),
+    }))
+    expect(trialsIn).toEqual([
+      { task: "b", cells: [[], [late]] },
+      { task: "a", cells: [[early], []] },
     ])
   })
 })

@@ -10,7 +10,7 @@ import { type Currency, formatCost } from "@/lib/data/cost"
 
 import { markLanes, type TrialGroup } from "./chartData"
 import { PlotRows } from "./PlotRows"
-import { useMarkNavigation } from "./useMarkNavigation"
+import { nextMarkByPosition, useMarkNavigation } from "./useMarkNavigation"
 import { readoutPlace, useReadout } from "./useReadout"
 
 const MARK_SIZE = 10
@@ -49,7 +49,8 @@ export function TrialStrip({
   }))
   const shown = rows.flatMap(({ trials }) => trials)
   const { tabIndexOf, navigationProps } = useMarkNavigation(
-    shown.map(({ trial_id }) => trial_id)
+    shown.map(({ trial_id }) => trial_id),
+    nextMarkByPosition
   )
   const withoutCost =
     groups.reduce((sum, { trials }) => sum + trials.length, 0) - shown.length
