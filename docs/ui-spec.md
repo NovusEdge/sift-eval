@@ -102,6 +102,8 @@ Each agent that ran trials on this eval: program, version, model, config, the 12
 - List is a table with one row per agent. Grid is one card per agent, with the pass rate as the large figure.
 - One toolbar holds the search, the filters and the list or grid switch. The header has no filters on this screen. In list mode the toolbar is the top row of the table's card; in grid mode it sits above the cards.
 - Search keeps the agents whose program, version, model, config name or id contains the text, ignoring case. It is not part of the URL.
+- Each agent has a small pixel creature drawn from its id, so the same agent always looks the same. All are one colour, because the series colours mean a config.
+- A model whose provider has a mark shows the mark in place of the provider's name, with the full text on hover; other models print in full. The trial panel does the same.
 
 ### Experiments
 
