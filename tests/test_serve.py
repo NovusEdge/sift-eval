@@ -49,9 +49,18 @@ def _request(
     *,
     method: str = "GET",
     body: bytes | dict[str, Any] | None = None,
+    host: str | None = None,
+    origin: str | None = None,
 ) -> tuple[int, dict[str, str], bytes]:
+    """Send one request. A write carries the server's own page as its Origin unless given one."""
     data: bytes | None = None
     headers: dict[str, str] = {}
+    if host is not None:
+        headers["Host"] = host
+    if origin is None and method != "GET":
+        origin = f"http://{addr[0]}:{addr[1]}"
+    if origin:
+        headers["Origin"] = origin
     if isinstance(body, dict):
         data = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"
@@ -375,6 +384,47 @@ def test_api_trial_detail(tmp_path: Path) -> None:
         cand_detail = json.loads(raw.decode("utf-8"))
         assert cand_detail["run"]["config_slug"] == "cand@gpt-4o"
         assert cand_detail["grade"] is None
+
+
+def test_a_request_addressed_to_another_host_name_is_refused(tmp_path: Path) -> None:
+    sdir = _make_suite(tmp_path)
+
+    with _running_server(sdir) as addr:
+        # What a page on evil.example sends once that name is pointed at 127.0.0.1.
+        status, _, raw = _request(addr, "/api/trials", host=f"evil.example:{addr[1]}")
+        assert status == 403
+        assert set(json.loads(raw)) == {"error"}
+        # A proxy on this machine, such as a dev server, passes its own loopback name on.
+        status, _, _ = _request(addr, "/api/trials", host="localhost:5173")
+        assert status == 200
+
+
+def test_a_review_posted_by_another_site_is_not_saved(tmp_path: Path) -> None:
+    sdir = _make_suite(tmp_path)
+    suite = load_suite(sdir)
+    trial_id = "20261221T000002Z-bbb222"
+    annotate_path = f"/api/trial/t2/base/{trial_id}/annotate"
+    review = {"reviewer": "mallory", "verdict": "pass", "notes": ""}
+    trial_dir = run_dir_for(suite.runs_dir, "demo_suite", "t2", "base", trial_id)
+    saved_reviews = trial_dir / "grades" / "_human"
+
+    with _running_server(sdir) as addr:
+        for origin in ("http://evil.example", "null", ""):
+            status, _, _ = _request(addr, annotate_path, method="POST", body=review, origin=origin)
+            assert status == 403, origin
+        assert not saved_reviews.exists()
+
+        # The same page reached through a proxy on this machine: Origin and Host both name it.
+        status, _, _ = _request(
+            addr,
+            annotate_path,
+            method="POST",
+            body=review,
+            host="localhost:5173",
+            origin="http://localhost:5173",
+        )
+        assert status == 200
+        assert (saved_reviews / "mallory.json").is_file()
 
 
 def test_api_annotate_atomic_write_and_validation(tmp_path: Path) -> None:
