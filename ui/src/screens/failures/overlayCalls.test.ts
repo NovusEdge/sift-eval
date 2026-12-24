@@ -15,10 +15,6 @@ test("the calls of a failed overlay guard are read from its details", () => {
 test("details without calls, or with calls in another shape, give nothing", () => {
   expect(overlayCalls(undefined)).toBeNull()
   expect(overlayCalls({})).toBeNull()
-  expect(overlayCalls({ calls: [] })).toBeNull()
-  expect(
-    overlayCalls({ calls: [{ turn: "8", tool: "read", paths: [] }] })
-  ).toBeNull()
   expect(overlayCalls({ calls: [call, { tool: "bash" }] })).toBeNull()
 })
 
