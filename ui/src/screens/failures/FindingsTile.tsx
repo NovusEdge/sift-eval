@@ -1,19 +1,20 @@
-import { memo, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 
-import { newestMarks, NotDrawnCount } from "@/components/sift/newestMarks"
-import {
-  nextMarkByPosition,
-  useMarkNavigation,
-} from "@/components/sift/charts/useMarkNavigation"
+import { SplitLine } from "@/components/sift/SplitLine"
 import { Tile } from "@/components/sift/Tile"
-import { useTrialHoverCard } from "@/components/sift/useTrialHoverCard"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import { Button } from "@/components/ui/button"
 import type { Summary, TrialListItem, TrialVerdict } from "@/lib/api"
 import { type Finding, findFindings, findingsNote } from "@/lib/data/findings"
-import { groupBy } from "@/lib/data/groupBy"
 import { useFilters } from "@/lib/filters"
 import { navigate, trialPath } from "@/lib/route"
+import { cn } from "@/lib/utils"
+
+import {
+  detailBeside,
+  type FindingCounts,
+  findingCounts,
+} from "./findingCounts"
 
 const AT_FIRST = 6
 
@@ -37,7 +38,6 @@ export function FindingsTile({
   const [showsAll, setShowsAll] = useState(false)
   const shown = showsAll ? findings : findings.slice(0, AT_FIRST)
   const more = findings.length - shown.length
-  const { hoverProps, card } = useTrialHoverCard(trials)
 
   return (
     <Tile
@@ -45,7 +45,7 @@ export function FindingsTile({
       title="Findings"
       actions={<Totals trials={trials} />}
     >
-      <div {...hoverProps}>
+      <div>
         {findings.length > 0 && (
           <ul className="border-t border-line">
             {shown.map((finding) => (
@@ -78,12 +78,11 @@ export function FindingsTile({
           note && <p className="mt-4 text-muted">{note}</p>
         )}
       </div>
-      {card}
     </Tile>
   )
 }
 
-/** The trials by verdict. Its marks are the legend of the strips. */
+/** The trials under the filters, by verdict. */
 function Totals({ trials }: { trials: TrialListItem[] }) {
   const count = (...verdicts: TrialVerdict[]) =>
     trials.filter((trial) => verdicts.includes(trial.verdict)).length
@@ -118,10 +117,10 @@ function Totals({ trials }: { trials: TrialListItem[] }) {
   )
 }
 
-// Memoised because the hover card's state is the tile's: each mark the pointer crosses would
-// otherwise render every strip again.
-const FindingRow = memo(function FindingRow({ finding }: { finding: Finding }) {
-  const { id, statement, detail, notPassed, tag } = finding
+function FindingRow({ finding }: { finding: Finding }) {
+  const { id, statement, notPassed, tag } = finding
+  const counts = findingCounts(finding.trials)
+  const detail = detailBeside(finding.detail, counts.said)
 
   function openFirst() {
     const { task, config_slug, trial_id } = notPassed[0]
@@ -135,9 +134,11 @@ const FindingRow = memo(function FindingRow({ finding }: { finding: Finding }) {
     >
       <div className="col-span-2 min-w-0 @min-[880px]:col-span-1">
         <h3 className="text-base break-words">{statement}</h3>
-        <p className="mt-1 text-xs break-words text-muted">{detail}</p>
+        {detail && (
+          <p className="mt-1 text-xs break-words text-muted">{detail}</p>
+        )}
       </div>
-      <Strip finding={finding} />
+      <Outcome counts={counts} />
       <p className="min-w-0 font-mono text-xs break-words text-muted">
         {tag?.check && <span className="block">{tag.check}</span>}
         {tag?.text}
@@ -153,63 +154,28 @@ const FindingRow = memo(function FindingRow({ finding }: { finding: Finding }) {
       )}
     </li>
   )
-})
+}
 
-/** The trial's place among its task's trials in a config's group, which is in run order. */
-const repeatOf = (group: TrialListItem[], trial: TrialListItem) =>
-  group.filter((other) => other.task === trial.task).indexOf(trial) + 1
-
-/**
- * One mark for each trial of the finding, a group for each config. The marks are one tab
- * stop: Left, Right, Home and End move between them.
- */
-function Strip({ finding }: { finding: Finding }) {
-  const groups = [...groupBy(finding.trials, (trial) => trial.config_slug)].map(
-    ([config, own]) => ({ config, own, ...newestMarks(own) })
-  )
-  const { tabIndexOf, navigationProps } = useMarkNavigation(
-    groups.flatMap(({ drawn }) => drawn.map((trial) => trial.trial_id)),
-    nextMarkByPosition
-  )
+/** How a finding's trials came out: one bar, with the count in words beside it. */
+function Outcome({ counts }: { counts: FindingCounts }) {
+  const { passed, failed, undecided, graded, said } = counts
   return (
-    <div
-      role="group"
-      aria-label={`Trials: ${finding.statement}`}
-      className="col-span-2 min-w-0 @min-[880px]:col-span-1"
-      {...navigationProps}
-    >
-      {/* The one row that Left, Right, Home and End stay inside. */}
-      <div
-        data-mark-row
-        className="flex flex-wrap items-center gap-x-3 gap-y-1"
-      >
-        {groups.map(({ config, own, drawn, notDrawn }) => (
-          <div key={config} title={config} className="flex items-center gap-1">
-            <NotDrawnCount count={notDrawn} />
-            <ul className="flex flex-wrap gap-[3px]">
-              {drawn.map((trial) => (
-                <li
-                  key={trial.trial_id}
-                  data-mark-id={trial.trial_id}
-                  data-trial-id={trial.trial_id}
-                  className="flex"
-                >
-                  <VerdictMark
-                    verdict={trial.verdict}
-                    size={10}
-                    subject={`${trial.task}, ${config}, repeat ${repeatOf(own, trial)}`}
-                    tabIndex={tabIndexOf(trial.trial_id)}
-                    hasHoverCard
-                    onClick={() =>
-                      navigate(trialPath(trial.task, config, trial.trial_id))
-                    }
-                  />
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
+    <div className="col-span-2 flex min-w-0 items-center gap-3 @min-[880px]:col-span-1">
+      <SplitLine
+        // Nothing graded: a dashed empty track, so it does not read as "all failed".
+        className={cn(
+          "min-w-24 flex-1",
+          graded === 0 && "border border-dashed border-muted bg-transparent"
+        )}
+        parts={[
+          { outcome: "passed", count: passed, color: "bg-pass" },
+          { outcome: "undecided", count: undecided, color: "bg-undecided" },
+          { outcome: "failed", count: failed, color: "bg-fail" },
+        ]}
+      />
+      <span className="shrink-0 font-mono text-xs whitespace-nowrap">
+        {said}
+      </span>
     </div>
   )
 }
