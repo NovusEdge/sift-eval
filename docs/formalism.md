@@ -206,7 +206,7 @@ Judged passes and fails may be wrong. Counting only checked verdicts gives a wid
 
 Both ranges cover undecided trials only. The error from estimating $P_A(\mathrm{Acc})$ with $n$ samples comes on top of it.
 
-**Where sift differs today.** A checker error makes the whole grade `error`, even when another check failed. The report shows one pass rate: `uncertain` trials count as not passing, which gives the lower end of the range, and `error` trials are left out of $n$. A run that timed out or exited with an error is always graded `fail`. Here it fails only if stopping normally is a wanted outcome, so that should be one by default.
+**Where sift differs today.** A checker error makes the whole grade `error`, even when another check failed. The report's pass rates count `uncertain` trials as not passing and leave `error` trials out of $n$. Beside them it shows the range above, computed from the graded verdict, in which every check is judged; the narrower range for checked verdicts is not shown. A run that timed out or exited with an error is always graded `fail`. Here it fails only if stopping normally is a wanted outcome, so that should be one by default.
 
 ## 4. Measuring: profiles and spread
 
