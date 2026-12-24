@@ -19,8 +19,9 @@ export type ShakyTrials = {
  * The record gaps that could change a trial's verdict.
  *
  * "no steps recorded" is not one. A runner that records no steps gives every trial that gap,
- * so every rate would range from 0 to 100%. Only a check that reads the steps depends on
- * them, and it already grades such a trial undecided.
+ * so every rate would range from 0 to 100%. A trajectory check that needs them grades the
+ * trial as an error, which is in no pass rate. A judge check given the step summary still
+ * answers; that case is not marked.
  */
 const VERDICT_AFFECTING_GAPS = new Set([
   "run stopped at its timeout",

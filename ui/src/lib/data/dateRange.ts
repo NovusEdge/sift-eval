@@ -6,7 +6,7 @@ const DAY_LENGTH = "YYYY-MM-DD".length
  * Days are `YYYY-MM-DD` in UTC and both are included. The server leaves out a trial that
  * started at `until`, so the last day ends where the next one starts.
  *
- * A day typed into the URL can be anything. One that does not exist is handed on unchanged,
+ * A day that does not exist, such as `2026-02-30` typed into the URL, is handed on unchanged,
  * and the server refuses it with an error that names it.
  */
 export function startTimeRange(
