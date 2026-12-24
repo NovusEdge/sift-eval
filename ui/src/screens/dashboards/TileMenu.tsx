@@ -85,7 +85,11 @@ export function TileMenu({
   )
 }
 
-/** Dragged, it moves the tile; pressed without a drag, it opens the tile's menu. */
+/**
+ * A handle to drag the tile by. A mouse click on it does nothing, since the mouse has the
+ * right click for the tile's menu. Enter, Space and a tap open the menu from here, because
+ * the keyboard and touch have no right click.
+ */
 export function TileGrip({
   title,
   hasDraggedRef,
@@ -111,7 +115,7 @@ export function TileGrip({
   return (
     <SymbolButton
       size="small"
-      label={`Move ${title}, or open its options`}
+      label={`Drag to move ${title}. Right click the tile for its options`}
       data-grip
       aria-haspopup="menu"
       aria-expanded={isMenuOpen}
@@ -125,8 +129,8 @@ export function TileGrip({
         openMenu(event.currentTarget)
       }}
       onClick={(event) => {
-        // A drag ends in a click too. `detail` is 0 for Enter and Space.
-        if (hasDraggedRef.current && event.detail > 0) return
+        // `detail` is 0 for Enter and Space, and above it for a mouse click.
+        if (event.detail > 0) return
         openMenu(event.currentTarget)
       }}
     >
