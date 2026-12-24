@@ -101,7 +101,16 @@ def compare(config_path: Path, trace: Path, duration_ms: int, cost: float | None
 
 
 TOOLS = ["read", "edit", "bash", "rm"]
-ARGS = [{}, {"path": "a.py"}, {"path": "a.py", "n": 1}, {"n": 1.0, "deep": {"k": [1, True]}}, None]
+# 2**53 + 1 is the first integer a float cannot hold, and Python still tells the two apart.
+ARGS = [
+    {},
+    {"path": "a.py"},
+    {"path": "a.py", "n": 1},
+    {"n": 1.0, "deep": {"k": [1, True]}},
+    {"n": 2**53 + 1},
+    {"n": float(2**53)},
+    None,
+]
 
 
 def random_trace(rng: random.Random) -> str:
@@ -139,7 +148,7 @@ def random_config(rng: random.Random) -> dict[str, Any]:
         "tool_args": lambda: [
             {
                 "tool": rng.choice(TOOLS),
-                **({"match": rng.choice(ARGS[:4] + [{"n": True}])} if rng.random() < 0.8 else {}),
+                **({"match": rng.choice(ARGS[:-1] + [{"n": True}])} if rng.random() < 0.8 else {}),
                 **({"all": rng.random() < 0.5} if rng.random() < 0.5 else {}),
             }
             for _ in range(rng.randint(0, 2))

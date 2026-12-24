@@ -148,9 +148,13 @@ pub fn parse_rules(config: str) -> Rules fails { OutOfDomain } {
         max_cost_usd = .Some(cost)
     }
 
+    // Value keeps a repeated key as two members, where a Python dict keeps one.
     let only_duration_rule = false
     if cfg is .Object { keys, .. } {
-        only_duration_rule = keys.len() == 1 && keys.get(0) == "max_duration_ms"
+        only_duration_rule = keys.len() > 0
+        for i in 0..keys.len() {
+            if keys.get(i) != "max_duration_ms" { only_duration_rule = false }
+        }
     }
 
     Rules {
@@ -237,18 +241,52 @@ fn is_truthy(v: std.json.Value) -> bool {
     }
 }
 
-// Python compares True == 1 and 1 == 1.0, so a boolean counts as a number here.
-// Integers past 2^53 compared with a float are rounded here and exact in Python.
-fn number_of(v: std.json.Value) -> Option<f64> {
-    if v.as_bool() is .Some(b) { return .Some(if b { 1.0 } else { 0.0 }) }
-    v.as_f64()
+// Python compares True == 1, so a boolean counts as the integer 0 or 1.
+fn integer_of(v: std.json.Value) -> Option<i64> {
+    if v.as_bool() is .Some(b) { return .Some(if b { 1 } else { 0 }) }
+    v.as_i64()
+}
+
+fn whole_number_text(v: std.json.Value) -> Option<str> {
+    if v is .Number { value } {
+        if !value.text.contains(".") && !value.text.contains("e") && !value.text.contains("E") {
+            return .Some(value.text.clone())
+        }
+    }
+    .None
+}
+
+// Python compares an int with a float exactly. An i64 converts to f64 exactly only up to
+// 2^53. Past that every f64 is a whole number, so the float converts to i64 exactly instead.
+fn int_equals_float(n: i64, f: f64) -> bool {
+    if n >= -9007199254740992 && n <= 9007199254740992 { return n.to_f64() == f }
+    f >= -9223372036854775808.0 && f < 9223372036854775808.0 && f.to_i64() == n
+}
+
+// Not exact, where Python is: an integer too large for i64 against a float, and a number
+// too large for f64, which Python reads as infinity.
+fn numbers_equal(expected: std.json.Value, actual: std.json.Value) -> bool {
+    let a = integer_of(expected)
+    let b = integer_of(actual)
+    if a is .Some(x) && b is .Some(y) { return x == y }
+    if whole_number_text(expected) is .Some(x) && whole_number_text(actual) is .Some(y) { return x == y }
+    if a is .Some(x) {
+        if actual.as_f64() is .Some(f) { return int_equals_float(x, f) }
+        return false
+    }
+    if b is .Some(y) {
+        if expected.as_f64() is .Some(f) { return int_equals_float(y, f) }
+        return false
+    }
+    if expected.as_f64() is .Some(f) && actual.as_f64() is .Some(g) { return f == g }
+    false
 }
 
 fn scalars_equal(expected: std.json.Value, actual: std.json.Value) -> bool {
-    if expected.as_i64() is .Some(a) && actual.as_i64() is .Some(b) { return a == b }
-    if number_of(expected) is .Some(a) {
-        if number_of(actual) is .Some(b) { return a == b }
-        return false
+    let expected_is_number = expected.is_number() || expected.is_bool()
+    let actual_is_number = actual.is_number() || actual.is_bool()
+    if expected_is_number || actual_is_number {
+        return expected_is_number && actual_is_number && numbers_equal(expected, actual)
     }
     if expected.as_str() is .Some(a) {
         if actual.as_str() is .Some(b) { return a == b }
@@ -441,6 +479,16 @@ test "tool_args matches a subset of the call's arguments" {
     let trace = "{\"type\":\"tool_call\",\"name\":\"bash\",\"args\":{\"cmd\":\"ls\",\"timeout\":5.0},\"turn\":1}\n"
     assert outcome_of(r#"{"tool_args": [{"tool": "bash", "match": {"timeout": 5}}]}"#, trace, QUICK_RUN)?.verdict == "pass"
     assert outcome_of(r#"{"tool_args": [{"tool": "bash", "match": {"cmd": "rm"}}]}"#, trace, QUICK_RUN)?.verdict == "fail"
+}
+
+test "an integer past 2^53 does not equal the float it rounds to" {
+    let trace = "{\"type\":\"tool_call\",\"name\":\"seek\",\"args\":{\"at\":9007199254740993},\"turn\":1}\n"
+    assert outcome_of(r#"{"tool_args": [{"tool": "seek", "match": {"at": 9007199254740992.0}}]}"#, trace, QUICK_RUN)?.verdict == "fail"
+    assert outcome_of(r#"{"tool_args": [{"tool": "seek", "match": {"at": 9007199254740993}}]}"#, trace, QUICK_RUN)?.verdict == "pass"
+}
+
+test "a repeated max_duration_ms key is still the only rule" {
+    assert outcome_of(r#"{"max_duration_ms": 50, "max_duration_ms": 50}"#, "", QUICK_RUN)?.claimed
 }
 
 test "a tool name that is not a string is out of the port's domain" {
