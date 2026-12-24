@@ -114,6 +114,8 @@ The graded verdict has a grade, and every grade is `judged` for now. The grade `
 
 A grade file written before the field existed gets it from its stored checks when it is read, so nothing needs a regrade. A grader with no checks has `graded_verdict: null`.
 
+`sift report` counts the graded verdicts of each config (`graded_verdicts` in `--json`) and prints a `Range` column from them (`pass_range`). A trial whose graded verdict is `unknown` may or may not be acceptable, so the pass rate is at least passes / n and at most (passes + unknown) / n, with n every graded trial that is not an infrastructure error. `Pooled` is a different figure: it leaves `error` trials out of n and counts `uncertain` ones as not passing. The range covers the unsettled trials only and says nothing about how far n trials can be from the agent's true rate.
+
 ## A timeout counts as a failure, a broken harness does not
 
 A run ends in one of three states:

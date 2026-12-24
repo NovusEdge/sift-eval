@@ -41,6 +41,7 @@ from sift_eval.undecided import (
     remove_saved_decision,
     save_decision,
 )
+from sift_eval.verdict import graded_verdict
 
 
 def test_combinatorial_pass_at_k_and_pass_pow_k():
@@ -99,6 +100,9 @@ def _seed_trial(
             if grader_hash is not None
             else compute_grader_hash(default_grader)[0]
         )
+        results = checks or [
+            CheckResult(name="c1", type="output", layer="outcome", verdict=verdict)
+        ]
         g = GradeRecord(
             schema_version=SCHEMA_VERSION,
             grader="default",
@@ -107,8 +111,8 @@ def _seed_trial(
             verdict=verdict,
             graded_at="2026-12-21T00:00:02Z",
             run_status=status,
-            checks=checks
-            or [CheckResult(name="c1", type="output", layer="outcome", verdict=verdict)],
+            checks=results,
+            graded_verdict=graded_verdict(status, results),
         )
         write_grade(rdir, default_grader, g)
 
@@ -166,6 +170,35 @@ def test_report_rates_cost_and_regression_gate(tmp_path: Path):
     _seed_trial(suite.runs_dir, "demo", "t1", "silent", "s1", status="ok", verdict="pass", cost=None)
     silent = build_report(suite, "default", k=2)["configs"]["silent"]
     assert (silent["cpst_usd"], silent["cost_runs"]) == (None, {"reported": 0, "total": 1})
+
+
+def test_report_gives_the_pass_rate_range_of_the_graded_verdict(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+
+    def seed(tid: str, status: str, verdict: str | None) -> None:
+        _seed_trial(suite.runs_dir, suite.name, "t1", "cfg", tid, status=status, verdict=verdict)
+
+    seed("pass", "ok", "pass")
+    seed("fail", "ok", "fail")
+    seed("timeout", "agent_error", "fail")
+    seed("unsure", "ok", "uncertain")
+    seed("broken", "ok", "error")
+    seed("infra", "infra_error", None)
+
+    report = build_report(suite, "default", k=1)
+    config = report["configs"]["cfg"]
+
+    # The broken checker's trial is left out of the pooled rate and is inside the range:
+    # nobody knows whether it would have passed.
+    assert math.isclose(config["pooled_pass_rate"], 1 / 4)
+    assert config["graded_verdicts"] == {"pass": 1, "fail": 2, "unknown": 2}
+    assert math.isclose(config["pass_range"]["low"], 1 / 5)
+    assert math.isclose(config["pass_range"]["high"], 3 / 5)
+    assert "20.0%-60.0%" in format_report_text(report)
+
+    settled = _one_task_suite(tmp_path / "settled")
+    _seed_trial(settled.runs_dir, settled.name, "t1", "cfg", "a", status="ok", verdict="pass")
+    assert "100.0%-" not in format_report_text(build_report(settled, "default", k=1))
 
 
 def test_markdown_and_gate_thresholds(tmp_path: Path):

@@ -163,6 +163,7 @@ def build_report(
             "agent_error": 0,
             "infra_error": 0,
         }
+        graded_verdicts = {"pass": 0, "fail": 0, "unknown": 0}
         durations: list[int] = []
         costs: list[float] = []
         layer_checks: dict[str, dict[str, dict[str, int]]] = {}
@@ -254,6 +255,10 @@ def build_report(
                     }
                 )
 
+            graded = (grade.graded_verdict or {}).get("verdict")
+            if graded in graded_verdicts:
+                graded_verdicts[graded] += 1
+
             v = grade.verdict
             if v in counts:
                 counts[v] += 1
@@ -343,6 +348,8 @@ def build_report(
             "counts": counts,
             "suite_pass_rate": suite_pass_rate,
             "pooled_pass_rate": pooled_pass_rate,
+            "graded_verdicts": graded_verdicts,
+            "pass_range": _pass_range(graded_verdicts),
             f"pass@{k}": suite_pk,
             f"pass^{k}": suite_ppk,
             "cpst_usd": cpst,
@@ -382,8 +389,29 @@ def build_report(
     }
 
 
+def _pass_range(graded_verdicts: dict[str, int]) -> dict[str, float] | None:
+    """Where the share of acceptable trials lies, given the graded verdicts of a config.
+
+    A trial whose verdict is "unknown" may or may not be acceptable, so the share is at
+    least passes / n and at most (passes + unknown) / n. The bounds cover the undecided
+    trials only: the error from sampling n trials comes on top.
+    """
+    total = sum(graded_verdicts.values())
+    if total == 0:
+        return None
+    passes = graded_verdicts["pass"]
+    return {"low": passes / total, "high": (passes + graded_verdicts["unknown"]) / total}
+
+
 def _fmt_pct(val: float | None) -> str:
     return f"{val * 100:.1f}%" if val is not None else "N/A"
+
+
+def _fmt_range(pass_range: dict[str, float] | None) -> str:
+    if pass_range is None:
+        return "N/A"
+    low, high = _fmt_pct(pass_range["low"]), _fmt_pct(pass_range["high"])
+    return low if low == high else f"{low}-{high}"
 
 
 def _fmt_cost(val: float | None) -> str:
@@ -504,6 +532,7 @@ def report_tables(
         "Config",
         "Suite Pass",
         "Pooled",
+        "Range",
         f"pass@{k}",
         f"pass^{k}",
         "P/F/U/E",
@@ -520,6 +549,7 @@ def report_tables(
                 slug,
                 _fmt_pct(c["suite_pass_rate"]),
                 _fmt_pct(c["pooled_pass_rate"]),
+                _fmt_range(c.get("pass_range")),
                 _fmt_pct(c[f"pass@{k}"]),
                 _fmt_pct(c[f"pass^{k}"]),
                 f"{ct['pass']}/{ct['fail']}/{ct['uncertain']}/{ct['error']}",
