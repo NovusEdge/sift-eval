@@ -295,6 +295,13 @@ Settled. No screen of its own.
 
 - A custom right-click menu on things a person can act on, in place of visible buttons. Tried on variant A of the undecided list. A submenu with a long list carries a search field; this is the pattern for any long list inside a menu. Conditions if adopted: it replaces the browser's menu only on rows and units, never on plain text or empty page; every action in it has one other visible route, since nothing on screen tells a person a right-click menu exists and touch screens have no right-click.
 
+- More chart types from dither-kit (https://www.tripwire.sh/dither-kit). The user raised it on 2026-12-24: "they got bar charts and line charts and radial and polygon ones too". The whole kit is already copied into `ui/src/components/dither-kit`, and the UI uses only its area chart (as the pass rate line), its palette and its avatar. Installed and unused: `BarChart` (plain, stacked, or stacked to 100%), `PieChart` (a donut with `innerRadius`), `RadarChart`, `Sparkline`, `DitherButton`, `DitherGradient`. The kit has no gauge, radial bar or heat grid. Its charts are drawn on a canvas, have a tooltip and a legend, and document no click callback, which matters where a bar picks a config today. Where each could go, not yet discussed:
+  - Stacked bars: a chart type on Dashboards for failures by check or outcomes by config, in the same family as the pass rate line.
+  - Radar: one polygon per config over the eval's tasks or checks, to show where a config is strong.
+  - Donut: the outcome split of one config or one batch.
+  - Sparkline: the pass rate trend beside an agent, an experiment or an eval in a list.
+  Share bars inside rows and tiles use Fabric Kit's Progress since 2026-12-24, so the two kits split by job: Fabric for a bar in a row, dither-kit for a chart in a tile. Draw an options sheet before building any of these.
+
 ## Later
 
 - Interface sounds, using https://cuelume.dev/. Not looked into yet.
