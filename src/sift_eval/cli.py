@@ -359,6 +359,19 @@ def _inspect_payload(trial_dir: Path, run: RunRecord, grader: str | None) -> dic
     }
 
 
+def _agent_settings_line(agent: dict[str, Any]) -> str:
+    """Whose settings the agent program started with, and what it says it loaded."""
+    line = str(agent.get("settings") or "not recorded")
+    loaded = agent.get("loaded")
+    if not loaded:
+        return line
+    amounts = [
+        f"{len(loaded.get(kind, []))} {label}"
+        for kind, label in (("plugins", "plugins"), ("skills", "skills"), ("mcp_servers", "MCP servers"))
+    ]
+    return f"{line} (started with {', '.join(amounts)}; {loaded.get('hooks_run', 0)} hooks ran)"
+
+
 def _cmd_inspect(args: argparse.Namespace) -> int:
     trial_dir = Path(args.trial_dir).resolve()
     run_json = trial_dir / "run.json"
@@ -374,6 +387,7 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     if run.agent:
         reported = ", ".join(f"{key}={run.agent[key]}" for key in ("program", "version", "model") if run.agent.get(key))
         print(f"Agent: {reported}")
+        print(f"Agent settings: {_agent_settings_line(run.agent)}")
     if (trial_dir / TRAJECTORY_FILE).is_file():
         session = run.agent or {}
         parts = [f"session={session['session_id']}"] if session.get("session_id") else []

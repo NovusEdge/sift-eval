@@ -3,6 +3,8 @@ import os
 import stat
 import subprocess
 import sys
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -110,7 +112,189 @@ def test_bundled_runners_write_agent_json(tmp_path: Path):
             [sys.executable, str(runner)], env=dict(env, SIFT_RUN_DIR=str(run_dir)), capture_output=True, text=True
         )
         assert res.returncode == 0, res.stderr
-        assert json.loads((run_dir / "agent.json").read_text()) == {"program": name, "version": f"{name} 9.9.9"}
+        assert json.loads((run_dir / "agent.json").read_text()) == {
+            "program": name,
+            "version": f"{name} 9.9.9",
+            "settings": "user",
+        }
+
+
+def _fake_agent_program(fake_bin: Path, name: str, body: str) -> None:
+    """A stand-in for an agent CLI on PATH: it answers --version, then runs `body`."""
+    fake_bin.mkdir(exist_ok=True)
+    script = fake_bin / name
+    script.write_text(
+        "#!/usr/bin/env bash\n"
+        f'if [[ "$1" == "--version" ]]; then echo "{name} 9.9.9"; exit 0; fi\n'
+        f"cat > /dev/null\n{body}\n"
+    )
+    script.chmod(0o755)
+
+
+def test_isolated_agent_settings_reach_claude_code_and_the_record(tmp_path: Path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    login_file = home / ".claude" / ".credentials.json"
+
+    def save_login(valid_for_secs: float) -> None:
+        expires_at = (time.time() + valid_for_secs) * 1000
+        login = {"accessToken": "saved-token", "refreshToken": "r", "expiresAt": expires_at}
+        login_file.write_text(json.dumps({"claudeAiOauth": login}))
+
+    seen = tmp_path / "seen.txt"
+    init_event = {
+        "type": "system",
+        "subtype": "init",
+        "plugins": [{"name": "docket", "path": "/p"}],
+        "skills": ["mermaid", "project-skill"],
+        "mcp_servers": [{"name": "linear", "status": "connected"}],
+    }
+    _fake_agent_program(
+        tmp_path / "bin",
+        "claude",
+        f"echo \"$CLAUDE_CONFIG_DIR|$CLAUDE_CODE_OAUTH_TOKEN\" >> {str(seen)!r}\n"
+        f"echo {json.dumps(json.dumps({'type': 'system', 'subtype': 'hook_started'}))}\n"
+        f"echo {json.dumps(json.dumps(init_event))}",
+    )
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("HOME", str(home))
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"):
+        monkeypatch.delenv(name, raising=False)
+
+    suite_dir = tmp_path / "evals"
+    assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
+    runner = f"{sys.executable} {REPO_ROOT / 'snippets' / 'runners' / 'run-claude.py'}"
+    for name, extra in (("mine", ""), ("isolated", 'agent_settings = "isolated"\n')):
+        (suite_dir / "configs" / f"{name}.toml").write_text(
+            f'name = "{name}"\nrunner = "{runner}"\ntimeout_secs = 60\n{extra}'
+        )
+
+    def run(config: str, *, exit_code: int = 0) -> dict:
+        saved_before = set((suite_dir / "runs").rglob("run.json"))
+        assert main(["run", str(suite_dir), "-c", config]) == exit_code
+        capsys.readouterr()
+        (new_trial,) = set((suite_dir / "runs").rglob("run.json")) - saved_before
+        return json.loads(new_trial.read_text())
+
+    save_login(valid_for_secs=3600)
+    assert run("mine")["agent"]["settings"] == "user"
+    # With the person's own settings the runner leaves the environment as it found it.
+    assert seen.read_text().splitlines() == ["|"]
+
+    isolated = run("isolated")
+    assert isolated["agent"]["settings"] == "isolated"
+    assert isolated["agent"]["loaded"] == {
+        "plugins": ["docket"],
+        "skills": ["mermaid", "project-skill"],
+        "mcp_servers": ["linear"],
+        "hooks_run": 1,
+    }
+    assert not any("isolated agent settings" in warning for warning in isolated["warnings"])
+    config_dir, token = seen.read_text().splitlines()[-1].split("|")
+    # A directory of its own, gone after the trial, and the saved login without its file.
+    assert config_dir and Path(config_dir) != home / ".claude"
+    assert not Path(config_dir).exists()
+    assert token == "saved-token"
+
+    assert main(["report", str(suite_dir), "--json"]) == 0
+    configs = json.loads(capsys.readouterr().out)["configs"]
+    assert configs["mine"]["agent_settings"] == {"user": 1}
+    assert configs["isolated"]["agent_settings"] == {"isolated": 1}
+
+    # A login that runs out before the trial's time limit is not handed over: the trial is
+    # sift's failure to start the agent, and the agent never runs.
+    save_login(valid_for_secs=30)
+    starts_before = len(seen.read_text().splitlines())
+    assert run("isolated", exit_code=1)["status"] == "infra_error"
+    assert len(seen.read_text().splitlines()) == starts_before
+
+    # A runner that does not know the setting runs the agent as before; the record says so.
+    (suite_dir / "configs" / "unaware.toml").write_text(
+        'name = "unaware"\nrunner = "echo"\nagent_settings = "isolated"\n'
+    )
+    unaware = run("unaware")
+    assert (unaware["agent"] or {}).get("settings") is None
+    assert any("isolated agent settings" in warning for warning in unaware["warnings"])
+
+    (suite_dir / "configs" / "typo.toml").write_text('name = "typo"\nagent_settings = "isolate"\n')
+    with pytest.raises(ValueError, match="agent_settings"):
+        load_suite(suite_dir)
+
+
+def test_isolated_codex_runs_on_a_copy_of_the_login_and_keeps_a_renewal(tmp_path: Path):
+    home = tmp_path / "home"
+    (home / ".codex").mkdir(parents=True)
+    saved_login = home / ".codex" / "auth.json"
+    (home / ".codex" / "config.toml").write_text("[mcp_servers.linear]\n")
+    seen = tmp_path / "seen.txt"
+    # The stand-in lists its CODEX_HOME, and renews the login there when told to.
+    _fake_agent_program(
+        tmp_path / "bin",
+        "codex",
+        f'{{ echo "$CODEX_HOME"; ls "$CODEX_HOME"; cat "$CODEX_HOME/auth.json"; }} > {str(seen)!r}\n'
+        'if [[ -n "${FAKE_RENEWED:-}" ]]; then\n'
+        '  printf "%s" "$FAKE_RENEWED" > "$CODEX_HOME/auth.json.new"\n'
+        '  mv "$CODEX_HOME/auth.json.new" "$CODEX_HOME/auth.json"\n'
+        "fi\n"
+        'if [[ -n "${FAKE_HANGS:-}" ]]; then sleep 30; fi',
+    )
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in ("CODEX_HOME", "CODEX_API_KEY", "OPENAI_API_KEY", "XDG_CACHE_HOME")
+    }
+    env.update(
+        PATH=f"{tmp_path / 'bin'}{os.pathsep}{env['PATH']}",
+        HOME=str(home),
+        SIFT_PROMPT="hi",
+        SIFT_AGENT_SETTINGS="isolated",
+    )
+
+    def run_codex(last_refresh: datetime, **extra: str) -> subprocess.CompletedProcess[str]:
+        login = {"tokens": {"refresh_token": "r1"}, "last_refresh": last_refresh.isoformat()}
+        saved_login.write_text(json.dumps(login))
+        seen.unlink(missing_ok=True)
+        runner = str(REPO_ROOT / "snippets" / "runners" / "run-codex.py")
+        return subprocess.run(
+            [sys.executable, runner], env=dict(env, **extra), capture_output=True, text=True
+        )
+
+    yesterday = datetime.now(timezone.utc) - timedelta(days=1)
+    assert run_codex(yesterday).returncode == 0
+    codex_home, *held, login_seen = seen.read_text().splitlines()
+    assert Path(codex_home) != home / ".codex" and not Path(codex_home).exists()
+    assert held == ["auth.json"]
+    assert json.loads(login_seen)["tokens"] == {"refresh_token": "r1"}
+
+    # Codex replaces the refresh token when it renews a login, so the new one must reach
+    # the person's own file or their next start is logged out.
+    assert run_codex(yesterday, FAKE_RENEWED='{"tokens": {"refresh_token": "r2"}}').returncode == 0
+    assert json.loads(saved_login.read_text())["tokens"] == {"refresh_token": "r2"}
+
+    # Stopped at the time limit, the runner still removes the copy of the login.
+    seen.unlink()
+    runner = str(REPO_ROOT / "snippets" / "runners" / "run-codex.py")
+    hanging = subprocess.Popen(
+        [sys.executable, runner], env=dict(env, FAKE_HANGS="1"), stderr=subprocess.DEVNULL
+    )
+    deadline = time.monotonic() + 20
+    while not (seen.exists() and seen.read_text().strip()) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    hanging.terminate()
+    hanging.wait(timeout=20)
+    assert not Path(seen.read_text().splitlines()[0]).exists()
+
+    # A login Codex would renew at once is not copied: the agent never starts.
+    stale = run_codex(datetime.now(timezone.utc) - timedelta(days=9))
+    assert stale.returncode == 75
+    assert not seen.exists()
+
+    for runner_name in ("run-pi.py", "run-opencode.py"):
+        _fake_agent_program(tmp_path / "bin", runner_name[4:-3], f"touch {str(seen)!r}")
+        runner = str(REPO_ROOT / "snippets" / "runners" / runner_name)
+        refused = subprocess.run([sys.executable, runner], env=env, capture_output=True, text=True)
+        assert refused.returncode == 75, runner_name
+        assert not seen.exists(), runner_name
 
 
 def test_claude_runner_rate_limit_exits_75(tmp_path: Path):

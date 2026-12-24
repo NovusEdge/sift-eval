@@ -77,6 +77,37 @@ def reported_model(parser: str, raw_text: str) -> str | None:
     return None
 
 
+def reported_setup(parser: str, raw_text: str) -> dict[str, Any]:
+    """What Claude Code says it started with: the names of its plugins, skills and MCP
+    servers, and how many hooks ran. Empty for the other programs, which print no such list.
+
+    The lists hold what the program ships with as well as what the person installed, so
+    two trials are compared by their lists, not by whether a list is empty.
+    """
+    if parser.lower().strip() != "claude":
+        return {}
+    rows = _parse_json_lines(raw_text)
+    init = next(
+        (row for row in rows if row.get("type") == "system" and row.get("subtype") == "init"),
+        None,
+    )
+    if init is None:
+        return {}
+    setup: dict[str, Any] = {}
+    for kind in ("plugins", "skills", "mcp_servers"):
+        entries = init.get(kind)
+        # Skills are listed as names, plugins and MCP servers as objects with a name.
+        names = [
+            entry.get("name") if isinstance(entry, dict) else entry
+            for entry in (entries if isinstance(entries, list) else [])
+        ]
+        setup[kind] = sorted(name for name in names if isinstance(name, str))
+    setup["hooks_run"] = sum(
+        1 for row in rows if row.get("type") == "system" and row.get("subtype") == "hook_started"
+    )
+    return setup
+
+
 def parse_agent_output(
     parser: str, raw_text: str
 ) -> tuple[str, list[dict[str, Any]], dict[str, Any] | None, list[str]]:

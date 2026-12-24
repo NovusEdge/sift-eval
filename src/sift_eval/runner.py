@@ -15,10 +15,16 @@ from pathlib import Path
 from typing import Any
 
 from sift_eval import __version__
-from sift_eval.adapters.trace_parsers import parse_agent_output, reported_model, resolve_parser
+from sift_eval.adapters.trace_parsers import (
+    parse_agent_output,
+    reported_model,
+    reported_setup,
+    resolve_parser,
+)
 from sift_eval.grader import grade_run
 from sift_eval.models import (
     EX_TEMPFAIL,
+    ISOLATED_SETTINGS,
     SCHEMA_VERSION,
     ConfigSpec,
     InfraError,
@@ -109,6 +115,7 @@ def _build_runner_env(
     env["SIFT_CONFIG"] = cfg.name
     env["SIFT_MODEL"] = model or ""
     env["SIFT_REASONING_EFFORT"] = cfg.reasoning_effort or ""
+    env["SIFT_AGENT_SETTINGS"] = cfg.agent_settings
     env["SIFT_PROMPT"] = task.prompt
     env["SIFT_TRIAL"] = trial_id
     env["SIFT_RUN_DIR"] = str(run_dir)
@@ -445,6 +452,17 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             model_from_output = reported_model(parser, proc.stdout)
             if model_from_output:
                 agent = {**(agent or {}), "model": model_from_output}
+        loaded = reported_setup(parser, proc.stdout)
+        if loaded:
+            agent = {**(agent or {}), "loaded": loaded}
+        is_isolated = (agent or {}).get("settings") == ISOLATED_SETTINGS
+        if cfg.agent_settings == ISOLATED_SETTINGS and not is_isolated:
+            # Only the runner can start the agent that way, and one that does not know
+            # SIFT_AGENT_SETTINGS runs the agent as before without saying so.
+            warnings.append(
+                "the config asks for isolated agent settings, and the runner did not report "
+                "that it started the agent with them"
+            )
 
         trace_file = run_dir / "trace.jsonl"
         if parser != "none" and not trace_file.is_file() and output_text:

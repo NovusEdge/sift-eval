@@ -373,6 +373,12 @@ def test_a_trial_run_by_a_known_program_gets_a_trajectory_file(tmp_path: Path):
         "provider": "anthropic",
         "models": ["claude-haiku-5-5"],
         "subagents": 1,
+        "loaded": {
+            "plugins": [],
+            "skills": ["example-skill"],
+            "mcp_servers": ["example"],
+            "hooks_run": 0,
+        },
     }
 
 

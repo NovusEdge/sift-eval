@@ -18,6 +18,8 @@ from sift_eval import __version__
 from sift_eval.models import (
     DEFAULT_IGNORE_GLOBS,
     DEFAULT_MAX_DIFF_BYTES,
+    ISOLATED_SETTINGS,
+    USER_SETTINGS,
     CheckSpec,
     ConfigSpec,
     GradeRecord,
@@ -169,6 +171,12 @@ def _parse_config(raw: dict[str, Any], source_path: Path) -> ConfigSpec:
         if sandbox_raw is not None
         else None
     )
+    agent_settings = raw.get("agent_settings", USER_SETTINGS)
+    if agent_settings not in (USER_SETTINGS, ISOLATED_SETTINGS):
+        raise ValueError(
+            f"agent_settings in {source_path} must be {USER_SETTINGS!r} or "
+            f"{ISOLATED_SETTINGS!r}, not {agent_settings!r}"
+        )
     ignore = raw.get("ignore_globs")
     ignore_globs = (
         tuple(str(g) for g in ignore) if ignore is not None else DEFAULT_IGNORE_GLOBS
@@ -185,6 +193,7 @@ def _parse_config(raw: dict[str, Any], source_path: Path) -> ConfigSpec:
         inherit_env=bool(raw.get("inherit_env", True)),
         passthrough_env=tuple(str(k) for k in raw.get("passthrough_env", [])),
         ignore_globs=ignore_globs,
+        agent_settings=agent_settings,
         env={str(k): str(v) for k, v in raw.get("env", {}).items()},
         source_path=source_path,
     )

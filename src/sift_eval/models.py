@@ -16,6 +16,8 @@ DEFAULT_IGNORE_GLOBS: tuple[str, ...] = (
     "node_modules",
     ".pytest_cache",
 )
+USER_SETTINGS = "user"
+ISOLATED_SETTINGS = "isolated"
 
 VALID_RUN_STATUSES = frozenset({"ok", "agent_error", "infra_error"})
 VALID_VERDICTS = frozenset({"pass", "fail", "uncertain", "error", "skipped"})
@@ -71,6 +73,9 @@ class ConfigSpec:
     inherit_env: bool = True
     passthrough_env: tuple[str, ...] = ()
     ignore_globs: tuple[str, ...] = DEFAULT_IGNORE_GLOBS
+    # Whether the agent program starts with the settings of the person running sift
+    # (USER_SETTINGS) or with none of them (ISOLATED_SETTINGS). The runner carries it out.
+    agent_settings: str = USER_SETTINGS
     env: dict[str, str] = field(default_factory=dict)
     source_path: Path | None = None
 
@@ -92,6 +97,8 @@ class ConfigSpec:
         # every config written before the key existed.
         if self.reasoning_effort is not None:
             data["reasoning_effort"] = self.reasoning_effort
+        if self.agent_settings != USER_SETTINGS:
+            data["agent_settings"] = self.agent_settings
         return data
 
 

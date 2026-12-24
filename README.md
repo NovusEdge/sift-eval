@@ -125,6 +125,8 @@ A grader is an ordered list of checks. A failed check marked `required` skips th
 
 Runners and sandboxes are single scripts in `snippets/`. Copy one into your repo and edit it.
 
+Without a sandbox the agent program starts as it does when you run it yourself, so your own plugins, skills, hooks and MCP servers take part in every trial. `agent_settings = "isolated"` in a config makes the Claude Code and Codex runners start it without them. Each trial records which of the two it was. See [Agent settings](docs/design.md#agent-settings).
+
 ## Human review
 
 - `sift serve my-eval` opens a local page with each trial's diff, trace and grade, and a queue of the `uncertain` trials for a person to review. Given a folder of evals, it serves each one's trials as JSON under `/api/evals/<name>/`.
