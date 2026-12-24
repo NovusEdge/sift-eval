@@ -296,18 +296,63 @@ def test_a_repository_that_came_with_the_fixture_is_not_asked_for_its_status(
     fixture = tmp_path / "fixture"
     fixture.mkdir()
     (fixture / "a.py").write_text("one\n")
-    _make_repository(fixture / "vendored")
+    # Read as a pattern, this folder's name would also keep `new.py` out of the diff.
+    _make_repository(fixture / "n*")
     ws = provision_workspace(str(fixture), ignore_globs=())
     try:
         (ws.path / "a.py").write_text("two\n")
-        _set_a_file_watcher(ws.path / "vendored", outside)
+        (ws.path / "new.py").write_text("new\n")
+        _set_a_file_watcher(ws.path / "n*", outside)
 
         captured = capture_diff(ws, max_diff_bytes=1 << 20)
     finally:
         ws.remove()
 
     assert [entry.name for entry in outside.iterdir()] == ["tool.sh"]
-    assert captured.changed_files == {"added": [], "modified": ["a.py"], "deleted": []}
+    assert captured.changed_files == {"added": ["new.py"], "modified": ["a.py"], "deleted": []}
+
+
+def test_a_fixture_repository_moved_behind_a_link_does_not_stop_the_capture(tmp_path: Path):
+    fixture = tmp_path / "fixture"
+    (fixture / "deps").mkdir(parents=True)
+    _make_repository(fixture / "deps" / "v")
+    ws = provision_workspace(str(fixture), ignore_globs=())
+    try:
+        (ws.path / "deps").rename(ws.path / "moved")
+        (ws.path / "deps").symlink_to("moved")
+
+        captured = capture_diff(ws, max_diff_bytes=1 << 20)
+    finally:
+        ws.remove()
+
+    assert "deps" in captured.changed_files["added"]
+    assert captured.changed_files["deleted"] == ["deps/v"]
+
+
+def test_the_users_own_git_settings_do_not_reach_the_workspace(tmp_path: Path, monkeypatch):
+    """A sift started from a git hook inherits GIT_DIR, and a user may keep attributes."""
+    users_repository = tmp_path / "users"
+    _make_repository(users_repository)
+    users_git = ["git", "--git-dir", str(users_repository / ".git")]
+    commits_before = subprocess.check_output([*users_git, "rev-list", "--all"])
+    (tmp_path / "xdg" / "git").mkdir(parents=True)
+    (tmp_path / "xdg" / "git" / "attributes").write_text("*.py -diff\n")
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    (fixture / "a.py").write_text("one\n")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("GIT_DIR", str(users_repository / ".git"))
+
+    ws = provision_workspace(str(fixture), ignore_globs=())
+    try:
+        (ws.path / "a.py").write_text("two\n")
+        captured = capture_diff(ws, max_diff_bytes=1 << 20)
+    finally:
+        ws.remove()
+
+    assert subprocess.check_output([*users_git, "rev-list", "--all"]) == commits_before
+    (changed,) = patch_files(captured.patch_bytes.decode("utf-8", "replace"))
+    assert (changed.path, changed.added, changed.removed) == ("a.py", 1, 1)
 
 
 def test_materialize_rejects_overlay_symlinks(tmp_path: Path):

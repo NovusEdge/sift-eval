@@ -56,7 +56,9 @@ def _git(
     timeout_secs: float | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     """Run git in `cwd`, on the repository there or, with `git_dir`, on that one."""
-    env = dict(os.environ)
+    # git sets GIT_DIR and GIT_INDEX_FILE for a hook and for `rebase --exec`. Inherited by
+    # a sift started from one, they point every call here at the user's own repository.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env["GIT_CONFIG_GLOBAL"] = "/dev/null"
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     env["GIT_TERMINAL_PROMPT"] = "0"
@@ -136,6 +138,8 @@ def _init_clean_baseline(ws_dir: Path, ignore_globs: Sequence[str]) -> tuple[str
         _git(["config", "user.email", "sift@local"], cwd=ws_dir)
         _git(["config", "core.autocrlf", "false"], cwd=ws_dir)
         _git(["config", "core.excludesFile", os.devnull], cwd=ws_dir)
+        # Not covered by GIT_CONFIG_GLOBAL: git reads ~/.config/git/attributes regardless.
+        _git(["config", "core.attributesFile", os.devnull], cwd=ws_dir)
 
         exclude_file = ws_dir / ".git" / "info" / "exclude"
         exclude_file.parent.mkdir(parents=True, exist_ok=True)
@@ -174,13 +178,17 @@ def provision_workspace(
     ignore_globs: Sequence[str] = DEFAULT_IGNORE_GLOBS,
 ) -> ProvisionedWorkspace:
     ws_dir, tree_sha, commit_sha = _copy_and_commit(source, ignore_globs)
-    git_dir = Path(tempfile.mkdtemp(prefix="sift-git-")).resolve()
+    git_dir: Path | None = None
     try:
+        git_dir = Path(tempfile.mkdtemp(prefix="sift-git-")).resolve()
         _copy_dir_cow(ws_dir / ".git", git_dir)
-    except (OSError, shutil.Error) as exc:
+    except BaseException as exc:
         shutil.rmtree(ws_dir, ignore_errors=True)
-        shutil.rmtree(git_dir, ignore_errors=True)
-        raise WorkspaceError(f"Failed copying the baseline repository: {exc}") from exc
+        if git_dir is not None:
+            shutil.rmtree(git_dir, ignore_errors=True)
+        if isinstance(exc, (OSError, shutil.Error)):
+            raise WorkspaceError(f"Failed copying the baseline repository: {exc}") from exc
+        raise
     return ProvisionedWorkspace(
         path=ws_dir,
         baseline_tree_sha=tree_sha,
@@ -225,7 +233,14 @@ def capture_diff(ws: ProvisionedWorkspace, *, max_diff_bytes: int) -> CapturedDi
     # add` does so for each one already in the index, hence the excludes; `git diff` does so
     # unless told to compare commits only.
     nested = _nested_repositories_in(git("ls-tree", "-r", "-z", ref).stdout)
-    git("add", "-N", "--", ".", *(f":(exclude,top,literal){path}" for path in nested))
+    excludes = [
+        f":(exclude,top,literal){path}"
+        for path in nested
+        # git refuses a pathspec that reaches through a symlink, and has nothing to ask
+        # of a repository it cannot reach.
+        if not any((ws.path / parent).is_symlink() for parent in Path(path).parents)
+    ]
+    git("add", "-N", "--", ".", *excludes)
     diff = ("diff", "--ignore-submodules=dirty")
     status_res = git(*diff, "--name-status", "-z", ref)
 

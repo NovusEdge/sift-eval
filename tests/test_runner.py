@@ -3,6 +3,7 @@ import json
 import os
 import stat
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -225,6 +226,18 @@ def test_runner_malformed_command_is_infra_error(tmp_path: Path):
     assert rec.status == "infra_error"
     assert rec.exit_code == 75
     assert rec.error
+
+
+def test_a_trial_leaves_nothing_in_the_temp_folder(tmp_path: Path, monkeypatch):
+    temp_folder = tmp_path / "temp"
+    temp_folder.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temp_folder))
+    suite = _make_suite(tmp_path, "print('done')\n")
+
+    summary = run_suite(suite, tasks=["t1"], n=1, grade="default")
+
+    assert summary.ok == 1
+    assert list(temp_folder.iterdir()) == []
 
 
 def test_a_diff_that_cannot_be_read_is_an_agent_error(tmp_path: Path, monkeypatch):
