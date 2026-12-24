@@ -33,8 +33,9 @@ class InstallError(ValueError):
 
 def manual_install_command() -> str:
     if os.name == "nt":
-        return f"irm {_SCRIPT_URL} | python -"
-    return f"curl -LsSf {_SCRIPT_URL} | python3 -"
+        return f"irm {_SCRIPT_URL} | python -I -"
+    # -I keeps a `json.py` in the current folder from being imported by the piped script.
+    return f"curl -LsSf {_SCRIPT_URL} | python3 -I -"
 
 
 def _is_url(source: str) -> bool:
@@ -48,6 +49,10 @@ def _read_bytes(source: str) -> bytes:
     try:
         with urllib.request.urlopen(request, timeout=_NETWORK_TIMEOUT_SECS) as response:
             return response.read()
+    except UnicodeError as exc:
+        raise InstallError(f"{source}: this URL cannot be encoded") from exc
+    except OSError as exc:
+        raise InstallError(f"{source}: {exc}") from exc
     # A response cut short raises IncompleteRead, which is neither OSError nor ValueError.
     except http.client.HTTPException as exc:
         raise InstallError(f"{source}: the download broke off ({type(exc).__name__})") from exc
@@ -56,9 +61,10 @@ def _read_bytes(source: str) -> bytes:
 def read_latest(source: str) -> dict:
     """Read a latest.json, with `url` made absolute against where the file came from."""
     reinstall = f"reinstall with install.py: {manual_install_command()}"
+    content = _read_bytes(source)
     try:
-        latest = json.loads(_read_bytes(source))
-    except json.JSONDecodeError as exc:
+        latest = json.loads(content)
+    except ValueError as exc:
         raise InstallError(f"{source} is not JSON; {reinstall}") from exc
     if not isinstance(latest, dict) or latest.get("schema") != 1:
         raise InstallError(f"{source} has a schema this sift does not know; {reinstall}")
@@ -71,6 +77,9 @@ def read_latest(source: str) -> dict:
     url = latest["url"]
     if _is_url(source):
         url = urllib.parse.urljoin(source, url)
+        # A downloaded file must not be able to point sift at a file on this machine.
+        if not _is_url(url):
+            raise InstallError(f"{source} names a wheel that is not an http(s) URL")
     elif not _is_url(url):
         url = str(Path(source).parent / url)
     return {**latest, "url": url}
@@ -95,23 +104,44 @@ def find_uv() -> str | None:
     return str(default) if default.is_file() else None
 
 
-def uv_command(uv: str, wheel: Path, extras: list[str]) -> list[str]:
+def uv_command(
+    uv: str, wheel: Path, extras: list[str], with_packages: list[str] | None = None
+) -> list[str]:
     spec = f"sift-eval[{','.join(extras)}] @ {wheel}" if extras else str(wheel)
-    return [uv, "tool", "install", "--force", "--python", ">=3.11", spec]
+    # The trajectory extra's package needs 3.12; on 3.11 it installs nothing, without an error.
+    python = ">=3.12" if "trajectory" in extras else ">=3.11"
+    added = [arg for package in with_packages or [] for arg in ("--with", package)]
+    return [uv, "tool", "install", "--force", "--python", python, *added, spec]
 
 
-def _capture(command: list[str], name: str) -> subprocess.CompletedProcess:
-    done = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace")
+def _capture(
+    command: list[str], name: str, env: dict | None = None
+) -> subprocess.CompletedProcess:
+    done = subprocess.run(
+        command, capture_output=True, encoding="utf-8", errors="replace", env=env
+    )
     if done.returncode != 0:
         said = " ".join(done.stderr.split())
         raise InstallError(f"{name} failed (exit {done.returncode}): {said}")
     return done
 
 
-def run_uv_install(uv: str, wheel: Path, extras: list[str]) -> None:
-    done = _capture(uv_command(uv, wheel, extras), "uv")
+def run_uv_install(
+    uv: str,
+    wheel: Path,
+    extras: list[str],
+    with_packages: list[str] | None = None,
+    env: dict | None = None,
+) -> None:
+    done = _capture(uv_command(uv, wheel, extras, with_packages), "uv", env)
     # Stdout is left to the caller's result.
     sys.stderr.write(done.stderr)
+
+
+def check_sift_version(sift: str, version: str) -> None:
+    said = _capture([sift, "--version"], "sift --version").stdout.strip()
+    if version not in said:
+        raise InstallError(f"uv succeeded, but {sift} still says {said!r}, not {version}")
 
 
 def direct_url_text() -> str | None:
@@ -130,36 +160,77 @@ def _direct_url_field(direct_url: str | None, table: str, key: str) -> object:
         return None
 
 
+def _stamped_commit(version: str) -> str | None:
+    stamped = re.search(r"\+g([0-9a-f]+)", version)
+    return stamped.group(1) if stamped else None
+
+
 def installed_commit(version: str, direct_url: str | None) -> str | None:
     """The commit a build was made from: a wheel has it in its version, and a git install
     records it in direct_url.json (PEP 610)."""
-    stamped = re.search(r"\+g([0-9a-f]+)", version)
+    stamped = _stamped_commit(version)
     if stamped:
-        return stamped.group(1)
+        return stamped
     recorded = _direct_url_field(direct_url, "vcs_info", "commit_id")
     return recorded if isinstance(recorded, str) else None
 
 
-def _receipt_extras(receipt: Path) -> list[str]:
+def _receipt_path() -> Path:
+    return Path(sys.prefix) / "uv-receipt.toml"
+
+
+def read_receipt() -> dict:
+    """What uv recorded about this tool: the `extras` of sift, the `others` requirements
+    added beside it, and the path of its `sift` program (None when it lists none)."""
     # Only an installed sift gets here, so it is on 3.11 or later.
     import tomllib
 
-    requirements = tomllib.loads(receipt.read_text(encoding="utf-8"))["tool"]["requirements"]
-    for requirement in requirements:
+    tool = tomllib.loads(_receipt_path().read_text(encoding="utf-8"))["tool"]
+    extras, others = [], []
+    for requirement in tool["requirements"]:
         if isinstance(requirement, dict) and requirement.get("name") == "sift-eval":
-            return list(requirement.get("extras", []))
-    return []
+            extras = list(requirement.get("extras", []))
+        else:
+            others.append(requirement)
+    sift = None
+    for entrypoint in tool.get("entrypoints", []):
+        if entrypoint.get("name") in ("sift", "sift.exe"):
+            sift = entrypoint.get("install-path")
+    return {"extras": extras, "others": others, "sift": sift}
+
+
+def with_packages(others: list) -> list[str]:
+    """The `--with` arguments that put the receipt's added requirements back."""
+    packages = []
+    for requirement in others:
+        is_plain = isinstance(requirement, dict) and set(requirement) <= {"name", "specifier"}
+        if not is_plain:
+            raise InstallError(
+                f"this install also holds {requirement}, which sift cannot pass on to uv. "
+                f"Install by hand, adding it with --with: {manual_install_command()}"
+            )
+        packages.append(requirement["name"] + requirement.get("specifier", ""))
+    return packages
+
+
+def tool_environment(sift: str) -> dict:
+    """The environment that makes uv install over this tool, wherever it was put."""
+    return {
+        **os.environ,
+        "UV_TOOL_DIR": str(Path(sys.prefix).parent),
+        "UV_TOOL_BIN_DIR": str(Path(sift).parent),
+    }
 
 
 def installed_state() -> dict:
     from sift_eval import __version__
 
     direct_url = direct_url_text()
-    receipt = Path(sys.prefix) / "uv-receipt.toml"
-    if receipt.is_file():
-        managed_by, extras = "uv-tool", _receipt_extras(receipt)
-    elif _direct_url_field(direct_url, "dir_info", "editable") is True:
+    # `uv tool install -e` writes a receipt too, so editable is asked first.
+    if _direct_url_field(direct_url, "dir_info", "editable") is True:
         managed_by, extras = "editable", []
+    elif _receipt_path().is_file():
+        managed_by, extras = "uv-tool", read_receipt()["extras"]
     else:
         managed_by, extras = "other", []
     ui_page = importlib.resources.files("sift_eval").joinpath("ui").joinpath("index.html")
@@ -174,11 +245,14 @@ def installed_state() -> dict:
     }
 
 
-def is_update_available(installed: str | None, latest: str) -> bool:
-    if not installed:
+def is_update_available(version: str, latest_commit: str) -> bool:
+    # Only CI stamps the commit into a version, and only CI's wheels carry the UI. Any other
+    # install moves to the published wheel, even one built from the same commit.
+    installed = _stamped_commit(version)
+    if installed is None:
         return True
     # One side may be abbreviated to 7 characters.
-    return not (latest.startswith(installed) or installed.startswith(latest))
+    return not (latest_commit.startswith(installed) or installed.startswith(latest_commit))
 
 
 def _install_uv() -> None:
@@ -218,13 +292,18 @@ def main(argv: list[str] | None = None) -> int:
                 raise InstallError("uv's installer ran, but uv is not on PATH or in ~/.local/bin")
         step = "read latest.json"
         latest = read_latest(args.source)
-        with tempfile.TemporaryDirectory() as folder:
+        # Not TemporaryDirectory: on Windows a virus scanner can still hold the wheel, and
+        # its clean-up would then fail a finished install (ignore_cleanup_errors is 3.10).
+        folder = tempfile.mkdtemp()
+        try:
             step = "download the wheel"
             _progress(f"Downloading {latest['wheel']}")
             wheel = download_wheel(latest, Path(folder))
             step = "install sift"
             _progress("Installing sift")
             run_uv_install(uv, wheel, ["trajectory"] if args.trajectory else [])
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
         step = "find the installed sift"
         bin_dir = _capture([uv, "tool", "dir", "--bin"], "uv tool dir").stdout.strip()
         sift = str((Path(bin_dir) / ("sift.exe" if os.name == "nt" else "sift")).absolute())
@@ -234,6 +313,11 @@ def main(argv: list[str] | None = None) -> int:
         # Whatever went wrong, the caller gets one line and exit 1, never a traceback.
         print(f"install.py: could not {step}: {' '.join(str(exc).split())}", file=sys.stderr)
         return 1
+    # A piped stdout on Windows may not encode the user's folder name, and sift is already
+    # installed by now.
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure:
+        reconfigure(errors="backslashreplace")
     if args.json:
         print(json.dumps({"version": latest["version"], "commit": latest["commit"], "path": sift}))
     else:

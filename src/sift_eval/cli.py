@@ -717,7 +717,7 @@ def _version_line() -> str:
 def _cmd_update(args: argparse.Namespace) -> int:
     state = install.installed_state()
     latest = install.read_latest(args.source)
-    update_available = install.is_update_available(state["commit"], latest["commit"])
+    update_available = install.is_update_available(state["version"], latest["commit"])
     updated = update_available and not args.check
     if updated:
         if state["managed_by"] != "uv-tool":
@@ -729,9 +729,18 @@ def _cmd_update(args: argparse.Namespace) -> int:
             raise install.InstallError(
                 "uv was not found; see https://docs.astral.sh/uv/getting-started/installation/"
             )
-        with tempfile.TemporaryDirectory() as folder:
+        receipt = install.read_receipt()
+        if receipt["sift"] is None:
+            raise install.InstallError(
+                "uv's receipt lists no sift program; reinstall with: "
+                f"{install.manual_install_command()}"
+            )
+        added = install.with_packages(receipt["others"])
+        environment = install.tool_environment(receipt["sift"])
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             wheel = install.download_wheel(latest, Path(folder))
-            install.run_uv_install(state["uv"], wheel, state["extras"])
+            install.run_uv_install(state["uv"], wheel, state["extras"], added, environment)
+        install.check_sift_version(receipt["sift"], latest["version"])
     if args.json:
         _print_json(
             {
@@ -744,7 +753,10 @@ def _cmd_update(args: argparse.Namespace) -> int:
     elif updated:
         print(f"Updated sift {state['version']} to {latest['version']}")
     elif update_available:
-        print(f"A newer build exists: {latest['version']} (installed: {state['version']})")
+        print(
+            f"A different build is published: {latest['version']} "
+            f"(installed: {state['version']})"
+        )
     else:
         print(f"sift {state['version']} is current")
     return 1 if args.check and update_available else 0
@@ -1063,12 +1075,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_guide.set_defaults(func=_cmd_guide)
 
-    update_help = "Update the installed sift to the newest build of main; no eval is touched"
+    update_help = "Update the installed sift to the published build of main; no eval is touched"
     p_upd = sub.add_parser("update", help=update_help, description=update_help)
     p_upd.add_argument(
         "--check",
         action="store_true",
-        help="Change nothing, and exit 1 when a newer build exists",
+        help="Change nothing, and exit 1 when a different build is published",
     )
     p_upd.add_argument(
         "--from",
