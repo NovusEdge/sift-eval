@@ -50,7 +50,7 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 ## Shell
 
 - A left sidebar, 232px expanded and 72px collapsed, with a control at the bottom that switches. Top: the sift logo (mark alone when collapsed). Then the eval's name, then Overview, Failures, Eval, Undecided, Agents, Experiments, Dashboards, with Settings above the collapse control.
-- A filter bar in the header of every screen but Settings: experiment, batch, agent, config, task, dates. It lives in the URL query, so a link carries it. The config filter means exactly one config: it is sent as `config_slug`, so `fast` does not include `fast@model`. A batch is listed by its start time (UTC) and short id.
+- A filter bar in the header of every screen but Settings: experiment, batch, agent, config, task, dates. It has a row of its own under the screen's title, aligned with the content's left edge, and wraps on a narrow window. A screen's own controls sit at the right end of the title's row. It lives in the URL query, so a link carries it. The config filter means exactly one config: it is sent as `config_slug`, so `fast` does not include `fast@model`. A batch is listed by its start time (UTC) and short id.
 - Dates go to the server as `since` and `until` on the summary, the trial list and the undecided routes, so every figure follows the date filter.
 
 ## Screens
@@ -70,7 +70,7 @@ A tile grid.
 ### Failures
 
 - By task: a grid of tasks against configs, worst task first. Each cell shows one mark per trial and passed over trials. A click on a mark opens that trial. A cell with more than 20 trials draws the newest 20 and counts the earlier ones as `+N`; a batch or date filter brings them into view.
-- By check: one bar per check, counting the trials it failed, with undecided as a hollow amber bar. Only checks that counted toward the verdict are tallied, so a check that ran after a required check had already failed the trial adds nothing. A trial with two counted failures adds to two bars. The bars do not open trials in v1: no route lists the trials a check failed.
+- By check: a ranked list, one line per check, the most failed first, with a rule between lines. The name is at the left, then the count of trials it failed and that count's share of the failed trials under the filters. A trial counts under each check it failed, so the shares can add up to more than 100%. A check with no failed trial shows a dash for its share. Undecided trials follow the count in amber ("2 + 11"). The lines start at the top of the tile and the footnote sits at the bottom. Only checks that counted toward the verdict are tallied, so a check that ran after a required check had already failed the trial adds nothing. The lines do not open trials in v1: no route lists the trials a check failed.
 - Consistency: per config, tasks that always fail against tasks that sometimes fail. A click on a config's bar sets the config filter. The other configs stay in the tile, greyed, and a second click clears the filter.
 
 ### Trial panel
@@ -107,8 +107,8 @@ List:
 
 Progress:
 
-- A large figure over the list: decisions in use, out of those plus the undecided lines ("2 / 16 decided"), with a bar. A decision is in use when its check exists and some trial matches it. A pattern counts as one, because no route says how many behaviours it covers, and a behaviour counts once however many decisions name it. With nothing decided and nothing to decide there is no figure.
-- The figure needs every trial, so under a filter it becomes the number of undecided lines in the filtered trials, without a bar.
+- A large figure over the list: decided lines out of all lines, decided and undecided ("2 / 16 decided"), with a bar. A pattern counts by the lines it covers. A behaviour that is still undecided in any task counts as undecided. With no lines there is no figure.
+- Under a filter the figure counts the lines of the filtered trials.
 - Beside it is the file the decisions are saved to, with the full path on hover.
 
 Incomplete records:
@@ -133,8 +133,10 @@ Settling a line:
 
 Decided:
 
-- A section below the list, closed at first, with every decision not already shown on a line: behaviour, "ignored" or the check's name, the tasks it is limited to, and when it was made if the server has the time.
-- A decision saved from the UI has an Undo. One from the hand-edited file is marked with that file's name and has none, because sift never writes that file.
+- A section below the list, closed at first. First the decided lines not already shown in the list: behaviour, how many trials show it, how those were graded (the same bar, with the counts in words), and what covers it.
+- What covers a line is "ignored" or the check's name, the pattern when the decision is one, the tasks it is limited to, and when it was made if the server has the time. A line that several decisions cover names each.
+- Then the decisions that cover no line of the filtered trials, without counts.
+- A decision saved from the UI, for one exact behaviour, has an Undo. No other has one. One from the hand-edited file is marked with that file's name, because sift never writes that file.
 - A decision whose check or tasks are gone from the eval carries a warning that names what is gone. It covers nothing, and its behaviours are back in the list. The section's header counts these. A decision that matches no trial says so; under a filter this is not known and not shown.
 
 Filters: every filter of the bar, the dates included. Evidence follows them too.
@@ -216,7 +218,7 @@ A bare figure with the chosen symbol: the mean of `cost_usd` over trials that ha
 | Change against the previous batch, average cost, time series | Computed in the UI from `/api/trials` |
 | Check order, type and required mark; task prompt, tags, hidden tests | `/api/evals/<name>/definition` |
 | Date range | `since` and `until` on the summary and the trial list |
-| Undecided behaviours with their verdicts, incomplete records, decisions in use | `/api/undecided/grades`, filtered by `task`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
+| Undecided and decided behaviours with their verdicts, incomplete records | `/api/undecided/grades` with `decided=1`, filtered by `task`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
 | What a trial shows of a behaviour | `/api/undecided/evidence` |
 | Decisions from both files; saving and removing one | `/api/decisions`, `/api/decisions/remove` |
 
