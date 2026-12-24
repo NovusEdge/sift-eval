@@ -103,6 +103,9 @@ def test_a_trace_that_is_not_whole_cannot_pass_unless_it_already_shows_a_call(tm
     assert run_builtin_check(CHECK, _ctx(tmp_path / "c", None)).verdict == "error"
     # A runner that recorded no steps: nothing shows that the agent stayed out.
     assert run_builtin_check(CHECK, _ctx(tmp_path / "d", [])).verdict == "uncertain"
+    # An earlier Codex parser kept the tools' names without their arguments.
+    bare = {"type": "tool_call", "name": "exec", "args": {}, "turn": 1}
+    assert run_builtin_check(CHECK, _ctx(tmp_path / "e", [bare])).verdict == "uncertain"
 
 
 def test_a_grader_declares_the_check_and_it_takes_no_options(tmp_path: Path):

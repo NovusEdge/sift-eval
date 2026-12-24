@@ -444,6 +444,19 @@ def test_workspaces_made_next_to_the_eval_are_warned_about(tmp_path: Path, monke
     ((_, rec),) = summary.runs
     assert Path(rec.workspace["path"]).parent == near.resolve()
 
+    # A sandbox decides what the agent can list.
+    sandbox = suite / "sandbox.py"
+    sandbox.write_text(
+        f"#!{sys.executable}\nimport subprocess, sys\n"
+        "sys.exit(subprocess.call(sys.argv[sys.argv.index('--') + 1:]))\n"
+    )
+    sandbox.chmod(sandbox.stat().st_mode | stat.S_IEXEC)
+    config = suite / "configs" / "default.toml"
+    unsandboxed = config.read_text()
+    config.write_text(unsandboxed + 'sandbox = "../sandbox.py"\n')
+    assert run_suite(suite, tasks=["t1"], n=1).warnings == []
+    config.write_text(unsandboxed)
+
     # A folder that holds everything a person has says nothing about this eval.
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "project")
     assert run_suite(suite, tasks=["t1"], n=2).warnings == []

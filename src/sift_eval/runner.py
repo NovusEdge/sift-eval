@@ -236,10 +236,12 @@ def _unsandboxed_overlay_warning(
     return warning
 
 
-def _workspace_location_warning(suite_root: Path, tasks: Sequence[TaskSpec]) -> str | None:
-    """Workspaces made next to the eval leave its files one listing away from the agent,
-    hidden tests and earlier trials included."""
-    if not any(task.workspace for task in tasks):
+def _workspace_location_warning(
+    suite_root: Path, tasks: Sequence[TaskSpec], cfgs: Sequence[ConfigSpec]
+) -> str | None:
+    """Workspaces made next to the eval leave its files one listing away from an agent that
+    runs without a sandbox, graders, hidden tests and earlier trials included."""
+    if not any(task.workspace for task in tasks) or all(cfg.sandbox is not None for cfg in cfgs):
         return None
     made_in = Path(tempfile.gettempdir()).resolve()
     suite_root = suite_root.resolve()
@@ -252,8 +254,8 @@ def _workspace_location_warning(suite_root: Path, tasks: Sequence[TaskSpec]) -> 
             return (
                 f"workspaces are created in {made_in}, inside {near}, which also holds the "
                 f"eval {suite_root}: an agent that lists the folders above its workspace "
-                "finds the eval's files, hidden tests included. Point TMPDIR at a folder "
-                "elsewhere"
+                "finds the eval's files, such as its graders, hidden tests and earlier "
+                "trials. Point TMPDIR at a folder elsewhere"
             )
     return None
 
@@ -1104,7 +1106,7 @@ def run_suite(
                     selected_configs,
                     suite.graders.get(grade or suite.default_grader),
                 ),
-                _workspace_location_warning(suite.root_dir, selected_tasks),
+                _workspace_location_warning(suite.root_dir, selected_tasks, selected_configs),
                 _worked_outside_warning(results),
                 checks_outside_sandbox_warning(grader_to_warn_about, selected_configs)
                 if grader_to_warn_about is not None

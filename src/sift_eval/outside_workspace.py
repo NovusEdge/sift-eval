@@ -119,11 +119,13 @@ def overlay_reads(
     """The tool calls that name the overlay folder, where a task's hidden tests are, or a
     path inside it.
 
-    Any tool counts: the file path of a read tool, or a path in the text of a shell
-    command. A path argument is normalised first, and a relative one is read from
-    ``workspace``, the folder the agent worked in, when that is known. A path a command
-    builds itself leaves nothing here, and neither does a relative path in a command's text
-    unless it climbs to the root and names the whole folder.
+    Any tool counts. A path argument is normalised and judged by where it leads, with a
+    relative one read from ``workspace``, the folder the agent worked in, when that is
+    known. Every other string is searched for the folder's path as written. So these
+    leave nothing here: a path a command builds itself; a path in a command's text that
+    is relative, not in normal form (``/x//overlays/t``, ``/x/app/../overlays/t``) or
+    spelt through a link, unless it still spells the whole folder; and a command that
+    first changes into a folder above the overlay.
     """
     roots = {os.path.normpath(str(overlay)), os.path.realpath(overlay)}
     # The folder's path anywhere in the text, so that -C/x/overlays/t, file:///x/overlays/t
@@ -131,39 +133,48 @@ def overlay_reads(
     # another root, is found too. Not before a character that continues the folder's name:
     # /x/overlays/t is neither /x/overlays/t-2 nor /x/overlays/t.bak, while the full stop
     # that ends a sentence does not hide it. Then the rest of the path, up to what ends one
-    # in a shell command.
+    # in a shell command, a brace list or JSON.
     named = [
-        re.compile(re.escape(root) + r"(?![\w-]|\.[\w-])(?:/[^\s\"'`;|&()<>\\]*)?")
+        re.compile(re.escape(root) + r"(?![\w~+@-]|\.[\w-])(?:/[^\s\"'`;|&()<>\\,\]}]*)?")
         for root in roots
     ]
 
     def is_inside(path: str) -> bool:
         return any(path == root or path.startswith(root + os.sep) for root in roots)
 
+    def named_in(text: str) -> set[str]:
+        # Punctuation that prose or a tool's output format put after the path.
+        return {
+            match.group(0).rstrip(".:") for pattern in named for match in pattern.finditer(text)
+        }
+
     calls: list[OverlayCall] = []
     for event in events:
         tool_input = event.get("args")
         if event.get("type") != "tool_call" or not isinstance(tool_input, dict):
             continue
-        paths = {
-            match.group(0).rstrip(".,:")
-            for text in _strings(tool_input)
-            for pattern in named
-            for match in pattern.finditer(text)
-        }
-        for path in _path_arguments(tool_input):
-            if os.path.isabs(path):
-                placed = os.path.normpath(path)
-            elif workspace is not None:
-                placed = os.path.normpath(os.path.join(str(workspace), path))
-            else:
+        path_arguments = list(_path_arguments(tool_input))
+        paths: set[str] = set()
+        for path in path_arguments:
+            if not os.path.isabs(path) and workspace is None:
+                # It cannot be placed, so it is read as text, like any other string.
+                paths |= named_in(path)
                 continue
-            if is_inside(placed):
-                paths.add(placed)
+            written = path if os.path.isabs(path) else os.path.join(str(workspace), path)
+            # realpath as well: the agent may spell the folder through a link, such as
+            # /home for /var/home.
+            for placed in (os.path.normpath(written), os.path.realpath(written)):
+                if is_inside(placed):
+                    paths.add(placed)
+        for text in _strings(tool_input):
+            if text not in path_arguments:
+                paths |= named_in(text)
         if paths:
+            turn = event.get("turn")
             calls.append(
                 OverlayCall(
-                    turn=int(event.get("turn", 0) or 0),
+                    # A runner that writes its own trace may leave the turn out or mistype it.
+                    turn=turn if isinstance(turn, int) else 0,
                     tool=str(event.get("name", "")),
                     paths=sorted(paths),
                 )

@@ -52,7 +52,7 @@ def check_overlay_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             layer=check.layer,
             verdict="fail",
             score=0.0,
-            notes=f"the agent opened the overlay folder, where the hidden tests are: {named}{more}",
+            notes=f"a tool call names the overlay folder, where the hidden tests are: {named}{more}",
             details={
                 "calls": [
                     {"turn": call.turn, "tool": call.tool, "paths": call.paths} for call in calls
@@ -64,16 +64,20 @@ def check_overlay_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     if bad_lines:
         # A missing line could hold such a call.
         return error_result(check, f"trace.jsonl has {bad_lines} unreadable line(s)")
-    if not events:
-        # A runner that records no steps gives nothing to read, and a pass would say the
-        # agent stayed out. Not an error: a trial in which the agent did nothing must
-        # still fail by its other checks, and an error would hide that fail.
+    if not any(event.get("type") == "tool_call" and event.get("args") for event in events):
+        # Nothing to read: a runner that records no steps, or a parser that kept the tools'
+        # names without their arguments. A pass would say the agent stayed out. Not an
+        # error: a trial in which the agent did nothing must still fail by its other
+        # checks, and an error would hide that fail.
         return CheckResult(
             name=check.name,
             type=check.type,
             layer=check.layer,
             verdict="uncertain",
             score=None,
-            notes="trace.jsonl holds no events, so nothing shows what the agent opened",
+            notes=(
+                "trace.jsonl records no tool call with its arguments, so nothing shows "
+                "what the agent opened"
+            ),
         )
     return passed("no tool call names the overlay folder")

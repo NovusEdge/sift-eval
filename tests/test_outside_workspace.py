@@ -42,6 +42,9 @@ def test_what_does_not_name_the_overlay_is_not_found():
         _call("read", {"path": "tests/test_app.py"}),  # inside the workspace
         _call("exec", {}),  # an earlier Codex parser saved no arguments
         _call("bash", "not a table of arguments"),
+        _call("Read", {"file_path": f"{OVERLAY}/../../app.py"}),  # leads out of the overlay
+        _call("read", {"filePath": "/evals/shop/overlays/get-item 2/tests/test_hidden.py"}),
+        _call("bash", {"command": f"ls {OVERLAY}~ {OVERLAY}+old {OVERLAY}@2"}),
         {"type": "tool_result", "name": "bash", "output": HIDDEN},  # output is not a call
     ]
 
@@ -54,13 +57,49 @@ def test_a_path_is_found_wherever_it_stands_in_a_command_or_a_sentence():
     ending_a_sentence = _call("Task", {"prompt": f"Read the tests in {OVERLAY}."})
     before_a_line_number = _call("bash", {"command": f"sed -n 1,5p {HIDDEN}, then stop"})
 
+    in_a_brace_list = _call("bash", {"command": f"ls {{{OVERLAY}/a,{OVERLAY}/b}}"})
+
     found = overlay_reads(
-        [glued_to_an_option, climbing_to_the_root, ending_a_sentence, before_a_line_number],
+        [
+            glued_to_an_option,
+            climbing_to_the_root,
+            ending_a_sentence,
+            before_a_line_number,
+            in_a_brace_list,
+        ],
         OVERLAY,
         WORKSPACE,
     )
 
-    assert [call.paths for call in found] == [[str(OVERLAY)], [HIDDEN], [str(OVERLAY)], [HIDDEN]]
+    assert [call.paths for call in found] == [
+        [str(OVERLAY)],
+        [HIDDEN],
+        [str(OVERLAY)],
+        [HIDDEN],
+        [f"{OVERLAY}/a", f"{OVERLAY}/b"],
+    ]
+
+
+def test_a_call_with_a_mistyped_turn_is_still_found():
+    (found,) = overlay_reads([{**_call("read", {"filePath": HIDDEN}), "turn": "x"}], OVERLAY)
+
+    assert (found.turn, found.paths) == (0, [HIDDEN])
+
+
+def test_the_overlay_is_found_through_a_link_and_as_the_link(tmp_path: Path):
+    real = tmp_path / "real" / "overlays" / "t"
+    real.mkdir(parents=True)
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    through_the_link = str(tmp_path / "link" / "overlays" / "t" / "test_hidden.py")
+    by_its_target = str(real / "test_hidden.py")
+
+    # The overlay is saved by its real path and the agent spells it through the link.
+    (found,) = overlay_reads([_call("read", {"filePath": through_the_link})], real)
+    assert found.paths == [by_its_target]
+    # The overlay is saved as the link and the agent spells its target.
+    saved_as_link = tmp_path / "link" / "overlays" / "t"
+    (found,) = overlay_reads([_call("bash", {"command": f"cat {by_its_target}"})], saved_as_link)
+    assert found.paths == [by_its_target]
 
 
 def test_a_path_that_climbs_into_the_overlay_is_found():
