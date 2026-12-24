@@ -11,7 +11,7 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift gate <suite> [--min-pass-rate R] [--min-trials N] [--baseline FILE] [--max-regression R] [--json] ...` | Exit 1 if a CI threshold is not met |
 | `sift inspect <trial_dir> [--grader GRADER] [--json]` | Print one trial and its grades |
 | `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders |
-| `sift serve [path ...] [--host HOST] [--port PORT] [-g GRADER]` | Local web UI and JSON API for diffs, traces and human review. A path is an eval or a folder of evals; see [Serving several evals](#serving-several-evals) |
+| `sift serve [path ...] [--host HOST] [--port PORT] [-g GRADER] [--allow-remote-writes]` | Local web UI and JSON API for diffs, traces and human review. A path is an eval or a folder of evals; see [Serving several evals](#serving-several-evals) |
 
 With `rich` and `rich-argparse` installed, as they are by default, the plain `report` tables, `gate` results, the grades in `inspect`, `--help`, and the progress bar and summary line of `run` are styled on a terminal. Piped, `--json` and `--md` output are unchanged.
 
@@ -188,7 +188,7 @@ An error from a `GET` or `POST` is a JSON body with a message and a `code` that 
 | `unknown_grader` | 400 | `?grader=` names a grader the eval does not define |
 | `invalid_request` | 400 | A malformed name, body or field |
 | `body_too_large` | 413 | A review over 64 KB |
-| `foreign_host`, `foreign_origin` | 403 | See the next section |
+| `foreign_host`, `foreign_origin`, `remote_writes_off` | 403 | See the next section |
 | `not_found` | 404 | No such route |
 | `internal_error` | 500 | Anything else |
 
@@ -197,9 +197,16 @@ An error from a `GET` or `POST` is a JSON body with a message and a `code` that 
 `sift serve` has no login, so it checks two request headers to keep other websites open in the same browser away from the saved trials.
 
 - **Host.** Bound to a loopback address (the default, `127.0.0.1`), the server answers a request only when its `Host` header is `localhost` or a loopback IP. A page on a domain that its owner points at `127.0.0.1` is refused with 403, where it could otherwise read every prompt, diff and trace.
-- **Origin.** A write (saving a review) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header: `curl -H "Origin: http://127.0.0.1:8765" ...`.
+- **Origin.** A write (saving a review) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header itself:
 
-With `--host` set to another address, such as `0.0.0.0`, the `Host` check is off: anyone who can reach the port can read the trials, and the `Origin` rule alone does not stop a page that points its own domain at that address.
+```sh
+curl -X POST http://127.0.0.1:8765/api/trial/<task>/<config>/<trial-id>/annotate \
+  -H 'Origin: http://127.0.0.1:8765' \
+  -H 'Content-Type: application/json' \
+  -d '{"reviewer": "sam", "verdict": "pass", "notes": ""}'
+```
+
+With `--host` set to a non-loopback address, such as `0.0.0.0`, the `Host` check is off: anyone who can reach the port can read the trials, and the `Origin` rule alone does not stop a page that points its own domain at that address. Such a server is therefore read-only: every write gets 403 with the code `remote_writes_off`, and the server says so when it starts. `--allow-remote-writes` turns writes back on, for anyone who can reach the port; the `Origin` rule still applies.
 
 ## What `sift gate` checks
 

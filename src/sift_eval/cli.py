@@ -440,6 +440,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         host=args.host,
         port=args.port,
         grader=args.grader,
+        allow_remote_writes=args.allow_remote_writes,
     )
 
 
@@ -575,6 +576,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--host", default="127.0.0.1")
     p_srv.add_argument("--port", type=int, default=8765)
     p_srv.add_argument("-g", "--grader", default=None)
+    p_srv.add_argument(
+        "--allow-remote-writes",
+        action="store_true",
+        help="With --host set to a non-loopback address, accept writes (saving a review). "
+        "Without it such a server is read-only.",
+    )
     p_srv.set_defaults(func=_cmd_serve)
 
     for subparser in sub.choices.values():
