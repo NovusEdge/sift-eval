@@ -99,6 +99,11 @@ export function ScatterDots({
   const axisY = Math.max(size.height - margins.bottom, margins.top)
   const xScale = scaleLinear(xDomain, [axisX + INSET, plotRight - INSET])
   const yScale = scaleLinear(yDomain, [axisY - INSET, margins.top + INSET])
+  // A narrow plot has no room for six figures such as "$0.050" side by side.
+  const xTickCount = Math.max(
+    2,
+    Math.min(6, Math.floor((plotRight - axisX) / 64))
+  )
   const nameOf = (group: DotGroup) =>
     group.dots.length === 1 ? group.id : `${group.dots.length} ${itemsName}`
   const labels = placeLabels(
@@ -138,7 +143,7 @@ export function ScatterDots({
                 </text>
               </g>
             ))}
-            {xScale.ticks(6).map((tick) => (
+            {xScale.ticks(xTickCount).map((tick) => (
               <text
                 key={tick}
                 x={xScale(tick)}

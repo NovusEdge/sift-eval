@@ -1,132 +1,226 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
-import { fetchTrials, type Summary, type TrialListItem } from "@/lib/api"
+import { SegmentedControl } from "@/components/sift/TimeRangeControl"
+import { VerdictMark } from "@/components/sift/VerdictMark"
+import { Button } from "@/components/ui/button"
+import {
+  fetchSummary,
+  fetchTrials,
+  type Summary,
+  type TrialListItem,
+} from "@/lib/api"
+import { type CardPlace, useCardLayout, useOverviewView } from "@/lib/cardViews"
 import { startTimeRange } from "@/lib/data/dateRange"
 import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
 import { useFilters } from "@/lib/filters"
 import { combineAnswers, useApi } from "@/lib/useApi"
 import { useEvalData } from "@/shell/evalData"
 import { ScreenFrame } from "@/shell/ScreenFrame"
+import { useOverviewBatch } from "@/shell/useOverviewBatch"
 
+import { CardGrid } from "./overview/CardGrid"
 import { CostTile, PassRateTile } from "./overview/ChartTiles"
-import {
-  CUT_ROWS,
-  DEFAULT_SORT,
-  type OpenedRows,
-  type Sort,
-} from "./overview/configRows"
+import { ChecksCard } from "./overview/ChecksCard"
+import { DEFAULT_SORT, type Sort } from "./overview/configRows"
 import { ConfigTable } from "./overview/ConfigTable"
+import { overviewSentence } from "./overview/sentence"
+import { TasksCard } from "./overview/TasksCard"
 import { useConfigFigures } from "./overview/useConfigFigures"
 
 const SCREEN = "flex flex-col gap-4"
-const LINE_AREA = "h-80 shrink-0"
-const LOWER_ROW = "grid h-80 shrink-0 grid-cols-3 gap-4"
-const COST_AREA = "col-span-2"
+
+/** Where the cards start: pass rate and cost on top, tasks and checks under them. */
+const DEFAULT_PLACES: CardPlace[] = [
+  { id: "pass-rate", x: 0, y: 0, w: 8, h: 8 },
+  { id: "cost", x: 8, y: 0, w: 4, h: 8 },
+  // High enough for the radars at a readable size, in three rows of three.
+  { id: "tasks", x: 0, y: 8, w: 8, h: 19 },
+  { id: "checks", x: 8, y: 8, w: 4, h: 8 },
+]
+
+const VIEWS = [{ id: "charts" }, { id: "table" }] as const
 
 export function Overview() {
   // The summary only says which trials are stale or undecided, and no filter changes that.
   const { summary, trials: evalTrials } = useEvalData()
   const { filters } = useFilters()
+  const { batch } = useOverviewBatch()
   const { from, to, ...namedFilters } = filters
-  const serverFilters = { ...namedFilters, ...startTimeRange(from, to) }
+  const range = startTimeRange(from, to)
+  // The batch is applied here: the newest one is in no filter.
+  const serverFilters = { ...namedFilters, ...range }
+  delete serverFilters.batch
   const trials = useApi(() => fetchTrials(serverFilters), [serverFilters], {
     refetchOnFocus: true,
   })
+  const { experiment, agent } = filters
+  // For the checks and findings, which the server counts.
+  const summaryFilters = { experiment, agent, batch, ...range }
+  const shownSummary = useApi(
+    () => fetchSummary(summaryFilters),
+    [summaryFilters],
+    { refetchOnFocus: true }
+  )
   const { data, error, loading } = combineAnswers(summary, evalTrials, trials)
   const [sort, setSort] = useState(DEFAULT_SORT)
-  const [openedRows, setOpenedRows] = useState(CUT_ROWS)
+  const shown = useMemo(
+    () =>
+      batch
+        ? trials.data?.filter((trial) => trial.batch_id === batch)
+        : trials.data,
+    [trials.data, batch]
+  )
 
   return (
     <ScreenFrame
       title="Overview"
       loading={loading && <OverviewSkeleton />}
-      error={error}
+      error={error ?? shownSummary.error}
       data={data}
-      empty={data && noTrialsMessage(data[1], data[2])}
+      empty={data && shown && noTrialsMessage(data[1], shown)}
     >
-      {data && (
-        <OverviewTiles
+      {data && shown && (
+        <OverviewContent
           summary={data[0]}
+          shownSummary={shownSummary.data}
           evalTrials={data[1]}
-          trials={data[2]}
+          trials={shown}
           sort={sort}
           onSort={setSort}
-          openedRows={openedRows}
-          onOpenedRowsChange={setOpenedRows}
         />
       )}
     </ScreenFrame>
   )
 }
 
-function OverviewTiles({
+function OverviewContent({
   summary,
+  shownSummary,
   evalTrials,
   trials,
   sort,
   onSort,
-  openedRows,
-  onOpenedRowsChange,
 }: {
   summary: Summary
+  /** Under the filters and the shown batch; null while it loads. */
+  shownSummary: Summary | null
   /** Every trial of the eval, whatever the filters. */
   evalTrials: TrialListItem[]
   trials: TrialListItem[]
   sort: Sort
   onSort: (sort: Sort) => void
-  openedRows: OpenedRows
-  onOpenedRowsChange: (opened: OpenedRows) => void
 }) {
   const { figures, series, threshold, currency } = useConfigFigures({
     summary,
     evalTrials,
     trials,
   })
-  const lead = series.find(({ color }) => color === "accent")
-  const leadFigures = figures.find(({ config }) => config === lead?.config)
+  const [view, setView] = useOverviewView(summary.suite)
+  const [places, setPlaces] = useCardLayout(summary.suite, DEFAULT_PLACES)
+  const isArranged = JSON.stringify(places) !== JSON.stringify(DEFAULT_PLACES)
 
-  return (
-    <div className={SCREEN}>
-      <PassRateTile
-        trials={trials}
-        series={series}
-        leadLastBatch={leadFigures?.lastBatch ?? null}
-        className={LINE_AREA}
-      />
-      <ConfigTable
-        figures={figures}
-        trials={trials}
-        summary={summary}
-        series={series}
-        currency={currency}
-        sort={sort}
-        onSort={onSort}
-        openedRows={openedRows}
-        onOpenedRowsChange={onOpenedRowsChange}
-      />
-      <div className={LOWER_ROW}>
+  const cards = [
+    {
+      id: "pass-rate",
+      min: { w: 5, h: 6 },
+      content: <PassRateTile trials={trials} series={series} />,
+    },
+    {
+      id: "cost",
+      min: { w: 3, h: 6 },
+      content: (
         <CostTile
           trials={trials}
           series={series}
+          figures={figures}
           summary={summary}
           threshold={threshold}
           currency={currency}
-          className={COST_AREA}
         />
+      ),
+    },
+    {
+      id: "tasks",
+      min: { w: 5, h: 6 },
+      content: (
+        <TasksCard
+          trials={trials}
+          summary={summary}
+          shownSummary={shownSummary}
+          figures={figures}
+          series={series}
+          currency={currency}
+        />
+      ),
+    },
+    {
+      id: "checks",
+      min: { w: 3, h: 5 },
+      content: <ChecksCard summary={shownSummary} />,
+    },
+  ]
+
+  return (
+    <div className={SCREEN}>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <Sentence trials={trials} />
+        <div className="ml-auto flex items-center gap-2">
+          {view === "charts" && isArranged && (
+            <Button variant="ghost" size="sm" onClick={() => setPlaces(null)}>
+              Reset layout
+            </Button>
+          )}
+          <SegmentedControl
+            size="sm"
+            name="Show as"
+            items={VIEWS}
+            value={view}
+            onChange={setView}
+          />
+        </div>
       </div>
+      {view === "table" ? (
+        <ConfigTable
+          figures={figures}
+          trials={trials}
+          summary={summary}
+          series={series}
+          currency={currency}
+          sort={sort}
+          onSort={onSort}
+        />
+      ) : (
+        <CardGrid cards={cards} places={places} onPlacesChange={setPlaces} />
+      )}
     </div>
+  )
+}
+
+function Sentence({ trials }: { trials: TrialListItem[] }) {
+  const { lead, outcomes } = overviewSentence(trials)
+  return (
+    <p className="text-base">
+      {lead}
+      {outcomes.map(({ verdict, text }) => (
+        <span key={verdict}>
+          ,{" "}
+          <span aria-hidden className="mr-1 inline-flex align-baseline">
+            <VerdictMark verdict={verdict} size={10} />
+          </span>
+          {text}
+        </span>
+      ))}
+      .
+    </p>
   )
 }
 
 function OverviewSkeleton() {
   return (
     <div className={SCREEN}>
-      <Skeleton shape="block" height="100%" className={LINE_AREA} />
-      <Skeleton shape="block" height="100%" className="h-96 shrink-0" />
-      <div className={LOWER_ROW}>
-        <Skeleton shape="block" height="100%" className={COST_AREA} />
-      </div>
+      <Skeleton shape="block" height="100%" className="h-108 shrink-0" />
+      <Skeleton shape="block" height="100%" className="h-248 shrink-0" />
     </div>
   )
 }

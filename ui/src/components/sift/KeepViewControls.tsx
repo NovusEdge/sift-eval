@@ -61,7 +61,7 @@ export function KeepViewControls({
             done("Card and chart reset to the default view")
           }}
         >
-          Reset
+          Reset to default
         </Button>
       )}
       <span role="status" className="sr-only">

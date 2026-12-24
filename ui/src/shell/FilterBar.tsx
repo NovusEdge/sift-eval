@@ -1,4 +1,6 @@
-import { X } from "lucide-react"
+import { Popover } from "@base-ui/react/popover"
+import { ChevronDown, X } from "lucide-react"
+import { useState } from "react"
 
 import { formatDayTime, shortBatchId } from "@/components/sift/format"
 import { Button } from "@/components/ui/button"
@@ -15,8 +17,11 @@ import { Input } from "@/components/ui/input"
 import type { Summary, TrialListItem } from "@/lib/api"
 import { type Agent, distinctAgents } from "@/lib/data/agents"
 import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
-import { type FilterName, useFilters } from "@/lib/filters"
+import { shownBatch } from "@/lib/data/shownBatch"
+import { ALL_BATCHES, asksForAllBatches } from "@/lib/filterQuery"
+import { type FilterName, type Filters, useFilters } from "@/lib/filters"
 import type { BlockName } from "@/lib/prune"
+import { useRoute, useSearch } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
 import { useEvalData } from "./evalData"
@@ -24,8 +29,6 @@ import { filterControlId } from "./filterControl"
 
 type Option = { value: string; label: string }
 type ChoiceName = Exclude<FilterName, "from" | "to">
-
-const CHOICES: ChoiceName[] = ["experiment", "batch", "agent", "config", "task"]
 
 /** The names the prune panel hides the choices by. */
 const BLOCKS: Record<ChoiceName, BlockName> = {
@@ -39,7 +42,31 @@ const BLOCKS: Record<ChoiceName, BlockName> = {
 export function FilterBar() {
   const { summary, trials } = useEvalData()
   const { filters, setFilters, clearFilters } = useFilters()
+  const asksForAll = asksForAllBatches(useSearch())
+  const isOverview = useRoute().screen === "overview"
   const options = filterOptions(trials.data ?? [], summary.data)
+  // Where each stood when "More" was opened: moving it out from under a half-typed date
+  // would take the box away.
+  const [atOpen, setAtOpen] = useState<{
+    agent: boolean
+    dates: boolean
+  } | null>(null)
+  const hasDates = Boolean(filters.from || filters.to)
+  const isAgentOutside = atOpen ? atOpen.agent : Boolean(filters.agent)
+  const areDatesOutside = atOpen ? atOpen.dates : hasDates
+  const hasClear = Object.keys(filters).length > 0 || (isOverview && asksForAll)
+
+  const choice = (name: ChoiceName) => (
+    <FilterChoice
+      name={name}
+      value={filters[name]}
+      items={[{ value: "", label: `Any ${name}` }, ...options[name]]}
+      onChange={(value) => setFilters({ [name]: value })}
+    />
+  )
+  const dates = (
+    <DateRange filters={filters} onChange={(change) => setFilters(change)} />
+  )
 
   return (
     <div
@@ -52,39 +79,51 @@ export function FilterBar() {
       }
       className="flex flex-wrap items-center gap-2"
     >
-      {CHOICES.map((name) => (
-        <FilterChoice
-          key={name}
-          name={name}
-          value={filters[name]}
-          options={options[name]}
-          onChange={(value) => setFilters({ [name]: value })}
+      {isOverview ? (
+        <OverviewBatchChoice
+          trials={trials.data ?? []}
+          batches={options.batch}
+          asksForAll={asksForAll}
         />
-      ))}
-      {/* A date in use keeps both boxes shown, as with the choices. */}
-      <div
-        data-block={filters.from || filters.to ? undefined : "filters.dates"}
-        className="contents"
-      >
-        <DateInput
-          name="from"
-          label="From date (UTC)"
-          value={filters.from}
-          max={filters.to}
-          onChange={(from) => setFilters({ from })}
-        />
-        <span aria-hidden className="text-sm text-muted">
-          to
-        </span>
-        <DateInput
-          name="to"
-          label="To date (UTC)"
-          value={filters.to}
-          min={filters.from}
-          onChange={(to) => setFilters({ to })}
-        />
-      </div>
-      {Object.keys(filters).length > 0 && (
+      ) : (
+        choice("batch")
+      )}
+      {choice("experiment")}
+      {choice("config")}
+      {choice("task")}
+      {isAgentOutside && choice("agent")}
+      {areDatesOutside && dates}
+      {!(isAgentOutside && areDatesOutside) && (
+        <Popover.Root
+          onOpenChange={(open) =>
+            setAtOpen(
+              open ? { agent: Boolean(filters.agent), dates: hasDates } : null
+            )
+          }
+        >
+          <Popover.Trigger
+            render={<Button variant="ghost" />}
+            className="font-normal text-muted"
+          >
+            More
+            <ChevronDown aria-hidden />
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner sideOffset={8} align="start" className="z-50">
+              <Popover.Popup
+                aria-label="More filters"
+                className="flex flex-col items-start gap-3 rounded-sm border border-line bg-surface p-3 text-sm text-text outline-none"
+              >
+                {!isAgentOutside && choice("agent")}
+                {!areDatesOutside && (
+                  <div className="flex items-center gap-2">{dates}</div>
+                )}
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      )}
+      {hasClear && (
         <Button
           variant="secondary"
           size="icon-sm"
@@ -99,30 +138,67 @@ export function FilterBar() {
   )
 }
 
+/** On Overview no batch in the address means the newest one, so "every batch" is a choice. */
+function OverviewBatchChoice({
+  trials,
+  batches,
+  asksForAll,
+}: {
+  trials: TrialListItem[]
+  batches: Option[]
+  asksForAll: boolean
+}) {
+  const { filters, setFilters } = useFilters()
+  const all: Option = { value: ALL_BATCHES, label: "All batches" }
+  const newestId = shownBatch(
+    trials,
+    { ...filters, batch: undefined },
+    false
+  ).batch
+  const newestBatch = batches.find(({ value }) => value === newestId)
+  const newest: Option | null = newestBatch
+    ? { value: "", label: `Newest batch · ${newestBatch.label}` }
+    : null
+  const value = filters.batch ?? (asksForAll ? ALL_BATCHES : "")
+
+  return (
+    <FilterChoice
+      name="batch"
+      value={value || undefined}
+      unset={newest ?? all}
+      items={[...(newest ? [newest] : []), all, ...batches]}
+      onChange={(batch) => setFilters({ batch })}
+    />
+  )
+}
+
 function FilterChoice({
   name,
   value,
-  options,
+  unset,
+  items,
   onChange,
 }: {
   name: ChoiceName
   value: string | undefined
-  options: Option[]
+  /** What stands for no value and is written on the control. Without it the name is. */
+  unset?: Option
+  items: Option[]
   onChange: (value: string | undefined) => void
 }) {
-  const any: Option = { value: "", label: `Any ${name}` }
   // A link can carry a value this eval has no trial for.
   const selected = value
-    ? (options.find((option) => option.value === value) ?? {
+    ? (items.find((option) => option.value === value) ?? {
         value,
         label: value,
       })
-    : any
+    : (unset ?? items[0])
   const description = `Filter by ${name}: ${selected.label}`
+  const isWritten = Boolean(value || unset)
 
   return (
     <Combobox
-      items={[any, ...options]}
+      items={items}
       value={selected}
       onValueChange={(option) => onChange(option?.value || undefined)}
       isItemEqualToValue={(item, current) => item.value === current.value}
@@ -135,22 +211,23 @@ function FilterChoice({
         id={filterControlId(name)}
         title={description}
         aria-label={description}
-        disabled={options.length === 0}
+        // More than the entry that stands for no value.
+        disabled={items.length <= 1}
         render={<Button variant="outline" />}
-        className={cn("font-normal", value ? "text-text" : "text-muted")}
+        className={cn("font-normal", isWritten ? "text-text" : "text-muted")}
       >
         <span
           className={cn(
             "truncate",
             // Only a batch's id, at the end of its label, tells it from one of the same minute.
-            name === "batch" ? "max-w-60" : "max-w-32",
-            value && "font-mono"
+            unset ? "max-w-96" : name === "batch" ? "max-w-60" : "max-w-32",
+            isWritten && "font-mono"
           )}
         >
-          {value ? selected.label : name}
+          {isWritten ? selected.label : name}
         </span>
       </ComboboxTrigger>
-      <ComboboxContent align="start" className="w-64">
+      <ComboboxContent align="start" className={unset ? "w-96" : "w-64"}>
         <ComboboxInput
           showTrigger={false}
           placeholder={`Find ${name}`}
@@ -166,6 +243,40 @@ function FilterChoice({
         </ComboboxList>
       </ComboboxContent>
     </Combobox>
+  )
+}
+
+/** A date in use keeps both boxes shown, as with the choices. */
+function DateRange({
+  filters: { from, to },
+  onChange,
+}: {
+  filters: Filters
+  onChange: (change: Filters) => void
+}) {
+  return (
+    <div
+      data-block={from || to ? undefined : "filters.dates"}
+      className="contents"
+    >
+      <DateInput
+        name="from"
+        label="From date (UTC)"
+        value={from}
+        max={to}
+        onChange={(day) => onChange({ from: day })}
+      />
+      <span aria-hidden className="text-sm text-muted">
+        to
+      </span>
+      <DateInput
+        name="to"
+        label="To date (UTC)"
+        value={to}
+        min={from}
+        onChange={(day) => onChange({ to: day })}
+      />
+    </div>
   )
 }
 

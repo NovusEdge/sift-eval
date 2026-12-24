@@ -102,13 +102,16 @@ export function RadarCanvas() {
           let covered = false
           for (let pi = 0; pi < polys.length; pi++) {
             const { key, poly } = polys[pi]
-            if (!pointInPolygon(px, py, poly)) continue
+            const inside = pointInPolygon(px, py, poly)
+            const dist = distToPolygonEdge(px, py, poly)
+            // A value between two zeros is an edge with no area inside, and it
+            // is still a value: the outline is drawn from both sides.
+            if (!inside && dist >= 0.9) continue
             const seed = s.seedOf(key)
             const variant = s.variantOf(key)
             const emphasis = s.selectedDataKey ?? s.focusDataKey
             const selDim = emphasis !== null && emphasis !== key ? 0.3 : 1
-            const dist = distToPolygonEdge(px, py, poly)
-            if (dist < 1.4) {
+            if (!inside || dist < 1.4) {
               c.fillStyle = rgb(seed.fill, 1, selDim)
               c.fillRect(x, y, 1, 1)
               covered = true

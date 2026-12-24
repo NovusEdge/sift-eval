@@ -1,6 +1,7 @@
 import type { CardView } from "@/lib/cardViews"
 
-import type { ChartForm } from "./charts/chartForm"
+import { COST_FORMS, type CostForm } from "./charts/costForms"
+import { PASS_RATE_FORMS, type PassRateForm } from "./charts/passRateForms"
 import { TIME_RANGES } from "./charts/timeRange"
 
 /** A card's kept view: what is stored, and what the collapsed card draws of it. */
@@ -72,12 +73,15 @@ export function viewToKeep(
 export function describeView(
   shown: CardView,
   isMissing: boolean,
-  openingForm?: ChartForm
+  openingForm?: PassRateForm | CostForm
 ): string | null {
   const count = shown.configs?.length
   const range = TIME_RANGES.find(({ id }) => id === shown.range)
+  const form = [...PASS_RATE_FORMS, ...COST_FORMS].find(
+    ({ id }) => id === shown.form
+  )
   const parts = [
-    shown.form !== openingForm && `${shown.form} form`,
+    form && form.id !== openingForm && form.text,
     count !== undefined && `${count} ${count === 1 ? "config" : "configs"}`,
     range?.label.toLowerCase(),
     isMissing && "the kept configs are not under these filters",

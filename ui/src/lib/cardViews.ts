@@ -1,6 +1,10 @@
 import { useMemo, useSyncExternalStore } from "react"
 
-import { CHART_FORMS, type ChartForm } from "@/components/sift/charts/chartForm"
+import { COST_FORMS, type CostForm } from "@/components/sift/charts/costForms"
+import {
+  PASS_RATE_FORMS,
+  type PassRateForm,
+} from "@/components/sift/charts/passRateForms"
 import {
   TIME_RANGES,
   type TimeRangeId,
@@ -12,13 +16,10 @@ export type CardId = "pass-rate" | "pass-rate-cost"
 
 /** What a person kept of a card's chart. An absent field is that field's default. */
 export type CardView = {
-  form?: ChartForm
+  form?: PassRateForm | CostForm
   configs?: string[]
   range?: TimeRangeId
 }
-
-/** The pass rate card's form had a key of its own, holding the form's id and nothing else. */
-const OLD_FORM_KEY = "sift.passRateForm"
 
 // Kept, because a store holds the text that the browser refused.
 const stores = new Map<string, ReturnType<typeof textStore>>()
@@ -33,15 +34,17 @@ function storeAt(key: string) {
 const viewKey = (evalName: string, cardId: CardId) =>
   `sift.cardView.${cardId}.${evalName}`
 
-function readText(evalName: string, cardId: CardId): string | null {
-  const own = storeAt(viewKey(evalName, cardId)).read()
-  if (own !== null || cardId !== "pass-rate") return own
-  const form = storeAt(`${OLD_FORM_KEY}.${evalName}`).read()
-  return form === null ? null : JSON.stringify({ form })
+const readText = (evalName: string, cardId: CardId) =>
+  storeAt(viewKey(evalName, cardId)).read()
+
+/** The forms each card has; a stored form of another card is not taken. */
+const CARD_FORMS = {
+  "pass-rate": PASS_RATE_FORMS,
+  "pass-rate-cost": COST_FORMS,
 }
 
 /** The storage can hold anything, so each field is taken only if it is usable. */
-function parseView(text: string | null): CardView {
+function parseView(text: string | null, cardId: CardId): CardView {
   let saved: { form?: unknown; configs?: unknown; range?: unknown }
   try {
     saved = JSON.parse(text ?? "null") ?? {}
@@ -49,7 +52,7 @@ function parseView(text: string | null): CardView {
     return {}
   }
   const view: CardView = {}
-  const form = CHART_FORMS.find(({ id }) => id === saved.form)
+  const form = CARD_FORMS[cardId].find(({ id }) => id === saved.form)
   if (form) view.form = form.id
   const range = TIME_RANGES.find(({ id }) => id === saved.range)
   if (range) view.range = range.id
@@ -65,7 +68,7 @@ function parseView(text: string | null): CardView {
 }
 
 export function readCardView(evalName: string, cardId: CardId): CardView {
-  return parseView(readText(evalName, cardId))
+  return parseView(readText(evalName, cardId), cardId)
 }
 
 export function writeCardView(
@@ -73,10 +76,79 @@ export function writeCardView(
   cardId: CardId,
   view: CardView
 ) {
-  // An empty view is written too: with no text here, the old form key would be read again.
-  storeAt(viewKey(evalName, cardId)).write(JSON.stringify(view))
+  writeText(viewKey(evalName, cardId), JSON.stringify(view))
+}
+
+function writeText(key: string, text: string) {
+  storeAt(key).write(text)
   // The browser sends this event to other tabs only.
   window.dispatchEvent(new StorageEvent("storage"))
+}
+
+function useStoredText(key: string | undefined) {
+  return useSyncExternalStore(subscribeCardViews, () =>
+    key === undefined ? null : storeAt(key).read()
+  )
+}
+
+/** Where a card stands on Overview's grid, in columns and rows. */
+export type CardPlace = {
+  id: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** The kept places, or the defaults unless every card has a usable one. */
+export function parseLayout(
+  text: string | null,
+  defaults: readonly CardPlace[]
+): readonly CardPlace[] {
+  let saved: unknown
+  try {
+    saved = JSON.parse(text ?? "null")
+  } catch {
+    return defaults
+  }
+  if (!Array.isArray(saved)) return defaults
+  const places = defaults.map(({ id }) => {
+    const own = saved.find((place) => place?.id === id)
+    const isUsable = ["x", "y", "w", "h"].every((side) =>
+      Number.isInteger(own?.[side])
+    )
+    return isUsable ? { id, x: own.x, y: own.y, w: own.w, h: own.h } : null
+  })
+  return places.every((place) => place !== null) ? places : defaults
+}
+
+/** The kept arrangement of one eval's cards. Saving null goes back to the default. */
+export function useCardLayout(
+  evalName: string | undefined,
+  defaults: readonly CardPlace[]
+) {
+  const key = evalName === undefined ? undefined : layoutKey(evalName)
+  const text = useStoredText(key)
+  const layout = useMemo(() => parseLayout(text, defaults), [text, defaults])
+  function save(next: readonly CardPlace[] | null) {
+    if (key !== undefined) writeText(key, JSON.stringify(next))
+  }
+  return [layout, save] as const
+}
+
+const layoutKey = (evalName: string) => `sift.overviewLayout.${evalName}`
+
+export type OverviewView = "charts" | "table"
+
+/** Whether one eval's Overview shows its cards or its table. */
+export function useOverviewView(evalName: string | undefined) {
+  const key =
+    evalName === undefined ? undefined : `sift.overviewView.${evalName}`
+  const view: OverviewView = useStoredText(key) === "table" ? "table" : "charts"
+  function save(next: OverviewView) {
+    if (key !== undefined) writeText(key, next)
+  }
+  return [view, save] as const
 }
 
 export function subscribeCardViews(onChange: () => void) {
@@ -89,7 +161,7 @@ export function useCardView(evalName: string | undefined, cardId: CardId) {
   const text = useSyncExternalStore(subscribeCardViews, () =>
     evalName === undefined ? null : readText(evalName, cardId)
   )
-  const view = useMemo(() => parseView(text), [text])
+  const view = useMemo(() => parseView(text, cardId), [text, cardId])
   function save(next: CardView) {
     if (evalName !== undefined) writeCardView(evalName, cardId, next)
   }

@@ -4,8 +4,6 @@ import type { TrialListItem } from "@/lib/api"
 import { useIsHidden } from "@/lib/prune"
 
 import { trialsFromFirstPoint } from "./charts/timeRange"
-import { KeepViewControls } from "./KeepViewControls"
-import { type KeptCard, viewOf } from "./keptView"
 
 import { ChartDialog } from "./ChartDialog"
 import { FailureBars } from "./charts/FailureBars"
@@ -27,8 +25,7 @@ import {
 /**
  * A line chart at full size. A pass rate can also be drawn as failure bars or trial strips.
  * The form, the range and the picked series are the dialog's own state, and start over each
- * time it opens, so that it opens on the series its tile names and in the tile's form, or on
- * the view kept for its card.
+ * time it opens, so that it opens on the series its tile names.
  */
 export function LineChartDialog({
   open,
@@ -36,16 +33,10 @@ export function LineChartDialog({
   originRef,
   title,
   trials,
-  tileForm,
-  kept,
   ...options
 }: Omit<LineChartOptions, "name"> & {
-  /** Given for a card that can keep this dialog's view. */
-  kept?: KeptCard
   /** Those behind the points, for the pass rates in the choice of configs. */
   trials: TrialListItem[]
-  /** The form the tile shows, to open on. Without one, the opening rule picks. */
-  tileForm?: ChartForm
   open: boolean
   onOpenChange: (open: boolean) => void
   /** The tile it grows from and shrinks back to. */
@@ -67,10 +58,8 @@ export function LineChartDialog({
     .map(({ config }) => config)
   // From every batch and the series a dialog opens with, so that a pick made later does not
   // change the form under the reader.
-  const defaultForm = (): ChartForm =>
-    hasForms ? openingForm(options.points, defaultConfigs) : "lines"
   const firstForm = (): ChartForm =>
-    hasForms ? (tileForm ?? defaultForm()) : "lines"
+    hasForms ? openingForm(options.points, defaultConfigs) : "lines"
   const [form, setForm] = useState(firstForm)
   // With its button pruned, the form could not be left or recognised.
   const isFailuresHidden = useIsHidden("passrate.form.failures")
@@ -81,7 +70,7 @@ export function LineChartDialog({
   if (open !== wasOpen) {
     setWasOpen(open)
     if (open) {
-      reset(kept?.shown)
+      reset()
       setForm(firstForm())
     }
   }
@@ -98,23 +87,6 @@ export function LineChartDialog({
       range={range}
       controls={
         <>
-          {kept && (
-            <KeepViewControls
-              card={kept}
-              current={viewOf(
-                {
-                  form: shownForm,
-                  configs: selection.picked.map(({ config }) => config),
-                  range: range.value,
-                },
-                defaultConfigs
-              )}
-              onReset={() => {
-                reset()
-                setForm(defaultForm())
-              }}
-            />
-          )}
           {hasForms && (
             <SegmentedControl
               name="Chart form"

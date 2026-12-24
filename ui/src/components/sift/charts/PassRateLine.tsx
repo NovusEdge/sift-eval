@@ -237,7 +237,8 @@ function Fills() {
   ))
 }
 
-function Fill({
+/** One series' fill on a kit canvas of its own, kept to the places it has a value in. */
+export function Fill({
   seriesKey,
   configKeys,
 }: {

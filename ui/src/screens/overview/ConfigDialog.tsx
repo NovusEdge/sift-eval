@@ -4,8 +4,9 @@ import { AgentAvatar } from "@/components/sift/AgentAvatar"
 import { changeInPoints } from "@/components/sift/changeInPoints"
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import { leadSeries } from "@/components/sift/charts/leadSeries"
-import { radarConfigs } from "@/components/sift/charts/radarData"
+import { MIN_SPOKES, radarConfigs } from "@/components/sift/charts/radarData"
 import { RadarView } from "@/components/sift/charts/RadarView"
+import { TaskRadar } from "@/components/sift/charts/TaskRadar"
 import {
   formatDayTime,
   formatPercent,
@@ -15,7 +16,9 @@ import {
 } from "@/components/sift/format"
 import { GrowingDialog } from "@/components/sift/GrowingDialog"
 import { ModelBesideProgram, ProgramName } from "@/components/sift/ModelName"
+import { NothingToDraw } from "@/components/sift/NothingToDraw"
 import { reasonText } from "@/components/sift/reasonText"
+import { SplitLine } from "@/components/sift/SplitLine"
 import { TimeRangeControl } from "@/components/sift/TimeRangeControl"
 import { TrustMark } from "@/components/sift/TrustMark"
 import { useBatchesChart } from "@/components/sift/useBatchesChart"
@@ -31,6 +34,7 @@ import { rateWarning } from "@/lib/data/trust"
 import { Link, navigate } from "@/lib/route"
 import { useSettings } from "@/lib/settings"
 import { cn } from "@/lib/utils"
+import { useOverviewBatch } from "@/shell/useOverviewBatch"
 
 import { tasksByShare } from "./configRows"
 import {
@@ -38,6 +42,7 @@ import {
   type LastBatch,
   lastBatchSentence,
 } from "./figures"
+import { passShares } from "./taskShares"
 
 /** The screens that honour the config filter and show the filters they are under. */
 const FULL_VIEWS = [
@@ -73,6 +78,7 @@ export function ConfigDialog({
   originRef: RefObject<Element | null>
 }) {
   const { config } = data.figures
+  const { withShownBatch } = useOverviewBatch()
   return (
     <GrowingDialog
       open={open}
@@ -88,7 +94,7 @@ export function ConfigDialog({
             key={to}
             data-block={block}
             to={to}
-            filters={{ config }}
+            filters={withShownBatch({ config })}
             className={buttonVariants({ variant: "secondary" })}
           >
             {label}
@@ -220,7 +226,10 @@ function PassRateByBatch({
   )
 }
 
-/** The config's radar over the lead's, left out where it would have too few spokes. */
+/**
+ * The config's radar over the lead's. A config with too few tasks of its own for that shape
+ * is drawn alone over every task, so that the dialog always has its radar.
+ */
 function ByTask({
   config,
   trials,
@@ -231,27 +240,64 @@ function ByTask({
   series: ChartSeries[]
 }) {
   const lead = leadSeries(series)?.config ?? config
+  const { withShownBatch } = useOverviewBatch()
   // This config first, so that where the two share too few tasks it is the lead that goes.
   const { drawn, skipped } = radarConfigs(
     trials,
     [...new Set([config, lead])],
     2
   )
-  if (!drawn.includes(config)) return null
+  const openTask = (task: string) =>
+    navigate("/failures", { filters: withShownBatch({ task, config }) })
   return (
     <Section data-block="config.radar" title="By task" span="half">
       <div className="h-80">
-        <RadarView
-          trials={trials}
-          drawable={series.filter((entry) => drawn.includes(entry.config))}
-          drawn={drawn}
-          skipped={skipped}
-          onTaskOpen={(task) =>
-            navigate("/failures", { filters: { task, config } })
-          }
-        />
+        {drawn.includes(config) ? (
+          <RadarView
+            trials={trials}
+            drawable={series.filter((entry) => drawn.includes(entry.config))}
+            drawn={drawn}
+            skipped={skipped}
+            onTaskOpen={openTask}
+          />
+        ) : (
+          <OwnRadar
+            series={series.find((entry) => entry.config === config)}
+            config={config}
+            trials={trials}
+            onTaskOpen={openTask}
+          />
+        )}
       </div>
     </Section>
+  )
+}
+
+function OwnRadar({
+  config,
+  series,
+  trials,
+  onTaskOpen,
+}: {
+  config: string
+  series: ChartSeries | undefined
+  trials: TrialListItem[]
+  onTaskOpen: (task: string) => void
+}) {
+  const { tasks, spokesOf } = passShares(trials)
+  if (tasks.length < MIN_SPOKES) {
+    return (
+      <NothingToDraw>
+        A radar needs at least {MIN_SPOKES} graded tasks
+      </NothingToDraw>
+    )
+  }
+  return (
+    <TaskRadar
+      spokes={spokesOf(config)}
+      series={[{ config, color: series?.color ?? "silver" }]}
+      onTaskOpen={onTaskOpen}
+    />
   )
 }
 
@@ -426,6 +472,7 @@ function CostAndRuns({
 
 function Tasks({ own }: { own: TrialListItem[] }) {
   const rows = useMemo(() => tasksByShare(own), [own])
+  const { withShownBatch } = useOverviewBatch()
   return (
     <ul className="flex flex-col">
       {rows.map(({ task, trials, passed }) => {
@@ -435,7 +482,7 @@ function Tasks({ own }: { own: TrialListItem[] }) {
           <li key={task}>
             <Link
               to="/failures"
-              filters={{ config, task }}
+              filters={withShownBatch({ config, task })}
               className="flex items-center gap-3 rounded-sm py-1 hover:bg-raised"
             >
               <span title={task} className="min-w-0 flex-1 truncate font-mono">
@@ -462,31 +509,6 @@ function Tasks({ own }: { own: TrialListItem[] }) {
 }
 
 /** One bar split by count. Decoration: the words beside it carry the numbers. */
-function SplitLine({
-  parts,
-  className,
-  ...props
-}: {
-  parts: { outcome: string; count: number; color?: string }[]
-  className?: string
-  "data-block"?: string
-}) {
-  return (
-    <span
-      aria-hidden
-      className={cn("flex h-2 gap-px bg-line", className)}
-      {...props}
-    >
-      {parts.map(
-        ({ outcome, count, color }) =>
-          count > 0 && (
-            <span key={outcome} className={color} style={{ flexGrow: count }} />
-          )
-      )}
-    </span>
-  )
-}
-
 function Agents({ own, summary }: { own: TrialListItem[]; summary: Summary }) {
   return (
     <ul className="flex flex-col gap-2">
