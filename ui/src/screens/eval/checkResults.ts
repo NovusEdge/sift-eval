@@ -5,6 +5,7 @@ import type {
   TrialListItem,
 } from "@/lib/api"
 import { matchesConfig } from "@/lib/data/matchesConfig"
+import { isGraded } from "@/lib/data/passRate"
 
 /** Trials by what the check said about them. */
 export type CheckResults = {
@@ -46,7 +47,6 @@ export function checkChain(
   })
 }
 
-/** How the trials' runs ended, before any grading. */
 export type RunCounts = {
   trials: number
   agentErrors: number
@@ -69,14 +69,13 @@ export function verdictResults(
 ): CheckResults & { ungraded: number } {
   const withVerdict = (verdict: TrialListItem["verdict"]) =>
     trials.filter((trial) => trial.verdict === verdict).length
-  const ungraded = withVerdict("ungraded")
   return {
-    ran: trials.length - ungraded,
+    ran: trials.filter(isGraded).length,
     passed: withVerdict("pass"),
     undecided: withVerdict("uncertain"),
     failed: withVerdict("fail"),
     errors: withVerdict("error"),
-    ungraded,
+    ungraded: withVerdict("ungraded"),
   }
 }
 

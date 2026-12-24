@@ -26,9 +26,15 @@ export function parseMovedStages(text: string | null): MovedStages {
   return Object.fromEntries(positions)
 }
 
+// Kept, because a store holds the text that the browser refused.
+const stores = new Map<string, ReturnType<typeof textStore>>()
+
 /** One arrangement per eval, since the stages are named after the eval's checks. */
 export function movedStagesStore(evalName: string) {
-  const store = textStore(`sift.eval.layout.${evalName}`, () => localStorage)
+  const store =
+    stores.get(evalName) ??
+    textStore(`sift.eval.layout.${evalName}`, () => localStorage)
+  stores.set(evalName, store)
   return {
     read: () => parseMovedStages(store.read()),
     write: (moved: MovedStages) => store.write(JSON.stringify(moved)),

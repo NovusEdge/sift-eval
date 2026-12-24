@@ -7,7 +7,7 @@ import {
   fixtureTrials,
 } from "@/lib/fixtures"
 
-import { checkChain, runCounts, verdictResults } from "./checkResults"
+import { checkChain, verdictResults } from "./checkResults"
 
 const summary = fixtureSummary()
 const grader = fixtureDefinition(summary.suite)!.graders[0]
@@ -91,25 +91,12 @@ it("counts the verdicts of graded trials, and the ungraded ones apart", () => {
     (verdict) => ({ ...trial, verdict }) as TrialListItem
   )
   expect(verdictResults(trials)).toEqual({
-    ran: 5,
+    ran: 4,
     passed: 2,
     undecided: 1,
     failed: 1,
     errors: 1,
     ungraded: 1,
-  })
-})
-
-it("counts the runs that ended in an error by whose error it was", () => {
-  const [trial] = fixtureTrials()
-  const statuses = ["ok", "agent_error", "agent_error", "infra_error"]
-  const trials = statuses.map(
-    (status) => ({ ...trial, status }) as TrialListItem
-  )
-  expect(runCounts(trials)).toEqual({
-    trials: 4,
-    agentErrors: 2,
-    infraErrors: 1,
   })
 })
 

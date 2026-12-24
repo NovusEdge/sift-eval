@@ -26,18 +26,24 @@ import { withoutGrade } from "@/components/sift/format"
 import type { TaskDefinition, TrialListItem } from "@/lib/api"
 
 import { CheckCard, Results } from "./CheckCard"
-import { type ChainCheck, runCounts, verdictResults } from "./checkResults"
+import {
+  type ChainCheck,
+  type CheckResults,
+  runCounts,
+  verdictResults,
+} from "./checkResults"
 import { movedStagesStore } from "./movedStages"
 
 type TasksNode = Node<{ tasks: TaskDefinition[]; onOpen: () => void }, "tasks">
 type ConfigsNode = Node<{ configs: string[] }, "configs">
-/** `trials` is null until the trials have loaded. */
-type RunNode = Node<{ trials: TrialListItem[] | null }, "run">
+/** `trials` is null until the trials have loaded, and stays so if they fail to. */
+type TrialsData = { trials: TrialListItem[] | null; isLoading: boolean }
+type RunNode = Node<TrialsData, "run">
 type CheckNode = Node<
   { check: ChainCheck; isLoading: boolean; hasCounts: boolean },
   "check"
 >
-type VerdictNode = Node<{ trials: TrialListItem[] | null }, "verdict">
+type VerdictNode = Node<TrialsData, "verdict">
 type LifecycleNode = TasksNode | ConfigsNode | RunNode | CheckNode | VerdictNode
 
 // React Flow builds its node renderers again whenever this object is a new one.
@@ -56,6 +62,11 @@ const COLUMN = STAGE_WIDTH + GAP
 const INPUT_OFFSET = 128
 /** The names an input lists before it counts the rest, which keeps its height known. */
 const MOST_NAMES = 4
+
+// React Flow's own description offers selecting, arrow keys and delete, all off here.
+const ARIA_LABELS = {
+  "node.a11yDescription.default": "Drag with a pointer to move this stage.",
+}
 
 const ARROW = { type: MarkerType.ArrowClosed, color: "var(--color-muted)" }
 // Up from a required check, over the checks after it and down into the verdict.
@@ -83,6 +94,7 @@ export function LifecycleCanvas({
   configs,
   checks,
   trials,
+  isLoadingTrials,
   isLoadingCounts,
   hasCounts,
   onOpenTasks,
@@ -93,6 +105,7 @@ export function LifecycleCanvas({
   checks: ChainCheck[]
   /** The trials the filters let through, or null until they have loaded. */
   trials: TrialListItem[] | null
+  isLoadingTrials: boolean
   isLoadingCounts: boolean
   /** The summary is there and is about the grader shown. */
   hasCounts: boolean
@@ -100,53 +113,82 @@ export function LifecycleCanvas({
 }) {
   const store = movedStagesStore(evalName)
   const [moved, setMoved] = useState(store.read)
+  const [measured, setMeasured] = useState<Record<string, Node["measured"]>>({})
+  const hasMoved = Object.keys(moved).length > 0
 
   const nodes = useMemo<LifecycleNode[]>(() => {
     const at = (column: number, y = 0) => ({ x: column * COLUMN, y })
+    const verdicts = trials && verdictResults(trials)
+    const trialsData = { trials, isLoading: isLoadingTrials }
     const stages: LifecycleNode[] = [
       {
         id: "tasks",
         type: "tasks",
+        ariaLabel: `Tasks, ${tasks.length}`,
         position: at(0, -INPUT_OFFSET),
         data: { tasks, onOpen: onOpenTasks },
       },
       {
         id: "configs",
         type: "configs",
+        ariaLabel: `Configs, ${configs.length}`,
         position: at(0, INPUT_OFFSET),
         data: { configs },
       },
-      { id: "run", type: "run", position: at(1), data: { trials } },
+      {
+        id: "run",
+        type: "run",
+        ariaLabel: trials
+          ? `Agent run, ${trials.length} ${trials.length === 1 ? "trial" : "trials"}`
+          : "Agent run",
+        position: at(1),
+        data: trialsData,
+      },
       ...checks.map((check, index): CheckNode => ({
         id: checkId(check),
         type: "check",
+        ariaLabel: `Check ${check.name}${failedOf(check.results)}`,
         position: at(2 + index),
         data: { check, isLoading: isLoadingCounts, hasCounts },
       })),
       {
         id: "verdict",
         type: "verdict",
+        ariaLabel: `Verdict${failedOf(verdicts)}`,
         position: at(2 + checks.length),
-        data: { trials },
+        data: trialsData,
       },
     ]
     return stages.map((stage) => ({
       ...stage,
       position: moved[stage.id] ?? stage.position,
+      // A new node object without its size is hidden and measured again, and a drag
+      // that runs in between misplaces it.
+      measured: measured[stage.id],
     }))
   }, [
     tasks,
     configs,
     checks,
     trials,
+    isLoadingTrials,
     isLoadingCounts,
     hasCounts,
     onOpenTasks,
     moved,
+    measured,
   ])
 
-  // React Flow reports a drag as it goes and leaves keeping the new place to its caller.
-  function followDrag(changes: NodeChangeset<LifecycleNode>) {
+  // React Flow reports sizes and drags and leaves keeping them to its caller.
+  function followChanges(changes: NodeChangeset<LifecycleNode>) {
+    const sized = changes
+      .getByType("dimensions")
+      .flatMap(({ id, dimensions }) =>
+        dimensions ? [[id, dimensions] as const] : []
+      )
+    if (sized.length > 0) {
+      setMeasured((before) => ({ ...before, ...Object.fromEntries(sized) }))
+    }
     const dragged = changes
       .getByType("position")
       .flatMap(({ id, position }) =>
@@ -157,6 +199,7 @@ export function LifecycleCanvas({
   }
 
   function putBack() {
+    if (!hasMoved) return
     setMoved({})
     store.write({})
   }
@@ -208,7 +251,7 @@ export function LifecycleCanvas({
       fitViewOptions={{ padding: "4%", minZoom: 0.7, maxZoom: 1 }}
       minZoom={0.3}
       maxZoom={1.5}
-      onNodesChange={followDrag}
+      onNodesChange={followChanges}
       onNodeDragStop={(_event, _stage, dragged) =>
         // From the stages themselves: `moved` can be one change behind here.
         store.write({ ...moved, ...positionsOf(dragged) })
@@ -216,18 +259,23 @@ export function LifecycleCanvas({
       nodesConnectable={false}
       elementsSelectable={false}
       edgesFocusable={false}
+      ariaLabelConfig={ARIA_LABELS}
+      // Its default, Space, is cancelled for the whole window, drawer included.
+      panActivationKeyCode={null}
     >
       <Background gap={24} />
       <Controls showInteractive={false}>
-        {Object.keys(moved).length > 0 && (
-          <ControlButton
-            onClick={putBack}
-            title="Put the stages back"
-            aria-label="Put the stages back"
-          >
-            <Undo2 />
-          </ControlButton>
-        )}
+        {/* Always there: unmounting it on click would drop keyboard focus. */}
+        <ControlButton
+          onClick={putBack}
+          aria-disabled={!hasMoved}
+          title="Put the stages back"
+          aria-label="Put the stages back"
+          // React Flow styles `:disabled` only, and by fill, which leaves this icon's lines.
+          className="aria-disabled:pointer-events-none aria-disabled:[&_svg]:opacity-40"
+        >
+          <Undo2 />
+        </ControlButton>
       </Controls>
     </ReactFlow>
   )
@@ -237,6 +285,9 @@ const checkId = ({ name }: { name: string }) => `check ${name}`
 
 const positionsOf = (stages: LifecycleNode[]) =>
   Object.fromEntries(stages.map(({ id, position }) => [id, position]))
+
+const failedOf = (results: CheckResults | null) =>
+  results ? `, ${results.failed} failed of ${results.ran}` : ""
 
 const HANDLE = "size-0 min-h-0 min-w-0 border-0 bg-transparent"
 
@@ -343,7 +394,7 @@ function ConfigsStage({ data: { configs } }: NodeProps<ConfigsNode>) {
 
 const FIGURE = "text-[64px] leading-14 font-bold tracking-tighter"
 
-function RunStage({ data: { trials } }: NodeProps<RunNode>) {
+function RunStage({ data: { trials, isLoading } }: NodeProps<RunNode>) {
   const run = trials && runCounts(trials)
   return (
     <>
@@ -373,7 +424,7 @@ function RunStage({ data: { trials } }: NodeProps<RunNode>) {
             </ul>
           </>
         ) : (
-          <Skeleton shape="block" height={56} />
+          isLoading && <Skeleton shape="block" height={56} />
         )}
       </Stage>
       <Out />
@@ -405,7 +456,7 @@ function CheckStage({ data }: NodeProps<CheckNode>) {
   )
 }
 
-function VerdictStage({ data: { trials } }: NodeProps<VerdictNode>) {
+function VerdictStage({ data: { trials, isLoading } }: NodeProps<VerdictNode>) {
   const verdicts = trials && verdictResults(trials)
   return (
     <>
@@ -428,7 +479,7 @@ function VerdictStage({ data: { trials } }: NodeProps<VerdictNode>) {
             )}
           </>
         ) : (
-          <Skeleton shape="block" height={118} />
+          isLoading && <Skeleton shape="block" height={118} />
         )}
       </Stage>
     </>

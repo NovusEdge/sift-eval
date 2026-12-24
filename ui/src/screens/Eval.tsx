@@ -33,23 +33,25 @@ function NamedEval({ evalName }: { evalName: string }) {
   })
   // Not combined with the definition: filters change the counts and nothing else here.
   const counts = useCounts(definition.data)
-  // The run and verdict stages count these. A failed load leaves them as skeletons.
+  // The run and verdict stages count these.
   const trials = useShownTrials()
   // Counts that never loaded are the canvas's to report, since the rest of the screen is there.
   const failedCountsRefresh = counts.data && counts.error
+  // Only with a definition: the frame takes an error without data as the whole screen's.
+  const failedTrialsRefresh = definition.data && trials.data && trials.error
 
   return (
     <ScreenFrame
       title="Eval"
       loading={definition.loading && <EvalSkeleton />}
-      error={definition.error ?? failedCountsRefresh}
+      error={definition.error ?? failedCountsRefresh ?? failedTrialsRefresh}
       data={definition.data}
     >
       {definition.data && (
         <Lifecycle
           definition={definition.data}
           summary={counts}
-          trials={trials.data}
+          trials={trials}
         />
       )}
     </ScreenFrame>

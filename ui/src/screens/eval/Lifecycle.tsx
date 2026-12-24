@@ -9,7 +9,6 @@ import { checkChain } from "./checkResults"
 import { LifecycleCanvas } from "./LifecycleCanvas"
 import { TasksDrawer } from "./TasksDrawer"
 
-/** The eval as a canvas of stages, with the default grader's checks and their counts. */
 export function Lifecycle({
   definition,
   summary,
@@ -18,10 +17,11 @@ export function Lifecycle({
   definition: EvalDefinition
   /** For the current filters. The canvas shows without it, and only the counts wait. */
   summary: ApiState<Summary>
-  /** The trials the filters let through, or null until they have loaded. */
-  trials: TrialListItem[] | null
+  /** The trials the filters let through. */
+  trials: ApiState<TrialListItem[]>
 }) {
   const { data: counts, error, loading } = summary
+  const loadError = (!counts && error) || (!trials.data && trials.error)
   const { filters } = useFilters()
   const { graders, default_grader: shownName, tasks, configs } = definition
   const grader = graders.find(({ name }) => name === shownName)
@@ -63,10 +63,10 @@ export function Lifecycle({
       <p role="status" className="sr-only">
         {loading && "Loading counts"}
       </p>
-      {error && !counts && (
+      {loadError && (
         <p role="alert" className="text-sm">
           Could not load the counts:{" "}
-          <span className="font-mono text-muted">{error.message}</span>
+          <span className="font-mono text-muted">{loadError.message}</span>
         </p>
       )}
       {grader && counts && counts.grader !== shownName && (
@@ -92,7 +92,8 @@ export function Lifecycle({
           tasks={tasks}
           configs={configs}
           checks={checks}
-          trials={trials}
+          trials={trials.data}
+          isLoadingTrials={trials.loading}
           isLoadingCounts={loading}
           hasCounts={counts?.grader === shownName}
           onOpenTasks={openTasks}
