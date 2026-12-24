@@ -35,7 +35,12 @@ const ROUNDING = 1e-9
 
 /** Whether a number built on these trials has too few graded ones to rely on. */
 export function hasTooFewTrials(trials: readonly TrialListItem[]): boolean {
-  return trials.filter(isGraded).length < MIN_TRIALS
+  return isTooFewGraded(trials.filter(isGraded).length)
+}
+
+/** `hasTooFewTrials` for a chart, which holds the count and not the trials. */
+export function isTooFewGraded(gradedTrials: number): boolean {
+  return gradedTrials < MIN_TRIALS
 }
 
 /** Whether the shaky trials could put the rate on the other side of `value`. */
