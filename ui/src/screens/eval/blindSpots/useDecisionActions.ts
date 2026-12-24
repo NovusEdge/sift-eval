@@ -57,12 +57,21 @@ export function useDecisionActions(
     setFailures((held) => new Map(held).set(behaviour, error.message))
   }
 
-  /** Never rejects: a refusal ends up in `failures` or `readOnlyMessage`. */
+  /**
+   * Never rejects: a refusal ends up in `failures` or `readOnlyMessage`, and the answer is
+   * false. `behaviour` is a pattern when the decision is one.
+   */
   function run(behaviour: string, write: () => Promise<void>) {
     setPending((held) => new Set(held).add(behaviour))
     setFailures((held) => without(held, behaviour))
     return write()
-      .catch((error: Error) => explain(behaviour, error))
+      .then(
+        () => true,
+        (error: Error) => {
+          explain(behaviour, error)
+          return false
+        }
+      )
       .finally(() =>
         setPending((held) => {
           const left = new Set(held)
@@ -73,9 +82,13 @@ export function useDecisionActions(
   }
 
   // The decisions are patched at once, so a line dims or undims before the lists answer.
-  const settle = (behaviour: string, choice: DecisionChoice) =>
+  const settle = (
+    behaviour: string,
+    choice: DecisionChoice,
+    match?: "pattern"
+  ) =>
     run(behaviour, async () => {
-      const saved = await saveDecision({ behaviour, ...choice })
+      const saved = await saveDecision({ behaviour, match, ...choice })
       decisions.refetch((list) => withDecision(list, saved))
       undecided.refetch()
     })

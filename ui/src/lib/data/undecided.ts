@@ -1,6 +1,7 @@
 import type {
   CoveringDecision,
   Decision,
+  DecisionCoverage,
   DecisionList,
   ListedDecision,
   UndecidedReport,
@@ -8,6 +9,8 @@ import type {
   UndecidedTask,
   VerdictCounts,
 } from "@/lib/api"
+
+import { matchesPattern } from "./behaviourPattern"
 
 const PREFIXES = {
   tool: "tool:",
@@ -160,25 +163,57 @@ export function printable(text: string): string {
 }
 
 /**
- * The decision that settles a line: one the UI could have saved, for every task. A line with
- * one is settled, a line without is open.
+ * The decision that settles a line: one the UI could have saved, for every task, the line's
+ * own before a pattern's. A line with one is settled, a line without is open.
  */
 export function decisionOnLine<
   D extends CoveringDecision & { stale?: boolean },
 >(line: { behaviour: string }, decisions: D[]): D | null {
-  const found = decisions.find(
-    (decision) =>
-      decision.behaviour === line.behaviour &&
-      isUndoable(decision) &&
-      !decision.stale &&
-      !decision.tasks
+  const usable = decisions.filter(
+    (decision) => isUndoable(decision) && !decision.stale && !decision.tasks
   )
+  const found =
+    usable.find(
+      ({ match, behaviour }) =>
+        match === "exact" && behaviour === line.behaviour
+    ) ??
+    usable.find(
+      ({ match, behaviour }) =>
+        match === "pattern" && matchesPattern(behaviour, line.behaviour)
+    )
   return found ?? null
 }
 
-/** A decision the UI can take back: one it could have saved. */
-export function isUndoable({ source, match }: CoveringDecision): boolean {
-  return source === "saved" && match === "exact"
+/** A decision the UI can take back: one in the file sift writes. */
+export function isUndoable({ source }: CoveringDecision): boolean {
+  return source === "saved"
+}
+
+/**
+ * What a coverage answer comes to in the table's terms. It has a row for each task and
+ * behaviour, so `trials` counts trials only for one behaviour: over several, a trial counts
+ * once for each.
+ */
+export function coveredLines(covered: DecisionCoverage["covered"]): {
+  behaviours: ReadonlySet<string>
+  trials: number
+} {
+  return {
+    behaviours: new Set(covered.map(({ behaviour }) => behaviour)),
+    trials: covered.reduce((sum, { trials }) => sum + trials, 0),
+  }
+}
+
+/** The lines from `from` to `to` in the order shown; only `to` when `from` is not among them. */
+export function rangeBetween(
+  shown: string[],
+  from: string | null,
+  to: string
+): string[] {
+  const start = from === null ? -1 : shown.indexOf(from)
+  const end = shown.indexOf(to)
+  if (start === -1 || end === -1) return [to]
+  return shown.slice(Math.min(start, end), Math.max(start, end) + 1)
 }
 
 /** The decisions that cover none of the `decided` lines. */

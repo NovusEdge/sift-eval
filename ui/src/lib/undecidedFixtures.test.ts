@@ -68,6 +68,26 @@ describe("the decision store", () => {
     expect(own[0]).not.toHaveProperty("ignored")
   })
 
+  it("covers with a pattern what it then decides, and one Undo brings all back", () => {
+    const before = behaviours(sampleLines().lines)
+    const covered = store
+      .fixtureCoverage("tool:*")
+      .covered.map((row) => row.behaviour)
+    expect(covered.length).toBeGreaterThan(0)
+
+    store.saveFixtureDecision({
+      behaviour: "tool:*",
+      match: "pattern",
+      ignored: true,
+    })
+    expect(behaviours(sampleLines().lines)).toEqual(
+      before.filter((behaviour) => !covered.includes(behaviour))
+    )
+
+    store.removeFixtureDecision({ behaviour: "tool:*", match: "pattern" })
+    expect(behaviours(sampleLines().lines)).toEqual(before)
+  })
+
   it("refuses to remove a decision that only the hand-edited file holds", () => {
     const remove = () =>
       store.removeFixtureDecision({

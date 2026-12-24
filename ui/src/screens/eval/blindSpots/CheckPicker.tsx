@@ -2,6 +2,7 @@ import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox"
 import { ShieldCheck } from "lucide-react"
 
 import { SymbolButton } from "@/components/sift/SymbolButton"
+import { Button } from "@/components/ui/button"
 import {
   Combobox,
   ComboboxContent,
@@ -15,12 +16,16 @@ import { CheckOption, type GraderCheck } from "./CheckOption"
 
 const QUESTION = "Which check looks at this?"
 
-/** The symbol that settles a line by naming the check that already looks at it. */
+/**
+ * Settles by naming the check that already looks at it: a symbol on a line, or with
+ * `isWorded` a button for several lines at once.
+ */
 export function CheckPicker({
   name,
   checks,
   problem,
   disabled = false,
+  isWorded = false,
   onPick,
 }: {
   /** The line's name as shown. */
@@ -30,6 +35,7 @@ export function CheckPicker({
   /** Why the checks could not load. */
   problem?: string | null
   disabled?: boolean
+  isWorded?: boolean
   onPick: (check: string) => void
 }) {
   const hasNoChecks = !problem && checks?.length === 0
@@ -47,15 +53,26 @@ export function CheckPicker({
     >
       <ComboboxPrimitive.Trigger
         disabled={disabled || hasNoChecks || (!problem && !checks)}
+        // Without pointer events the hover text that says why it is off cannot show.
         render={
-          // Without pointer events the hover text that says why it is off cannot show.
-          <SymbolButton
-            label={label}
-            aria-label={`${label} (${name})`}
-            className="disabled:pointer-events-auto"
-          >
-            <ShieldCheck />
-          </SymbolButton>
+          isWorded ? (
+            <Button
+              variant="outline"
+              title={label}
+              aria-label={`Checked by (${name})`}
+              className="disabled:pointer-events-auto"
+            >
+              Checked by
+            </Button>
+          ) : (
+            <SymbolButton
+              label={label}
+              aria-label={`${label} (${name})`}
+              className="disabled:pointer-events-auto"
+            >
+              <ShieldCheck />
+            </SymbolButton>
+          )
         }
       />
       <ComboboxContent align="end" className="w-72">
