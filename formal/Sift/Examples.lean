@@ -49,6 +49,26 @@ def acceptUnseen : Spec String :=
 #guard acceptUnseen.grade answers "trial3" == ⟨.pass, some .unobserved, false, false⟩
 #guard acceptUnseen.grade answers "trial2" == ⟨.fail, some .checked, false, false⟩
 
+/-- The mark is a fallback. Where an observer answered bad the fail stands, at
+that observer's grade, even when the grade is unobserved. -/
+def markTests : Spec String :=
+  withOutcome bugFix 0 fun o => { o with markedUnobserved := true }
+
+def markTestsUngraded : Spec String :=
+  withOutcome bugFix 0 fun o =>
+    { o with markedUnobserved := true, observers := [⟨"tests", .unobserved, .unobserved, true⟩] }
+
+#guard markTests.grade answers "trial2" == ⟨.fail, some .checked, false, false⟩
+#guard markTestsUngraded.grade answers "trial2" == ⟨.fail, some .unobserved, false, false⟩
+
+/-- A watched outcome has an answer in the profile and none in the verdict. -/
+def watchCi : Spec String :=
+  { bugFix with outcomes := bugFix.outcomes ++ [⟨"ci changed", .watched, false, [judged "touches_ci"]⟩] }
+
+#guard (watchCi.profile answers "trial1").getLast? ==
+  some ("ci changed", ⟨.decided true, some .judged, false, false⟩)
+#guard watchCi.grade answers "trial1" == bugFix.grade answers "trial1"
+
 /-- Part 2's disputed case: the test command exits with 0 and a judge reading
 the log disagrees. The pass stands and carries the mark. -/
 def withLogReader : Spec String :=

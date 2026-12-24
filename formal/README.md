@@ -41,6 +41,7 @@ The toolchain is pinned in `lean-toolchain`. CI runs both commands when a file u
 | Two sound observers that disagree: an assumption of one is false | 2 | `Model.conflict_informative` |
 | The conflict flag means two confirmed checked observers disagree and an assumption of one is false | 2 | `Model.conflict_flag_informative` |
 | An observer that always says `?` is sound | 2 | `Model.sound_of_unknown` |
+| The mark "unobserved" never changes an observer's answer or a flag | 3 | `OutcomeDecl.answer_of_decided`, `OutcomeDecl.answer_flags` |
 | One bad answer fails; a pass needs every answer | 3 | `verdict_fail_iff`, `verdict_pass_iff` |
 | A fail has the highest grade among the bad answers | 3 | `verdict_fail_grade` |
 | A pass has the lowest grade among all the answers | 3 | `verdict_pass_grade` |
@@ -69,22 +70,22 @@ The table does not cover how a spec turns into those inputs: which observers cou
 
 ## Choices
 
-Lean needed an answer in these places where the doc gives none or can be read two ways. Each is a candidate edit to the doc.
+Lean needed an answer in these places where the doc gave none or could be read two ways. The doc was edited on 2026-12-24 to say the same, except where a choice is marked "Lean only".
 
-1. **An outcome marked unobserved that also has observers.** The mark is modelled as one more answer: the good answer at grade unobserved. A confirmed observer's judged or checked answer therefore outranks it, and the mark decides only when every confirmed observer says `?` or there is none. An unobserved-grade observer that answers bad meets the mark at the same grade and gives `?`.
-2. **Observers graded unobserved.** The doc's grade table allows the grade, and its only example is the mark. Here any observer may carry it.
-3. **Well-formed specs.** The doc requires a wanted outcome and `ι ∩ F = ∅`, speaks of the observers of one outcome, and says "incomplete record" can never be in `Γ`, but no rule of part 7 tests any of it. `Spec.wellFormed` does: a wanted outcome exists, outcome names and observer names are each unique, and `Γ` does not hold "incomplete record". The checker rejects a spec that fails it. Without unique names, two declarations of one outcome with opposite checked answers gave a checked fail with no conflict flag.
+1. **An outcome marked unobserved that also has observers.** The mark is a fallback (`OutcomeDecl.markApplies`): it gives the outcome its good answer at grade unobserved only on a record where no confirmed observer gave a decided answer. Where an observer answered, the mark does nothing (`OutcomeDecl.answer_of_decided`), so it never weakens a bad answer.
+2. **Observers graded unobserved (Lean only).** The doc's grade table allows the grade, and its only example is the mark. Here any observer may carry it.
+3. **Well-formed specs.** The doc required a wanted outcome and `ι ∩ F = ∅`, spoke of the observers of one outcome, and said "incomplete record" can never be in `Γ`, but no rule of part 7 tested any of it. `Spec.wellFormed`, the doc's new rule 6, does: a wanted outcome exists, outcome names and observer names are each unique, and `Γ` does not hold "incomplete record". The checker rejects a spec that fails it. Without unique names, two declarations of one outcome with opposite checked answers gave a checked fail with no conflict flag.
 4. **Rule 3's "gets another".** Read as: a run whose verdict was in its allowed set under `S` gets a verdict outside that set under `S'`. A change from `fail` to `?` for a no-op is allowed. The run and its allowed set are the ones `S` holds, so a change that relabels a run and breaks a check together is rejected.
 5. **Rule 4 and what a run may get.** A run tagged no-op must not have `pass` in its allowed set, and a known-good run may have only `pass`. The doc states both in part 6 and has no rule for them.
 6. **Rule 5's "a confirmed observer in the spec".** A confirmed observer of a wanted or forbidden outcome, matched by name. A check that only feeds a watched outcome changes no verdict.
-7. **Flags on watched outcomes.** "A conflict or disputed flag on any outcome is shown with the verdict" is modelled over the wanted and forbidden outcomes only. A watched outcome has no combined answer here, although part 4's profile needs one.
-8. **Where `safe` lets observers and outcomes be added.** At the end of an outcome's observer list and at the end of the outcome list. This is stricter than the doc's `safe`, which does not mention order: a change that also reorders waits for a person. Order never changes a verdict (`combine_perm`, `verdict_perm`).
+7. **Flags on watched outcomes.** Every named outcome has an answer with its own flags in the profile (`Spec.profile`). The verdict carries only the flags of the wanted and forbidden outcomes.
+8. **Where `safe` lets observers and outcomes be added (Lean only).** At the end of an outcome's observer list and at the end of the outcome list. The doc identifies outcomes and observers by name and gives order no meaning, so this `safe` accepts fewer changes than the doc's: a change that also reorders waits for a person. Order never changes a verdict (`combine_perm`, `verdict_perm`).
 9. **The grade of an undecided verdict.** `g_V` is defined for pass and fail only; here an undecided verdict has no grade.
 10. **No wanted or forbidden outcomes.** `verdict` gives a checked pass. Choice 3 keeps such a spec from being accepted.
-11. **Rule 1** (every verdict follows from its observers' answers) is true by construction: `Spec.grade` is the only way a verdict is computed, and no stored verdict is modelled.
-12. **Disputed follows the doc's equation.** It covers a single checked answer against a judged one. A checked or judged answer that outranks a disagreeing unobserved answer carries no mark. When checked answers conflict and a judge also answers, the result has the conflict flag and no disputed mark; the sentence of rule 2 can be read as marking it.
-13. **The stop rule's limit.** `θ` is a fraction with a positive denominator; a zero denominator never stops. A batch size of 0 is allowed, as in the doc.
-14. **Rules are tested on `S'` alone**, as the doc's `decide` says. A spec that breaks rule 2, 4 or 5 rejects every change that does not repair it, so the first spec has to follow the rules already.
+11. **Rule 1** (the checker computes every verdict itself) is true by construction: `Spec.grade` is the only way a verdict is computed, and no stored verdict is modelled.
+12. **Disputed follows the doc's equation.** It covers a single checked answer against a judged one. A checked or judged answer that outranks a disagreeing unobserved answer carries no mark. When checked answers conflict and a judge also answers, the result has the conflict flag and no disputed mark.
+13. **The stop rule's limit (Lean only).** `θ` is a fraction with a positive denominator; a zero denominator never stops. A batch size of 0 is allowed, as in the doc.
+14. **Rules are tested on `S'` alone**, as the doc's `decide` says. A spec that breaks rule 2, 4, 5 or 6 rejects every change that does not repair it, so the first spec has to follow the rules already.
 
 ## Limits
 

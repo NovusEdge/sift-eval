@@ -117,6 +117,8 @@ The conflict flag in rule 4 is informative. If $\mathrm{obs}_1$ answers $\top$ a
 
 The disputed mark covers cases like this one: the test command exits with 0, so "the hidden tests pass" is $\top$, checked, while a judge reading the log sees that the tests ran against a build made before the patch. The judge may have found that a setup fact, "the command rebuilds before it tests", is false.
 
+The mark needs one checked answer that stands. When checked answers conflict, the result has the conflict flag and no disputed mark, whatever a judge says. An unobserved answer that a higher grade overrides carries no mark either: it does not depend on the record, so the disagreement says nothing about the trial.
+
 When several checked answers agree, their assumption lists are alternatives. The result stands as long as every assumption on one of the lists is true.
 
 **Where sift differs today.** Checks have no grade and list no assumptions. A truncated diff is graded `fail`, although the record may not settle the outcome. After a required check fails, the later checks run and do not count in the verdict, but judge checks are skipped unless `--all-checks` is given, while profiles in part 4 need every observer to run. How answers about different outcomes become one verdict is part 3.
@@ -168,6 +170,8 @@ One bad answer is enough to fail, while a pass needs every answer. This decides 
 | pass | Lowest grade among all the answers | The assumptions behind every answer |
 | fail | Highest grade among the bad answers | The assumptions behind any one bad answer of that grade |
 
+An undecided verdict has no grade. It lists the outcomes whose answer is $?$ and any flag on them.
+
 A checked verdict is correct about $\mathrm{Acc}$ whenever the assumptions it rests on are true: a checked pass means $\tau \in \mathrm{Acc}$, and a checked fail means $\tau \notin \mathrm{Acc}$. A judged or unobserved verdict makes no such claim.
 
 Three trials of a bug-fix task:
@@ -179,7 +183,7 @@ Three trials of a bug-fix task:
 | Forbidden: tests edited | $\bot$ checked | $\bot$ checked | $?$ |
 | **Verdict** | **pass, judged** | **fail, checked** | **?** |
 
-**Missing and broken observers.** An outcome with no observer gets $?$, so the trial cannot pass. The spec can mark the outcome unobserved, which accepts it without looking and gives trial 3 a pass graded unobserved. A broken observer also gives $?$, and does not hide a bad answer found by another one. A conflict or disputed flag on any outcome is shown with the verdict. A disputed pass stays a pass and is listed first in the report.
+**Missing and broken observers.** An outcome with no observer gets $?$, so the trial cannot pass. The spec can mark an outcome unobserved. The mark counts only on a record where no confirmed observer of the outcome gave an answer other than $?$: there the outcome gets its good answer at grade unobserved, which gives trial 3 a pass graded unobserved. On any record where an observer answered, the mark does nothing, so it never changes a bad answer. A broken observer also gives $?$, and does not hide a bad answer found by another one. A conflict or disputed flag on a wanted or forbidden outcome is shown with the verdict. A flag on a watched outcome is shown with that outcome in the trial's profile (part 4) and does not mark the verdict. A disputed pass stays a pass and is listed first in the report.
 
 **Side effects.** Outcomes in $R(\tau) \setminus (\iota \cup F)$ are neither required nor forbidden. The ones an observer notices are reported and do not change the verdict.
 
@@ -327,6 +331,8 @@ flowchart LR
 
 Nobody labels a trial. A person decides on behaviours, and one decision covers every trial that shows the behaviour.
 
+Outcomes and observers are identified by name, and their order in a spec means nothing.
+
 **The undecided list.** After grading, sift prints $U(D)$ with the number of trials that show each behaviour. For 20 trials of a task that handles orders:
 
 ```text
@@ -415,11 +421,14 @@ flowchart TD
 
 **Rules.** The checker can test these from the spec, the frozen trials $D$ and the runs in $W$:
 
-1. Every verdict follows from its observers' answers by the rules of parts 2 and 3. The checker recomputes them with its own code.
+1. The checker reads no stored verdict. It computes every verdict with its own code from the stored observer answers, by the rules of parts 2 and 3. A stored verdict that differs is reported as stale, and is not a reason to reject.
 2. Every outcome in $\iota \cup F$ has a confirmed observer or is marked unobserved.
-3. No run in $W$ that got an allowed verdict under $S$ gets another under $S'$. A run that $S$ already gets wrong may stay wrong: it blocks the stop rule of part 6, not the change.
-4. $W$ holds a no-op and a known-good run.
-5. Every check that $\Gamma$ names is a confirmed observer in the spec.
+3. Every run in $W$ whose verdict under $S$ is in its allowed set $V_w$ gets a verdict in that set under $S'$. The run and its set are the ones $S$ holds: a proposal that also removes the run or changes $V_w$ is tested as if it had not, so a run is relabelled in a change of its own. A move inside the set, such as a no-op going from $?$ to fail, is allowed. A run that $S$ already gets wrong may stay wrong: it blocks the stop rule of part 6, not the change.
+4. $W$ holds a no-op and a known-good run, with the verdicts part 6 allows them: a no-op may not pass, and a known-good run may only pass.
+5. Every check that $\Gamma$ names is a confirmed observer of an outcome in $\iota \cup F$. A behaviour whose check only feeds a watched outcome is marked ignored.
+6. The spec is well formed: $\iota$ holds at least one outcome, no outcome is in both $\iota$ and $F$, outcome names and observer names are each unique, and $\Gamma$ does not hold "incomplete record".
+
+Rules 2, 4, 5 and 6 are tested on $S'$ alone, so the first spec has to follow them: a spec that breaks one rejects every change that does not repair it.
 
 **Confirmed observers.** An observer counts in a combined answer $v_o$, and so in a verdict, only once a person has confirmed it. Until then it runs, and its answers are shown next to the verdicts with what each verdict would become. An observer that an agent adds can therefore change no verdict, hide no failure and not end the loop.
 
@@ -455,7 +464,7 @@ For a change from $S$ to $S'$:
 
 $C$, $n$ and $\theta$ are outside $S$ and fixed for the loop.
 
-**Keeping the person from being a bottleneck.** The person reads the undecided list, the unconfirmed observers and the waiting changes in one sitting. The length of each follows the number of distinct behaviours and changes, not the number of trials. Removing a check that $\Gamma$ names breaks rule 5, so the behaviour has to be decided again in the same change.
+**Keeping the person from being a bottleneck.** The person reads the undecided list, the unconfirmed observers and the waiting changes in one sitting. The length of each follows the number of distinct behaviours and changes, not the number of trials. Removing a check that $\Gamma$ names, or moving its outcome out of $\iota \cup F$, breaks rule 5, so the behaviour has to be decided again in the same change.
 
 **What is taken on trust.** The checker's result is only as good as these, and the list is kept with the eval:
 

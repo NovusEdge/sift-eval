@@ -144,7 +144,10 @@ theorem outcomeExtends_combined {ans : Answers Rec} {runs : List Rec} {o o' : Ou
     have : (o'.observers.drop o.observers.length).filter (·.confirmed) = [] :=
       List.filter_eq_nil_iff.mpr fun k hk => by simp [addable_unconfirmed (hadd k hk)]
     simp [this]
-  simp only [OutcomeDecl.combined, OutcomeDecl.votes, hrole, hmark, hfilter]
+  have hanswer : o'.answer ans' r = o.answer ans' r := by
+    unfold OutcomeDecl.answer OutcomeDecl.markApplies OutcomeDecl.votes
+    rw [hfilter, hmark, hrole]
+  simp only [OutcomeDecl.combined, hanswer, hrole]
 
 theorem outcomesExtend_combined {ans : Answers Rec} {runs : List Rec} :
     ∀ {os os' : List OutcomeDecl}, outcomesExtend ans runs os os' = true →

@@ -52,19 +52,52 @@ structure OutcomeDecl where
   observers : List ObserverDecl
   deriving DecidableEq, Repr
 
-/-- The answers that count for an outcome on a record: the confirmed observers'
-answers and, when the outcome is marked unobserved, the good answer at grade
-unobserved. -/
-def OutcomeDecl.votes {Rec : Type} (o : OutcomeDecl) (kind : Kind) (ans : Answers Rec) (r : Rec) :
-    List Vote :=
-  (if o.markedUnobserved then [(.decided kind.goodAnswer, .unobserved)] else []) ++
-    (o.observers.filter (·.confirmed)).map (·.vote ans r)
+/-- The answers that count for an outcome on a record: those of its confirmed
+observers. -/
+def OutcomeDecl.votes {Rec : Type} (o : OutcomeDecl) (ans : Answers Rec) (r : Rec) : List Vote :=
+  (o.observers.filter (·.confirmed)).map (·.vote ans r)
 
-/-- The combined answer of a wanted or forbidden outcome; `none` for a watched
-one, which no verdict reads. -/
+/-- Whether the mark "unobserved" decides the outcome on this record, and for
+which kind of outcome. It is a fallback: it applies to a wanted or forbidden
+outcome only where no confirmed observer gave a decided answer. -/
+def OutcomeDecl.markApplies {Rec : Type} (o : OutcomeDecl) (ans : Answers Rec) (r : Rec) :
+    Option Kind :=
+  if o.markedUnobserved && (combine (o.votes ans r)).grade.isNone then o.role.kind? else none
+
+/-- `v_o(r)` for a named outcome: the combined answer of its confirmed
+observers, or its good answer at grade unobserved where the mark applies. -/
+def OutcomeDecl.answer {Rec : Type} (o : OutcomeDecl) (ans : Answers Rec) (r : Rec) : Combined :=
+  match o.markApplies ans r with
+  | some kind => ⟨.decided kind.goodAnswer, some .unobserved, false, false⟩
+  | none => combine (o.votes ans r)
+
+/-- Where an observer answered, the mark does nothing, so it never changes a
+bad answer. -/
+theorem OutcomeDecl.answer_of_decided {Rec : Type} {o : OutcomeDecl} {ans : Answers Rec} {r : Rec}
+    (h : (combine (o.votes ans r)).grade ≠ none) : o.answer ans r = combine (o.votes ans r) := by
+  simp [OutcomeDecl.answer, OutcomeDecl.markApplies, h]
+
+/-- The mark never raises or hides a flag. -/
+theorem OutcomeDecl.answer_flags {Rec : Type} (o : OutcomeDecl) (ans : Answers Rec) (r : Rec) :
+    (o.answer ans r).conflict = (combine (o.votes ans r)).conflict ∧
+      (o.answer ans r).disputed = (combine (o.votes ans r)).disputed := by
+  unfold OutcomeDecl.answer
+  split
+  · rename_i happlies
+    unfold OutcomeDecl.markApplies at happlies
+    split at happlies
+    · rename_i hnone
+      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hnone
+      obtain ⟨hc, hd⟩ := Present.combine_flags_of_none hnone.2
+      exact ⟨hc.symm, hd.symm⟩
+    · cases happlies
+  · exact ⟨rfl, rfl⟩
+
+/-- The answer of a wanted or forbidden outcome with its kind; `none` for a
+watched one, which no verdict reads. -/
 def OutcomeDecl.combined {Rec : Type} (o : OutcomeDecl) (ans : Answers Rec) (r : Rec) :
     Option (Kind × Combined) :=
-  o.role.kind?.map fun kind => (kind, combine (o.votes kind ans r))
+  o.role.kind?.map fun kind => (kind, o.answer ans r)
 
 /-- What a saved run in `W` is claimed to be. Rule 4 of part 7 needs to find
 the no-op and the known-good run. -/
@@ -94,10 +127,16 @@ variable {Rec : Type}
 def Spec.combined (S : Spec Rec) (ans : Answers Rec) (r : Rec) : List (Kind × Combined) :=
   S.outcomes.filterMap (·.combined ans r)
 
+/-- Part 4's profile `π̂(r)`: the answer for every named outcome, watched ones
+included, each with its own flags. -/
+def Spec.profile (S : Spec Rec) (ans : Answers Rec) (r : Rec) : List (String × Combined) :=
+  S.outcomes.map fun o => (o.name, o.answer ans r)
+
 def Spec.states (S : Spec Rec) (ans : Answers Rec) (r : Rec) : List OutcomeState :=
   (S.combined ans r).map fun kc => state kc.1 kc.2
 
-/-- A verdict with its grade and the flags shown with it. -/
+/-- A verdict with its grade and the flags shown with it: those of the wanted
+and forbidden outcomes. A flag on a watched outcome stays in the profile. -/
 structure Graded where
   verdict : Verdict
   grade : Option Grade

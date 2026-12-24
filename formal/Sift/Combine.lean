@@ -103,6 +103,11 @@ theorem combine_grade_none {p : Present} :
     clear h
     all_cases p
 
+/-- A result with no grade has no flag. -/
+theorem combine_flags_of_none {p : Present} (h : p.combine.grade = none) :
+    p.combine.conflict = false ∧ p.combine.disputed = false := by
+  all_cases p
+
 /-- The grade of the result is the grade of some decided answer. -/
 theorem combine_grade_mem {p : Present} {g : Grade} (h : p.combine.grade = some g) :
     p.has true g = true ∨ p.has false g = true := by
