@@ -74,6 +74,27 @@ def _ctx(tmp_path: Path) -> CheckContext:
     )
 
 
+def test_the_test_log_replaces_a_link_left_at_its_name(tmp_path: Path):
+    """The tests are the agent's code, and they run before the log is saved."""
+    ctx = _ctx(tmp_path)
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep")
+    (ctx.grade_artifacts_dir / "ut.log").symlink_to(victim)
+    check = CheckSpec(
+        name="ut",
+        type="test_truth",
+        layer="outcome",
+        needs_workspace=True,
+        config={"framework": "pytest", "cmd": f"{sys.executable} -c \"print('3 passed in 0.1s')\""},
+    )
+
+    assert check_test_truth(check, ctx).verdict == "pass"
+
+    assert victim.read_text() == "keep"
+    log = ctx.grade_artifacts_dir / "ut.log"
+    assert not log.is_symlink() and "3 passed" in log.read_text()
+
+
 def test_hidden_skips_and_unparseable_output(tmp_path: Path):
     ctx = _ctx(tmp_path)
     # Exit 0 but 1 skipped -> FAIL

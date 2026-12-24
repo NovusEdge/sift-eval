@@ -7,6 +7,7 @@ from sift_eval.checkers import (
     build_checker_env,
     error_result,
     sandbox_argv,
+    save_check_log,
     split_command,
 )
 from sift_eval.models import CheckResult, CheckSpec
@@ -106,9 +107,7 @@ def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     except OSError as exc:
         return error_result(check, f"Failed to execute test_truth command: {exc}")
     combined = proc.stdout + ("\n" + proc.stderr if proc.stderr else "")
-    ctx.grade_artifacts_dir.mkdir(parents=True, exist_ok=True)
-    log_path = ctx.grade_artifacts_dir / f"{check.name}.log"
-    log_path.write_text(combined, encoding="utf-8")
+    log_path = save_check_log(ctx, f"{check.name}.log", combined)
 
     # A hang or a missing summary is a fail, not an error: the agent's code runs inside the
     # test process and can cause either, and an error would leave the trial out of the pass rate.

@@ -381,6 +381,20 @@ def _restore_grades(
         else {"": _NOT_AS_SAVED}
     )
     if found == saved:
+        # This grading's own folder is left out of what is compared, and the next check
+        # saves its log there: a link or a file the command left in its place would cost
+        # every later check its log.
+        # An error here would replace the check's answer with an error, and a process the
+        # command left running can cause one: a failed check would leave the pass rate.
+        # The cost of going on is a later check's log. `artifacts` is not made once the
+        # folder above it could not be: that would make it wherever a link leads.
+        try:
+            for folder in (staging_dir, artifacts_dir):
+                if not _is_real_folder(folder):
+                    remove_whatever_is_at(folder)
+                    folder.mkdir()
+        except OSError:
+            pass
         return [], None
     # The command's folder goes first. Whatever fails or is stopped after this, a full
     # disk included, no planted grade is where a grade is read, and what was there is
@@ -430,6 +444,9 @@ def _restore_grades(
     return changed, kept_as.name if kept_as else None
 
 
+_DETAILS_THAT_NAME_A_LOG = ("log", "artifact")
+
+
 def _combine_grade_verdict(run_status: str, checks: list[CheckResult]) -> tuple[str, list[str]]:
     if not checks:
         checker_errors = ["grader has zero checks"]
@@ -453,7 +470,7 @@ def _unstage_artifact_paths(
     staging_prefix = str(staging_dir)
     final_prefix = str(grade_dir)
     for res in results:
-        for key in ("log", "artifact"):
+        for key in _DETAILS_THAT_NAME_A_LOG:
             val = res.details.get(key)
             if isinstance(val, str) and (
                 val == staging_prefix or val.startswith(staging_prefix + os.sep)
@@ -654,6 +671,18 @@ def _grade_locked_trial(
                         "this check's command left the trial folder in a state sift could "
                         f"not put back: {restore_error}",
                     )
+                if ctx.unsaved_logs:
+                    # The result must not name a log that is not there.
+                    res.details = {
+                        key: value
+                        for key, value in res.details.items()
+                        if key not in _DETAILS_THAT_NAME_A_LOG
+                    }
+                    not_saved_note = (
+                        "this check's log was not saved: sift could not write "
+                        f"{', '.join(ctx.unsaved_logs)} in the grading's artifacts folder"
+                    )
+                    res.notes = "; ".join(note for note in (res.notes, not_saved_note) if note)
                 if changed:
                     res.details = {**res.details, "trial_record_restored": changed}
                     restored_note = (
