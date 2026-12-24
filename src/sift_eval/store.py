@@ -47,6 +47,7 @@ _DEFAULT_LAYERS: dict[str, str] = {
     "trajectory": "behavior",
     "output": "outcome",
     "decision_model": "outcome",
+    "overlay_guard": "behavior",
 }
 _DEFAULT_NEEDS_WORKSPACE: dict[str, bool] = {
     "diff_guard": False,
@@ -57,6 +58,7 @@ _DEFAULT_NEEDS_WORKSPACE: dict[str, bool] = {
     "trajectory": False,
     "output": False,
     "decision_model": False,
+    "overlay_guard": False,
 }
 # The options each built-in check type reads. A key outside its list did nothing, without
 # a word: `fields` on a decision_model check left it on its default `state_fields`. Such a
@@ -71,6 +73,7 @@ _CHECK_OPTIONS: dict[str, frozenset[str]] = {
         {"cmd", "expect_exit", "stdout_contains", "stdout_regex", "stderr_not_contains"}
     ),
     "ael": frozenset({"binary", "strict", "incremental", "base"}),
+    "overlay_guard": frozenset(),
     "trajectory": frozenset(
         {
             "required_tools",

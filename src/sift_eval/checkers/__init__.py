@@ -211,6 +211,7 @@ def _ensure_loaded() -> None:
     from sift_eval.checkers.decision_model import check_decision_model
     from sift_eval.checkers.diff_guard import check_diff_guard
     from sift_eval.checkers.output import check_output
+    from sift_eval.checkers.overlay_guard import check_overlay_guard
     from sift_eval.checkers.test_truth import check_test_truth
     from sift_eval.checkers.trajectory import check_trajectory
 
@@ -221,6 +222,7 @@ def _ensure_loaded() -> None:
     _REGISTRY.setdefault("output", check_output)
     _REGISTRY.setdefault("trajectory", check_trajectory)
     _REGISTRY.setdefault("decision_model", check_decision_model)
+    _REGISTRY.setdefault("overlay_guard", check_overlay_guard)
     _LOADED = True
 
 

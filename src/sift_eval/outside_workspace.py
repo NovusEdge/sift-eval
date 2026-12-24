@@ -37,12 +37,20 @@ class OutsideWorkspace:
         return found
 
 
+@dataclass(frozen=True)
+class OverlayCall:
+    turn: int
+    tool: str
+    paths: list[str]
+
+
 def _listed(paths: list[str], shown: int = 5) -> str:
     more = f" and {len(paths) - shown} more" if len(paths) > shown else ""
     return ", ".join(paths[:shown]) + more
 
 
-def _written_paths(tool_input: dict[str, Any]) -> Iterable[str]:
+def _path_arguments(tool_input: dict[str, Any]) -> Iterable[str]:
+    """The paths a tool call names in its path arguments."""
     for key in _PATH_KEYS:
         if isinstance(tool_input.get(key), str):
             yield tool_input[key]
@@ -66,6 +74,20 @@ def _command_text(tool_input: dict[str, Any]) -> str:
     return ""
 
 
+def _strings(value: Any) -> Iterable[str]:
+    """Every string in a tool call's arguments, at any depth, in no particular order."""
+    # A stack, not recursion: a trace can nest arguments deeper than Python recurses.
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            yield item
+        elif isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+
+
 def outside_workspace(events: Iterable[dict[str, Any]], workspace: Path) -> OutsideWorkspace:
     """The files the agent's tools wrote, and the folders its commands changed to, that lie
     outside ``workspace``.
@@ -86,8 +108,103 @@ def outside_workspace(events: Iterable[dict[str, Any]], workspace: Path) -> Outs
         if event.get("type") != "tool_call" or not isinstance(tool_input, dict):
             continue
         if str(event.get("name", "")).lower() in _WRITING_TOOLS:
-            written.update(path for path in _written_paths(tool_input) if is_outside(path))
+            written.update(path for path in _path_arguments(tool_input) if is_outside(path))
         for _quote, folder in _CD_TO_ABSOLUTE.findall(_command_text(tool_input)):
             if is_outside(folder):
                 command_folders.add(os.path.normpath(folder))
     return OutsideWorkspace(written=sorted(written), command_folders=sorted(command_folders))
+
+
+def overlay_reads(
+    events: Iterable[dict[str, Any]], overlay: Path, workspace: Path | None = None
+) -> list[OverlayCall]:
+    """The tool calls that name the overlay folder, where a task's hidden tests are, or a
+    path inside it.
+
+    Any tool counts. A path argument is normalised and judged by where it leads, with a
+    relative one read from ``workspace``, the folder the agent worked in, when that is
+    known. Every other string is searched for the folder's path as written, also with the
+    home folder spelt ``~`` or ``$HOME``. So these leave nothing here: a path a command
+    builds itself; a path in a command's text that is relative, not in normal form
+    (``/x//overlays/t``, ``/x/app/../overlays/t``) or spelt through a link, unless it
+    still spells the whole folder; a command that first changes into a folder above the
+    overlay; and a call that names only a folder above the overlay and reads down from it.
+    """
+    roots = {os.path.normpath(str(overlay)), os.path.realpath(overlay)}
+    spellings = set(roots)
+    # The home folder is the grader's. A trial with no sandbox ran as the same person.
+    # expanduser gives "~" back when there is no home folder to find.
+    home = os.path.expanduser("~")
+    if home != "~":
+        # Both: the overlay's path is resolved, and HOME may reach it through a link.
+        for folder in {home, os.path.realpath(home)}:
+            for root in roots:
+                if root.startswith(folder + os.sep):
+                    rest = root[len(folder) :]
+                    spellings |= {"~" + rest, "$HOME" + rest, "${HOME}" + rest}
+    # The folder's path anywhere in the text, so that -C/x/overlays/t, file:///x/overlays/t
+    # and ../../x/overlays/t are found. A path that only ends like it, such as a copy under
+    # another root, is found too. Not before a character that continues the folder's name:
+    # /x/overlays/t is neither /x/overlays/t-2 nor /x/overlays/t.bak, while the full stop
+    # that ends a sentence does not hide it. Then the rest of the path, up to what ends one
+    # in a shell command, a brace list or JSON.
+    named = [
+        re.compile(re.escape(root) + r"(?![\w~+@-]|\.[\w-])(?:/[^\s\"'`;|&()<>\\,\]}]*)?")
+        for root in spellings
+    ]
+
+    def is_inside(path: str) -> bool:
+        return any(path == root or path.startswith(root + os.sep) for root in roots)
+
+    def named_in(text: str) -> set[str]:
+        # Punctuation that prose or a tool's output format put after the path.
+        return {
+            match.group(0).rstrip(".:") for pattern in named for match in pattern.finditer(text)
+        }
+
+    calls: list[OverlayCall] = []
+    for event in events:
+        tool_input = event.get("args")
+        if event.get("type") != "tool_call":
+            continue
+        paths: set[str] = set()
+        if not isinstance(tool_input, dict):
+            # A runner that writes its own trace may save the arguments as a string or list.
+            for text in _strings(tool_input):
+                paths |= named_in(text)
+        else:
+            path_arguments = list(_path_arguments(tool_input))
+            for argument in path_arguments:
+                try:
+                    path = os.path.expanduser(argument)
+                except ValueError:
+                    # "~name" with characters the password database refuses.
+                    path = argument
+                if not os.path.isabs(path) and workspace is None:
+                    # It cannot be placed, so it is read as text, like any other string.
+                    paths |= named_in(argument)
+                    continue
+                written = path if os.path.isabs(path) else os.path.join(str(workspace), path)
+                placed = {os.path.normpath(written)}
+                try:
+                    # The agent may spell the folder through a link, such as /home for
+                    # /var/home.
+                    placed.add(os.path.realpath(written))
+                except ValueError:
+                    # A null character or a lone surrogate, which no file's name can hold.
+                    pass
+                paths |= {candidate for candidate in placed if is_inside(candidate)}
+            for text in _strings(tool_input):
+                if text not in path_arguments:
+                    paths |= named_in(text)
+        if paths:
+            turn = event.get("turn")
+            calls.append(
+                OverlayCall(
+                    # A runner that writes its own trace may leave the turn out or mistype it.
+                    turn=turn if isinstance(turn, int) else 0,
+                    tool=str(event.get("name", "")),
+                    paths=sorted(paths),
+                )
+            )
+    return calls

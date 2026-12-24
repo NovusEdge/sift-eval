@@ -154,11 +154,13 @@ def print_grade(console: Console, grader_name: str, grade: Any) -> None:
         score = f" score={check.score:.2f}" if check.score is not None else ""
         if not check.counted:
             score += " (not counted)"
+        # A note can repeat a path holding a lone surrogate, which no stream encodes.
+        notes = check.notes.encode("utf-8", "backslashreplace").decode("utf-8")
         console.print(
             Text.assemble(
                 "  - [",
                 (check.verdict, VERDICT_STYLE.get(check.verdict, "")),
-                f"] {check.name} ({check.type}/{check.layer}){score}: {check.notes}",
+                f"] {check.name} ({check.type}/{check.layer}){score}: {notes}",
             )
         )
 
