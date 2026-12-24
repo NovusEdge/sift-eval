@@ -219,7 +219,10 @@ def _build_runner_env(
 
 
 def _unsandboxed_overlay_warning(
-    tasks: Sequence[TaskSpec], cfgs: Sequence[ConfigSpec], grader: GraderSpec | None = None
+    suite_root: Path,
+    tasks: Sequence[TaskSpec],
+    cfgs: Sequence[ConfigSpec],
+    grader: GraderSpec | None = None,
 ) -> str | None:
     """Hidden tests are kept out of the workspace in every case, and out of the agent's
     reach only in a sandbox: without one the agent runs as the person and can read the
@@ -232,7 +235,8 @@ def _unsandboxed_overlay_warning(
         f"hidden tests of {', '.join(with_overlay)} can be read by the agent: "
         f"{', '.join(unsandboxed)} has no sandbox, so the agent can open the overlay folder"
     )
-    if grader is not None and not any(check.type == "overlay_guard" for check in grader.checks):
+    overlays = [task.overlay for task in tasks if task.overlay is not None]
+    if grader is not None and not grader.guards_overlays(suite_root, overlays):
         warning += (
             f"; grader {grader.name} has no overlay_guard check, so a trial that opens it "
             "can still pass"
@@ -1238,6 +1242,7 @@ def run_suite(
             warning
             for warning in [
                 _unsandboxed_overlay_warning(
+                    suite.root_dir,
                     selected_tasks,
                     selected_configs,
                     suite.graders.get(grade or suite.default_grader),

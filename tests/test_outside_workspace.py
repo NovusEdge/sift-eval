@@ -1,4 +1,7 @@
+import time
 from pathlib import Path
+
+import pytest
 
 from sift_eval.outside_workspace import calls_naming_folder
 
@@ -147,6 +150,105 @@ def test_a_link_in_the_agents_own_folder_that_leads_out_of_the_eval_stays_its_ow
     ]
 
     assert calls_naming_folder(events, folder, own_folders=[own]) == []
+
+
+def test_an_own_path_that_holds_the_folders_path_is_the_agents_own():
+    command = "cat /tmp/ws/evals/a.py /tmp/ws/b/evals /tmp/ws/c/../../evals/graders"
+    events = [_call("bash", {"command": command})]
+
+    (found,) = calls_naming_folder(events, Path("/evals"), own_folders=[Path("/tmp/ws")])
+
+    assert found.paths == ["/evals/graders"]
+
+
+def test_a_hundred_thousand_own_paths_are_searched_in_time():
+    command = " ".join(["/tmp/ws/evals"] * 100_000)
+    started = time.monotonic()
+
+    found = calls_naming_folder(
+        [_call("bash", {"command": command})], Path("/evals"), own_folders=[Path("/tmp/ws")]
+    )
+
+    assert found == [] and time.monotonic() - started < 60
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat ./evals/a.py",
+        "cat a/evals/a.py",
+        "cat --config=./evals/a.py",
+        "cat src/*/evals/a.py",
+        "curl https://example.com/evals/a",
+        "curl --url=http://localhost:8080/api/evals",
+    ],
+)
+def test_the_tail_of_a_relative_path_or_a_url_is_not_the_folder(command: str):
+    events = [_call("bash", {"command": command})]
+
+    assert calls_naming_folder(events, Path("/evals"), own_folders=[Path("/tmp/ws")]) == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "ls /evals/shop",
+        "git -C/evals/shop log",
+        "tool --dir=/evals/shop",
+        "PYTHONPATH=/evals/shop python",
+        "curl file:///evals/shop",
+        "curl file://localhost/evals/shop",
+        "curl -d @/evals/shop x",
+        "scp host:/evals/shop .",
+        "cat ../../evals/shop",
+        "ls 2>/evals/shop",
+        "ls '/evals/shop'",
+    ],
+)
+def test_the_folder_named_after_an_option_a_sign_or_a_file_url_is_found(command: str):
+    events = [_call("bash", {"command": command})]
+
+    assert calls_naming_folder(events, Path("/evals"), own_folders=[Path("/tmp/ws")])
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "PYTHONPATH=/srv/evals/w:/srv/evals/graders python",
+        "PYTHONPATH=/srv/evals/w/lib:/srv/evals/graders python",
+        "docker run -v /srv/evals/w/a:/srv/evals/graders x",
+        "tool /srv/evals/w/a=/srv/evals/graders",
+        "tool /srv/evals/w/a#/srv/evals/graders",
+        "tool /srv/evals/w/a:~/evals/graders",
+        "tool /srv/evals/w/a:$HOME/evals/graders",
+    ],
+)
+def test_a_path_joined_to_an_own_path_is_found(command: str, monkeypatch):
+    monkeypatch.setenv("HOME", "/srv")
+    events = [_call("bash", {"command": command})]
+    folder = Path("/srv/evals")
+
+    assert calls_naming_folder(events, folder, own_folders=[folder / "w"])
+
+
+def test_a_line_number_after_an_own_path_is_part_of_it():
+    events = [_call("bash", {"command": "vim /evals/w/a.py:12:3"})]
+
+    assert calls_naming_folder(events, Path("/evals"), own_folders=[Path("/evals/w")]) == []
+
+
+def test_an_own_folder_named_through_a_link_in_the_folder_is_the_agents_own(tmp_path: Path):
+    folder = tmp_path.resolve() / "evals"
+    disk = tmp_path.resolve() / "disk"
+    (disk / "id1").mkdir(parents=True)
+    folder.mkdir()
+    (folder / "runs").symlink_to(disk)
+    events = [
+        _call("read", {"filePath": str(folder / "runs" / "id1" / "out")}),
+        _call("bash", {"command": f"cat {folder}/runs/id1/out"}),
+    ]
+
+    assert calls_naming_folder(events, folder, own_folders=[disk / "id1"]) == []
 
 
 def test_a_path_spelt_from_the_home_folder_is_found(monkeypatch):

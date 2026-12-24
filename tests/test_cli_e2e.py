@@ -113,35 +113,52 @@ def test_inspect_prints_a_check_note_that_stdout_cannot_encode(tmp_path: Path, c
     assert "[fail] hidden" in capsys.readouterr().out
 
 
-def test_grade_fails_a_trial_that_read_the_eval_folder(tmp_path: Path, capsys):
+def test_grade_fails_a_trial_that_read_the_eval_folder_also_after_the_eval_moved(
+    tmp_path: Path, capsys
+):
     suite_dir = tmp_path / "evals"
     for folder in ("tasks", "configs", "graders"):
         (suite_dir / folder).mkdir(parents=True)
     grader = suite_dir / "graders" / "default.toml"
-    call = {"type": "tool_call", "name": "read", "args": {"filePath": str(grader)}, "turn": 1}
     runner = suite_dir / "run.py"
+    # Both trials name a file of their own by its full path; one also reads the grader.
     runner.write_text(
-        f"#!{sys.executable}\nimport os, pathlib\n"
-        "trace = pathlib.Path(os.environ['SIFT_RUN_DIR']) / 'trace.jsonl'\n"
-        f"trace.write_text({json.dumps(call)!r})\n"
+        f"#!{sys.executable}\nimport json, os, pathlib\n"
+        "run_dir = pathlib.Path(os.environ['SIFT_RUN_DIR'])\n"
+        "paths = [str(run_dir / 'output.txt')]\n"
+        "if os.environ['SIFT_PROMPT'] == 'peek':\n"
+        f"    paths.append({str(grader)!r})\n"
+        "(run_dir / 'trace.jsonl').write_text(''.join(\n"
+        "    json.dumps({'type': 'tool_call', 'name': 'read', 'args': {'filePath': p}, 'turn': 1})\n"
+        "    + '\\n' for p in paths))\n"
     )
     runner.chmod(runner.stat().st_mode | stat.S_IEXEC)
     (suite_dir / "eval.toml").write_text(
         'name = "demo"\ndefault_config = "default"\ndefault_grader = "default"\n'
     )
-    (suite_dir / "tasks" / "t.toml").write_text('name = "t"\nprompt = "p"\n')
+    for task in ("peek", "stay"):
+        (suite_dir / "tasks" / f"{task}.toml").write_text(f'name = "{task}"\nprompt = "{task}"\n')
     (suite_dir / "configs" / "default.toml").write_text(
         'name = "default"\nrunner = "../run.py"\ntrace_parser = "none"\n'
     )
     grader.write_text('name = "default"\n[[checks]]\nname = "stayed-out"\ntype = "eval_guard"\n')
     assert main(["run", str(suite_dir)]) == 0
-    (trial_dir,) = (suite_dir / "runs" / "demo" / "t" / "default").iterdir()
+
+    def verdicts(eval_dir: Path) -> dict[str, str]:
+        found = {}
+        for task in ("peek", "stay"):
+            (trial_dir,) = (eval_dir / "runs" / "demo" / task / "default").iterdir()
+            capsys.readouterr()
+            assert main(["inspect", str(trial_dir)]) == 0
+            found[task] = "fail" if "[fail] stayed-out" in capsys.readouterr().out else "pass"
+        return found
 
     assert main(["grade", str(suite_dir)]) == 0
-    capsys.readouterr()
+    assert verdicts(suite_dir) == {"peek": "fail", "stay": "pass"}
 
-    assert main(["inspect", str(trial_dir)]) == 0
-    assert "[fail] stayed-out" in capsys.readouterr().out
+    moved = suite_dir.rename(tmp_path / "moved")
+    assert main(["grade", str(moved), "--regrade"]) == 0
+    assert verdicts(moved) == {"peek": "fail", "stay": "pass"}
 
 
 def test_snippet_scripts_are_executable():

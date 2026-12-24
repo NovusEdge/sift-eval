@@ -30,10 +30,14 @@ def guard_folder(
     folder: Path,
     *,
     own_folders: Iterable[Path] = (),
+    trial_folder: Path | None = None,
     fail_says: str,
     no_call_names: str,
 ) -> CheckResult:
-    """Fail a trial with a tool call that names ``folder``, apart from ``own_folders``."""
+    """Fail a trial with a tool call that names ``folder``, apart from ``own_folders``.
+
+    ``trial_folder`` is where the trial folder was when the trial ran, if not where it is now.
+    """
     # A sandbox decides what the agent can read, and its trace holds the sandbox's own
     # paths. A wrapper that leaves the disk in view does not hide the folder, and there
     # it can still be named by its path on this machine. So that path is searched for
@@ -57,7 +61,7 @@ def guard_folder(
     else:
         # With no workspace a runner is started in the trial folder. A Python target
         # runs where its caller does, and its config usually names no runner.
-        ran_in = ctx.run_dir if ctx.run.config_snapshot.get("runner") else None
+        ran_in = (trial_folder or ctx.run_dir) if ctx.run.config_snapshot.get("runner") else None
     calls = calls_naming_folder(
         events, folder, Path(str(ran_in)) if ran_in else None, own_folders=own_folders
     )

@@ -28,6 +28,7 @@ def check_eval_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         ctx,
         eval_folder,
         own_folders=own_folders,
+        trial_folder=trial_folder,
         fail_says="a tool call names the eval folder",
         no_call_names="the eval folder outside the trial's own folders",
     )

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -196,6 +197,16 @@ class GraderSpec:
         if self.outcomes:
             data["outcomes"] = [o.to_dict() for o in self.outcomes]
         return data
+
+    def guards_overlays(self, suite_root: Path, overlays: Iterable[Path]) -> bool:
+        """Whether a check fails a trial that names any of these overlay folders."""
+        types = {check.type for check in self.checks}
+        if "overlay_guard" in types:
+            return True
+        # eval_guard searches for the eval folder only.
+        return "eval_guard" in types and all(
+            overlay.is_relative_to(suite_root) for overlay in overlays
+        )
 
     def outcome_of(self) -> dict[str, str]:
         """The outcome each check observes, for the checks that name one."""

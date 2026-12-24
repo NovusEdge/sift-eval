@@ -30,8 +30,9 @@ def _ctx(
     saved_suite_dir: Path | None = None,
     runner: str | None = "../run.py",
     sandbox: str | None = None,
+    graded_from: str = "evals",
 ) -> CheckContext:
-    suite_dir = (tmp_path / "evals").resolve()
+    suite_dir = (tmp_path / graded_from).resolve()
     run_dir = suite_dir / "runs" / "s" / "t" / "c" / "id1"
     run_dir.mkdir(parents=True, exist_ok=True)
     if lines is not None:
@@ -127,6 +128,11 @@ def test_a_moved_eval_is_searched_for_where_it_was_when_the_trial_ran(tmp_path: 
     assert _verdict(tmp_path, _read(new / "graders" / "g.toml"), saved_suite_dir=old) == "pass"
     old_trial = old / "runs" / "s" / "t" / "c" / "id1"
     assert _verdict(tmp_path, _read(old_trial / "output.txt"), saved_suite_dir=old) == "pass"
+    # A relative path is read from where the trial folder was, not where it is now.
+    assert _verdict(tmp_path, _read("../id2/x"), saved_suite_dir=old) == "fail"
+    assert _verdict(tmp_path, _read("../../../../../graders/g.toml"), saved_suite_dir=old) == "fail"
+    below = {"saved_suite_dir": old, "graded_from": "old/copy"}
+    assert _verdict(tmp_path, _read("output.txt"), **below) == "pass"
 
 
 def test_with_no_eval_folder_known_the_check_cannot_answer(tmp_path: Path):

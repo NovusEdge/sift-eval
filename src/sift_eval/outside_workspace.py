@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 import re
+from bisect import bisect_right
 from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
@@ -139,30 +141,58 @@ def _from_home(path: str) -> str:
     return path
 
 
-def _path_named(root: str, separators: str) -> re.Pattern[str]:
+def _path_named(root: str, separators: str, ends_before_joined: bool) -> re.Pattern[str]:
     """``root`` and whatever path follows it in a command or a sentence.
 
     Not before a character that continues the folder's name: /x/overlays/t is neither
     /x/overlays/t-2 nor /x/overlays/t.bak, while the full stop that ends a sentence does
     not hide it. The rest of the path goes up to what ends one in a shell command, a brace
-    list or JSON.
+    list or JSON. With ``ends_before_joined``, it also ends where a second path is joined to
+    it, as in ``a:/b``, ``a=~/b`` or ``a#$HOME/b``.
     """
     stops = r"\s\"'`;|&()<>,\]}" + ("" if "\\" in separators else r"\\")
+    rest = rf"(?:(?![:=#][/~$])[^{stops}])*" if ends_before_joined else rf"[^{stops}]*"
     return re.compile(
-        re.escape(root) + rf"(?![\w~+@-]|\.[\w-])(?:[{re.escape(separators)}][^{stops}]*)?"
+        re.escape(root) + rf"(?![\w~+@-]|\.[\w-])(?:[{re.escape(separators)}]{rest})?"
     )
 
 
-def _placed(path: str) -> set[str]:
+def _placed(path: str) -> tuple[str, str]:
     """Where an absolute path leads: as written, and through any link."""
-    placed = {os.path.normpath(path)}
+    written = os.path.normpath(path)
     try:
         # The agent may spell the folder through a link, such as /home for /var/home.
-        placed.add(os.path.realpath(path))
+        return written, os.path.realpath(path)
     except ValueError:
         # A null character or a lone surrogate, which no file's name can hold.
-        pass
-    return placed
+        return written, written
+
+
+# The path characters that run up to a match, and those that make it the middle of a name.
+_RUN_BEFORE = re.compile(r"""[^\s"'`=:#;|&()<>{}\[\],]*\Z""")
+_NAME_CHARACTER = re.compile(r"[\w.*?~-]")
+_URL_BEFORE = re.compile(r"""([A-Za-z][\w+.-]*)://[^\s"'=]*\Z""")
+# No path or URL is looked back over further than this, so one long word costs no more.
+_LOOK_BEHIND = 4096
+
+
+def _is_tail_of_another(text: str, start: int) -> bool:
+    """Whether the folder's path at ``start`` only ends a relative path or a URL, such as
+    ``./evals``, ``a/evals`` or ``https://host/evals``. Those lead elsewhere.
+    """
+    if start == 0 or not _NAME_CHARACTER.match(text[start - 1]):
+        return False
+    since = max(0, start - _LOOK_BEHIND)
+    url = _URL_BEFORE.search(text, since, start)
+    if url:
+        return not url.group(1).lower().endswith("file")
+    run = _RUN_BEFORE.search(text, since, start)
+    before = run.group(0) if run else ""
+    # An option such as -C, an absolute path and a variable are not relative paths, and
+    # ".." can climb back to the folder.
+    return not before.startswith(("-", "/", "\\", "~", "$")) and ".." not in re.split(
+        r"[/\\]", before
+    )
 
 
 def calls_naming_folder(
@@ -175,7 +205,9 @@ def calls_naming_folder(
     """The tool calls that name ``folder``, or a path inside it.
 
     A path that leads into one of ``own_folders``, the agent's own, is left out. ``folder``
-    itself, and a folder above one of them, still counts.
+    itself, and a folder above one of them, still counts. With own folders given, the
+    folder's path inside a path of the agent's own, or ending a relative path or a URL,
+    is not a name of the folder.
 
     Any tool counts. A path argument is normalised and judged by where it leads, with a
     relative one read from ``workspace``, the folder the agent worked in, when that is
@@ -193,35 +225,58 @@ def calls_naming_folder(
     # The folder's path anywhere in the text, so that -C/x/overlays/t, file:///x/overlays/t
     # and ../../x/overlays/t are found. A path that only ends like it, such as a copy under
     # another root, is found too.
-    named = [_path_named(root, "/") for root in _spellings(roots)]
+    named = [_path_named(root, "/", bool(own_roots)) for root in _spellings(roots)]
     # One of the agent's own folders can hold a space, where the search above would cut the
     # path short. With Windows separators too, so that own\..\other is followed out of it.
-    named_as_own = [_path_named(root, "/" + os.sep) for root in _spellings(own_roots)]
+    named_as_own = [_path_named(root, "/" + os.sep, True) for root in _spellings(own_roots)]
 
     def is_within(path: str, folder_roots: set[str]) -> bool:
         return any(path == root or path.startswith(root + os.sep) for root in folder_roots)
 
     def leads_into_own_folder(named_path: str) -> bool:
-        placed = _placed(_from_home(named_path))
+        if not own_roots:
+            return False
+        written, real = _placed(_from_home(named_path))
+        if is_within(real, own_roots):
+            return True
         # A link of the agent's own that leads out of ``folder``, such as the python of a
         # virtual environment, stays its own. One that leads into it does not.
-        return any(is_within(path, own_roots) for path in placed) and not any(
-            is_within(path, roots) and not is_within(path, own_roots) for path in placed
+        return is_within(written, own_roots) and not is_within(real, roots)
+
+    def without_punctuation(path: str) -> str:
+        # What prose or a tool's output format put after the path. The dots of a last ".."
+        # are part of it: without them own/.. reads as own.
+        path = path.rstrip(":")
+        if own_roots and path.endswith(("/..", os.sep + "..")):
+            return path
+        return path.rstrip(".:")
+
+    def own_spans(text: str) -> tuple[list[int], list[int]]:
+        """Where the agent's own paths start in ``text``, and for each the furthest any
+        path up to it reaches.
+        """
+        spans = sorted(
+            match.span()
+            for pattern in named_as_own
+            for match in pattern.finditer(text)
+            if leads_into_own_folder(without_punctuation(match.group(0)))
         )
+        return [start for start, _ in spans], list(accumulate((end for _, end in spans), max))
 
     def named_in(text: str) -> set[str]:
         found = set()
+        starts, reaches = own_spans(text)
         for pattern in named:
             for match in pattern.finditer(text):
+                before = bisect_right(starts, match.start())
+                if before and match.start() < reaches[before - 1]:
+                    continue
+                if own_roots and _is_tail_of_another(text, match.start()):
+                    continue
                 longer = (own.match(text, match.start()) for own in named_as_own)
-                path = next(filter(None, longer), match).group(0)
-                # Punctuation that prose or a tool's output format put after the path.
-                # The dots of a last ".." are part of it: without them own/.. reads as own.
-                unpunctuated = path.rstrip(":")
-                if not (own_roots and unpunctuated.endswith(("/..", os.sep + ".."))):
-                    unpunctuated = unpunctuated.rstrip(".:")
-                if not leads_into_own_folder(unpunctuated):
-                    found.add(unpunctuated)
+                path = without_punctuation(next(filter(None, longer), match).group(0))
+                if not leads_into_own_folder(path):
+                    found.add(path)
         return found
 
     calls: list[FolderCall] = []
@@ -247,9 +302,13 @@ def calls_naming_folder(
                     paths |= named_in(argument)
                     continue
                 written = path if os.path.isabs(path) else os.path.join(str(workspace), path)
+                placed = _placed(written)
+                # Its own folder can be written through a link that lies in ``folder``.
+                if is_within(placed[1], own_roots):
+                    continue
                 paths |= {
                     candidate
-                    for candidate in _placed(written)
+                    for candidate in placed
                     if is_within(candidate, roots) and not is_within(candidate, own_roots)
                 }
             for text in _strings(tool_input):

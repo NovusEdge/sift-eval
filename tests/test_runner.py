@@ -13,6 +13,7 @@ import sift_eval
 from sift_eval import InfraError, TargetOutput, TrialContext, run_suite
 from sift_eval.adapters.trace_parsers import parse_agent_output
 from sift_eval.cli import main
+from sift_eval.models import CheckResult
 from sift_eval.store import discover_runs, read_grade, read_trace_jsonl
 from sift_eval.undecided import record_gaps
 
@@ -431,6 +432,24 @@ def test_hidden_tests_with_no_guard_in_the_grader_are_named_in_the_run_warning(t
     grader.write_text(grader.read_text() + '[[checks]]\nname = "hidden"\ntype = "overlay_guard"\n')
     (warning,) = run_suite(suite, tasks=["t1"], n=2).warnings
     assert "t1" in warning and "overlay_guard" not in warning
+
+
+@pytest.mark.parametrize(("overlay", "guarded"), [("evals/hidden", True), ("hidden", False)])
+def test_eval_guard_guards_only_hidden_tests_that_lie_in_the_eval_folder(
+    tmp_path: Path, overlay: str, guarded: bool
+):
+    suite = _make_suite(tmp_path, "print('done')")
+    (tmp_path / overlay).mkdir()
+    (tmp_path / overlay / "test_x.py").write_text("def test_x():\n    assert True\n")
+    task = suite / "tasks" / "t1.toml"
+    task.write_text(task.read_text() + f'overlay = "{(tmp_path / overlay).as_posix()}"\n')
+    grader = suite / "graders" / "default.toml"
+    grader.write_text(grader.read_text() + '[[checks]]\nname = "guard"\ntype = "eval_guard"\n')
+
+    (warning,) = run_suite(suite, tasks=["t1"], n=1).warnings
+
+    assert "t1" in warning
+    assert ("overlay_guard" not in warning) == guarded
 
 
 def test_workspaces_made_next_to_the_eval_are_warned_about(tmp_path: Path, monkeypatch):
@@ -1186,6 +1205,24 @@ def test_a_trial_that_fails_to_start_still_records_its_batch(tmp_path: Path):
     _, run = summary.runs[0]
     assert run.status == "infra_error"
     assert (run.batch_id, run.experiment) == (summary.batch_id, "exp")
+    assert run.suite_dir == str(suite.resolve())
+
+
+def test_a_trial_graded_as_it_is_run_is_told_which_eval_folder_it_is_graded_from(
+    tmp_path: Path, monkeypatch
+):
+    """During `sift run` the folder matches the record, so no verdict can show it."""
+    suite = _make_suite(tmp_path, "print('done')")
+    seen: list[Path | None] = []
+
+    def graded(check, ctx):
+        seen.append(ctx.suite_dir)
+        return CheckResult(name=check.name, type=check.type, layer=check.layer, verdict="pass")
+
+    monkeypatch.setattr("sift_eval.grader.run_builtin_check", graded)
+    run_suite(suite, tasks=["t1"], n=1, grade="default")
+
+    assert set(seen) == {suite.resolve()}
 
 
 def test_agent_id_follows_the_agent_and_its_config(tmp_path: Path):

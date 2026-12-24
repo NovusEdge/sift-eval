@@ -160,6 +160,22 @@ def test_what_may_be_meant_is_a_warning_and_does_not_fail(suite: Path, capsys):
     assert "removed_check" in by_file["decisions/default.toml"]
 
 
+@pytest.mark.parametrize(("overlay", "guarded"), [("hidden", True), ("../hidden", False)])
+def test_eval_guard_guards_only_hidden_tests_that_lie_in_the_eval_folder(
+    suite: Path, capsys, overlay: str, guarded: bool
+):
+    (suite / overlay).mkdir()
+    _append(suite / "tasks" / "example.toml", f'overlay = "../{overlay}"\n')
+    (suite / "graders" / "default.toml").write_text(
+        'name = "default"\n\n[[checks]]\nname = "out"\ntype = "eval_guard"\n'
+    )
+
+    _, result = _validate(capsys, suite)
+
+    warned = any("overlay_guard" in problem["message"] for problem in result["problems"])
+    assert warned != guarded
+
+
 def test_an_eval_inside_a_tasks_workspace_is_warned_about(tmp_path: Path, capsys):
     suite = tmp_path / "repo" / "evals"
     assert main(["init", str(suite)]) == 0
