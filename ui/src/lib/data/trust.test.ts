@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest"
 
 import { testTrial } from "./testTrial"
-import { changeWarning, rateWarning, trustMark, trustReasons } from "./trust"
+import {
+  changeWarning,
+  rateWarning,
+  taskSetChange,
+  trustMark,
+  trustReasons,
+} from "./trust"
 
 const NOTHING_SHAKY = { stale_trials: [], uncertain_trials: [] }
 
@@ -119,5 +125,57 @@ describe("rateWarning and changeWarning", () => {
     expect(change(2, 3)?.reasons).toEqual([{ reason: "few-trials", count: 2 }])
     expect(change(3, 2)?.reasons.map(({ count }) => count)).toEqual([2])
     expect(change(1, 2)?.reasons.map(({ count }) => count)).toEqual([1, 2])
+  })
+
+  const onTask = (task: string) =>
+    [1, 2, 3].map(() => testTrial({ task, config_slug: "default" }))
+
+  it("warns about a change between different tasks, without the trials' own doubts", () => {
+    const stale = { ...NOTHING_SHAKY, stale_trials: [trials[0]] }
+    const previous = { rate: 0.25, trials: onTask("other") }
+    expect(changeWarning(trials, previous, stale)).toEqual({
+      reasons: [{ reason: "task before, 1 other task now", count: 1 }],
+    })
+  })
+
+  it("gives one warning with both reasons", () => {
+    const previous = { rate: 0, trials: [testTrial({ task: "other" })] }
+    expect(
+      changeWarning(trials, previous, NOTHING_SHAKY)?.reasons.map(
+        ({ reason }) => reason
+      )
+    ).toEqual([
+      "graded in the batch before, too few to rely on",
+      "task before, 1 other task now",
+    ])
+  })
+})
+
+describe("taskSetChange", () => {
+  const ran = (...tasks: string[]) => tasks.map((task) => testTrial({ task }))
+  const said = (previous: string[], now: string[]) => {
+    const change = taskSetChange(ran(...now), ran(...previous))
+    return change && `${change.count} ${change.reason}`
+  }
+
+  it("is nothing for the same tasks, however often each ran", () => {
+    expect(said(["a", "b"], ["b", "a", "a"])).toBeNull()
+  })
+
+  it.each([
+    [["a", "b"], ["c"], "2 tasks before, 1 other task now"],
+    [["a"], ["b", "c"], "1 task before, 2 other tasks now"],
+    [["a", "b", "c"], ["a", "b"], "3 tasks before, 2 of them now"],
+    [["a"], ["a", "b"], "1 task before, 2 now, 1 shared"],
+    [["a", "b", "c"], ["c", "d"], "3 tasks before, 2 now, 1 shared"],
+  ])("says how %s and %s differ", (previous, now, sentence) => {
+    expect(said(previous, now)).toBe(sentence)
+  })
+
+  it("counts only tasks with a graded trial", () => {
+    const errored = testTrial({ task: "b", verdict: "error" })
+    expect(taskSetChange([...ran("a"), errored], ran("a"))).toBeNull()
+    expect(taskSetChange([errored], ran("a"))).toBeNull()
+    expect(taskSetChange(ran("a"), [errored])).toBeNull()
   })
 })

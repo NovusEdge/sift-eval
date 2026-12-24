@@ -130,8 +130,36 @@ export function rateWarning(
 }
 
 /**
+ * How the tasks behind the two rates of a change differ, or null when they are the same or
+ * one side graded nothing. `count` is the number of tasks before, which `reason` reads after.
+ * Only graded trials count, because no other is in either rate.
+ */
+export function taskSetChange(
+  trials: readonly TrialListItem[],
+  previousTrials: readonly TrialListItem[]
+): TrustReason | null {
+  const gradedTasks = (own: readonly TrialListItem[]) =>
+    new Set(own.filter(isGraded).map((trial) => trial.task))
+  const now = gradedTasks(trials)
+  const before = gradedTasks(previousTrials)
+  if (now.size === 0 || before.size === 0) return null
+  const shared = [...now].filter((task) => before.has(task)).length
+  if (shared === now.size && shared === before.size) return null
+
+  const tasks = (count: number) => (count === 1 ? "task" : "tasks")
+  let since = `${now.size} now, ${shared} shared`
+  if (shared === 0) since = `${now.size} other ${tasks(now.size)} now`
+  else if (shared === now.size) since = `${now.size} of them now`
+  return {
+    reason: `${tasks(before.size)} before, ${since}`,
+    count: before.size,
+  }
+}
+
+/**
  * The warning for the change from a previous batch to these trials, or null when it needs
- * none. It needs one when shaky trials could reverse it, or when either batch has too few.
+ * none. It needs one when shaky trials could reverse it, when either batch has too few, or
+ * when the two ran different tasks.
  */
 export function changeWarning(
   trials: readonly TrialListItem[],
@@ -141,16 +169,22 @@ export function changeWarning(
   const range = passRateRange(trials, shakyTrialIds(summary))
   if (!range) return null
   const isPreviousTooSmall = hasTooFewTrials(previous.trials)
-  const needsWarning =
+  const hasShakyFigure =
     isPreviousTooSmall ||
     hasTooFewTrials(trials) ||
     crosses(range, previous.rate)
-  if (!needsWarning) return null
+  const tasks = taskSetChange(trials, previous.trials)
+  // Without a doubt from the trials, their shaky ones cannot change the arrow and are not
+  // listed beside the tasks.
+  if (!hasShakyFigure) return tasks && { reasons: [tasks] }
   const warning = warningOver(trials, summary)
-  if (!isPreviousTooSmall) return warning
-  const tooSmall = {
-    reason: "graded in the batch before, too few to rely on",
-    count: previous.trials.filter(isGraded).length,
+  const reasons = [...warning.reasons]
+  if (isPreviousTooSmall) {
+    reasons.push({
+      reason: "graded in the batch before, too few to rely on",
+      count: previous.trials.filter(isGraded).length,
+    })
   }
-  return { ...warning, reasons: [...warning.reasons, tooSmall] }
+  if (tasks) reasons.push(tasks)
+  return { ...warning, reasons }
 }
