@@ -36,6 +36,8 @@ const TARGET_SIZE = 24
 const WARNING_SIZE = 12
 /** In a readout that lists the items at one place. */
 const ITEMS_PER_COLUMN = 8
+/** A long name then does not make a readout wider than its chart. */
+const WRAPPING_NAME = "whitespace-normal wrap-anywhere"
 
 /**
  * Two measures against each other, one dot per config. dither-kit has no scatter chart. Dots
@@ -239,6 +241,7 @@ export function ScatterDots({
       })}
       {active && (
         <Readout
+          key={active.id}
           x={xScale(active.x)}
           width={size.width}
           // Clear of the dot's label, which is on the same side.
@@ -247,12 +250,13 @@ export function ScatterDots({
               ? { bottom: size.height - yScale(active.y) + TARGET_SIZE / 2 }
               : { top: yScale(active.y) + TARGET_SIZE / 2 }
           }
+          staysInside
           // Not 1fr: the config's name spans both columns, and a span over a flexible one
           // does not widen the panel.
           className="grid-cols-[auto_auto]"
         >
           <span
-            className="col-span-2"
+            className={cn("col-span-2", WRAPPING_NAME)}
             style={{ color: rgb(palette[active.color].fill) }}
           >
             {nameOf(active)}
@@ -264,7 +268,7 @@ export function ScatterDots({
           {active.dots.length === 1 ? (
             <OwnDetails dot={active.dots[0]} />
           ) : (
-            <SharedDetails dots={active.dots} />
+            <SharedDetails dots={active.dots} listsAll={hasAxes} />
           )}
         </Readout>
       )}
@@ -298,18 +302,32 @@ function OwnDetails({ dot: { trials, graded, warning } }: { dot: ScatterDot }) {
 }
 
 /** Each of the dots at one place, with what the figures above the list do not say. */
-function SharedDetails({ dots }: { dots: ScatterDot[] }) {
+function SharedDetails({
+  dots,
+  listsAll,
+}: {
+  dots: ScatterDot[]
+  /** False in a tile, which has room for one column. */
+  listsAll: boolean
+}) {
   const palette = usePalette()
-  const columns = Math.ceil(dots.length / ITEMS_PER_COLUMN)
+  const listed = listsAll ? dots : dots.slice(0, ITEMS_PER_COLUMN)
+  const columns = Math.ceil(listed.length / ITEMS_PER_COLUMN)
+  const unlisted = dots.length - listed.length
   return (
     <ul
       className="col-span-2 mt-1 grid gap-x-6 gap-y-1.5 border-t border-line pt-2"
       style={{ gridTemplateColumns: `repeat(${columns}, auto)` }}
     >
-      {dots.map(({ config, color, trials, graded, warning }) => (
+      {listed.map(({ config, color, trials, graded, warning }) => (
         <li key={config}>
           <span className="flex justify-between gap-4">
-            <span style={{ color: rgb(palette[color].fill) }}>{config}</span>
+            <span
+              className={WRAPPING_NAME}
+              style={{ color: rgb(palette[color].fill) }}
+            >
+              {config}
+            </span>
             <span className="text-muted">
               {trials !== undefined && trialCount(trials)}
               {graded !== undefined && `${graded} graded`}
@@ -318,6 +336,11 @@ function SharedDetails({ dots }: { dots: ScatterDot[] }) {
           {warning && <Caution warning={warning} />}
         </li>
       ))}
+      {unlisted > 0 && (
+        <li className="text-xs whitespace-normal text-muted">
+          and {unlisted} more, expand to see all
+        </li>
+      )}
     </ul>
   )
 }
@@ -364,10 +387,11 @@ function describe(
   const detailsOf = ({ trials, graded, warning }: ScatterDot) =>
     (trials === undefined ? "" : `, ${trialCount(trials)}`) +
     (graded === undefined ? "" : `, ${graded} graded`) +
-    (warning ? `. Warning: ${reasonsIn(warning)}` : "")
+    (warning ? `, warning: ${reasonsIn(warning)}` : "")
   if (dots.length === 1) return figures + detailsOf(dots[0])
+  // A sentence for each item, since commas and semicolons separate the reasons of a warning.
   const items = dots.map((dot) => dot.config + detailsOf(dot))
-  return `${figures}. They are ${items.join("; ")}`
+  return [figures, ...items].join(". ")
 }
 
 /** SVG text has no ellipsis of its own. */
