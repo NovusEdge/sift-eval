@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react"
+
 import { formatPercent } from "./format"
 import { ShareBar } from "./ShareBar"
 
@@ -10,16 +12,21 @@ export function SplitBar({
   undecided,
   failed,
   range,
-  isPlain,
+  isInLongList = false,
 }: {
   passed: number
   undecided: number
   failed: number
   /** The pass rates shaky trials could lead to, as shares; drawn as a faint band. */
   range?: { low: number; high: number }
-  /** For a row of a list that can run to hundreds; see `ShareBar`. */
-  isPlain?: boolean
+  /**
+   * Draws the bars' canvases only while the split is on screen, and plain boxes otherwise:
+   * 200 rows of canvases took two seconds to appear.
+   */
+  isInLongList?: boolean
 }) {
+  const [watch, isOnScreen] = useIsOnScreen(isInLongList)
+  const isPlain = isInLongList && !isOnScreen
   const counts = `${passed} passed, ${undecided} undecided, ${failed} failed`
   const low = range && formatPercent(range.low)
   const high = range && formatPercent(range.high)
@@ -29,8 +36,15 @@ export function SplitBar({
       : `${counts}. The pass rate could be ${low} to ${high}`
   const total = passed + undecided + failed || 1
   return (
-    <div role="img" title={label} aria-label={label} className="relative py-1">
-      <div className="flex flex-col gap-0.5">
+    <div
+      ref={watch}
+      role="img"
+      title={label}
+      aria-label={label}
+      className="relative py-0.5"
+    >
+      {/* 24px in all, the height the rows and tiles that hold a split were sized for. */}
+      <div className="flex flex-col gap-px">
         <ShareBar
           share={passed / total}
           color="var(--color-pass)"
@@ -59,4 +73,21 @@ export function SplitBar({
       )}
     </div>
   )
+}
+
+/** A ref to put on an element, and whether it is in or near the viewport. */
+function useIsOnScreen(isWatching: boolean) {
+  const [element, setElement] = useState<HTMLElement | null>(null)
+  const [isOnScreen, setIsOnScreen] = useState(false)
+  useEffect(() => {
+    if (!element || !isWatching) return
+    const observer = new IntersectionObserver(
+      ([entry]) => setIsOnScreen(entry.isIntersecting),
+      // A few rows ahead, so a bar is drawn before a scroll reaches it.
+      { rootMargin: "200px 0px" }
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [element, isWatching])
+  return [setElement, isOnScreen] as const
 }
