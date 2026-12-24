@@ -571,6 +571,147 @@ def test_agent_env_is_recorded_only_where_sift_knows_what_the_agent_got(
     assert in_a_sandbox.agent_env is None
 
 
+_PRICES = "[prices]\ninput = 2.0\noutput = 10.0\ncached_input = 0.5\ncache_write = 2.5\n"
+
+
+def test_a_configs_prices_give_a_cost_to_a_trial_whose_program_printed_none(tmp_path: Path):
+    """Codex prints token counts and no cost, so its trials had no cost, a `max_cost_usd`
+    limit never applied to them, and their config had no cost per solved task."""
+    printed = {
+        "type": "turn.completed",
+        # Codex's input_tokens holds the cached part.
+        "usage": {"input_tokens": 1_000_000, "cached_input_tokens": 400_000, "output_tokens": 100_000},
+    }
+    suite = _make_suite(tmp_path, f"print({json.dumps(json.dumps(printed))})")
+    config = suite / "configs" / "default.toml"
+    plain = 'name = "default"\nrunner = "../run.py"\ntrace_parser = "codex"\n'
+
+    config.write_text(plain)
+    (_, without_prices), = run_suite(suite, tasks=["t1"], n=1).runs
+    assert "cost_usd" not in without_prices.usage
+
+    config.write_text(plain + _PRICES)
+    (_, priced), = run_suite(suite, tasks=["t1"], n=2).runs
+    # 600,000 fresh input at 2.0, 400,000 cached at 0.5 and 100,000 output at 10.0.
+    assert priced.usage["cost_usd"] == pytest.approx(1.2 + 0.2 + 1.0)
+    assert priced.usage["cost_from"] == "prices"
+    # Prices change what a trial cost and not what produced it.
+    assert priced.agent_id == without_prices.agent_id
+    assert priced.config_snapshot["prices"]["cached_input"] == 0.5
+
+
+@pytest.mark.parametrize(
+    ("cache_prices", "cost"),
+    # 500,000 fresh input and 100,000 output cost 1.0 each at 2.0 and 10.0.
+    [("cache_write = 4.0\n", 1.0 + 0.8 + 0.4 + 1.0), ("", 1.0 + 0.8 + 0.2 + 1.0)],
+    ids=["cache-write-priced", "both-cache-prices-fall-back-to-input"],
+)
+def test_cached_and_cache_written_tokens_are_priced_apart_from_fresh_input(
+    tmp_path: Path, cache_prices: str, cost: float
+):
+    printed = {
+        "type": "turn.completed",
+        "usage": {
+            "input_tokens": 1_000_000,
+            "cached_input_tokens": 400_000,
+            "cache_write_input_tokens": 100_000,
+            "output_tokens": 100_000,
+        },
+    }
+    suite = _make_suite(tmp_path, f"print({json.dumps(json.dumps(printed))})")
+    (suite / "configs" / "default.toml").write_text(
+        'name = "default"\nrunner = "../run.py"\ntrace_parser = "codex"\n'
+        "[prices]\ninput = 2.0\noutput = 10.0\n" + cache_prices
+    )
+
+    (_, rec), = run_suite(suite, tasks=["t1"], n=1).runs
+
+    assert rec.usage["cost_usd"] == pytest.approx(cost)
+
+
+@pytest.mark.parametrize(
+    ("printed_cost", "saved_cost", "cost_from"),
+    # opencode, and pi for a model it has no price for, print 0 beside real token counts.
+    [(9.0, 9.0, None), (0, 2.0 + 1.0, "prices")],
+    ids=["a-printed-cost-is-kept", "a-printed-zero-is-not-a-cost"],
+)
+def test_prices_apply_only_where_the_program_printed_no_cost(
+    tmp_path: Path, printed_cost: float, saved_cost: float, cost_from: str | None
+):
+    printed = {
+        "type": "result",
+        "total_cost_usd": printed_cost,
+        "usage": {"input_tokens": 1_000_000, "output_tokens": 100_000},
+    }
+    suite = _make_suite(tmp_path, f"print({json.dumps(json.dumps(printed))})")
+    (suite / "configs" / "default.toml").write_text(
+        'name = "default"\nrunner = "../run.py"\ntrace_parser = "claude"\n' + _PRICES
+    )
+
+    (_, rec), = run_suite(suite, tasks=["t1"], n=1).runs
+
+    assert rec.usage["cost_usd"] == pytest.approx(saved_cost)
+    assert rec.usage.get("cost_from") == cost_from
+
+
+def test_usage_without_a_token_count_gets_no_cost(tmp_path: Path):
+    """A cost of 0 there would read as a free trial."""
+    suite = _make_suite(
+        tmp_path,
+        "import json, os, pathlib\n"
+        "pathlib.Path(os.environ['SIFT_RUN_DIR'], 'usage.json')"
+        ".write_text(json.dumps({'prompt_tokens': 1000000}))",
+    )
+    (suite / "configs" / "default.toml").write_text(
+        'name = "default"\nrunner = "../run.py"\ntrace_parser = "none"\n' + _PRICES
+    )
+
+    (_, rec), = run_suite(suite, tasks=["t1"], n=1).runs
+
+    assert rec.usage == {"prompt_tokens": 1000000}
+
+
+def test_a_trial_run_with_another_model_gets_a_warning_and_no_cost(tmp_path: Path):
+    """`sift run --model` compares models on one config, and its one price table is
+    right for at most one of them."""
+    printed = {"type": "turn.completed", "usage": {"input_tokens": 1000, "output_tokens": 10}}
+    suite = _make_suite(tmp_path, f"print({json.dumps(json.dumps(printed))})")
+    config = suite / "configs" / "default.toml"
+    plain = 'name = "default"\nrunner = "../run.py"\ntrace_parser = "codex"\nmodel = "cheap"\n'
+
+    config.write_text(plain)
+    (_, without_prices), = run_suite(suite, tasks=["t2"], n=1, models=["dear"]).runs
+    config.write_text(plain + _PRICES)
+    by_model = {
+        rec.model: rec for _, rec in run_suite(suite, tasks=["t1"], n=1, models=["cheap", "dear"]).runs
+    }
+
+    assert "cost_usd" in by_model["cheap"].usage
+    assert "cost_usd" not in by_model["dear"].usage
+    assert len(by_model["dear"].warnings) == len(without_prices.warnings) + 1
+
+
+@pytest.mark.parametrize(
+    "prices",
+    [
+        "[prices]\ninput = 2.0\n",
+        "[prices]\ninput = 2.0\noutput = -1\n",
+        '[prices]\ninput = "2"\noutput = 10\n',
+        "[prices]\ninput = 2.0\noutput = 10.0\nreasoning = 3.0\n",
+        "[prices]\ninput = inf\noutput = 10.0\n",
+        "[prices]\ninput = nan\noutput = 10.0\n",
+        f"[prices]\ninput = 1{'0' * 400}\noutput = 10.0\n",
+    ],
+    ids=["no-output", "negative", "text", "unknown-key", "inf", "nan", "too-large"],
+)
+def test_a_price_table_that_cannot_be_applied_is_refused(tmp_path: Path, prices: str):
+    suite = _make_suite(tmp_path, "print('done')")
+    (suite / "configs" / "default.toml").write_text('name = "default"\nrunner = "../run.py"\n' + prices)
+
+    with pytest.raises(ValueError, match="prices"):
+        run_suite(suite, tasks=["t1"], n=1)
+
+
 def test_a_trial_leaves_nothing_in_the_temp_folder(tmp_path: Path, monkeypatch):
     temp_folder = tmp_path / "temp"
     temp_folder.mkdir()

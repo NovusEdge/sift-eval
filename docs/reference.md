@@ -80,8 +80,20 @@ One file `configs/<name>.toml` per agent setup.
 | `inherit_env` | boolean | `true` | Whether the runner gets the environment of `sift run`, without git's repository variables and those of an agent session sift was started from (see [Agent settings](design.md#agent-settings)). With `false` it gets `PATH` and the names in `passthrough_env` |
 | `passthrough_env` | list of names | `[]` | Variables a sandbox wrapper forwards into the sandbox, the ones a runner keeps when `inherit_env = false`, and the `CLAUDE` variables `run-claude.py` does not drop under `agent_settings = "isolated"` |
 | `[env]` | table of strings | `{}` | Variables set for the runner, over the inherited ones. `run.json` saves their names, not their values |
+| `[prices]` | table of numbers | none | US dollars per million tokens, for a trial whose agent program reported no cost. The keys are listed below the table |
 | `ignore_globs` | list of globs | `.git`, `__pycache__`, `.venv`, `node_modules`, `.pytest_cache` | Files left out of the workspace's baseline and of the diff |
 | `max_diff_bytes` | integer | `10485760` | A larger diff is saved truncated. These checks then fail: every check with `needs_workspace = true`, `diff_guard`, and a `decision_model` whose `state_fields` list `diff`. An `exec` check with `needs_workspace = false` still runs, so a script that reads `diff.patch` itself must look at `workspace.diff_truncated` in `run.json` |
+
+`[prices]` is a table of US dollars per million tokens, applied to a trial whose agent program reported token counts and no cost (see [docs/design.md](design.md)):
+
+| Key | Required | Applied to |
+|---|---|---|
+| `input` | yes | Input tokens that were neither read from a cache nor written to one |
+| `output` | yes | Output tokens |
+| `cached_input` | no, then `input` | Input tokens read from a cache |
+| `cache_write` | no, then `input` | Input tokens written to a cache |
+
+A table with another key, without `input` or `output`, or with a price that is not a number of 0 or more does not load.
 
 ```toml
 name = "haiku"
@@ -96,7 +108,7 @@ passthrough_env = ["HOME", "ANTHROPIC_API_KEY"]
 SIFT_CLAUDE_ALLOWED_TOOLS = "Read,Edit,Bash"
 ```
 
-Each trial saves these values, except the values under `[env]`, of which it saves the names. A trial's agent id changes when any saved value does.
+Each trial saves these values, except the values under `[env]`, of which it saves the names. A trial's agent id changes when any saved value does, except the prices.
 
 ## Grader
 

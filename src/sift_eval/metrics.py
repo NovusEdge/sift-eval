@@ -176,6 +176,7 @@ def build_report(
         graded_verdicts = {"pass": 0, "fail": 0, "unknown": 0}
         durations: list[int] = []
         costs: list[float] = []
+        passes_with_cost = 0
         layer_checks: dict[str, dict[str, dict[str, int]]] = {}
         by_task_raw: dict[str, dict[str, int]] = {}
         check_counts: dict[str, dict[str, Any]] = {}
@@ -256,7 +257,8 @@ def build_report(
                 counts["no_steps"] += 1
             durations.append(run.duration_ms)
             cost_val = (run.usage or {}).get("cost_usd")
-            if isinstance(cost_val, (int, float)):
+            has_cost = isinstance(cost_val, (int, float))
+            if has_cost:
                 costs.append(float(cost_val))
 
             if grade is None:
@@ -283,6 +285,8 @@ def build_report(
             v = grade.verdict
             if v in counts:
                 counts[v] += 1
+            if v == "pass" and has_cost:
+                passes_with_cost += 1
             if v == "error":
                 t_bucket["error"] += 1
             else:
@@ -363,7 +367,9 @@ def build_report(
         pooled_pass_rate = (total_c / total_n) if total_n > 0 else None
         suite_pk = (sum(task_pass_at_k) / len(task_pass_at_k)) if task_pass_at_k else None
         suite_ppk = (sum(task_pass_pow_k) / len(task_pass_pow_k)) if task_pass_pow_k else None
-        cpst = (sum(costs) / counts["pass"]) if (costs and counts["pass"] > 0) else None
+        # Over the trials that have a cost only. Dividing by every pass gave half the
+        # real figure for a config whose earlier trials have no cost.
+        cpst = (sum(costs) / passes_with_cost) if passes_with_cost else None
 
         config_reports[slug] = {
             "counts": counts,
@@ -679,7 +685,7 @@ def report_tables(
         if cost_runs["reported"] < cost_runs["total"]:
             consequence = "CPST counts only those" if cost_runs["reported"] else "its CPST is N/A"
             lines.append(
-                f"Note: {slug} reported a cost for {cost_runs['reported']} of "
+                f"Note: {slug} has a cost for {cost_runs['reported']} of "
                 f"{cost_runs['total']} run(s), so {consequence}"
             )
     if report.get("all_passed"):
