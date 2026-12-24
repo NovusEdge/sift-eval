@@ -218,6 +218,7 @@ def _convert(
     raw_output: str,
     agent_version: str | None,
     requested_effort: str | None,
+    requested_model: str | None,
     succeeded: bool,
     timed_out: bool,
 ) -> bool:
@@ -241,13 +242,16 @@ def _convert(
         events = []
     if not events:
         return False
-    # Claude Code and Codex do not print the effort they ran with, so the config's value
-    # stands in, marked as requested. pi prints its own on every step.
+    # Claude Code and Codex do not print the effort they ran with, and Codex prints no model
+    # name either, so the config's values stand in, marked as requested. pi prints both.
+    requested: dict[str, str] = {}
+    if requested_model and program == "codex":
+        requested["name"] = requested_model
     if requested_effort and program != "pi":
-        agent_patch["model"] = {
-            "reasoning_effort": requested_effort,
-            "extensions": {_EXTENSION: {"reasoning_effort_source": "requested"}},
-        }
+        requested["reasoning_effort"] = requested_effort
+    if requested:
+        sources = {f"{field}_source": "requested" for field in requested}
+        agent_patch["model"] = {**requested, "extensions": {_EXTENSION: sources}}
 
     session_id = events[0]["session_id"]
     status = "completed" if succeeded else ("cancelled" if timed_out else "failed")
@@ -326,6 +330,7 @@ def record_trajectory(
     succeeded: bool,
     timed_out: bool,
     requested_effort: str | None = None,
+    requested_model: str | None = None,
 ) -> list[str]:
     """Write `trajectory.atif.jsonl` into the trial directory and return any warnings.
 
@@ -354,6 +359,7 @@ def record_trajectory(
                 raw_output=raw_output,
                 agent_version=version if isinstance(version, str) else None,
                 requested_effort=requested_effort,
+                requested_model=requested_model,
                 succeeded=succeeded,
                 timed_out=timed_out,
             )

@@ -433,6 +433,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
                 succeeded=status == "ok",
                 timed_out=proc.timed_out,
                 requested_effort=cfg.reasoning_effort,
+                requested_model=model,
             )
         )
         summary = trajectory_summary(run_dir)

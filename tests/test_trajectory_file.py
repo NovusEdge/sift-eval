@@ -97,6 +97,21 @@ def test_the_configs_effort_is_recorded_as_requested_when_the_program_prints_non
     assert model["extensions"]["dev.sift-eval"] == {"reasoning_effort_source": "requested"}
 
 
+def test_the_configs_model_stands_in_for_codex_only(tmp_path: Path):
+    for program in ("codex", "claude"):
+        run_dir = tmp_path / program
+        run_dir.mkdir()
+        output = (FIXTURES / f"{program}_stream.jsonl").read_text()
+        _record(run_dir, program, output, requested_model="asked-for-model")
+
+    codex_model = _records(tmp_path / "codex", "trajectory")[0]["trajectory"]["agent"]["model"]
+    assert codex_model["name"] == "asked-for-model"
+    assert codex_model["extensions"]["dev.sift-eval"] == {"name_source": "requested"}
+    # Claude Code prints the model that answered, which can differ from the one asked for.
+    claude_model = _records(tmp_path / "claude", "trajectory")[0]["trajectory"]["agent"]["model"]
+    assert claude_model == {"name": "claude-haiku-5-5", "provider": "anthropic"}
+
+
 def test_pi_reports_its_own_effort_so_the_configs_value_is_not_used(tmp_path: Path):
     output = (FIXTURES / "pi_stream.jsonl").read_text()
 
