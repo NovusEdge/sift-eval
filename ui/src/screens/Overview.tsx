@@ -88,7 +88,7 @@ function OverviewTiles({
       <PassRateTile
         trials={trials}
         series={series}
-        leadPreviousRate={leadFigures?.lastBatch?.previousRate ?? null}
+        leadLastBatch={leadFigures?.lastBatch ?? null}
         className={LINE_AREA}
       />
       {figures.map((own) => (

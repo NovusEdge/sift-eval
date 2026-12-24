@@ -15,11 +15,11 @@ import { Tile } from "@/components/sift/Tile"
 import type { TrialListItem } from "@/lib/api"
 import { consistencyByConfig } from "@/lib/data/consistency"
 import type { Currency } from "@/lib/data/cost"
-import type { ShakyTrials } from "@/lib/data/passRate"
+import { isGraded, type ShakyTrials } from "@/lib/data/passRate"
 import { passRateSeries } from "@/lib/data/series"
 import { navigate } from "@/lib/route"
 
-import { costDots } from "./figures"
+import { costDots, type LastBatch } from "./figures"
 
 const leadOf = (series: ChartSeries[]) =>
   series.find(({ color }) => color === "accent")?.config
@@ -34,11 +34,11 @@ type ChartTileProps = {
 export function PassRateTile({
   trials,
   series,
-  leadPreviousRate,
+  leadLastBatch,
   className,
 }: ChartTileProps & {
-  /** The lead config's pass rate in its previous batch, a dashed line in the dialog. */
-  leadPreviousRate: number | null
+  /** The lead config's. Its previous pass rate is a dashed line in the dialog. */
+  leadLastBatch: LastBatch | null
 }) {
   const tileRef = useRef<HTMLElement>(null)
   const [isOpen, setIsOpen] = useState(false)
@@ -74,7 +74,8 @@ export function PassRateTile({
         title="Pass rate"
         points={points}
         series={series}
-        previousRate={leadPreviousRate}
+        previousRate={leadLastBatch?.previousRate ?? null}
+        previousTrials={leadLastBatch?.previous.trials.filter(isGraded).length}
       />
     </Tile>
   )
