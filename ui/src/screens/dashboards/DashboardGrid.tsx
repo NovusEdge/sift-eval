@@ -1,6 +1,6 @@
 import "react-grid-layout/css/styles.css"
 
-import { useMemo } from "react"
+import { useMemo, useRef } from "react"
 import ReactGridLayout, {
   type Layout,
   useContainerWidth,
@@ -16,7 +16,7 @@ import {
 import type { DashboardData } from "./ChartView"
 import { DashboardTile, tileTitle } from "./DashboardTile"
 import { type DashboardTile as SavedTile, minTileSize } from "./savedDashboards"
-import { TileMenu } from "./TileMenu"
+import { TileGrip, TileMenu } from "./TileMenu"
 
 /** Two rows and the gap between them are as high as a config tile on Overview. */
 export const ROW_HEIGHT = 66
@@ -29,8 +29,11 @@ const GRID_CONFIG = {
   containerPadding: [0, 0] as [number, number],
 }
 // Within the tile, because events from a dialog reach the grid through React's tree and the
-// dialog has a header too.
-const DRAG_CONFIG = { handle: "[data-tile] header", cancel: "button" }
+// dialog has a header too. The grip is named apart: on a config tile it is in no header.
+const DRAG_CONFIG = {
+  handle: "[data-tile] header, [data-tile] [data-grip]",
+  cancel: "button:not([data-grip])",
+}
 const RESIZE_CONFIG = {
   handleComponent: (axis: string, ref: React.Ref<HTMLElement>) => (
     <span
@@ -77,6 +80,7 @@ export function DashboardGrid({
         next.find((t) => t.id === id)!
       )
   }
+  const hasDraggedRef = useRef(false)
   const savePlaces = (dropped: Layout, item: { i: string } | null) =>
     item && change(withPlaces(tiles, dropped), item.i)
 
@@ -93,6 +97,9 @@ export function DashboardGrid({
           gridConfig={GRID_CONFIG}
           dragConfig={DRAG_CONFIG}
           resizeConfig={RESIZE_CONFIG}
+          onDragStart={() => {
+            hasDraggedRef.current = true
+          }}
           onDragStop={savePlaces}
           onResizeStop={savePlaces}
         >
@@ -109,22 +116,24 @@ export function DashboardGrid({
                 // Raised, so that a readout can reach over the tiles after this one.
                 className="focus-within:z-10 hover:z-10 [&_header]:cursor-grab"
               >
-                <DashboardTile
-                  content={content}
-                  data={data}
-                  menu={
-                    <TileMenu
-                      title={tileTitle(content)}
-                      onEdit={
-                        content.kind === "chart"
-                          ? () => onEdit(tile)
-                          : undefined
-                      }
-                      actionOf={actionOf}
-                      onRemove={() => onRemove(tile)}
-                    />
+                <TileMenu
+                  onEdit={
+                    content.kind === "chart" ? () => onEdit(tile) : undefined
                   }
-                />
+                  actionOf={actionOf}
+                  onRemove={() => onRemove(tile)}
+                >
+                  <DashboardTile
+                    content={content}
+                    data={data}
+                    menu={
+                      <TileGrip
+                        title={tileTitle(content)}
+                        hasDraggedRef={hasDraggedRef}
+                      />
+                    }
+                  />
+                </TileMenu>
               </div>
             )
           })}
