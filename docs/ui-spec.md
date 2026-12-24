@@ -114,7 +114,10 @@ Every chart tile opens in a dialog over the dimmed screen: time range (7d, 30d, 
 
 A number gets a warning mark only when shaky trials could change the conclusion.
 
-- Shaky trials are stale ones, undecided ones, and ones with an incomplete record (`record_gaps` on the trial list: no steps, timed out, diff truncated, diff capture failed). Each trial counts once.
+- Shaky trials are stale ones, undecided ones, and graded ones whose record gap could change the verdict (`record_gaps` on the trial list: timed out, diff truncated, diff capture failed). Each trial counts once.
+- "No steps recorded" is not shaky: a runner without step recording gives every trial that gap, which would put a 0 to 100% range on every rate. A trajectory check that needs steps grades such a trial as an error, which is in no pass rate. The trial panel still shows the gap.
+- Known gap: a judge check that is given the step summary still answers when there are no steps, and nothing marks that trial.
+- Ungraded and errored trials are in no pass rate, so their gaps move no range.
 - The range runs from the pass rate if every shaky trial failed to the pass rate if every one passed.
 - Mark the rate when the range is wider than the threshold.
 - Mark the change arrow instead when the range crosses the value it is compared with.
