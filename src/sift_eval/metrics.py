@@ -5,7 +5,6 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 from sift_eval.models import (
@@ -14,6 +13,7 @@ from sift_eval.models import (
     VALID_HUMAN_VERDICTS,
     GraderSpec,
     SuiteSpec,
+    TaskSpec,
 )
 from sift_eval.store import (
     compute_grader_hash,
@@ -89,15 +89,11 @@ def current_grader_hash(
     suite: SuiteSpec, grader_spec: GraderSpec, task_name: str, task_snapshot: dict[str, Any]
 ) -> str:
     """The hash a grade of this task would carry if it were made now. A saved grade with
-    another hash is stale: the grader or the task's hidden tests changed since."""
-    task_spec = suite.tasks.get(task_name)
-    if task_spec is not None:
-        overlay = task_spec.overlay
-    else:
-        # The task is gone from the eval; its trials still name the hidden tests they had.
-        raw_overlay = task_snapshot.get("overlay")
-        overlay = Path(raw_overlay) if raw_overlay else None
-    digest, _ = compute_grader_hash(grader_spec, task_overlay=overlay)
+    another hash is stale: the grader, the task's hidden tests or a part of the task file
+    that a check reads changed since."""
+    # A task that is gone from the eval is graded as its trials saved it.
+    task = suite.tasks.get(task_name) or TaskSpec.from_snapshot(task_name, task_snapshot)
+    digest, _ = compute_grader_hash(grader_spec, task=task)
     return digest
 
 
