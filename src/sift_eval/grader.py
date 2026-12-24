@@ -132,34 +132,44 @@ _TRIAL_RECORD_FILES = (
 _CHECK_TYPES_THAT_RUN_NO_COMMAND = frozenset(
     {"diff_guard", "trajectory", "output", "decision_model"}
 )
-_NOT_A_PLAIN_FILE = object()
+_NOT_A_READABLE_FILE = object()
 
 
 def _record_file_state(path: Path) -> object:
-    """The file's bytes, None when nothing is there, or a marker for a link or a folder."""
-    if path.is_symlink() or (path.exists() and not path.is_file()):
-        return _NOT_A_PLAIN_FILE
-    return path.read_bytes() if path.exists() else None
+    """(is a link, bytes) for a file, None when nothing is there, and a marker for a
+    folder or a file that cannot be read."""
+    try:
+        if path.is_file():
+            return path.is_symlink(), path.read_bytes()
+    except OSError:
+        return _NOT_A_READABLE_FILE
+    return _NOT_A_READABLE_FILE if path.is_symlink() or path.exists() else None
 
 
 def _read_trial_record(run_dir: Path) -> dict[str, object]:
     return {name: _record_file_state(run_dir / name) for name in _TRIAL_RECORD_FILES}
 
 
-def _restore_trial_record(run_dir: Path, saved: Mapping[str, object]) -> list[str]:
-    """Put back every record file that changed since `saved` was read, and name them."""
+def _restore_trial_record(run_dir: Path, saved: dict[str, object]) -> list[str]:
+    """Put back every record file that changed since `saved` was read, and name them.
+
+    A file comes back as a plain file with the bytes it had, also where it was a link:
+    a check that wrote through the link changed what the next check reads all the same.
+    `saved` then holds the plain file, so the next comparison is against what is there.
+    """
     changed: list[str] = []
-    for name, content in saved.items():
+    for name, state in saved.items():
         path = run_dir / name
-        if content is _NOT_A_PLAIN_FILE or _record_file_state(path) == content:
+        if state is _NOT_A_READABLE_FILE or _record_file_state(path) == state:
             continue
         changed.append(name)
         if path.is_dir() and not path.is_symlink():
             shutil.rmtree(path)
         else:
             path.unlink(missing_ok=True)
-        if isinstance(content, bytes):
-            path.write_bytes(content)
+        if isinstance(state, tuple):
+            path.write_bytes(state[1])
+            saved[name] = (False, state[1])
     return changed
 
 
@@ -327,13 +337,27 @@ def grade_run(
                     passthrough_env=passthrough_env,
                     config_env=config_env,
                 )
-                if chk.type == "exec":
-                    res = _run_exec_check(chk, ctx)
-                else:
-                    res = run_builtin_check(chk, ctx)
-                # Before the next check reads the record, and so a later regrade does too.
-                changed = _restore_trial_record(run_dir, trial_record)
-                if changed:
+                changed: list[str] = []
+                restore_error: OSError | None = None
+                try:
+                    if chk.type == "exec":
+                        res = _run_exec_check(chk, ctx)
+                    else:
+                        res = run_builtin_check(chk, ctx)
+                finally:
+                    # Before the next check reads the record, and so a later regrade
+                    # does too. Also when the person stops the grading during a check.
+                    try:
+                        changed = _restore_trial_record(run_dir, trial_record)
+                    except OSError as exc:
+                        restore_error = exc
+                if restore_error is not None:
+                    res = error_result(
+                        chk,
+                        "this check's command left the trial folder in a state sift could "
+                        f"not put back: {restore_error}",
+                    )
+                elif changed:
                     res.details = {**res.details, "trial_record_restored": changed}
                     res.notes = "; ".join(
                         note
