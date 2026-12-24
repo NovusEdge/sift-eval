@@ -135,8 +135,8 @@ export function TaskGrid({ trials }: { trials: TrialListItem[] }) {
           ))}
         </ul>
         <span>
-          one mark per trial, newest {MOST_MARKS} · passed / trials · arrow keys
-          move
+          a mark is one trial, the newest {MOST_MARKS} shown · 2/5 reads 2
+          passed of 5 · arrow keys move between marks
         </span>
       </footer>
     </section>
