@@ -41,6 +41,15 @@ What the bundled runners do with it, checked against Claude Code 2.1.355 and Cod
 
 A task with no `workspace` starts the agent in its run directory, which lies inside your project. Claude Code reads `CLAUDE.md` from the start directory and every folder above it, so an isolated trial of such a task can still read your project's instruction files.
 
+`sift run` is often started by an agent, from a shell its own session owns. A Claude Code session exports variables to that shell that tie a `claude` process to the session: its ids, its task list, and the socket and token of its message channel. A trial that inherited them wrote its tasks into the calling session's task list. Sift keeps them out of every trial, whatever `agent_settings` says, the way it keeps out git's repository variables:
+
+- `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_BRIDGE_SESSION_ID`, `CLAUDE_CODE_TASK_LIST_ID`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_PID`, `CLAUDE_JOB_DIR`, `CLAUDE_EFFORT`, and every name that starts with `CLAUDE_CODE_MESSAGING_` or `CLAUDE_CODE_CHILD_`.
+- What you set for a login or for configuration stays: `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CONFIG_DIR` and every other name not listed above.
+- A name the config sets under `[env]` reaches the runner with the config's value.
+- `env_kept_out` in `run.json` lists the names that were present and kept out, never their values, and `sift inspect` prints them. A `CLAUDE` name there says the trial was started from inside a Claude Code session.
+
+The list holds what Claude Code's documentation says it sets for the commands it runs, plus three names seen in a session of 2.1.355; a later version can add a name sift does not know. A variable the calling session got from its own settings, such as `CLAUDE_CODE_ENABLE_TODO_TOOLS`, looks the same as one from your shell profile, so it still reaches a trial, an isolated one included. Sessions of Codex, pi and opencode were not looked at. `inherit_env = false` gives the runner `PATH` and the names in `passthrough_env` and nothing else.
+
 Codex replaces the refresh token when it renews a ChatGPT login, and the old token stops working. It renews 5 minutes before the access token ends (a token runs 10 days), or after 8 days for a token that carries no end date. A renewal made on the copy leaves the person's own `auth.json` with a dead token until the trial ends, and other trials would copy that. So `run-codex.py`:
 
 - refuses an isolated start when Codex would renew the login before the trial's `timeout_secs` have passed. Once the renewal is due, starting `codex` once does it; in the minutes before that, wait, lower `timeout_secs` or set `CODEX_API_KEY`;

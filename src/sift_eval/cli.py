@@ -443,6 +443,9 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         reported = ", ".join(f"{key}={run.agent[key]}" for key in ("program", "version", "model") if run.agent.get(key))
         print(f"Agent: {reported}")
         print(f"Agent settings: {_agent_settings_line(run.agent)}")
+    if run.env_kept_out:
+        kept_out = ", ".join(escape_unprintable(name) for name in run.env_kept_out)
+        print(f"Kept out of the environment: {kept_out}")
     if (trial_dir / TRAJECTORY_FILE).is_file():
         session = run.agent or {}
         parts = [f"session={session['session_id']}"] if session.get("session_id") else []
