@@ -1,4 +1,4 @@
-import { SquareTerminal } from "lucide-react"
+import { ChevronDown, ChevronRight, SquareTerminal } from "lucide-react"
 import {
   type MouseEvent,
   type ReactNode,
@@ -10,10 +10,11 @@ import {
 import { ChangeArrow } from "@/components/sift/ChangeArrow"
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import { formatPercent } from "@/components/sift/format"
-import { ProgramName } from "@/components/sift/ModelName"
-import { modelParts, programMark } from "@/components/sift/modelProvider"
+import { HelpTip } from "@/components/sift/HelpTip"
+import { AgentLogo, ModelText } from "@/components/sift/ModelName"
 import { ShareBar } from "@/components/sift/ShareBar"
 import { TrustMark } from "@/components/sift/TrustMark"
+import { Button } from "@/components/ui/button"
 import {
   Table,
   TableBody,
@@ -28,13 +29,17 @@ import { type Consistency, consistencyByConfig } from "@/lib/data/consistency"
 import { type Currency, formatCost } from "@/lib/data/cost"
 import { groupBy } from "@/lib/data/groupBy"
 import { isGraded } from "@/lib/data/passRate"
+import { useIsHidden } from "@/lib/prune"
 import { cn } from "@/lib/utils"
 
+import { PassRateExpand } from "./ChartTiles"
 import { ConfigDialog } from "./ConfigDialog"
 import {
   type ConfigRow,
   FIRST_DIRECTION,
+  type OpenedRows,
   rankConfigRows,
+  shownRows,
   type Sort,
   type SortKey,
   troubles,
@@ -59,6 +64,8 @@ export function ConfigTable({
   currency,
   sort,
   onSort,
+  openedRows,
+  onOpenedRowsChange,
 }: {
   figures: ConfigFigures[]
   /** The trials the filters select, of any config. */
@@ -69,6 +76,9 @@ export function ConfigTable({
   /** Held by the screen: a filter change swaps the table for a skeleton. */
   sort: Sort
   onSort: (sort: Sort) => void
+  /** Held by the screen for the same reason. */
+  openedRows: OpenedRows
+  onOpenedRowsChange: (opened: OpenedRows) => void
 }) {
   // The config stays while its dialog is closed, for the closing animation.
   const [dialog, setDialog] = useState({ config: "", isOpen: false })
@@ -85,9 +95,14 @@ export function ConfigTable({
       consistency: consistency.get(entry.config),
     }))
   }, [figures, trials])
-  const { rated, unrated } = rankConfigRows(rows, sort)
+  const ranked = rankConfigRows(rows, sort)
+  const { rated, unrated, allLabel, unratedLabel } = shownRows(
+    ranked,
+    openedRows
+  )
   const leadConfig = series.find(({ color }) => color === "accent")?.config
   const opened = figures.find(({ config }) => config === dialog.config)
+  const isTrendHidden = useIsHidden("overview.trend")
 
   function open(row: HTMLTableRowElement) {
     openedRowRef.current = row
@@ -126,30 +141,92 @@ export function ConfigTable({
             <TableHead scope="col" className={cn(HEAD, STICKY)}>
               config
             </TableHead>
-            <TableHead scope="col" className={HEAD}>
+            <TableHead
+              data-block="overview.table.agent-model"
+              scope="col"
+              className={HEAD}
+            >
               agent, model
             </TableHead>
-            <SortHead {...sortProps} sortKey="passRate">
+            <SortHead
+              {...sortProps}
+              sortKey="passRate"
+              // The pass rate dialog opens from its tile, so the header stands in for it.
+              help={
+                isTrendHidden && (
+                  <PassRateExpand
+                    trials={trials}
+                    series={series}
+                    leadLastBatch={
+                      figures.find(({ config }) => config === leadConfig)
+                        ?.lastBatch ?? null
+                    }
+                  />
+                )
+              }
+            >
               pass rate
             </SortHead>
-            <TableHead scope="col" className={HEAD}>
+            <TableHead
+              data-block="overview.table.could-be"
+              scope="col"
+              className={HEAD}
+            >
               could be
             </TableHead>
-            <SortHead {...sortProps} sortKey="lastBatch">
+            <SortHead
+              {...sortProps}
+              data-block="overview.table.last-batch"
+              sortKey="lastBatch"
+            >
               last batch
             </SortHead>
-            <SortHead {...sortProps} sortKey="outcomes">
+            <SortHead
+              {...sortProps}
+              data-block="overview.table.passed-failed"
+              sortKey="outcomes"
+            >
               <span className="inline-block w-16 align-middle whitespace-normal @min-[1160px]:w-auto">
                 passed · failed
               </span>
             </SortHead>
-            <SortHead {...sortProps} sortKey="cost" isAtRight>
+            <SortHead
+              {...sortProps}
+              data-block="overview.table.cost"
+              sortKey="cost"
+              isAtRight
+            >
               cost
             </SortHead>
-            <SortHead {...sortProps} sortKey="trials" isAtRight>
+            <SortHead
+              {...sortProps}
+              data-block="overview.table.trials"
+              sortKey="trials"
+              isAtRight
+            >
               trials
             </SortHead>
-            <SortHead {...sortProps} sortKey="tasks">
+            <SortHead
+              {...sortProps}
+              data-block="overview.table.tasks"
+              sortKey="tasks"
+              help={
+                <HelpTip label="What the tasks strip shows">
+                  <p>
+                    One cell for each task with a graded trial. Above{" "}
+                    {MOST_TASK_CELLS} tasks, one segment for each state.
+                  </p>
+                  <ul className="flex flex-col gap-1">
+                    {TASK_STATES.map(({ state, color }) => (
+                      <li key={state} className="flex items-center gap-2">
+                        <span aria-hidden className={cn("h-3 w-2.5", color)} />
+                        {state}
+                      </li>
+                    ))}
+                  </ul>
+                </HelpTip>
+              }
+            >
               tasks
             </SortHead>
           </TableRow>
@@ -180,21 +257,45 @@ export function ConfigTable({
           ))}
         </TableBody>
       </Table>
-      <p className="flex flex-wrap justify-between gap-x-6 gap-y-1 border-t border-line px-4 py-2 text-xs text-muted">
-        <span>
-          A row opens the config. Amber range: where the rate could land if the
-          shaky trials changed.
-        </span>
-        <span className="flex flex-wrap items-center gap-x-3">
-          Tasks:
-          {TASK_STATES.map(({ state, color }) => (
-            <span key={state} className="flex items-center gap-1.5">
-              <span aria-hidden className={cn("h-3 w-2.5", color)} />
-              {state}
-            </span>
-          ))}
-        </span>
-      </p>
+      {(allLabel || unratedLabel) && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-2">
+          {allLabel && (
+            <Button
+              variant="secondary"
+              size="xs"
+              aria-expanded={openedRows.isAll}
+              onClick={() =>
+                onOpenedRowsChange({
+                  isAll: !openedRows.isAll,
+                  showsUnrated: !openedRows.isAll,
+                })
+              }
+            >
+              {allLabel}
+            </Button>
+          )}
+          {unratedLabel && (
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-expanded={openedRows.showsUnrated}
+              onClick={() =>
+                onOpenedRowsChange({
+                  ...openedRows,
+                  showsUnrated: !openedRows.showsUnrated,
+                })
+              }
+            >
+              {openedRows.showsUnrated ? (
+                <ChevronDown aria-hidden className="size-3.5" />
+              ) : (
+                <ChevronRight aria-hidden className="size-3.5" />
+              )}
+              {unratedLabel}
+            </Button>
+          )}
+        </div>
+      )}
       {opened && (
         <ConfigDialog
           key={opened.config}
@@ -219,18 +320,25 @@ function SortHead({
   sort,
   onSort,
   isAtRight = false,
+  help,
   children,
+  "data-block": block,
 }: {
+  /** The name the prune panel hides the column by. */
+  "data-block"?: string
   sortKey: SortKey
   sort: Sort
   onSort: (sort: Sort) => void
   isAtRight?: boolean
+  /** A control after the sort button, outside it: a button cannot hold another. */
+  help?: ReactNode
   children: ReactNode
 }) {
   const direction = sort.key === sortKey ? sort.direction : undefined
   const reversed = direction === "ascending" ? "descending" : "ascending"
   return (
     <TableHead
+      data-block={block}
       scope="col"
       aria-sort={direction}
       className={cn(HEAD, isAtRight && "text-right")}
@@ -253,6 +361,7 @@ function SortHead({
           {direction ? (direction === "ascending" ? "▲" : "▼") : "↕"}
         </span>
       </button>
+      {help}
     </TableHead>
   )
 }
@@ -314,7 +423,7 @@ function NameCells({
         className={cn(STICKY, "h-auto py-2 font-normal group-hover:bg-raised")}
       >
         <span className="flex items-center gap-2">
-          <AgentMark program={first?.program ?? null} />
+          <AgentMark agent={first} />
           <button
             type="button"
             data-opens-config
@@ -338,21 +447,21 @@ function NameCells({
           )}
         </span>
       </TableHead>
-      <TableCell className="text-muted">
+      <TableCell data-block="overview.table.agent-model" className="text-muted">
         <AgentText agent={first} />
       </TableCell>
     </>
   )
 }
 
-function AgentMark({ program }: { program: string | null }) {
+function AgentMark({ agent }: { agent: Agent | undefined }) {
   return (
     <span className="flex size-5 shrink-0 items-center justify-center text-muted">
-      {program && programMark(program) ? (
-        <ProgramName program={program} />
-      ) : (
-        <SquareTerminal className="size-4" aria-hidden />
-      )}
+      <AgentLogo
+        program={agent?.program ?? null}
+        model={agent?.model}
+        fallback={<SquareTerminal className="size-4" aria-hidden />}
+      />
     </span>
   )
 }
@@ -360,7 +469,6 @@ function AgentMark({ program }: { program: string | null }) {
 /** Program and model, on two lines where the table is too narrow for one. */
 function AgentText({ agent }: { agent: Agent | undefined }) {
   const program = agent?.program ?? "no program"
-  const model = agent?.model ? modelParts(agent.model).name : "no model"
   return (
     <span
       title={`${program}, ${agent?.model ?? "no model"}`}
@@ -370,7 +478,11 @@ function AgentText({ agent }: { agent: Agent | undefined }) {
       )}
     >
       <span className="shrink-0">{program}</span>
-      <span className="truncate">{model}</span>
+      {agent?.model ? (
+        <ModelText model={agent.model} nameClassName="truncate" />
+      ) : (
+        <span className="truncate">no model</span>
+      )}
     </span>
   )
 }
@@ -403,7 +515,10 @@ function RatedRow({ isLead, ...props }: RowProps & { isLead: boolean }) {
               )}
             </span>
           </TableCell>
-          <TableCell className="text-undecided">
+          <TableCell
+            data-block="overview.table.could-be"
+            className="text-undecided"
+          >
             {warning && (
               <span className="-ml-1 flex items-center">
                 <TrustMark {...warning} label="pass rate" />
@@ -421,7 +536,7 @@ function RatedRow({ isLead, ...props }: RowProps & { isLead: boolean }) {
           </TableCell>
         </>
       )}
-      <TableCell className="text-muted">
+      <TableCell data-block="overview.table.last-batch" className="text-muted">
         {lastBatch ? (
           // A mark's button is wider than its symbol, so it may overlap the gaps.
           <span className="flex items-center gap-1 [&_button]:-mx-1">
@@ -447,11 +562,11 @@ function RatedRow({ isLead, ...props }: RowProps & { isLead: boolean }) {
           <span title="no graded trial has a batch">–</span>
         )}
       </TableCell>
-      <TableCell>
+      <TableCell data-block="overview.table.passed-failed">
         <Outcomes figures={figures} trials={trials} />
       </TableCell>
       <CostAndTrialCells {...props} />
-      <TableCell>
+      <TableCell data-block="overview.table.tasks">
         {consistency && <TaskStrip consistency={consistency} />}
       </TableCell>
     </OpeningRow>
@@ -460,10 +575,17 @@ function RatedRow({ isLead, ...props }: RowProps & { isLead: boolean }) {
 
 function UnratedRow(props: RowProps) {
   const { figures, trials } = props.row
+  // The reason spans pass rate to passed · failed. A pruned column is no longer there to
+  // span, and the span would push the cells after it out from under their headers.
+  const prunedColumns = [
+    useIsHidden("overview.table.could-be"),
+    useIsHidden("overview.table.last-batch"),
+    useIsHidden("overview.table.passed-failed"),
+  ].filter(Boolean).length
   return (
     <OpeningRow config={figures.config} onOpen={props.onOpen}>
       <NameCells {...props} isFaint />
-      <TableCell colSpan={4} className="text-muted">
+      <TableCell colSpan={4 - prunedColumns} className="text-muted">
         <span className="flex gap-2">
           <span className="w-10 text-right">none</span>
           <span className="whitespace-normal">
@@ -472,7 +594,7 @@ function UnratedRow(props: RowProps) {
         </span>
       </TableCell>
       <CostAndTrialCells {...props} />
-      <TableCell />
+      <TableCell data-block="overview.table.tasks" />
     </OpeningRow>
   )
 }
@@ -482,6 +604,7 @@ function CostAndTrialCells({ row: { figures, trials }, currency }: RowProps) {
   return (
     <>
       <TableCell
+        data-block="overview.table.cost"
         title="average cost of one trial"
         className={cn("text-right", averageCostUsd === null && "text-muted")}
       >
@@ -493,7 +616,9 @@ function CostAndTrialCells({ row: { figures, trials }, currency }: RowProps) {
           formatCost(averageCostUsd, currency)
         )}
       </TableCell>
-      <TableCell className="text-right">{trials.length}</TableCell>
+      <TableCell data-block="overview.table.trials" className="text-right">
+        {trials.length}
+      </TableCell>
     </>
   )
 }

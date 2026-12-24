@@ -32,13 +32,19 @@ export function FindingsTile({
     const findings = findFindings(trials, summary, { config, task })
     return { findings, note: findingsNote(trials, findings) }
   }, [trials, summary, config, task])
+  const allPassed =
+    trials.length > 0 && trials.every(({ verdict }) => verdict === "pass")
   const [showsAll, setShowsAll] = useState(false)
   const shown = showsAll ? findings : findings.slice(0, AT_FIRST)
   const more = findings.length - shown.length
   const { hoverProps, card } = useTrialHoverCard(trials)
 
   return (
-    <Tile title="Findings" actions={<Totals trials={trials} />}>
+    <Tile
+      data-block="failures.findings"
+      title="Findings"
+      actions={<Totals trials={trials} />}
+    >
       <div {...hoverProps}>
         {findings.length > 0 && (
           <ul className="border-t border-line">
@@ -57,7 +63,20 @@ export function FindingsTile({
             Show {more} more
           </Button>
         )}
-        {note && <p className="mt-4 text-muted">{note}</p>}
+        {allPassed ? (
+          <p className="mt-4 flex items-baseline gap-3">
+            <span className="text-4xl font-bold tracking-tighter text-pass">
+              100%
+            </span>
+            <span className="text-muted">
+              {trials.length === 1
+                ? "the 1 trial passed"
+                : `all ${trials.length} trials passed`}
+            </span>
+          </p>
+        ) : (
+          note && <p className="mt-4 text-muted">{note}</p>
+        )}
       </div>
       {card}
     </Tile>

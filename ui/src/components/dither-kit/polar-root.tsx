@@ -44,6 +44,7 @@ export type PolarRootProps<TData extends Row> = {
   nameKey: string
   innerRadius?: number // 0–1 ratio (donut); pie only
   margins?: Partial<Margins>
+  max?: number // radar only
   className?: string
   animate?: boolean
   animationDuration?: number
@@ -65,6 +66,7 @@ export function PolarRoot<TData extends Row>({
   nameKey,
   innerRadius = 0,
   margins: marginsProp,
+  max,
   className,
   animate = true,
   animationDuration = 900,
@@ -87,6 +89,7 @@ export function PolarRoot<TData extends Row>({
     innerRadiusRatio: innerRadius,
     dimensions: size,
     margins,
+    max,
     animate,
     animationDuration,
     replayToken,

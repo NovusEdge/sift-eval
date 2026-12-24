@@ -97,6 +97,7 @@ export function usePolarController({
   innerRadiusRatio,
   dimensions,
   margins,
+  max: fixedMax,
   animate = true,
   animationDuration = 900,
   replayToken = 0,
@@ -113,6 +114,7 @@ export function usePolarController({
   innerRadiusRatio: number
   dimensions: Dimensions
   margins: Margins
+  max?: number
   animate?: boolean
   animationDuration?: number
   replayToken?: number
@@ -220,8 +222,8 @@ export function usePolarController({
         if (v > max) max = v
       }
     }
-    return { axes: radarAxes(data, nameKey), max: max || 1 }
-  }, [chartType, data, configKeys, nameKey])
+    return { axes: radarAxes(data, nameKey), max: fixedMax ?? (max || 1) }
+  }, [chartType, data, configKeys, nameKey, fixedMax])
 
   // Memoized: this is the value handed to CommonChartContext (Legend/Tooltip),
   // so it needs its own stable identity independent of the parent value.

@@ -20,12 +20,12 @@ const MODES: { name: ThemeMode; label: string }[] = [
 
 export function Settings() {
   const { settings, isSaved, updateSettings } = useSettings()
-  const { theme, mode, regressionThreshold, currency } = settings
+  const { theme, mode, regressionThreshold, currency, showProvider } = settings
 
   return (
     <ScreenFrame title="Settings" showFilters={false}>
       <div className="flex flex-col gap-4">
-        <SettingRow title="Theme" role="radiogroup">
+        <SettingRow data-block="settings.theme" title="Theme" role="radiogroup">
           <div className="flex flex-wrap gap-4">
             {THEMES.map(({ name, label }) => (
               <ThemeSwatch
@@ -77,7 +77,7 @@ export function Settings() {
           </Note>
         </SettingRow>
 
-        <SettingRow title="Currency">
+        <SettingRow data-block="settings.currency" title="Currency">
           <div className="flex flex-wrap items-start gap-4">
             <SymbolField
               value={currency.symbol}
@@ -104,6 +104,23 @@ export function Settings() {
           </Note>
         </SettingRow>
 
+        <SettingRow title="Provider">
+          <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={showProvider}
+              onChange={({ target }) =>
+                updateSettings({ showProvider: target.checked })
+              }
+              className="size-4 accent-accent"
+            />
+            Show the provider a model was run through
+          </label>
+          <Note>
+            Such as Nebius or opencode, as its logo after the model&apos;s name.
+          </Note>
+        </SettingRow>
+
         {/* Last, so that it does not move the field in use. */}
         {!isSaved && (
           <p role="alert" className="text-sm">
@@ -120,7 +137,10 @@ function SettingRow({
   title,
   role = "group",
   children,
+  "data-block": block,
 }: {
+  /** The name the prune panel hides the row by. */
+  "data-block"?: string
   title: string
   role?: "group" | "radiogroup"
   children: ReactNode
@@ -128,6 +148,7 @@ function SettingRow({
   const titleId = useId()
   return (
     <div
+      data-block={block}
       role={role}
       aria-labelledby={titleId}
       className="grid gap-4 rounded-md border border-line p-6 md:grid-cols-[14rem_1fr]"

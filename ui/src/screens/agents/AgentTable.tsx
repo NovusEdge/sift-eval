@@ -27,7 +27,9 @@ export function AgentTable({ rows }: { rows: AgentRow[] }) {
           <TableHead className={HEAD}>agent</TableHead>
           <TableHead className={HEAD}>model</TableHead>
           <TableHead className={HEAD}>config</TableHead>
-          <TableHead className={HEAD}>id</TableHead>
+          <TableHead data-block="agents.id" className={HEAD}>
+            id
+          </TableHead>
           <TableHead className={HEAD}>pass rate</TableHead>
           <TableHead
             className={HEAD}
@@ -56,17 +58,15 @@ function Row({ row }: { row: AgentRow }) {
     <LinkRow {...destination} className="h-18">
       <TableCell>
         <span className="flex items-center gap-3">
-          <AgentAvatar agentId={agent.agentId} size={32} />
+          <span data-block="agents.avatar" className="contents">
+            <AgentAvatar agentId={agent.agentId} size={32} />
+          </span>
           <Link
             {...destination}
             aria-label={label}
             className="rounded-sm outline-ring focus-visible:outline-2 focus-visible:outline-offset-4"
           >
-            {agent.program ? (
-              <ProgramName program={agent.program} />
-            ) : (
-              "not recorded"
-            )}{" "}
+            <ProgramName program={agent.program} model={agent.model} />{" "}
             <span className="text-xs text-muted">{agent.version}</span>
           </Link>
         </span>
@@ -75,7 +75,7 @@ function Row({ row }: { row: AgentRow }) {
         {agent.model ? <ModelName model={agent.model} /> : "–"}
       </TableCell>
       <TableCell>{configs}</TableCell>
-      <TableCell>
+      <TableCell data-block="agents.id">
         <span className="flex items-center gap-4 text-xs text-muted">
           {agent.agentId}
           <CopyIdButton id={agent.agentId} />
