@@ -22,26 +22,25 @@ const LINES_AT_FIRST = 2000
 
 export function DiffFold({ diff, state }: { diff: string; state: DiffState }) {
   const lines = useMemo(() => (diff ? diffLines(diff) : []), [diff])
-  const files = lines.filter((line) => line.kind === "file").length
-  const size = files === 1 ? "1 file" : `${files} files`
   return (
-    <Fold
-      title="Diff"
-      summary={
-        state === "complete" ? (
-          diff ? (
-            size
-          ) : (
-            "no changes"
-          )
-        ) : (
-          <Warning>{state}</Warning>
-        )
-      }
-    >
+    <Fold title="Diff" summary={<DiffSummary lines={lines} state={state} />}>
       {diff ? <Lines lines={lines} /> : null}
     </Fold>
   )
+}
+
+function DiffSummary({
+  lines,
+  state,
+}: {
+  lines: DiffLine[]
+  state: DiffState
+}) {
+  if (state === "not taken") return "no diff was taken"
+  if (state !== "complete") return <Warning>{state}</Warning>
+  if (lines.length === 0) return "no changes"
+  const files = lines.filter((line) => line.kind === "file").length
+  return files === 1 ? "1 file" : `${files} files`
 }
 
 function Lines({ lines }: { lines: DiffLine[] }) {

@@ -9,8 +9,9 @@ export const VERDICT_TEXT: Record<TrialVerdict | CheckVerdict, string> = {
   skipped: "not run",
 }
 
-/** "42s", "4m 12s" or "1h 3m". */
+/** "257ms", "42s", "4m 12s" or "1h 3m". */
 export function formatDuration(ms: number): string {
+  if (ms < 1000) return `${ms}ms`
   const seconds = Math.round(ms / 1000)
   if (seconds < 60) return `${seconds}s`
   const minutes = Math.floor(seconds / 60)

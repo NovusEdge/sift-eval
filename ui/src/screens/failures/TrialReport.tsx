@@ -3,17 +3,20 @@ import type { ReactNode } from "react"
 import { formatDay } from "@/components/sift/format"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { RunRecord, TrialDetail } from "@/lib/api"
-import { UNTRACKED } from "@/lib/data/batches"
+import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
 import { formatCost } from "@/lib/data/cost"
 import { useSettings } from "@/lib/settings"
 import { cn } from "@/lib/utils"
+import { useEvalData } from "@/shell/evalData"
 
 import { ChecksFold } from "./ChecksFold"
 import { DiffFold } from "./DiffFold"
 import { Fold } from "./Fold"
+import { OutputFold } from "./OutputFold"
 import { StepsFold } from "./StepsFold"
 import {
   diffState,
+  gradeWarnings,
   recordWarnings,
   type VerdictReason,
   verdictReason,
@@ -23,9 +26,13 @@ import { Warning } from "./Warning"
 
 /** Everything the panel says about one trial, below its header. */
 export function TrialReport({ detail }: { detail: TrialDetail }) {
-  const { run, grade, diff, trace } = detail
+  const { run, grade, diff, trace, output, stderr } = detail
+  const { data: summary } = useEvalData().summary
   const reason = verdictReason(detail)
-  const warnings = recordWarnings(detail)
+  const warnings = [
+    ...recordWarnings(detail),
+    ...(summary ? gradeWarnings(run.trial_id, summary) : []),
+  ]
   const prompt = run.task_snapshot.prompt ?? ""
 
   return (
@@ -46,6 +53,7 @@ export function TrialReport({ detail }: { detail: TrialDetail }) {
         <ChecksFold checks={grade?.checks ?? []} />
         <DiffFold diff={diff} state={diffState(detail)} />
         <StepsFold trace={trace} />
+        <OutputFold output={output} stderr={stderr} />
         <Fold
           title="Prompt"
           summary={
@@ -133,28 +141,39 @@ function Reason({
   )
 }
 
-/** Which agent, experiment and batch the trial belongs to. */
+/** Which agent, model, experiment and batch the trial belongs to. */
 function Origin({ run }: { run: RunRecord }) {
   const program = [run.agent?.program, run.agent?.version]
     .filter(Boolean)
     .join(" ")
+  const model = run.agent?.model || run.model
   // Not `batchLabel`: its text starts with "batch", which the row's own label already says.
   const batch = run.batch_id?.split("-").at(-1) ?? UNTRACKED
-  const time = run.started_at.slice(
-    "YYYY-MM-DDT".length,
-    "YYYY-MM-DDTHH:MM".length
-  )
+  const batchStart = useBatchStart(run.batch_id)
   return (
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2">
       <Fact name="Agent" detail={run.agent_id}>
         {program || "not recorded"}
       </Fact>
+      {model && <Fact name="Model">{model}</Fact>}
       <Fact name="Experiment">{run.experiment ?? UNTRACKED}</Fact>
-      <Fact name="Batch" detail={`${formatDay(run.started_at)}, ${time} UTC`}>
+      <Fact
+        name="Batch"
+        detail={
+          batchStart &&
+          `${formatDay(batchStart)}, ${batchStart.slice("YYYY-MM-DDT".length, "YYYY-MM-DDTHH:MM".length)} UTC`
+        }
+      >
         <span title={run.batch_id ?? undefined}>{batch}</span>
       </Fact>
     </dl>
   )
+}
+
+/** Undefined for untracked trials, which belong to no one run, and until the trials load. */
+function useBatchStart(batchId: string | null): string | undefined {
+  const { data: trials } = useEvalData().trials
+  return groupByBatch(trials ?? []).find(({ id }) => id === batchId)?.startedAt
 }
 
 function Fact({

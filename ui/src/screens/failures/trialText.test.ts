@@ -9,6 +9,12 @@ it("carries a rounded second into the next unit", () => {
   expect(formatDuration(3_599_900)).toBe("1h 0m")
 })
 
+it("shows a duration under one second in milliseconds", () => {
+  expect(formatDuration(1)).toBe("1ms")
+  expect(formatDuration(999)).toBe("999ms")
+  expect(formatDuration(1000)).toBe("1s")
+})
+
 it("shows a call's main argument on one line, else every argument", () => {
   expect(callText({ args: { command: "ls\n  -la" } })).toBe("ls -la")
   expect(callText({ args: { command: ["bash", "-lc", "ls"] } })).toBe(

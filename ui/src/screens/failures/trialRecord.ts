@@ -1,4 +1,4 @@
-import type { GradeVerdict, RunRecord, TrialDetail } from "@/lib/api"
+import type { GradeVerdict, RunRecord, Summary, TrialDetail } from "@/lib/api"
 
 export type VerdictReason = {
   verdict: GradeVerdict
@@ -76,7 +76,8 @@ function agentErrorTitle({ timed_out, error }: RunRecord): string {
   return "The agent crashed"
 }
 
-export type DiffState = "complete" | "truncated" | "not captured"
+/** "not captured" is a diff that was lost; "not taken" is one sift never tried to take. */
+export type DiffState = "complete" | "truncated" | "not captured" | "not taken"
 
 export function diffState({ run }: Pick<TrialDetail, "run">): DiffState {
   // Trials saved before sift had the flag carry only the error text.
@@ -84,7 +85,9 @@ export function diffState({ run }: Pick<TrialDetail, "run">): DiffState {
     run.workspace?.diff_capture_failed ||
     run.error?.includes("diff capture failed")
   if (isMissing) return "not captured"
-  return run.workspace?.diff_truncated ? "truncated" : "complete"
+  // sift skips the diff of an infra_error run, whose record then reads as one with no changes.
+  if (!run.workspace || run.status === "infra_error") return "not taken"
+  return run.workspace.diff_truncated ? "truncated" : "complete"
 }
 
 /** Why a trial's record is incomplete, in the panel's words; empty when it is whole. */
@@ -92,9 +95,20 @@ export function recordWarnings(
   detail: Pick<TrialDetail, "run" | "trace">
 ): string[] {
   const diff = diffState(detail)
+  const isDiffIncomplete = diff === "truncated" || diff === "not captured"
   return [
     ...(detail.run.timed_out ? ["timed out"] : []),
     ...(detail.trace.length === 0 ? ["no steps recorded"] : []),
-    ...(diff === "complete" ? [] : [`diff ${diff}`]),
+    ...(isDiffIncomplete ? [`diff ${diff}`] : []),
   ]
+}
+
+/** Why a trial's grade may no longer hold. Only the summary says which grades are stale. */
+export function gradeWarnings(
+  trialId: string,
+  { stale_trials }: Pick<Summary, "stale_trials">
+): string[] {
+  return stale_trials.some(({ trial_id }) => trial_id === trialId)
+    ? ["the grader has changed since this trial was graded"]
+    : []
 }

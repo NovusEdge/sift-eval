@@ -1,9 +1,14 @@
 import { expect, it } from "vitest"
 
 import type { TrialDetail, TrialVerdict } from "@/lib/api"
-import { fixtureTrial, fixtureTrials } from "@/lib/fixtures"
+import { fixtureSummary, fixtureTrial, fixtureTrials } from "@/lib/fixtures"
 
-import { recordWarnings, verdictReason } from "./trialRecord"
+import {
+  diffState,
+  gradeWarnings,
+  recordWarnings,
+  verdictReason,
+} from "./trialRecord"
 
 const details = fixtureTrials().map((trial) => {
   const detail = fixtureTrial(trial.task, trial.config_slug, trial.trial_id)
@@ -97,4 +102,29 @@ it("reads a failed diff capture from the flag and from an older error text", () 
   older.run.error = "diff capture failed: git exited 128"
   expect(recordWarnings(flagged)).toContain("diff not captured")
   expect(recordWarnings(older)).toContain("diff not captured")
+})
+
+it("tells a diff that was never taken from one with no changes", () => {
+  const unchanged = trialWith(hasVerdict("pass"))
+  const infraError = structuredClone(unchanged)
+  infraError.run.status = "infra_error"
+  const noWorkspace = structuredClone(unchanged)
+  noWorkspace.run.workspace = null
+  expect([unchanged, infraError, noWorkspace].map(diffState)).toEqual([
+    "complete",
+    "not taken",
+    "not taken",
+  ])
+  // Nothing was lost, so there is nothing to warn about.
+  expect(recordWarnings(infraError)).toEqual(recordWarnings(unchanged))
+})
+
+it("warns about the grade of a stale trial only", () => {
+  const summary = fixtureSummary()
+  const warnedIds = details
+    .map(({ run }) => run.trial_id)
+    .filter((trialId) => gradeWarnings(trialId, summary).length > 0)
+  const staleIds = summary.stale_trials.map(({ trial_id }) => trial_id)
+  expect(staleIds.length).toBeGreaterThan(0)
+  expect(warnedIds.sort()).toEqual(staleIds.sort())
 })

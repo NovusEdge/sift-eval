@@ -49,10 +49,15 @@ export function AgentTable({ rows }: { rows: AgentRow[] }) {
 
 function Row({ row }: { row: AgentRow }) {
   const { agent, gradedTrials, rateWarning, lastBatch } = row
-  const program = agent.program ?? "unknown"
+  const program = agent.program ?? "not recorded"
   const configs = agent.configs.join(", ")
   const destination = { to: "/", filters: { agent: agent.agentId } }
-  const name = [program, agent.version, configs, agent.agentId]
+  const name = [
+    agent.program ?? "agent not recorded",
+    agent.version,
+    configs,
+    agent.agentId,
+  ]
     .filter(Boolean)
     .join(" ")
 
