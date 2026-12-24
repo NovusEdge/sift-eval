@@ -72,6 +72,24 @@ export function useApi<T>(
   return { data: answer.data, error: answer.error, loading: false }
 }
 
+/**
+ * One state for a screen that needs several requests. `data` is a tuple in the order given,
+ * null until every request has data. `error` comes only from a request that has no data, so a
+ * failed refetch of one does not show as an error while another is still loading.
+ */
+export function combineAnswers<T extends readonly unknown[]>(
+  ...requests: { [K in keyof T]: ApiState<T[K]> }
+): ApiState<T> {
+  const states: readonly ApiState<unknown>[] = requests
+  const hasAllData = states.every(({ data }) => data !== null)
+  const failed = states.find(({ data, error }) => data === null && error)
+  return {
+    data: hasAllData ? (states.map(({ data }) => data) as unknown as T) : null,
+    error: failed?.error ?? null,
+    loading: states.some(({ loading }) => loading),
+  }
+}
+
 let pendingRequests = 0
 const pendingListeners = new Set<() => void>()
 
