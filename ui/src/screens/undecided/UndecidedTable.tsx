@@ -218,12 +218,7 @@ function LineCells({
       </TableCell>
       <TableCell className={cn("text-right", dimmed)}>{line.trials}</TableCell>
       <TableCell className={cn("pl-6", dimmed)}>
-        <div className="min-w-32">
-          <div style={{ width: `${(line.trials / trialCount) * 100}%` }}>
-            <SplitBar passed={pass} undecided={uncertain} failed={fail} />
-          </div>
-          <OtherVerdicts verdicts={line.verdicts} />
-        </div>
+        <GradedSplit line={line} trialCount={trialCount} />
       </TableCell>
       {[pass, uncertain, fail].map((count, index) => (
         <TableCell key={index} className={cn(COUNT, "text-muted", dimmed)}>
@@ -234,6 +229,25 @@ function LineCells({
         <span className="flex min-w-20 justify-end gap-2">{controls}</span>
       </TableCell>
     </>
+  )
+}
+
+/** A line's split bar, as long as its share of the trials, and what the bar leaves out. */
+export function GradedSplit({
+  line,
+  trialCount,
+}: {
+  line: UndecidedLine
+  trialCount: number
+}) {
+  const { pass, uncertain, fail } = line.verdicts
+  return (
+    <div className="min-w-32">
+      <div style={{ width: `${(line.trials / trialCount) * 100}%` }}>
+        <SplitBar passed={pass} undecided={uncertain} failed={fail} />
+      </div>
+      <OtherVerdicts verdicts={line.verdicts} />
+    </div>
   )
 }
 

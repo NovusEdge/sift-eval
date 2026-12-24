@@ -1,14 +1,17 @@
 import { type ReactNode, useEffect, useRef } from "react"
 
 import { formatDay } from "@/components/sift/format"
-import type { ListedDecision, StaleDecision } from "@/lib/api"
-import { printable } from "@/lib/data/undecided"
+import type { CoveringDecision, ListedDecision, StaleDecision } from "@/lib/api"
+import { isUndoable, printable, type UndecidedLine } from "@/lib/data/undecided"
 
 import { Fold } from "../failures/Fold"
 import { Warning } from "../failures/Warning"
+import { GradedSplit } from "./UndecidedTable"
 
-/** The decisions that no line of the list shows. */
+/** The decided lines that the list does not show, then the decisions that cover no line. */
 export function DecidedFold({
+  lines,
+  trialCount,
   decisions,
   staleDecisions,
   unusedBehaviours,
@@ -16,13 +19,17 @@ export function DecidedFold({
   renderUndo,
   focusRequest,
 }: {
+  lines: UndecidedLine[]
+  /** Every trial the filters select, which a bar's length is a share of. */
+  trialCount: number
+  /** The decisions that cover no line. */
   decisions: ListedDecision[]
   staleDecisions: StaleDecision[]
   /** Behaviours whose decision matches no trial; null when a filter hides that. */
   unusedBehaviours: string[] | null
   /** The path of the hand-edited file. */
   decisionsFile: string
-  renderUndo?: (decision: ListedDecision) => ReactNode
+  renderUndo?: (decision: CoveringDecision) => ReactNode
   /** Each new object moves the focus into the section, for when an undone row is gone. */
   focusRequest?: object | null
 }) {
@@ -32,73 +39,159 @@ export function DecidedFold({
     if (focusRequest) wrapper.current?.querySelector("button")?.focus()
   }, [focusRequest])
   const staleCount = decisions.filter(({ stale }) => stale).length
-  const fileName = decisionsFile.split(/[\\/]/).at(-1) ?? decisionsFile
+  const rowCount = lines.length + decisions.length
+  const row = { decisionsFile, renderUndo }
 
   const summary = (
     <span className="inline-flex items-center gap-4">
       {staleCount > 0 && <Warning>{`${staleCount} covers nothing`}</Warning>}
-      {decisions.length === 0 ? "none" : decisions.length}
+      {rowCount === 0 ? "none" : rowCount}
     </span>
   )
 
   return (
     <div ref={wrapper} className="text-sm">
       <Fold title="Decided" summary={summary}>
-        {decisions.length > 0 ? (
+        {rowCount > 0 ? (
           <ul>
+            {lines.map((line) => (
+              <DecidedRow
+                key={line.behaviour}
+                behaviour={line.behaviour}
+                decisions={line.decisions}
+                {...row}
+              >
+                <Graded line={line} trialCount={trialCount} />
+              </DecidedRow>
+            ))}
             {decisions.map((decision) => (
-              <li
+              <DecidedRow
                 key={JSON.stringify([
                   decision.source,
                   decision.match,
                   decision.behaviour,
                   decision.tasks,
                 ])}
-                className="flex min-h-12 items-center gap-4 border-t border-line py-2 first:border-t-0"
+                behaviour={decision.behaviour}
+                decisions={[decision]}
+                {...row}
               >
-                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-1">
-                  <span className="font-mono break-all whitespace-pre-wrap">
-                    {printable(decision.behaviour)}
-                  </span>
-                  <span className="font-mono break-all text-muted">
-                    {decision.ignored
-                      ? "ignored"
-                      : printable(decision.check ?? "")}
-                  </span>
-                  {decision.tasks && (
-                    <span className="break-all whitespace-pre-wrap text-muted">
-                      only in {decision.tasks.map(printable).join(", ")}
-                    </span>
-                  )}
-                  {decision.decided_at && (
-                    <span className="text-muted">
-                      {formatDay(decision.decided_at)}
-                    </span>
-                  )}
-                  {decision.stale && (
-                    <Warning>{whatIsGone(decision, staleDecisions)}</Warning>
-                  )}
-                  {!decision.stale &&
-                    unusedBehaviours?.includes(decision.behaviour) && (
-                      <span className="text-muted">matches no trial</span>
-                    )}
-                </div>
-                {decision.source === "saved" ? (
-                  renderUndo?.(decision)
-                ) : (
-                  <span
-                    title={printable(decisionsFile)}
-                    className="font-mono text-xs text-muted"
-                  >
-                    {printable(fileName)}
-                  </span>
+                {decision.stale && (
+                  <Warning>{whatIsGone(decision, staleDecisions)}</Warning>
                 )}
-              </li>
+                {!decision.stale &&
+                  unusedBehaviours?.includes(decision.behaviour) && (
+                    <span className="text-muted">matches no trial</span>
+                  )}
+              </DecidedRow>
             ))}
           </ul>
         ) : null}
       </Fold>
     </div>
+  )
+}
+
+function DecidedRow({
+  behaviour,
+  decisions,
+  decisionsFile,
+  renderUndo,
+  children,
+}: {
+  behaviour: string
+  decisions: CoveringDecision[]
+  decisionsFile: string
+  renderUndo?: (decision: CoveringDecision) => ReactNode
+  /** What the row says besides the behaviour and its decisions. */
+  children: ReactNode
+}) {
+  const fileName = decisionsFile.split(/[\\/]/).at(-1) ?? decisionsFile
+  const undoable = decisions.filter(isUndoable)
+  const isInFile = decisions.some(({ source }) => source === "file")
+  return (
+    <li className="flex min-h-12 items-center gap-4 border-t border-line py-2 first:border-t-0">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-1">
+        <span className="font-mono break-all whitespace-pre-wrap">
+          {printable(behaviour)}
+        </span>
+        {decisions.map((decision) => (
+          <Covering
+            key={JSON.stringify(decision)}
+            behaviour={behaviour}
+            decision={decision}
+          />
+        ))}
+        {children}
+      </div>
+      {undoable.map((decision) => (
+        <span key={JSON.stringify(decision)}>{renderUndo?.(decision)}</span>
+      ))}
+      {undoable.length === 0 && isInFile && (
+        <span
+          title={printable(decisionsFile)}
+          className="font-mono text-xs text-muted"
+        >
+          {printable(fileName)}
+        </span>
+      )}
+    </li>
+  )
+}
+
+/** What one decision says of the row's behaviour. */
+function Covering({
+  behaviour,
+  decision,
+}: {
+  behaviour: string
+  decision: CoveringDecision
+}) {
+  return (
+    <>
+      <span className="font-mono break-all text-muted">
+        {decision.ignored ? "ignored" : printable(decision.check ?? "")}
+      </span>
+      {decision.match === "pattern" && decision.behaviour !== behaviour && (
+        <span className="text-muted">
+          by{" "}
+          <span className="font-mono break-all whitespace-pre-wrap">
+            {printable(decision.behaviour)}
+          </span>
+        </span>
+      )}
+      {decision.tasks && (
+        <span className="break-all whitespace-pre-wrap text-muted">
+          only in {decision.tasks.map(printable).join(", ")}
+        </span>
+      )}
+      {decision.decided_at && (
+        <span className="text-muted">{formatDay(decision.decided_at)}</span>
+      )}
+    </>
+  )
+}
+
+function Graded({
+  line,
+  trialCount,
+}: {
+  line: UndecidedLine
+  trialCount: number
+}) {
+  const { pass, uncertain, fail } = line.verdicts
+  return (
+    <span className="flex flex-wrap items-center gap-x-4">
+      <span className="font-mono">
+        {line.trials} {line.trials === 1 ? "trial" : "trials"}
+      </span>
+      <span className="w-48">
+        <GradedSplit line={line} trialCount={trialCount} />
+      </span>
+      <span className="text-muted">
+        {pass} passed, {uncertain} undecided, {fail} failed
+      </span>
+    </span>
   )
 }
 

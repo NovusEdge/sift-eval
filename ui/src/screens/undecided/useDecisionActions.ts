@@ -8,11 +8,7 @@ import {
   saveDecision,
   type UndecidedReport,
 } from "@/lib/api"
-import {
-  type UndecidedLine,
-  withDecision,
-  withoutDecision,
-} from "@/lib/data/undecided"
+import { withDecision, withoutDecision } from "@/lib/data/undecided"
 import type { useApi } from "@/lib/useApi"
 
 export type DecisionChoice = { check: string } | { ignored: true }
@@ -60,42 +56,22 @@ export function useDecisionActions(
       )
   }
 
-  /** The undecided list is not asked for again, so the line stays where it is. */
+  // The decisions are patched at once, so a line dims or undims before the lists answer.
   const settle = (behaviour: string, choice: DecisionChoice) =>
     run(behaviour, async () => {
       const saved = await saveDecision({ behaviour, ...choice })
       decisions.refetch((list) => withDecision(list, saved))
+      undecided.refetch()
     })
 
-  /** `line` is the line the decision settles, when the list shows one. */
-  const undo = (decision: Decision, line?: UndecidedLine) =>
+  const undo = (decision: Decision) =>
     run(decision.behaviour, async () => {
       await removeDecision(decision)
       decisions.refetch((list) => withoutDecision(list, decision))
-      undecided.refetch(line && ((report) => withLine(report, line)))
+      undecided.refetch()
     })
 
   return { settle, undo, pending, failures, readOnlyMessage }
-}
-
-/** The report with `line` in it, in every task that does not list it already. */
-export function withLine(
-  report: UndecidedReport,
-  { behaviour, tasks: lineTasks }: UndecidedLine
-): UndecidedReport {
-  const tasks = { ...report.tasks }
-  for (const each of lineTasks) {
-    const { task, trials, verdicts, taskTrials, taskVerdicts } = each
-    const entry = tasks[task] ?? {
-      trials: taskTrials,
-      verdicts: taskVerdicts,
-      undecided: [],
-    }
-    if (entry.undecided.some((row) => row.behaviour === behaviour)) continue
-    const row = { behaviour, trials, verdicts }
-    tasks[task] = { ...entry, undecided: [...entry.undecided, row] }
-  }
-  return { ...report, tasks }
 }
 
 function without(

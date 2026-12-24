@@ -1,8 +1,11 @@
 import type {
+  CoveringDecision,
   Decision,
   DecisionList,
   ListedDecision,
   UndecidedReport,
+  UndecidedRow,
+  UndecidedTask,
   VerdictCounts,
 } from "@/lib/api"
 
@@ -33,15 +36,36 @@ export type UndecidedLine = {
   verdicts: VerdictCounts
   /** The task with the most trials that show the behaviour comes first. */
   tasks: LineTask[]
+  /** What covers the behaviour in those tasks; empty on an open line. */
+  decisions: CoveringDecision[]
 }
 
-/** The report's lines merged across tasks. `trialCount` is every trial the filters select. */
+/**
+ * The report's lines merged across tasks. A behaviour that decisions cover in only some
+ * tasks is in both `lines` and `decided`, each with the trials of its own tasks.
+ * `trialCount` is every trial the filters select.
+ */
 export function undecidedLines(report: UndecidedReport) {
+  const open = mergedLines(report, (entry) => entry.undecided)
+  const trialCounts = Object.values(report.tasks).map(({ trials }) => trials)
+  return {
+    lines: open.filter((line) => line.kind !== "incomplete"),
+    incomplete: open.filter((line) => line.kind === "incomplete"),
+    decided: mergedLines(report, (entry) => entry.decided),
+    trialCount: trialCounts.reduce((sum, trials) => sum + trials, 0),
+  }
+}
+
+function mergedLines(
+  report: UndecidedReport,
+  rowsOf: (
+    entry: UndecidedTask
+  ) => (UndecidedRow & { decisions?: CoveringDecision[] })[]
+): UndecidedLine[] {
   const byBehaviour = new Map<string, UndecidedLine>()
-  let trialCount = 0
   for (const [task, entry] of Object.entries(report.tasks)) {
-    trialCount += entry.trials
-    for (const { behaviour, trials, verdicts } of entry.undecided) {
+    for (const row of rowsOf(entry)) {
+      const { behaviour, trials, verdicts, decisions = [] } = row
       const line = byBehaviour.get(behaviour) ?? emptyLine(behaviour)
       byBehaviour.set(behaviour, line)
       line.trials += trials
@@ -53,19 +77,44 @@ export function undecidedLines(report: UndecidedReport) {
         taskTrials: entry.trials,
         taskVerdicts: entry.verdicts,
       })
+      for (const decision of decisions) {
+        const key = JSON.stringify(decision)
+        if (line.decisions.some((held) => JSON.stringify(held) === key)) {
+          continue
+        }
+        line.decisions.push(decision)
+      }
     }
   }
-  const all = [...byBehaviour.values()].sort(
-    (a, b) => b.trials - a.trials || compare(a.behaviour, b.behaviour)
-  )
+  const all = [...byBehaviour.values()].sort(byMostShown)
   for (const line of all) {
     line.tasks.sort((a, b) => b.trials - a.trials || compare(a.task, b.task))
   }
-  return {
-    lines: all.filter((line) => line.kind !== "incomplete"),
-    incomplete: all.filter((line) => line.kind === "incomplete"),
-    trialCount,
-  }
+  return all
+}
+
+function byMostShown(a: UndecidedLine, b: UndecidedLine): number {
+  return b.trials - a.trials || compare(a.behaviour, b.behaviour)
+}
+
+/**
+ * The open lines, and the decided ones settled during this visit, which keep their place.
+ * One that was just undone still counts as decided until the next report, so it is judged
+ * by the decisions the report gives it and does not leave the list in between.
+ */
+export function linesOnScreen(
+  lines: UndecidedLine[],
+  decided: UndecidedLine[],
+  settledHere: ReadonlySet<string>
+): UndecidedLine[] {
+  const open = new Set(lines.map((line) => line.behaviour))
+  const held = decided.filter(
+    (line) =>
+      settledHere.has(line.behaviour) &&
+      !open.has(line.behaviour) &&
+      decisionOnLine(line, line.decisions)
+  )
+  return [...lines, ...held].sort(byMostShown)
 }
 
 /**
@@ -88,45 +137,51 @@ export function printable(text: string): string {
  * The decision that settles a line: one the UI could have saved, for every task. A line with
  * one is settled, a line without is open.
  */
-export function decisionOnLine(
-  line: { behaviour: string },
-  decisions: ListedDecision[]
-): ListedDecision | null {
+export function decisionOnLine<
+  D extends CoveringDecision & { stale?: boolean },
+>(line: { behaviour: string }, decisions: D[]): D | null {
   const found = decisions.find(
     (decision) =>
       decision.behaviour === line.behaviour &&
-      decision.source === "saved" &&
-      decision.match === "exact" &&
+      isUndoable(decision) &&
       !decision.stale &&
       !decision.tasks
   )
   return found ?? null
 }
 
+/** A decision the UI can take back: one it could have saved. */
+export function isUndoable({ source, match }: CoveringDecision): boolean {
+  return source === "saved" && match === "exact"
+}
+
+/** The decisions that cover none of the `decided` lines. */
+export function decisionsCoveringNothing(
+  decisions: ListedDecision[],
+  decided: UndecidedLine[]
+): ListedDecision[] {
+  const covering = decided.flatMap((line) => line.decisions)
+  return decisions.filter(
+    (decision) =>
+      decision.stale ||
+      !covering.some(
+        (each) => each.source === decision.source && isSamePlace(each, decision)
+      )
+  )
+}
+
 /**
- * Decisions in use out of those plus the open lines. Null under a filter, where the server
- * cannot say which decisions are in use, and when there is nothing to count.
+ * Decided lines out of all lines; null when there are none. A line still open in any task
+ * counts as open.
  */
 export function decisionProgress(
-  report: UndecidedReport,
   lines: { behaviour: string }[],
-  decisions: ListedDecision[]
+  decided: { behaviour: string }[]
 ): { decided: number; total: number } | null {
-  if (report.unused_decisions === null) return null
-  const unused = new Set(report.unused_decisions)
-  const open = new Set(
-    lines
-      .filter((line) => !decisionOnLine(line, decisions))
-      .map((line) => line.behaviour)
-  )
-  const inUse = new Set(
-    decisions
-      .filter(({ stale, behaviour }) => !stale && !unused.has(behaviour))
-      .map(({ behaviour }) => behaviour)
-      .filter((behaviour) => !open.has(behaviour))
-  )
-  const total = inUse.size + open.size
-  return total === 0 ? null : { decided: inUse.size, total }
+  const open = new Set(lines.map((line) => line.behaviour))
+  const settled = decided.filter((line) => !open.has(line.behaviour)).length
+  const total = open.size + settled
+  return total === 0 ? null : { decided: settled, total }
 }
 
 /** The list after sift saved `saved`, which replaces a saved decision in the same place. */
@@ -176,6 +231,7 @@ function emptyLine(behaviour: string): UndecidedLine {
     trials: 0,
     verdicts: { pass: 0, fail: 0, uncertain: 0, error: 0, ungraded: 0 },
     tasks: [],
+    decisions: [],
   }
 }
 

@@ -13,31 +13,55 @@ beforeEach(async () => {
 
 afterEach(() => vi.unstubAllGlobals())
 
-const openBehaviours = () =>
-  undecidedLines(store.fixtureUndecided({})).lines.map((line) => line.behaviour)
+const sampleLines = (filters = {}) =>
+  undecidedLines(store.fixtureUndecided(filters))
+
+const behaviours = (lines: { behaviour: string }[]) =>
+  lines.map((line) => line.behaviour)
 
 describe("the sample data", () => {
-  it("has 14 undecided lines, 2 incomplete reasons and 2 of 16 decided", () => {
-    const report = store.fixtureUndecided({})
-    const { lines, incomplete } = undecidedLines(report)
-    const { decisions } = store.fixtureDecisions()
+  it("has 14 undecided lines and 2 incomplete reasons", () => {
+    const { lines, incomplete } = sampleLines()
 
     expect(lines).toHaveLength(14)
     expect(incomplete).toHaveLength(2)
-    expect(decisionProgress(report, lines, decisions)).toEqual({
-      decided: 2,
-      total: 16,
+  })
+
+  it("counts the lines a pattern covers one by one, under a filter too", () => {
+    const covered = sampleLines().decided.filter((line) =>
+      line.behaviour.startsWith("file:app/models/")
+    )
+    expect(covered).not.toHaveLength(0)
+    for (const line of covered) {
+      expect(line.decisions).toMatchObject([
+        { behaviour: "file:app/models/**" },
+      ])
+    }
+
+    const { lines, decided } = sampleLines({ since: "2026-12-20T00:00:00Z" })
+    expect(decisionProgress(lines, decided)).toEqual({
+      decided: decided.length,
+      total: lines.length + decided.length,
     })
+    expect(decided.length).toBeGreaterThan(0)
   })
 })
 
 describe("the decision store", () => {
-  it("takes a saved line off the next list and brings it back", () => {
+  it("gives a saved line as decided, and as open again once undone", () => {
+    const trials = sampleLines().lines.find(
+      (line) => line.behaviour === "tool:Bash"
+    )?.trials
+
     store.saveFixtureDecision({ behaviour: "tool:Bash", ignored: true })
-    expect(openBehaviours()).not.toContain("tool:Bash")
+    expect(behaviours(sampleLines().lines)).not.toContain("tool:Bash")
+    expect(sampleLines().decided).toContainEqual(
+      expect.objectContaining({ behaviour: "tool:Bash", trials })
+    )
 
     store.removeFixtureDecision({ behaviour: "tool:Bash", match: "exact" })
-    expect(openBehaviours()).toContain("tool:Bash")
+    expect(behaviours(sampleLines().lines)).toContain("tool:Bash")
+    expect(behaviours(sampleLines().decided)).not.toContain("tool:Bash")
   })
 
   it("replaces the first decision for a behaviour with the second", () => {

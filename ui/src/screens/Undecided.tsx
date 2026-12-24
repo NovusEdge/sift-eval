@@ -2,11 +2,11 @@ import { useState } from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
 import {
+  type Decision,
   type DecisionList,
   fetchDecisions,
   fetchDefinition,
   fetchUndecided,
-  type ListedDecision,
   type UndecidedFilters,
   type UndecidedReport,
 } from "@/lib/api"
@@ -15,6 +15,8 @@ import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
 import {
   decisionOnLine,
   decisionProgress,
+  decisionsCoveringNothing,
+  linesOnScreen,
   printable,
   type UndecidedLine,
   undecidedLines,
@@ -35,7 +37,6 @@ import { UndecidedTable } from "./undecided/UndecidedTable"
 import {
   type DecisionChoice,
   useDecisionActions,
-  withLine,
 } from "./undecided/useDecisionActions"
 
 export function Undecided() {
@@ -122,27 +123,25 @@ function UndecidedContent({
   checksProblem?: string | null
 }) {
   const [openBehaviour, setOpenBehaviour] = useState<string | null>(null)
-  // Kept with their counts, because the server's next list leaves them out.
-  const [settledHere, setSettledHere] = useState<
-    ReadonlyMap<string, UndecidedLine>
-  >(new Map())
+  const [settledHere, setSettledHere] = useState<ReadonlySet<string>>(new Set())
   /** A null behaviour stands for the Decided section. */
   const [focusRequest, setFocusRequest] = useState<{
     behaviour: string | null
   } | null>(null)
 
-  const reportWithSettled = [...settledHere.values()]
-    .filter((line) => decisionOnLine(line, list.decisions))
-    .reduce(withLine, report)
-  const { lines, incomplete, trialCount } = undecidedLines(reportWithSettled)
+  const {
+    lines: openLines,
+    decided,
+    incomplete,
+    trialCount,
+  } = undecidedLines(report)
+  const lines = linesOnScreen(openLines, decided, settledHere)
 
+  const shownBehaviours = new Set(lines.map((line) => line.behaviour))
+  // A line just settled is still open in the report, and its new decision covers nothing there.
   const decisionsOnLines = new Set(
     lines.map((line) => decisionOnLine(line, list.decisions))
   )
-  const openCount = lines.filter(
-    (line) => !decisionOnLine(line, list.decisions)
-  ).length
-  const shownBehaviours = new Set(lines.map((line) => line.behaviour))
   const failuresWithoutLine = [...actions.failures].filter(
     ([behaviour]) => !shownBehaviours.has(behaviour)
   )
@@ -154,20 +153,17 @@ function UndecidedContent({
     setOpenBehaviour((open) => (open === behaviour ? null : behaviour))
 
   function settle(line: UndecidedLine, choice: DecisionChoice) {
-    setSettledHere((held) => new Map(held).set(line.behaviour, line))
+    setSettledHere((held) => new Set(held).add(line.behaviour))
     void actions
       .settle(line.behaviour, choice)
       .then(() => setFocusRequest({ behaviour: line.behaviour }))
   }
 
-  function undoOnLine(line: UndecidedLine, decision: ListedDecision) {
+  /** `focusOn` is the line the decision settles, or null under Decided. */
+  function undo(decision: Decision, focusOn: string | null) {
     void actions
-      .undo(decision, line)
-      .then(() => setFocusRequest({ behaviour: line.behaviour }))
-  }
-
-  function undoUnderDecided(decision: ListedDecision) {
-    void actions.undo(decision).then(() => setFocusRequest({ behaviour: null }))
+      .undo(decision)
+      .then(() => setFocusRequest({ behaviour: focusOn }))
   }
 
   const lineActions = (line: UndecidedLine) => {
@@ -179,7 +175,7 @@ function UndecidedContent({
       disabled: isDisabled(line.behaviour),
       onIgnore: () => settle(line, { ignored: true }),
       onPick: (check: string) => settle(line, { check }),
-      onUndo: () => decision && undoOnLine(line, decision),
+      onUndo: () => decision && undo(decision, line.behaviour),
     }
   }
 
@@ -203,9 +199,7 @@ function UndecidedContent({
         </p>
       ))}
       <Progress
-        progress={decisionProgress(report, lines, list.decisions)}
-        openCount={openCount}
-        isFiltered={report.unused_decisions === null}
+        progress={decisionProgress(openLines, decided)}
         savedTo={list.saved_decisions_file}
       />
       {lines.length > 0 ? (
@@ -243,7 +237,9 @@ function UndecidedContent({
         renderEvidence={evidence}
       />
       <DecidedFold
-        decisions={list.decisions.filter(
+        lines={decided.filter((line) => !shownBehaviours.has(line.behaviour))}
+        trialCount={trialCount}
+        decisions={decisionsCoveringNothing(list.decisions, decided).filter(
           (decision) => !decisionsOnLines.has(decision)
         )}
         staleDecisions={report.stale_decisions}
@@ -252,7 +248,7 @@ function UndecidedContent({
         renderUndo={(decision) => (
           <UndoButton
             disabled={isDisabled(decision.behaviour)}
-            onClick={() => undoUnderDecided(decision)}
+            onClick={() => undo(decision, null)}
           />
         )}
         focusRequest={focusRequest?.behaviour === null ? focusRequest : null}

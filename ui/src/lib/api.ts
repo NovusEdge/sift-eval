@@ -354,10 +354,14 @@ export type UndecidedRow = {
   verdicts: VerdictCounts
 }
 
+/** A behaviour that decisions cover, with all of them. */
+export type DecidedRow = UndecidedRow & { decisions: CoveringDecision[] }
+
 export type UndecidedTask = {
   trials: number
   verdicts: VerdictCounts
   undecided: UndecidedRow[]
+  decided: DecidedRow[]
 }
 
 export type StaleDecision = {
@@ -428,11 +432,13 @@ export type Decision = {
   decided_at?: string
 }
 
-export type ListedDecision = Decision & {
+/** A decision in force: a stale one covers nothing. */
+export type CoveringDecision = Decision & {
   /** Only a decision from the file sift saves can be removed by a request. */
   source: "file" | "saved"
-  stale: boolean
 }
+
+export type ListedDecision = CoveringDecision & { stale: boolean }
 
 export type DecisionList = {
   grader: string
@@ -518,7 +524,7 @@ export async function fetchUndecided(
     const { fixtureUndecided } = await import("./undecidedFixtures")
     return fixtureUndecided(filters)
   }
-  const query = queryString(filters)
+  const query = queryString({ ...filters, decided: "1" })
   return getJson<UndecidedReport>(`/api/undecided/grades${query}`)
 }
 
@@ -569,7 +575,9 @@ export function usesFixtures(): boolean {
 }
 
 /** Values go untrimmed: a behaviour with a trailing space names another file. */
-function queryString(filters: TrialFilters & { behaviour?: string }): string {
+function queryString(
+  filters: TrialFilters & { behaviour?: string; decided?: "1" }
+): string {
   const params = new URLSearchParams()
   for (const [name, value] of Object.entries(filters)) {
     // The server's own `config` would add the config's `name@model` slugs.

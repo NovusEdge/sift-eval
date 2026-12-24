@@ -2,15 +2,10 @@ import { printable } from "@/lib/data/undecided"
 
 export function Progress({
   progress,
-  openCount,
-  isFiltered,
   savedTo,
 }: {
-  /** Null under a filter, and when there is nothing to count. */
+  /** Null when there is nothing to count. */
   progress: { decided: number; total: number } | null
-  openCount: number
-  /** The figure needs every trial, so under a filter it is the open lines alone. */
-  isFiltered: boolean
   /** The path of the file the decisions are saved to. */
   savedTo: string
 }) {
@@ -24,17 +19,13 @@ export function Progress({
       >
         {progress && (
           <>
-            <Figure>{progress.decided}</Figure>
+            <span className="text-[64px] leading-12 font-bold tracking-tighter">
+              {progress.decided}
+            </span>
             <span className="font-mono text-2xl leading-12 text-muted">
               / {progress.total}
             </span>
             <span className="text-muted">decided</span>
-          </>
-        )}
-        {isFiltered && (
-          <>
-            <Figure>{openCount}</Figure>
-            <span className="text-muted">undecided</span>
           </>
         )}
       </p>
@@ -53,13 +44,5 @@ export function Progress({
         {printable(shortPath)}
       </span>
     </div>
-  )
-}
-
-function Figure({ children }: { children: number }) {
-  return (
-    <span className="text-[64px] leading-12 font-bold tracking-tighter">
-      {children}
-    </span>
   )
 }

@@ -1,6 +1,7 @@
 import {
   ApiError,
   type BehaviourEvidence,
+  type CoveringDecision,
   type Decision,
   type DecisionList,
   type EvidenceDiff,
@@ -10,6 +11,7 @@ import {
   type TrialDetail,
   type UndecidedFilters,
   type UndecidedReport,
+  type UndecidedRow,
   type UndecidedTask,
   type VerdictCounts,
 } from "./api"
@@ -76,28 +78,33 @@ export function fixtureUndecided(filters: UndecidedFilters): UndecidedReport {
       trials: 0,
       verdicts: noVerdicts(),
       undecided: [],
+      decided: [],
     })
     task.trials += 1
     task.verdicts[verdict] += 1
     for (const behaviour of behavioursOf(detail)) {
-      const covering = inForce.filter((each) => covers(each, behaviour))
-      if (covering.length > 0) {
-        covering.forEach((decision) => used.add(decision))
-        continue
-      }
-      let row = task.undecided.find((each) => each.behaviour === behaviour)
+      // No decision covers an incomplete record.
+      const covering = behaviour.startsWith(INCOMPLETE_PREFIX)
+        ? []
+        : inForce.filter((each) => covers(each, behaviour))
+      covering.forEach((decision) => used.add(decision))
+      const rows: UndecidedRow[] =
+        covering.length > 0 ? task.decided : task.undecided
+      let row = rows.find((each) => each.behaviour === behaviour)
       if (!row) {
         row = { behaviour, trials: 0, verdicts: noVerdicts() }
-        task.undecided.push(row)
+        rows.push(row)
+        if (covering.length > 0) {
+          Object.assign(row, { decisions: covering.map(withoutStale) })
+        }
       }
       row.trials += 1
       row.verdicts[verdict] += 1
     }
   }
-  for (const { undecided } of Object.values(tasks)) {
-    undecided.sort(
-      (a, b) => b.trials - a.trials || (a.behaviour < b.behaviour ? -1 : 1)
-    )
+  for (const { undecided, decided } of Object.values(tasks)) {
+    undecided.sort(byMostShown)
+    decided.sort(byMostShown)
   }
 
   const isFiltered = Object.values(filters).some(Boolean)
@@ -192,6 +199,17 @@ function listed(
     decision.check !== undefined &&
     !checks.some((check) => check.name === decision.check)
   return { ...decision, source, stale }
+}
+
+/** A decision as the undecided routes give it on a line. */
+function withoutStale(listedDecision: ListedDecision): CoveringDecision {
+  const decision: CoveringDecision & { stale?: boolean } = { ...listedDecision }
+  delete decision.stale
+  return decision
+}
+
+function byMostShown(a: UndecidedRow, b: UndecidedRow): number {
+  return b.trials - a.trials || (a.behaviour < b.behaviour ? -1 : 1)
 }
 
 /** Every pattern here ends in `**`, so a prefix is all that has to match. */
