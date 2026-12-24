@@ -11,17 +11,21 @@ export type TrialPosition = {
 
 /**
  * Where a trial stands in the grid of these trials. Previous and next go through its cell, then
- * to the neighbouring cell, row by row. Null when the trial is not among them.
+ * to the neighbouring cell, row by row. Null when the trial is not among them. A `walk` that
+ * holds the trial replaces that order for previous and next, as a finding's trials do.
  */
 export function trialPosition(
   trials: readonly TrialListItem[],
-  trialId: string
+  trialId: string,
+  walk?: readonly TrialListItem[]
 ): TrialPosition | null {
   const cells = failuresGrid(trials).rows.flatMap((row) => row.cells)
   const isWanted = (trial: TrialListItem) => trial.trial_id === trialId
   const cell = cells.find((candidate) => candidate.trials.some(isWanted))
   if (!cell) return null
-  const inOrder = cells.flatMap((candidate) => candidate.trials)
+  const inOrder = walk?.some(isWanted)
+    ? walk
+    : cells.flatMap((candidate) => candidate.trials)
   const index = inOrder.findIndex(isWanted)
   return {
     repeat: cell.trials.findIndex(isWanted) + 1,

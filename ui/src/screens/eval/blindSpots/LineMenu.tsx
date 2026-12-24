@@ -9,8 +9,10 @@ import {
   MenuPopup,
 } from "@/components/sift/ContextMenuParts"
 import { TableRow } from "@/components/ui/table"
+import { cn } from "@/lib/utils"
 
 import { CheckOption, type GraderCheck } from "./CheckOption"
+import { undoLabel } from "./LineControls"
 
 type CheckChoice = {
   /** In run order; null while they load. */
@@ -26,6 +28,7 @@ export function LineMenu({
   behaviour,
   name,
   isSettled,
+  isByPattern,
   onIgnore,
   onUndo,
   children,
@@ -35,6 +38,7 @@ export function LineMenu({
   /** The line's name as shown, already through `printable`. */
   name: string
   isSettled: boolean
+  isByPattern: boolean
   onIgnore: () => void
   onUndo: () => void
   /** The row's cells. */
@@ -43,7 +47,16 @@ export function LineMenu({
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger
-        render={<TableRow data-behaviour={behaviour} />}
+        render={
+          <TableRow
+            data-behaviour={behaviour}
+            // The symbols' grey squares would not show on the raised row.
+            className={cn(
+              "has-data-marked:bg-raised",
+              "has-data-marked:**:data-[slot=button]:bg-surface"
+            )}
+          />
+        }
         onContextMenu={(event) => {
           if (isOwnEvent(event)) return
           event.preventBaseUIHandler()
@@ -60,7 +73,7 @@ export function LineMenu({
       <MenuPopup aria-label={`${name} options`}>
         {isSettled ? (
           <MenuItem
-            title="Undo: put this back in the list"
+            title={undoLabel(isByPattern)}
             disabled={choice.disabled}
             onClick={onUndo}
           >

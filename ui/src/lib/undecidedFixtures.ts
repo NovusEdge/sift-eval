@@ -3,6 +3,7 @@ import {
   type BehaviourEvidence,
   type CoveringDecision,
   type Decision,
+  type DecisionCoverage,
   type DecisionList,
   type EvidenceDiff,
   type EvidenceTrial,
@@ -15,6 +16,7 @@ import {
   type UndecidedTask,
   type VerdictCounts,
 } from "./api"
+import { matchesPattern } from "./data/behaviourPattern"
 import { isSamePlace, withDecision, withoutDecision } from "./data/undecided"
 import {
   fixtureDefinition,
@@ -154,13 +156,32 @@ export function fixtureDecisions(): DecisionList {
 
 export function saveFixtureDecision(decision: NewDecision): Decision {
   refuseIfReadOnly()
+  refuseIfTooManyStars(decision.behaviour, decision.match)
+  refuseIfMadeToFail(decision.behaviour)
   const saved: Decision = {
     ...decision,
-    match: "exact",
+    match: decision.match ?? "exact",
     decided_at: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
   }
   store = withDecision(store, saved)
   return saved
+}
+
+export function fixtureCoverage(pattern: string): DecisionCoverage {
+  refuseIfReadOnly()
+  refuseIfTooManyStars(pattern, "pattern")
+  const { tasks } = fixtureUndecided({})
+  return {
+    covered: Object.entries(tasks).flatMap(([task, { undecided }]) =>
+      undecided
+        .filter(
+          ({ behaviour }) =>
+            !behaviour.startsWith(INCOMPLETE_PREFIX) &&
+            matchesPattern(pattern, behaviour)
+        )
+        .map(({ behaviour, trials }) => ({ task, behaviour, trials }))
+    ),
+  }
 }
 
 export function removeFixtureDecision(removed: Decision): void {
@@ -190,6 +211,21 @@ function refuseIfReadOnly() {
   )
 }
 
+function refuseIfTooManyStars(behaviour: string, match?: Decision["match"]) {
+  if (match !== "pattern" || behaviour.split("*").length - 1 <= 8) return
+  throw new ApiError(
+    400,
+    `decision (${behaviour}) has more than 8 '*' characters`,
+    "invalid_request"
+  )
+}
+
+/** `fail=<behaviour>` in the address makes saving that one fail, as a full disk would. */
+function refuseIfMadeToFail(behaviour: string) {
+  if (new URLSearchParams(location.search).get("fail") !== behaviour) return
+  throw new ApiError(500, "The decisions file cannot be written", "internal")
+}
+
 /** A decision is stale when the grader no longer has its check. */
 function listed(
   source: ListedDecision["source"],
@@ -213,10 +249,9 @@ function byMostShown(a: UndecidedRow, b: UndecidedRow): number {
   return b.trials - a.trials || (a.behaviour < b.behaviour ? -1 : 1)
 }
 
-/** Every pattern here ends in `**`, so a prefix is all that has to match. */
 function covers({ match, behaviour }: Decision, shown: string): boolean {
   if (match === "exact") return shown === behaviour
-  return shown.startsWith(behaviour.replace(/\*\*$/, ""))
+  return matchesPattern(behaviour, shown)
 }
 
 function behavioursOf(detail: TrialDetail): Set<string> {

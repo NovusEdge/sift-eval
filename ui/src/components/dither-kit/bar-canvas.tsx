@@ -99,6 +99,8 @@ export function BarCanvas() {
         const emphasis = s.selectedDataKey ?? s.focusDataKey
         const selDim = emphasis !== null && emphasis !== key ? 0.3 : 1
         for (let i = 0; i < s.dataLength; i++) {
+          // The bands read a missing value as zero, which would paint a line at the floor.
+          if (s.data[i]?.[key] == null) continue
           const bp = barProgress(i, s.dataLength, prog)
           const base = t.base[i] ?? rows - 1
           const grown = base + ((t.top[i] ?? base) - base) * bp

@@ -53,17 +53,36 @@ export function trialPath(
   return `/failures/trial/${segments.join("/")}`
 }
 
+/** Names the finding whose trials the panel's previous and next walk. */
+const FINDING_PARAM = "finding"
+
+export function findingIn(search: string): string | null {
+  return new URLSearchParams(search).get(FINDING_PARAM)
+}
+
+/** The finding belongs to one visit of the panel, so it is carried only when given. */
+function withFinding(query: string, finding: string | undefined): string {
+  if (!finding && !findingIn(query)) return query
+  const params = new URLSearchParams(query)
+  if (finding) params.set(FINDING_PARAM, finding)
+  else params.delete(FINDING_PARAM)
+  return params.size > 0 ? `?${params}` : ""
+}
+
 /**
  * The address of a path that carries the given query string along, with the named filters
  * changed. The path must not have a query of its own: filters go in `filters`, and every
- * other parameter, `fixtures=1` among them, is kept as it is.
+ * other parameter, `fixtures=1` among them, is kept as it is. `finding` is the exception: the
+ * address has the one passed here or none.
  */
 export function buildUrl(
   path: string,
   search: string,
-  filters?: Filters
+  filters?: Filters,
+  finding?: string
 ): string {
-  return path + (filters ? writeFilters(search, filters) : search)
+  const query = filters ? writeFilters(search, filters) : search
+  return path + withFinding(query, finding)
 }
 
 /**
@@ -72,9 +91,13 @@ export function buildUrl(
  */
 export function navigate(
   path: string,
-  { filters, replace = false }: { filters?: Filters; replace?: boolean } = {}
+  {
+    filters,
+    finding,
+    replace = false,
+  }: { filters?: Filters; finding?: string; replace?: boolean } = {}
 ) {
-  const url = buildUrl(path, location.search, filters)
+  const url = buildUrl(path, location.search, filters, finding)
   const isCurrent = url === location.pathname + location.search
   if (replace || isCurrent) history.replaceState(null, "", url)
   else history.pushState(null, "", url)

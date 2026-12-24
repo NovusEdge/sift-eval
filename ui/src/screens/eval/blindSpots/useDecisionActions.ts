@@ -33,6 +33,8 @@ export function useDecisionActions(
     new Map()
   )
   const [readOnlyMessage, setReadOnlyMessage] = useState<string | null>(null)
+  /** Saved by a batch still under way, so not in the list held yet. */
+  const [unlisted, setUnlisted] = useState<Decision[]>([])
 
   const [seen, setSeen] = useState({ filtersKey, list: decisions.data })
   if (seen.filtersKey !== filtersKey) {
@@ -43,39 +45,63 @@ export function useDecisionActions(
     setFailures((held) => withoutResettled(held, seen.list, decisions.data))
   }
 
-  function explain(behaviour: string, error: Error) {
+  function refetchBoth() {
+    decisions.refetch()
+    undecided.refetch()
+  }
+
+  /** True when the write may have reached the server, so that what is held can be old. */
+  function explain(behaviour: string, error: Error): boolean {
     const code = error instanceof ApiError ? error.code : null
     if (code === "remote_writes_off") {
       setReadOnlyMessage(error.message)
-      return
+      return false
     }
-    // The write may have reached the server all the same, so what is held can be old.
-    decisions.refetch()
-    undecided.refetch()
     // The decision is already gone, so there is nothing to say.
-    if (code === "decision_not_found") return
-    setFailures((held) => new Map(held).set(behaviour, error.message))
+    if (code !== "decision_not_found") {
+      setFailures((held) => new Map(held).set(behaviour, error.message))
+    }
+    return true
   }
 
-  /** Never rejects: a refusal ends up in `failures` or `readOnlyMessage`. */
+  function start(behaviours: string[]) {
+    setPending((held) => new Set([...held, ...behaviours]))
+    setFailures((held) => without(held, behaviours))
+  }
+
+  function finish(behaviours: string[]) {
+    setPending((held) => {
+      const left = new Set(held)
+      behaviours.forEach((behaviour) => left.delete(behaviour))
+      return left
+    })
+  }
+
+  /**
+   * Never rejects: a refusal ends up in `failures` or `readOnlyMessage`, and the answer is
+   * false. `behaviour` is a pattern when the decision is one.
+   */
   function run(behaviour: string, write: () => Promise<void>) {
-    setPending((held) => new Set(held).add(behaviour))
-    setFailures((held) => without(held, behaviour))
+    start([behaviour])
     return write()
-      .catch((error: Error) => explain(behaviour, error))
-      .finally(() =>
-        setPending((held) => {
-          const left = new Set(held)
-          left.delete(behaviour)
-          return left
-        })
+      .then(
+        () => true,
+        (error: Error) => {
+          if (explain(behaviour, error)) refetchBoth()
+          return false
+        }
       )
+      .finally(() => finish([behaviour]))
   }
 
   // The decisions are patched at once, so a line dims or undims before the lists answer.
-  const settle = (behaviour: string, choice: DecisionChoice) =>
+  const settle = (
+    behaviour: string,
+    choice: DecisionChoice,
+    match?: "pattern"
+  ) =>
     run(behaviour, async () => {
-      const saved = await saveDecision({ behaviour, ...choice })
+      const saved = await saveDecision({ behaviour, match, ...choice })
       decisions.refetch((list) => withDecision(list, saved))
       undecided.refetch()
     })
@@ -87,7 +113,40 @@ export function useDecisionActions(
       undecided.refetch()
     })
 
-  return { settle, undo, pending, failures, readOnlyMessage }
+  /**
+   * One exact decision for each behaviour. Each shows as it is saved, and the lists, which
+   * the server reads every trial for, are asked for once at the end.
+   */
+  async function settleEach(behaviours: string[], choice: DecisionChoice) {
+    start(behaviours)
+    const saved: Decision[] = []
+    await Promise.all(
+      behaviours.map(async (behaviour) => {
+        try {
+          const decision = await saveDecision({ behaviour, ...choice })
+          saved.push(decision)
+          setUnlisted((held) => [...held, decision])
+        } catch (error) {
+          explain(behaviour, error as Error)
+        }
+      })
+    )
+    decisions.refetch((list) => saved.reduce(withDecision, list))
+    undecided.refetch()
+    setUnlisted((held) => held.filter((each) => !saved.includes(each)))
+    // Only now, so that no line can be undone while it is not in the list held.
+    finish(behaviours)
+  }
+
+  return {
+    settle,
+    settleEach,
+    undo,
+    unlisted,
+    pending,
+    failures,
+    readOnlyMessage,
+  }
 }
 
 function withoutResettled(
@@ -108,9 +167,9 @@ function withoutResettled(
 
 function without(
   held: ReadonlyMap<string, string>,
-  behaviour: string
+  behaviours: string[]
 ): ReadonlyMap<string, string> {
   const left = new Map(held)
-  left.delete(behaviour)
+  behaviours.forEach((behaviour) => left.delete(behaviour))
   return left
 }

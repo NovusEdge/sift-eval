@@ -11,16 +11,40 @@ export function TimeRangeControl({
   onChange: (value: TimeRangeId) => void
 }) {
   return (
+    <SegmentedControl
+      name="Time range"
+      items={TIME_RANGES}
+      value={value}
+      onChange={onChange}
+    />
+  )
+}
+
+/** One of a few choices, side by side. */
+export function SegmentedControl<Id extends string>({
+  name,
+  items,
+  value,
+  onChange,
+}: {
+  /** For screen readers. */
+  name: string
+  /** `label` is the full name of a choice, where its id is short for it. */
+  items: readonly { id: Id; label?: string }[]
+  value: Id
+  onChange: (value: Id) => void
+}) {
+  return (
     <ToggleGroup
-      aria-label="Time range"
+      aria-label={name}
       variant="outline"
       size="lg"
       spacing={0}
       value={[value]}
-      // Pressing the chosen range again would clear it; a range is always chosen.
-      onValueChange={([chosen]) => chosen && onChange(chosen as TimeRangeId)}
+      // Pressing the chosen one again would clear it; one is always chosen.
+      onValueChange={([chosen]) => chosen && onChange(chosen as Id)}
     >
-      {TIME_RANGES.map(({ id, label }) => (
+      {items.map(({ id, label }) => (
         <ToggleGroupItem
           key={id}
           value={id}

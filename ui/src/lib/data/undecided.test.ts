@@ -7,10 +7,13 @@ import type {
 } from "@/lib/api"
 
 import {
+  coveredLines,
+  decisionOnLine,
   decisionProgress,
   linesOnScreen,
   linesUnderDecided,
   printable,
+  rangeBetween,
   undecidedLines,
 } from "./undecided"
 
@@ -191,5 +194,52 @@ describe("decisionProgress", () => {
 
   it("gives no figure with no lines", () => {
     expect(decisionProgress([], [])).toBeNull()
+  })
+})
+
+describe("coveredLines", () => {
+  it("counts a behaviour once across tasks, and each task's trials", () => {
+    const row = (task: string, behaviour: string, trials: number) => ({
+      task,
+      behaviour,
+      trials,
+    })
+    const { behaviours, trials } = coveredLines([
+      row("a", "file:app/x.py", 3),
+      row("b", "file:app/x.py", 4),
+      row("a", "file:app/y.py", 2),
+    ])
+    expect([...behaviours]).toEqual(["file:app/x.py", "file:app/y.py"])
+    expect(trials).toBe(9)
+  })
+})
+
+describe("rangeBetween", () => {
+  const shown = ["a", "b", "c", "d"]
+
+  it("takes both ends and what is between, in either direction", () => {
+    expect(rangeBetween(shown, "b", "d")).toEqual(["b", "c", "d"])
+    expect(rangeBetween(shown, "d", "b")).toEqual(["b", "c", "d"])
+  })
+
+  it("takes only the clicked line when the other end is no longer shown", () => {
+    expect(rangeBetween(shown, "gone", "c")).toEqual(["c"])
+    expect(rangeBetween(shown, null, "c")).toEqual(["c"])
+  })
+})
+
+describe("decisionOnLine", () => {
+  const line = { behaviour: "file:app/x.py" }
+  const pattern = decision("file:app/**", { match: "pattern" })
+
+  it("settles a line by a saved pattern, after the line's own decision", () => {
+    const own = decision("file:app/x.py")
+    expect(decisionOnLine(line, [pattern])).toBe(pattern)
+    expect(decisionOnLine(line, [pattern, own])).toBe(own)
+  })
+
+  it("leaves a line open under a pattern for some tasks, or a stale one", () => {
+    expect(decisionOnLine(line, [{ ...pattern, tasks: ["a"] }])).toBeNull()
+    expect(decisionOnLine(line, [{ ...pattern, stale: true }])).toBeNull()
   })
 })

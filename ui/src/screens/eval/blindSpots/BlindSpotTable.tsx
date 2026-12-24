@@ -1,5 +1,13 @@
 import { Check, CircleQuestionMark, File, Wrench, X } from "lucide-react"
-import { Fragment, type ReactElement, type ReactNode, useState } from "react"
+import {
+  Fragment,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react"
 
 import { gradingErrors, withoutGrade } from "@/components/sift/format"
 import { SplitBar } from "@/components/sift/SplitBar"
@@ -13,17 +21,20 @@ import {
 } from "@/components/ui/table"
 import type { ListedDecision, VerdictCounts } from "@/lib/api"
 import {
-  decisionOnLine,
   printable,
+  rangeBetween,
   type UndecidedLine,
 } from "@/lib/data/undecided"
 import { cn } from "@/lib/utils"
+
+import type { FocusRequest } from "./focusRequest"
 
 const HEAD = "h-10 text-xs font-normal text-muted"
 const COUNT = "w-14 text-right"
 const DIMMED = "opacity-45"
 const SHOWN_AT_FIRST = 200
-const COLUMNS = 7
+const COLUMNS = 8
+const CHECKBOX = "size-4 cursor-pointer align-middle accent-accent"
 const COUNTED_APART = new Set([
   "pass",
   "uncertain",
@@ -35,18 +46,26 @@ const COUNTED_APART = new Set([
 export function BlindSpotTable({
   lines,
   trialCount,
-  decisions,
+  onLine,
   openBehaviour,
   onToggle,
   renderRow,
   renderControls,
   renderEvidence,
   failures,
+  ticked,
+  onTick,
+  isTickingOff,
+  marked,
+  markNote,
+  selectAllFocus,
+  onNothingToTick,
 }: {
   lines: UndecidedLine[]
   /** Every trial the filters select, which a bar's length is a share of. */
   trialCount: number
-  decisions: ListedDecision[]
+  /** The decision on each line, or null on an open one. */
+  onLine: ReadonlyMap<string, ListedDecision | null>
   openBehaviour: string | null
   onToggle: (behaviour: string) => void
   /** Draws the line's row around `cells`. */
@@ -56,15 +75,67 @@ export function BlindSpotTable({
   renderEvidence: (line: UndecidedLine) => ReactNode
   /** Why the last save or undo of a line failed, by behaviour. */
   failures: ReadonlyMap<string, string>
+  ticked: ReadonlySet<string>
+  onTick: (behaviours: string[], isTicked: boolean) => void
+  isTickingOff: (behaviour: string) => boolean
+  /** The lines a choice would act on, which stand out. */
+  marked: ReadonlySet<string>
+  /** Says why a line is marked, where no control in it does. */
+  markNote: string | null
+  /** Each new object moves the focus to the header's checkbox. */
+  selectAllFocus: FocusRequest | null
+  /** Called in place of that move when the checkbox is off. */
+  onNothingToTick: () => void
 }) {
   const [isShowingAll, setIsShowingAll] = useState(false)
   const shown = isShowingAll ? lines : lines.slice(0, SHOWN_AT_FIRST)
+  /** The shown lines still to decide, which are those with a checkbox. */
+  const tickable = shown
+    .filter((line) => !onLine.get(line.behaviour))
+    .map((line) => line.behaviour)
+  const tickedCount = tickable.filter((each) => ticked.has(each)).length
+  const isAllTicked = tickable.length > 0 && tickedCount === tickable.length
+  /** Where a shift-click's range starts. */
+  const lastTicked = useRef<string | null>(null)
+  const selectAll = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (selectAll.current) {
+      selectAll.current.indeterminate = tickedCount > 0 && !isAllTicked
+    }
+  })
+  const moveToSelectAll = useEffectEvent(() => {
+    if (selectAll.current?.disabled) onNothingToTick()
+    else selectAll.current?.focus({ preventScroll: true })
+  })
+  useEffect(() => {
+    if (selectAllFocus?.isWanted()) moveToSelectAll()
+  }, [selectAllFocus])
+
+  function tick(behaviour: string, isTicked: boolean, isRange: boolean) {
+    if (isRange && lastTicked.current !== null) {
+      onTick(rangeBetween(tickable, lastTicked.current, behaviour), isTicked)
+    } else {
+      onTick([behaviour], isTicked)
+    }
+    if (isTicked || isRange) lastTicked.current = behaviour
+  }
 
   return (
     <div className="rounded-sm border border-line bg-surface">
       <Table className="font-mono [&_td:first-child]:pl-6 [&_td:last-child]:pr-6 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
+            <TableHead className={cn(HEAD, "w-px")}>
+              <input
+                ref={selectAll}
+                type="checkbox"
+                aria-label="Select all lines shown that are still to decide"
+                checked={isAllTicked}
+                disabled={tickable.every(isTickingOff)}
+                onChange={() => onTick(tickable, !isAllTicked)}
+                className={CHECKBOX}
+              />
+            </TableHead>
             <TableHead className={cn(HEAD, "w-2/5")}>behaviour</TableHead>
             <TableHead className={cn(HEAD, "text-right")}>trials</TableHead>
             <TableHead className={cn(HEAD, "w-2/5 pl-6")}>
@@ -91,11 +162,32 @@ export function BlindSpotTable({
           {shown.map((line) => {
             const isOpen = line.behaviour === openBehaviour
             const failure = failures.get(line.behaviour)
+            const decision = onLine.get(line.behaviour) ?? null
             const cells = (
               <LineCells
+                checkbox={
+                  !decision && (
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${line.name}`}
+                      checked={ticked.has(line.behaviour)}
+                      disabled={isTickingOff(line.behaviour)}
+                      onChange={(event) =>
+                        tick(
+                          line.behaviour,
+                          event.target.checked,
+                          (event.nativeEvent as MouseEvent).shiftKey
+                        )
+                      }
+                      className={CHECKBOX}
+                    />
+                  )
+                }
+                isMarked={marked.has(line.behaviour)}
+                markNote={markNote}
                 line={line}
                 trialCount={trialCount}
-                decision={decisionOnLine(line, decisions)}
+                decision={decision}
                 isOpen={isOpen}
                 onToggle={onToggle}
                 controls={renderControls(line)}
@@ -170,7 +262,13 @@ function LineCells({
   isOpen,
   onToggle,
   controls,
+  checkbox,
+  isMarked,
+  markNote,
 }: {
+  checkbox: ReactNode
+  isMarked: boolean
+  markNote: string | null
   line: UndecidedLine
   trialCount: number
   /** Set on a settled line, which is dimmed apart from its controls. */
@@ -185,6 +283,12 @@ function LineCells({
   const { pass, uncertain, fail } = line.verdicts
   return (
     <>
+      <TableCell
+        data-marked={isMarked || undefined}
+        className="data-marked:shadow-[inset_3px_0_0_var(--color-accent)]"
+      >
+        {checkbox}
+      </TableCell>
       <TableCell className="h-16 whitespace-normal">
         {/* Names break anywhere, so without a floor the other columns squeeze this one. */}
         <span className="flex min-w-52 items-center gap-3">
@@ -207,9 +311,13 @@ function LineCells({
           >
             {line.name}
           </button>
+          {isMarked && markNote && <span className="sr-only">{markNote}</span>}
           {decision && (
             <span className="text-xs break-all text-muted">
               {decision.ignored ? "ignored" : printable(decision.check ?? "")}
+              {decision.match === "pattern" &&
+                decision.behaviour !== line.behaviour &&
+                ` by ${printable(decision.behaviour)}`}
             </span>
           )}
         </span>

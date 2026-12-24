@@ -198,7 +198,7 @@ export type TrialGrid = {
   rows: (GridRow & { label: string })[]
 }
 
-/** The Failures grid with any two groupings in place of task and config. */
+/** Every trial in a cell of any two groupings, rows worst pass rate first. */
 export function trialGrid(
   trials: readonly TrialListItem[],
   rowGrouping: TrialGrouping,

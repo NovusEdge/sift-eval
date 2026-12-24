@@ -274,7 +274,7 @@ function Fill({
   )
 }
 
-function BatchAxis({
+export function BatchAxis({
   labels,
   labelWidth,
 }: {
