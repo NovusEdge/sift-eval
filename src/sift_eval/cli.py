@@ -152,11 +152,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     elif console is not None:
         pretty.print_run_summary(console, summary)
     else:
-        print(
-            f"executed={summary.executed} ok={summary.ok} "
-            f"agent_error={summary.agent_error} infra_error={summary.infra_error} "
-            f"graded={summary.graded} batch={summary.batch_id}"
-        )
+        print(" ".join(f"{name}={value}" for name, value in pretty.run_summary_fields(summary)))
     return 1 if summary.infra_error > 0 else 0
 
 
