@@ -148,9 +148,19 @@ def guide_text() -> str:
 
 def _guide_file_text() -> str:
     return (
-        f"{_GUIDE_WRITTEN_BY}{__version__}. `sift guide` prints the text for the installed "
-        f"version. -->\n{guide_text()}"
+        f"{_GUIDE_WRITTEN_BY}{__version__}. `sift init --force` rewrites this file. "
+        f"`sift guide` prints the text for the installed version. -->\n{guide_text()}"
     )
+
+
+def _is_guide_sift_wrote(path: Path) -> bool:
+    try:
+        # errors="replace": a person's file in another encoding must not fail init.
+        return path.is_file() and path.read_text(encoding="utf-8", errors="replace").startswith(
+            _GUIDE_WRITTEN_BY
+        )
+    except OSError:
+        return False
 
 
 def _cmd_guide(args: argparse.Namespace) -> int:
@@ -185,11 +195,9 @@ def _cmd_init(args: argparse.Namespace) -> int:
     guide = target_dir / _GUIDE_FILE
     # A person may keep their own AGENTS.md in this folder, and --force is about the files
     # of the eval. Only a copy sift wrote is refreshed.
-    # errors="replace": a person's file in another encoding must not fail init.
-    is_ours = guide.is_file() and guide.read_text(encoding="utf-8", errors="replace").startswith(
-        _GUIDE_WRITTEN_BY
-    )
-    if guide.exists() and not (args.force and is_ours):
+    # A link to a missing file does not "exist", and writing to it would create its target.
+    is_present = guide.exists() or guide.is_symlink()
+    if is_present and not (args.force and _is_guide_sift_wrote(guide)):
         print(f"skip existing {guide}")
     else:
         guide.write_text(_guide_file_text(), encoding="utf-8")
