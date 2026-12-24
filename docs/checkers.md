@@ -14,12 +14,13 @@ When the agent's diff is larger than the config's `max_diff_bytes` (10 MiB by de
 | `ael` | outcome | Runs `ael check --no-daemon --json`, parses structured diagnostics, flags exit `3` (`spec/readonly`) as `.ael/` tamper, and separates tool/setup errors (`2`/`70`/non-JSON) from agent failures. |
 | `output` | outcome | Checks `contains`, `not_contains`, regex, `json_valid`, and `json_subset` on `output.txt`. |
 | `trajectory` | behavior | Enforces `required_tools`, `forbidden_tools`, `ordered_pairs`, arg matching, and step/cost budgets on `trace.jsonl`. |
+| `overlay_guard` | behavior | Fails a trial whose agent named its task's overlay folder, or a path inside it, in a tool call: the file path of a read tool, or a path in a shell command. Reads `trace.jsonl` and takes no options. Passes for a task with no overlay and for a trial that ran in a sandbox. Gives `uncertain` when the trace has no events, and `error` when it is missing or has an unreadable line and shows no such call. |
 | `decision_model` | outcome | Evaluates `boolean`/`noul`, `choice`, and `score` rubrics via Vertex AI (`gemini-decision-2`), Ollama (`pplx-decider-flash`), or generic System One. |
 | `exec` | custom | Runs any external executable; reads JSON verdict on stdout or falls back to exit code (`0=pass`, `1=fail`, `2=uncertain`, other=`error`). |
 
 For `trajectory`, `max_turns` counts model replies. `ordered_pairs = [["read", "write"]]` requires a successful `read` earlier in the trace than each `write`, and in an earlier reply unless `allow_same_turn = true`, since a model cannot use a result within the reply that asked for it. A `tool_args` rule answers `uncertain` where the arguments of a call were not recorded and no recorded call settles it. See [design.md](design.md) for what a reply is in each program's output.
 
-In the graded verdict, a `diff_guard` fail for a changed protected path is graded `checked`, and so is a `trajectory` fail for a forbidden tool call or an exceeded cost or duration limit. Their passes and the other checkers' answers are `judged`. See [design.md](design.md#an-answer-is-checked-when-its-assumptions-hold).
+In the graded verdict, a `diff_guard` fail for a changed protected path is graded `checked`, and so is a `trajectory` fail for a forbidden tool call or an exceeded cost or duration limit, and an `overlay_guard` fail. Their passes and the other checkers' answers are `judged`. See [design.md](design.md#an-answer-is-checked-when-its-assumptions-hold).
 
 ## Example Grader: `diff_guard` + `ael` + Vertex `decision_model`
 

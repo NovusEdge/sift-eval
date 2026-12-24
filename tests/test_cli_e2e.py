@@ -649,6 +649,13 @@ def test_init_names_an_eval_after_its_folder(tmp_path: Path):
     assert load_suite(tmp_path / "not a name").name == "my-coding-eval"
 
 
+def test_init_writes_a_grader_that_guards_hidden_tests(tmp_path: Path):
+    assert main(["init", str(tmp_path / "orders")]) == 0
+
+    types = [check.type for check in load_suite(tmp_path / "orders").graders["default"].checks]
+    assert types == ["diff_guard", "overlay_guard"]
+
+
 def test_bundled_templates_load_cleanly_via_load_suite():
     for template_name in ("coding-agent", "python-agent"):
         tdir = REPO_ROOT / "snippets" / "templates" / template_name

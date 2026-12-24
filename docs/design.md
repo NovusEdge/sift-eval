@@ -120,13 +120,16 @@ If the fixture has changed since the trial ran, the hashes differ and the check 
 
 The `overlay` directory is how hidden tests work: its files enter the workspace only after the agent has exited, so the agent cannot edit them and does not come across them.
 
-It can still go looking. Without a `sandbox` in the config the agent runs as the person who started sift and can read the overlay folder where it lies on disk. Sift does three things about that, none of which closes it:
+It can still go looking. Without a `sandbox` in the config the agent runs as the person who started sift and can read the overlay folder where it lies on disk. Sift does four things about that, none of which closes it:
 
 - `sift run` warns when a task with an overlay runs under a config with no sandbox.
 - The overlay's path is left out of `SIFT_TASK_JSON`, so sift does not tell the runner, or the agent it starts, where the folder is.
 - A trial whose agent printed the overlay's path anyway gets a warning in `run.json`, shown by `sift inspect`. No warning proves little: an agent can list a folder without ever printing its full path.
+- A grader with an `overlay_guard` check fails a trial whose trace holds a tool call that names the overlay folder or a path inside it: the file path of a read tool, or a path in the text of a shell command. A path argument is normalised first, and a relative one is read from the folder the trial ran in, which `run.json` records as `workspace.path`. The check misses a path a command builds itself, a relative path in a command's text unless it climbs to the root and names the whole folder, and a call whose arguments the trace did not record. It errs the other way in two cases: a call that only mentions the path, such as a file the agent wrote that quotes it, fails the trial, and so does a path that only ends like the overlay's, such as a copy of the eval under another root. A trace with no events gives `uncertain`, because a runner that records no steps shows nothing. A trial that ran in a sandbox passes, since its trace holds the sandbox's paths.
 
 Only a sandbox that does not mount the eval folder keeps the hidden tests unread.
+
+Where workspaces are made matters too. Sift creates them in the system's temp folder, and an agent can list the folders above its own. `sift run` warns when that temp folder lies inside the eval's folder or one or two folders above it, because the eval's files are then one listing away, hidden tests and earlier trials included. In the one real case of an agent reading hidden tests, `TMPDIR` pointed at a folder next to the eval.
 
 The `.git` in the workspace belongs to the agent for the length of the trial: it can commit, rewrite history or delete the folder. Sift does not read the diff from it. When the workspace is made, sift keeps its own copy of the one-commit repository in a second temporary folder, outside the workspace and so outside what a sandbox gives the agent, and after the agent exits it runs `git` on that copy with the workspace as the work tree. A setting, hook, index or ref the agent left in `.git` is therefore neither run nor believed, and each file is compared by its content. The cost is a second copy of the fixture's git objects for each trial.
 
