@@ -697,20 +697,26 @@ def test_a_link_or_a_patch_left_in_the_trial_folder_is_not_sifts_record(tmp_path
     assert (run_dir / "diff.patch.found.2").read_text() == "forged"
 
 
-def test_a_trial_whose_agent_turned_the_parser_off_says_so(tmp_path: Path):
+def test_an_agent_cannot_get_its_own_trace_graded_by_rewriting_agent_json(tmp_path: Path):
     """trace_parser = "auto" reads the program from agent.json, in the folder the agent
-    can reach. The runner's own files are then used, and the trial must not look clean."""
+    can reach. Naming a program sift cannot parse there used to make sift grade from the
+    trace found in the folder."""
     code = _CALLS_A_FORBIDDEN_TOOL + (
         "(trial / 'agent.json').write_text(json.dumps({'program': 'something-else'}))\n"
         "(trial / 'trace.jsonl').write_text('')\n"
     )
     suite = _make_suite(tmp_path, code)
+    (suite / "graders" / "default.toml").write_text(
+        '[[checks]]\nname = "traj"\ntype = "trajectory"\nforbidden_tools = ["delete_order"]\n'
+    )
 
-    summary = run_suite(suite, tasks=["t1"], n=1)
+    summary = run_suite(suite, tasks=["t1"], n=1, grade="default")
 
-    (_, run), = summary.runs
-    assert run.trace_written_by == "runner"
-    assert any("agent could have written" in warning for warning in run.warnings)
+    (run_dir, run), = summary.runs
+    assert not (run_dir / "trace.jsonl").exists() and run.trace_written_by is None
+    assert read_grade(run_dir, "default").verdict != "pass"
+    # A runner that does write its own trace is told which config line says so.
+    assert any('trace_parser = "none"' in warning for warning in run.warnings)
 
 
 def test_steps_are_recorded_from_the_program_the_runner_reports(tmp_path: Path):
