@@ -44,6 +44,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 
 ### Fixed
 - `sift compare` exits 1 when no pair was judged, such as when the judge cannot be reached; it used to exit 0. `--help` now says that it calls a judge model, reads saved trials, and uses Ollama unless `--provider` says otherwise.
+- `sift gate` without `--config` on a report with several configs gates the eval's `default_config`; when that is not one of them it exits 2 with the message on stderr. It used to print `GATE FAIL ()` and exit 1.
 - `sift serve`: the `undecided`, `undecided/grades` and `undecided/evidence` routes ignored `since` and `until` and answered with every trial. They now keep the trials the `trials` route keeps, and answer 400 for a time they cannot read.
 - `sift init` gave every scaffolded eval the same name, `my-coding-eval` or `my-agent-eval`, so `sift serve` on a folder holding two of them could address neither. The eval is now named after its folder, and keeps the old name only when the folder's name is not a valid eval name.
 - The `diff_guard` check with `anti_cheat` skipped an added line that starts with `++ ` at the left margin, because git writes it `+++ ` like a file header. `++ pytest.skip("later", allow_module_level=True)` is valid Python and skipped a test module unseen. It also missed a pattern that follows a lone carriage return inside an added line, which Python reads as a new line. Both are scanned now.

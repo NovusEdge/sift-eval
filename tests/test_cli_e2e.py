@@ -274,6 +274,25 @@ def test_compare_fails_when_the_judge_answers_for_no_pair(tmp_path: Path, capsys
     assert "no pair was judged" in capsys.readouterr().err
 
 
+def test_gate_without_config_takes_the_default_or_exits_2(tmp_path: Path, capsys):
+    suite_dir = tmp_path / "evals"
+    assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
+    for name in ("b", "c"):
+        (suite_dir / "configs" / f"{name}.toml").write_text(f'name = "{name}"\nrunner = "echo"\n')
+    assert main(["run", str(suite_dir), "-c", "b", "-c", "c", "-g"]) == 0
+    capsys.readouterr()
+
+    assert main(["gate", str(suite_dir)]) == 2
+    captured = capsys.readouterr()
+    assert "pass -c/--config" in captured.err
+    assert "GATE" not in captured.out + captured.err
+
+    eval_toml = suite_dir / "eval.toml"
+    eval_toml.write_text(eval_toml.read_text().replace('default_config = "default"', 'default_config = "c"'))
+    assert main(["gate", str(suite_dir), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["config"] == "c"
+
+
 def test_docker_missing_and_multiline_prompt(
     tmp_path: Path,
 ):

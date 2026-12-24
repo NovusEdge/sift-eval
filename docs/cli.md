@@ -17,7 +17,7 @@ With `rich` and `rich-argparse` installed, as they are by default, the plain `re
 
 ## JSON output
 
-`run`, `grade`, `report`, `gate`, `inspect` and `compare` take `--json` and print one JSON object on stdout. Exit codes are the same as without it. Warnings stay on stderr. When the command itself fails, for example on a missing suite, stdout is empty and the exit code is 1, so treat empty stdout as an error.
+`run`, `grade`, `report`, `gate`, `inspect` and `compare` take `--json` and print one JSON object on stdout. Exit codes are the same as without it. Warnings stay on stderr. When the command itself fails, for example on a missing suite, stdout is empty and the exit code is 1, or 2 for a wrong command line, so treat empty stdout as an error.
 
 | Command | Keys |
 |---|---|
@@ -238,7 +238,7 @@ With `--host` set to a non-loopback address, such as `0.0.0.0`, the `Host` check
 
 ## What `sift gate` checks
 
-`sift gate` checks one config; pass `-c` when the suite has more than one. It exits 0 only when all of these hold:
+`sift gate` checks one config, the one named by `-c`. Without `-c` it takes the only config with saved trials, or, when several have them, the eval's `default_config`. When several have trials and `default_config` is not one of them, it exits 2 with a message on stderr and nothing on stdout. It exits 0 only when all of these hold:
 
 - Every task has at least `--min-trials` graded trials (default 1).
 - No grade is `error`.

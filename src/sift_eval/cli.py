@@ -18,7 +18,7 @@ from sift_eval.metrics import (
     format_report_text,
     report_tables,
 )
-from sift_eval.models import RunRecord
+from sift_eval.models import RunRecord, SuiteSpec
 from sift_eval.pairwise import compare_configs, format_pairwise_text
 from sift_eval.runner import run_suite
 from sift_eval.serve import serve_paths
@@ -224,11 +224,14 @@ _GATE_ARG_NAMES = (
 )
 
 
-def _build_suite_report(args: argparse.Namespace, **filters: Any) -> dict:
-    suite = load_suite(
+def _load_suite_arg(args: argparse.Namespace) -> SuiteSpec:
+    return load_suite(
         Path(args.suite),
         runs_dir_override=Path(args.runs_dir) if args.runs_dir else None,
     )
+
+
+def _build_suite_report(args: argparse.Namespace, suite: SuiteSpec, **filters: Any) -> dict:
     return build_report(suite, args.grader or suite.default_grader, k=args.k, **filters)
 
 
@@ -250,10 +253,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         if args.md or args.by_task:
             print("--undecided cannot be combined with --md or --by-task", file=sys.stderr)
             return 2
-        suite = load_suite(
-            Path(args.suite),
-            runs_dir_override=Path(args.runs_dir) if args.runs_dir else None,
-        )
+        suite = _load_suite_arg(args)
         try:
             undecided = build_undecided(suite, args.grader or suite.default_grader, **filters)
         except DecisionsFileError as exc:
@@ -264,7 +264,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         else:
             _print_encodable(format_undecided_text(undecided))
         return 0
-    rep = _build_suite_report(args, **filters)
+    rep = _build_suite_report(args, _load_suite_arg(args), **filters)
     if args.json:
         print(json.dumps(rep, indent=2, sort_keys=True))
         return 0
@@ -288,7 +288,23 @@ def _cmd_report(args: argparse.Namespace) -> int:
 
 
 def _cmd_gate(args: argparse.Namespace) -> int:
-    rep = _build_suite_report(args)
+    suite = _load_suite_arg(args)
+    rep = _build_suite_report(args, suite)
+
+    config_slug = args.config
+    configs = rep["configs"]
+    if config_slug is None and len(configs) != 1:
+        # With no runs at all this still gates, and fails, the default config.
+        if suite.default_config in configs or not configs:
+            config_slug = suite.default_config
+        else:
+            # Exit 2, not 1: CI must tell a wrong command from a missed threshold.
+            print(
+                f"sift gate: the report has several configs ({', '.join(sorted(configs))}) and "
+                f"default_config {suite.default_config!r} is not one of them; pass -c/--config",
+                file=sys.stderr,
+            )
+            return 2
 
     baseline_obj: dict | str | None = None
     if args.baseline:
@@ -300,7 +316,7 @@ def _cmd_gate(args: argparse.Namespace) -> int:
 
     res = evaluate_gate(
         rep,
-        config_slug=args.config,
+        config_slug=config_slug,
         k=args.k,
         baseline=baseline_obj,
         **{name: getattr(args, name) for name in _GATE_ARG_NAMES},
