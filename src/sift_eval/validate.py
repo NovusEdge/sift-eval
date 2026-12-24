@@ -8,6 +8,7 @@ import difflib
 import io
 import json
 import os
+import re
 import shlex
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -15,7 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from sift_eval import store
-from sift_eval.models import ConfigSpec, GraderSpec, SuiteSpec, TaskSpec
+from sift_eval.adapters.trace_parsers import KNOWN_PARSERS
+from sift_eval.models import CheckSpec, ConfigSpec, GraderSpec, SuiteSpec, TaskSpec
 from sift_eval.undecided import (
     DecisionsFileError,
     decisions_path,
@@ -31,6 +33,41 @@ _EVAL_KEYS = frozenset({"name", "description", "default_config", "default_grader
 # A config key has the name of the ConfigSpec field it fills, so a key added to
 # _parse_config is known here as soon as it has its field.
 _CONFIG_KEYS = frozenset(f.name for f in dataclasses.fields(ConfigSpec)) - {"source_path"}
+_GRADER_KEYS = frozenset({"name", "checks", "outcomes", "allow_unknown_keys"})
+
+# The parsers coerce or iterate whatever they are given, so a string where a list belongs
+# loads as a list of its characters. timeout_secs and max_diff_bytes are not listed: a
+# number written as a string loads as that number.
+_CONFIG_TYPES: dict[str, type] = {
+    "runner": str,
+    "sandbox": str,
+    "model": str,
+    "trace_parser": str,
+    "passthrough_env": list,
+    "ignore_globs": list,
+    "inherit_env": bool,
+    "env": dict,
+}
+_TASK_TYPES: dict[str, type] = {
+    "name": str,
+    "tags": list,
+    "immutable_paths": list,
+    "expected": dict,
+    "workspace": str,
+    "overlay": str,
+    "prompt": str,
+}
+_TYPE_PHRASES = {str: "a string", list: "a list", dict: "a table", bool: "true or false"}
+
+_CHECKS_WITH_A_COMMAND = frozenset({"command", "exec", "test_truth"})
+# What checkers/test_truth.py:parse_test_output can read; it exposes no list of them.
+_TEST_FRAMEWORKS = ("pytest", "vitest", "jest", "cargo", "go")
+# The task keys whose loss changes a grade without any error.
+_TASK_KEYS_LOST_SILENTLY = ("prompt", "workspace", "overlay", "immutable_paths")
+
+# What loading a file can raise. OverflowError: TOML has `inf`, and int() of it is not a
+# ValueError. RuntimeError: a symlink loop in a path on Python 3.11, and RecursionError.
+_UNLOADABLE = (ValueError, TypeError, AttributeError, OverflowError, OSError, RuntimeError)
 
 
 @dataclass(frozen=True)
@@ -44,16 +81,26 @@ class Problem:
 class _Findings:
     root: Path
     problems: list[Problem] = field(default_factory=list)
+    # Leads every message while one row of a JSONL file is being checked.
+    row_prefix: str = ""
 
     def add(self, severity: str, path: Path, message: str) -> None:
         shown = path.relative_to(self.root) if path.is_relative_to(self.root) else path
-        self.problems.append(Problem(severity, str(shown), message))
+        self.problems.append(Problem(severity, str(shown), self.row_prefix + message))
+
+    @contextlib.contextmanager
+    def in_row(self, line_no: int | None) -> Iterator[None]:
+        self.row_prefix = f"line {line_no}: " if line_no else ""
+        try:
+            yield
+        finally:
+            self.row_prefix = ""
 
     def read(self, path: Path) -> dict[str, Any] | None:
         """A TOML file's table, or None after reporting why it cannot be read."""
         try:
             return store._load_toml(path)
-        except (ValueError, OSError) as exc:
+        except (ValueError, OSError, RecursionError) as exc:
             self.add(ERROR, path, str(exc))
             return None
 
@@ -66,10 +113,22 @@ class _Findings:
             # prints it again when the whole eval is loaded below.
             with contextlib.redirect_stderr(io.StringIO()):
                 return parse(raw, path)
-        # OverflowError: TOML has `inf`, and int() of it is not a ValueError.
-        except (ValueError, TypeError, AttributeError, OverflowError) as exc:
+        except _UNLOADABLE as exc:
             self.add(ERROR, path, str(exc))
             return None
+
+    def wrong_types(
+        self, table: dict[str, Any], expected: dict[str, type], path: Path, of: str = ""
+    ) -> set[str]:
+        """Report each value that is not of its key's type, and return those keys."""
+        wrong = set()
+        for key, kind in expected.items():
+            # A JSONL row can say null, which the parsers read as a key left out.
+            if table.get(key) is None or isinstance(table[key], kind):
+                continue
+            self.add(ERROR, path, f"{of}'{key}' must be {_TYPE_PHRASES[kind]}")
+            wrong.add(key)
+        return wrong
 
     def unknown_keys(self, raw: dict[str, Any], known: frozenset[str], path: Path) -> None:
         for key in sorted(set(raw) - known):
@@ -88,13 +147,13 @@ def validate_suite(suite_dir: Path) -> list[Problem]:
     """Every problem in an eval's files, errors first.
 
     Each file is loaded on its own, so one bad file does not hide the next. What needs
-    the whole eval (the default config and grader, decisions, hidden tests left
-    unguarded) is checked only when every file loads. No check's command is run and no
-    saved trial is read.
+    the whole eval (the default config and grader, decisions, the warnings about hidden
+    tests and workspaces) is checked whenever the eval loads, whatever else is reported.
+    No check's command is run and no saved trial is read.
     """
     root = suite_dir.resolve()
     eval_toml = root / "eval.toml"
-    if not eval_toml.is_file():
+    if not os.path.isfile(eval_toml):
         raise FileNotFoundError(f"Missing eval.toml in {root}")
     found = _Findings(root)
 
@@ -103,12 +162,7 @@ def validate_suite(suite_dir: Path) -> list[Problem]:
         found.unknown_keys(meta, _EVAL_KEYS, eval_toml)
         found.parsed(eval_toml, meta, lambda raw, _path: store._suite_name(raw, root))
 
-    task_files: dict[str, Path] = {}
-    for path, raw in _task_tables(root, found):
-        task = found.parsed(path, raw, store._parse_task)
-        if task is not None:
-            found.named_once("task", task.name, path, task_files)
-            _check_task_paths(task, path, found)
+    _check_task_files(root, eval_toml, found)
 
     config_files: dict[str, Path] = {}
     for path in sorted((root / "configs").glob("*.toml")):
@@ -116,31 +170,83 @@ def validate_suite(suite_dir: Path) -> list[Problem]:
         if raw is None:
             continue
         found.unknown_keys(raw, _CONFIG_KEYS, path)
-        cfg = found.parsed(path, raw, store._parse_config)
+        wrong = found.wrong_types(raw, _CONFIG_TYPES, path)
+        usable = {key: value for key, value in raw.items() if key not in wrong}
+        cfg = found.parsed(path, usable, store._parse_config)
         if cfg is not None:
             found.named_once("config", cfg.name, path, config_files)
-            _check_config_paths(cfg, path, found)
+            _check_config(cfg, path, found)
 
     grader_files: dict[str, Path] = {}
     for path in sorted((root / "graders").glob("*.toml")):
         raw = found.read(path)
-        grader = found.parsed(path, raw, store._parse_grader) if raw is not None else None
+        if raw is None:
+            continue
+        if raw.get("allow_unknown_keys") is not True:
+            found.unknown_keys(raw, _GRADER_KEYS, path)
+        _check_raw_check_types(raw, path, found)
+        grader = found.parsed(path, raw, store._parse_grader)
         if grader is not None:
             found.named_once("grader", grader.name, path, grader_files)
-            _check_exec_scripts(grader, path, found)
+            _check_checks(grader, path, found)
 
-    if not any(problem.severity == ERROR for problem in found.problems):
-        _check_whole_eval(store.load_suite(root), eval_toml, found)
+    try:
+        suite = store.load_suite(root)
+    except _UNLOADABLE as exc:
+        # The file that stopped it has its own report above, unless the fault is one
+        # that only loading the files together shows.
+        if not found.problems:
+            found.add(ERROR, eval_toml, str(exc))
+    else:
+        _check_whole_eval(suite, eval_toml, found)
     return sorted(found.problems, key=lambda problem: problem.severity != ERROR)
 
 
-def _task_tables(root: Path, found: _Findings) -> Iterator[tuple[Path, dict[str, Any]]]:
-    """Each task's table with the file it is in: one per TOML file, one per JSONL line."""
-    for path in sorted((root / "tasks").glob("*")):
+def _check_task_files(root: Path, eval_toml: Path, found: _Findings) -> None:
+    reported_before = len(found.problems)
+    task_files: dict[str, Path] = {}
+    any_task = False
+    for path, line_no, raw in _task_tables(root, found):
+        any_task = True
+        with found.in_row(line_no):
+            wrong = found.wrong_types(raw, _TASK_TYPES, path)
+            if raw.get("name") is None:
+                found.add(ERROR, path, "'name' is missing")
+                continue
+            if "name" in wrong:
+                continue
+            usable = {key: value for key, value in raw.items() if key not in wrong}
+            task = found.parsed(path, usable, store._parse_task)
+            if task is None:
+                continue
+            found.named_once("task", task.name, path, task_files)
+            _check_task_paths(task, path, found)
+            _check_task_key_spelling(task, raw, path, found)
+    # A tasks folder or file that could not be read has said why there is no task.
+    if not any_task and len(found.problems) == reported_before:
+        found.add(ERROR, eval_toml, "the eval has no task, so there is nothing to run")
+
+
+def _task_tables(
+    root: Path, found: _Findings
+) -> Iterator[tuple[Path, int | None, dict[str, Any]]]:
+    """Each task's table with its file and, for a JSONL row, its line number."""
+    tasks_dir = root / "tasks"
+    try:
+        names = sorted(os.listdir(tasks_dir))
+    except FileNotFoundError:
+        return
+    except NotADirectoryError:
+        found.add(ERROR, tasks_dir, "is not a folder, so it holds no task")
+        return
+    except OSError as exc:
+        found.add(ERROR, tasks_dir, f"cannot be listed: {exc.strerror}")
+        return
+    for path in (tasks_dir / name for name in names):
         if path.suffix == ".toml":
             raw = found.read(path)
             if raw is not None:
-                yield path, raw
+                yield path, None, raw
         elif path.suffix == ".jsonl":
             try:
                 lines = path.read_text(encoding="utf-8").splitlines()
@@ -152,52 +258,90 @@ def _task_tables(root: Path, found: _Findings) -> Iterator[tuple[Path, dict[str,
                     continue
                 try:
                     row = json.loads(line)
-                except json.JSONDecodeError as exc:
-                    found.add(ERROR, path, f"line {line_no} is not JSON: {exc}")
+                # ValueError also covers an integer with more digits than Python converts.
+                except (ValueError, RecursionError) as exc:
+                    found.add(ERROR, path, f"line {line_no}: not JSON: {exc}")
                     continue
                 if isinstance(row, dict):
-                    yield path, row
+                    yield path, line_no, row
                 else:
-                    found.add(ERROR, path, f"line {line_no} is not a JSON object")
+                    found.add(ERROR, path, f"line {line_no}: not a JSON object")
 
 
 def _is_a_tree_in(repo: Path, ref: str) -> bool:
     try:
-        resolved = _git(
-            ["rev-parse", "--verify", "--quiet", f"{ref}^{{tree}}"], cwd=repo, check=False
-        )
+        # ls-tree takes `commit:folder` as `git archive` does; `<ref>^{tree}` does not.
+        listed = _git(["ls-tree", "-d", ref], cwd=repo, check=False)
+    except ValueError:
+        return False
     except OSError:
         # No git to ask. The run will say so, and it is no fault of the eval's files.
         return True
-    return resolved.returncode == 0
+    return listed.returncode == 0
+
+
+def _ref_holds_the_eval(repo: Path, ref: str, eval_dir: Path) -> bool:
+    """Whether a copy of `repo` at `ref` has any of the eval's files."""
+    # The paths in the tree of `commit:folder` start at that folder.
+    top = repo / ref.partition(":")[2]
+    if not eval_dir.is_relative_to(top):
+        return False
+    try:
+        listed = _git(
+            ["ls-tree", ref, "--", str(eval_dir.relative_to(top))], cwd=repo, check=False
+        )
+    except (ValueError, OSError):
+        return False
+    return bool(listed.stdout.strip())
 
 
 def _check_task_paths(task: TaskSpec, path: Path, found: _Findings) -> None:
-    if task.overlay is not None and not task.overlay.is_dir():
+    if task.overlay is not None and not os.path.isdir(task.overlay):
         found.add(ERROR, path, f"overlay folder {task.overlay} is not there")
     if task.workspace is None:
         return
     source, ref = Path(task.workspace), None
-    if not source.is_dir() and "@" in task.workspace:
+    if not os.path.isdir(source) and "@" in task.workspace:
         repo, ref = task.workspace.rsplit("@", 1)
         source = Path(repo)
-    if not source.is_dir():
+    if not os.path.isdir(source):
         found.add(ERROR, path, f"workspace folder {source} is not there")
         return
     if ref is not None and not _is_a_tree_in(source, ref):
         found.add(ERROR, path, f"workspace ref {ref!r} is not in the repository {source}")
-    if source == found.root or source in found.root.parents:
+        return
+    if source != found.root and source not in found.root.parents:
+        return
+    if ref is None or _ref_holds_the_eval(source, ref, found.root):
         found.add(
             WARNING,
             path,
             f"the eval folder lies inside this task's workspace {source}, so every copy of "
-            "the workspace holds the eval's files, hidden tests included",
+            "the workspace holds the eval's files",
         )
 
 
+def _check_task_key_spelling(
+    task: TaskSpec, raw: dict[str, Any], path: Path, found: _Findings
+) -> None:
+    # Any other key sift does not read is the runner's own.
+    unset = [key for key in _TASK_KEYS_LOST_SILENTLY if key not in raw]
+    for key in sorted(task.extra):
+        close = difflib.get_close_matches(key, unset, n=1, cutoff=0.8)
+        if close:
+            found.add(
+                WARNING,
+                path,
+                f"key {key!r} is not one sift reads, and the task sets no {close[0]!r}: "
+                "is it misspelt?",
+            )
+
+
 def _program_problem(program: Path, what: str) -> str | None:
-    if not program.exists():
+    if not os.path.exists(program):
         return f"{what} {program} is not there"
+    if not os.path.isfile(program):
+        return f"{what} {program} is not a file"
     if not os.access(program, os.X_OK):
         return f"{what} {program} is not executable"
     return None
@@ -218,7 +362,7 @@ def _command_problem(command: str, what: str) -> str | None:
     return _program_problem(Path(tokens[0]), what)
 
 
-def _check_config_paths(cfg: ConfigSpec, path: Path, found: _Findings) -> None:
+def _check_config(cfg: ConfigSpec, path: Path, found: _Findings) -> None:
     messages = (
         _command_problem(cfg.runner, "runner") if cfg.runner else None,
         _program_problem(cfg.sandbox, "sandbox") if cfg.sandbox else None,
@@ -226,16 +370,65 @@ def _check_config_paths(cfg: ConfigSpec, path: Path, found: _Findings) -> None:
     for message in messages:
         if message:
             found.add(ERROR, path, message)
+    # "auto" and "none" are compared as written, the parser names without case.
+    parser = cfg.trace_parser
+    if parser not in ("auto", "none") and parser.lower().strip() not in KNOWN_PARSERS:
+        accepted = ", ".join(("auto", "none", *KNOWN_PARSERS))
+        found.add(ERROR, path, f"'trace_parser' {parser!r} is not one of: {accepted}")
 
 
-def _check_exec_scripts(grader: GraderSpec, path: Path, found: _Findings) -> None:
+def _check_raw_check_types(raw: dict[str, Any], path: Path, found: _Findings) -> None:
+    checks = raw.get("checks")
+    for entry in checks if isinstance(checks, list) else []:
+        if isinstance(entry, dict):
+            label = entry.get("name") or entry.get("type")
+            found.wrong_types(entry, {"immutable_paths": list}, path, of=f"check {label!r}: ")
+
+
+def _check_checks(grader: GraderSpec, path: Path, found: _Findings) -> None:
+    if not grader.checks:
+        found.add(ERROR, path, "has no checks, so no trial graded with it can pass")
     for check in grader.checks:
-        cmd = check.config.get("cmd")
-        if check.type != "exec" or not isinstance(cmd, str):
+        if check.type in store._DEFAULT_LAYERS:
+            _check_command_and_options(check, path, found)
             continue
-        message = _command_problem(cmd, f"the script of check {check.name!r},")
-        if message:
-            found.add(ERROR, path, message)
+        close = difflib.get_close_matches(check.type, list(store._DEFAULT_LAYERS), n=1)
+        unknown = f"check {check.name!r} has type {check.type!r}, which sift does not have"
+        if close:
+            found.add(ERROR, path, f"{unknown} (did you mean {close[0]!r}?)")
+        else:
+            found.add(
+                WARNING,
+                path,
+                f"{unknown}: it works only if your own code registers it with register_checker",
+            )
+
+
+def _check_command_and_options(check: CheckSpec, path: Path, found: _Findings) -> None:
+    named = f"check {check.name!r}"
+    if check.type in _CHECKS_WITH_A_COMMAND:
+        cmd = check.config.get("cmd")
+        if not isinstance(cmd, str) or not cmd.strip():
+            found.add(ERROR, path, f"{named} needs 'cmd' as a non-empty string")
+        elif check.type == "exec":
+            message = _command_problem(cmd, f"the script of {named},")
+            if message:
+                found.add(ERROR, path, message)
+    if check.type == "test_truth":
+        framework = check.config.get("framework")
+        if not isinstance(framework, str) or framework.strip().lower() not in _TEST_FRAMEWORKS:
+            accepted = ", ".join(_TEST_FRAMEWORKS)
+            found.add(ERROR, path, f"{named} needs 'framework' as one of: {accepted}")
+    # An exec check's options belong to its script, which may not read them as Python
+    # regular expressions.
+    if check.type == "exec":
+        return
+    for key, value in check.config.items():
+        if key.endswith("regex"):
+            try:
+                re.compile(str(value))
+            except (re.error, OverflowError, RecursionError) as exc:
+                found.add(ERROR, path, f"{named}: {key!r} does not compile: {exc}")
 
 
 def _check_whole_eval(suite: SuiteSpec, eval_toml: Path, found: _Findings) -> None:
@@ -247,10 +440,44 @@ def _check_whole_eval(suite: SuiteSpec, eval_toml: Path, found: _Findings) -> No
             there = ", ".join(sorted(have)) or "none"
             found.add(ERROR, eval_toml, f"{key} {name!r} names no {kind}; the eval has: {there}")
 
+    _check_decisions(suite, found)
+
+    grader = suite.graders.get(suite.default_grader)
+    if grader is None:
+        return
+    _check_workspaces_for_checks(suite, grader, eval_toml, found)
+
+    hidden = sorted(task.name for task in suite.tasks.values() if task.overlay is not None)
+    unsandboxed = sorted(cfg.name for cfg in suite.configs.values() if cfg.sandbox is None)
+    if not hidden or not unsandboxed:
+        return
+    if not any(check.type == "overlay_guard" for check in grader.checks):
+        found.add(
+            WARNING,
+            grader.source_path or eval_toml,
+            f"hidden tests of {', '.join(hidden)} can be opened by an agent run under "
+            f"{', '.join(unsandboxed)}, which has no sandbox, and this grader has no "
+            "overlay_guard check, so such a trial can still pass",
+        )
+
+
+def _check_decisions(suite: SuiteSpec, found: _Findings) -> None:
+    decisions_dir = suite.root_dir / "decisions"
+    # load_decisions skips what is not a file, and never looks for a grader that is not there.
+    for path in sorted(decisions_dir.glob("*")):
+        if path.suffix not in (".toml", ".json"):
+            continue
+        if path.stem not in suite.graders:
+            found.add(
+                WARNING, path, f"there is no grader {path.stem!r}, so sift never reads this"
+            )
+        elif not os.path.isfile(path):
+            found.add(WARNING, path, "is not a file, so sift never reads it")
+
     for grader_name in sorted(suite.graders):
         try:
             _, stale = load_decisions(suite, grader_name)
-        except DecisionsFileError as exc:
+        except (DecisionsFileError, OSError, RecursionError) as exc:
             found.add(ERROR, decisions_path(suite, grader_name).parent, str(exc))
             continue
         for decision in stale:
@@ -262,16 +489,16 @@ def _check_whole_eval(suite: SuiteSpec, eval_toml: Path, found: _Findings) -> No
                 "check or task the eval does not have, so it decides nothing",
             )
 
-    grader = suite.graders.get(suite.default_grader)
-    hidden = sorted(task.name for task in suite.tasks.values() if task.overlay is not None)
-    unsandboxed = sorted(cfg.name for cfg in suite.configs.values() if cfg.sandbox is None)
-    if grader is None or not hidden or not unsandboxed:
-        return
-    if not any(check.type == "overlay_guard" for check in grader.checks):
+
+def _check_workspaces_for_checks(
+    suite: SuiteSpec, grader: GraderSpec, eval_toml: Path, found: _Findings
+) -> None:
+    tasks = sorted(task.name for task in suite.tasks.values() if task.workspace is None)
+    checks = [check.name for check in grader.checks if check.needs_workspace]
+    if tasks and checks:
         found.add(
             WARNING,
             grader.source_path or eval_toml,
-            f"hidden tests of {', '.join(hidden)} can be opened by an agent run under "
-            f"{', '.join(unsandboxed)}, which has no sandbox, and this grader has no "
-            "overlay_guard check, so such a trial can still pass",
+            f"no 'workspace' in task {', '.join(tasks)}, and check {', '.join(checks)} needs "
+            "one, so such a trial ends in an error at grading",
         )

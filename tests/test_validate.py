@@ -180,6 +180,326 @@ def test_an_eval_inside_a_tasks_workspace_is_warned_about(tmp_path: Path, capsys
     assert (code, problem["severity"], problem["file"]) == (0, "warning", "tasks/example.toml")
 
 
+def _problems(result: dict, file: str, severity: str = "error") -> list[str]:
+    return [
+        p["message"]
+        for p in result["problems"]
+        if p["file"] == file and p["severity"] == severity
+    ]
+
+
+def _commit_all(repo: Path) -> None:
+    identity = ["-c", "user.email=a@b.c", "-c", "user.name=a", "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", *identity, "commit", "-q", "--allow-empty", "-m", "start"], cwd=repo, check=True
+    )
+
+
+_GRADER_HEAD = 'name = "default"\n\n[[checks]]\nname = "c"\nrequired = true\n'
+
+
+@pytest.mark.parametrize(
+    ("check", "named"),
+    [
+        ('type = "comand"\ncmd = "true"\n', "command"),
+        ('type = "command"\n', "'cmd'"),
+        ('type = "exec"\n', "'cmd'"),
+        ('type = "command"\ncmd = ["true"]\n', "'cmd'"),
+        ('type = "test_truth"\nframework = "pytest"\ncmd = "  "\n', "'cmd'"),
+        ('type = "test_truth"\ncmd = "pytest"\n', "'framework'"),
+        ('type = "test_truth"\nframework = "pytst"\ncmd = "pytest"\n', "'framework'"),
+        ('type = "output"\nregex = "("\n', "'regex'"),
+        ('type = "command"\ncmd = "true"\nstdout_regex = "["\n', "'stdout_regex'"),
+        ('type = "diff_guard"\nimmutable_paths = "tests/**"\n', "'immutable_paths'"),
+    ],
+)
+def test_a_check_that_cannot_run_as_written_is_an_error(check, named, suite: Path, capsys):
+    (suite / "graders" / "default.toml").write_text(_GRADER_HEAD + check)
+    _append(suite / "tasks" / "example.toml", 'workspace = "."\n')
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 1
+    (message,) = _problems(result, "graders/default.toml")
+    assert named in message
+
+
+def test_a_check_type_that_resembles_none_may_be_registered_by_the_caller(suite: Path, capsys):
+    (suite / "graders" / "default.toml").write_text(_GRADER_HEAD + 'type = "my_own"\n')
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 0
+    (message,) = _problems(result, "graders/default.toml", "warning")
+    assert "my_own" in message
+
+
+@pytest.mark.parametrize("text", ['name = "default"\n', _GRADER_HEAD.replace("checks", "chekcs")])
+def test_a_grader_with_no_checks_is_an_error(text, suite: Path, capsys):
+    (suite / "graders" / "default.toml").write_text(text)
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 1
+    assert _problems(result, "graders/default.toml")
+
+
+def test_a_misspelt_table_beside_a_good_check_is_an_error(suite: Path, capsys):
+    grader = suite / "graders" / "default.toml"
+    _append(grader, '\n[[check]]\nname = "dropped"\ntype = "diff_guard"\n')
+
+    code, result = _validate(capsys, suite)
+    assert code == 1
+    (message,) = _problems(result, "graders/default.toml")
+    assert "'check'" in message
+
+    grader.write_text("allow_unknown_keys = true\n" + grader.read_text())
+    assert _validate(capsys, suite) == (0, {"ok": True, "problems": []})
+
+
+@pytest.mark.parametrize("key", ["runner", "sandbox"])
+def test_a_folder_is_not_a_program(key, suite: Path, capsys):
+    (suite / "folder").mkdir()
+    (suite / "configs" / "plain.toml").write_text(f'name = "plain"\n{key} = "../folder"\n')
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 1
+    (message,) = _problems(result, "configs/plain.toml")
+    assert "folder" in message
+
+
+def test_an_eval_with_no_task_is_an_error(suite: Path, capsys):
+    (suite / "tasks" / "example.toml").unlink()
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 1
+    assert _problems(result, "eval.toml")
+
+
+def test_a_trace_parser_sift_does_not_have_is_an_error(suite: Path, capsys):
+    config = suite / "configs" / "plain.toml"
+    config.write_text('name = "plain"\ntrace_parser = "claud"\n')
+    code, result = _validate(capsys, suite)
+    assert code == 1
+    (message,) = _problems(result, "configs/plain.toml")
+    assert "claud" in message
+
+    for accepted in ("auto", "none", "claude", "Codex"):
+        config.write_text(f'name = "plain"\ntrace_parser = "{accepted}"\n')
+        assert _validate(capsys, suite) == (0, {"ok": True, "problems": []}), accepted
+
+
+@pytest.mark.parametrize(
+    ("folder", "key", "value"),
+    [
+        ("configs", "runner", '["python", "run.py"]'),
+        ("configs", "sandbox", "1"),
+        ("configs", "model", "1"),
+        ("configs", "trace_parser", "1"),
+        ("configs", "passthrough_env", '"HOME"'),
+        ("configs", "ignore_globs", '"*.pyc"'),
+        ("configs", "inherit_env", '"false"'),
+        ("configs", "env", '"x"'),
+        ("tasks", "tags", "5"),
+        ("tasks", "immutable_paths", '"tests/**"'),
+        ("tasks", "expected", '"x"'),
+        ("tasks", "workspace", "5"),
+        ("tasks", "overlay", "5"),
+        ("tasks", "prompt", "5"),
+        ("tasks", "name", "5"),
+    ],
+)
+def test_a_value_of_the_wrong_type_is_reported_once_by_its_key(
+    folder, key, value, suite: Path, capsys
+):
+    lines = {"name": '"extra"', key: value}
+    path = suite / folder / "extra.toml"
+    path.write_text("".join(f"{k} = {v}\n" for k, v in lines.items()))
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 1
+    (message,) = _problems(result, f"{folder}/extra.toml")
+    assert f"'{key}'" in message
+
+
+def test_an_unreadable_path_does_not_end_the_report(suite: Path, capsys):
+    (suite / "loop").symlink_to("loop")
+    _append(suite / "tasks" / "example.toml", 'workspace = "../loop"\n')
+    (suite / "configs" / "broken.toml").write_text("= =\n")
+    (suite / "decisions" / "default.toml").mkdir(parents=True)
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 1
+    assert _problems(result, "tasks/example.toml")
+    assert _problems(result, "configs/broken.toml")
+
+
+def test_a_decisions_file_that_is_a_folder_is_reported(suite: Path, capsys):
+    (suite / "decisions" / "default.toml").mkdir(parents=True)
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 0
+    assert _problems(result, "decisions/default.toml", "warning")
+
+
+def test_tasks_that_is_a_file_is_reported(suite: Path, capsys):
+    (suite / "tasks" / "example.toml").unlink()
+    (suite / "tasks").rmdir()
+    (suite / "tasks").write_text("")
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 1
+    assert _problems(result, "tasks")
+
+
+def test_a_row_sift_cannot_read_does_not_end_the_report(suite: Path, capsys):
+    (suite / "tasks" / "rows.jsonl").write_text(
+        '{"name": "a", "tags": ' + "1" * 5000 + "}\n" + "[" * 100_000 + "\n"
+    )
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 1
+    first, second = _problems(result, "tasks/rows.jsonl")
+    assert first.startswith("line 1: ") and second.startswith("line 2: ")
+
+
+def test_a_problem_in_a_row_names_the_row(suite: Path, capsys):
+    (suite / "tasks" / "rows.jsonl").write_text(
+        '{"name": "a"}\n'
+        '{"prompt": "no name"}\n'
+        '{"name": "b", "workspace": "../nowhere"}\n'
+        '{"name": "a"}\n'
+        '{"name": "c", "tags": "x"}\n'
+        "nope\n"
+    )
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 1
+    messages = _problems(result, "tasks/rows.jsonl")
+    assert sorted(m.split(":")[0] for m in messages) == [f"line {n}" for n in (2, 3, 4, 5, 6)]
+
+
+def test_whole_eval_checks_run_when_every_file_loads(suite: Path, capsys):
+    (suite / "configs" / "plain.toml").write_text('name = "plain"\nrunner = "../gone.py"\n')
+    eval_toml = suite / "eval.toml"
+    eval_toml.write_text(
+        eval_toml.read_text().replace('default_grader = "default"', 'default_grader = "strict"')
+    )
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 1
+    assert _problems(result, "configs/plain.toml")
+    assert "'strict'" in " ".join(_problems(result, "eval.toml"))
+
+
+def test_a_ref_may_name_a_folder_inside_the_commit(suite: Path, tmp_path: Path, capsys):
+    repo = tmp_path / "repo"
+    (repo / "sub").mkdir(parents=True)
+    (repo / "sub" / "file").write_text("x")
+    _commit_all(repo)
+    _append(suite / "tasks" / "example.toml", 'workspace = "../../repo@HEAD:sub"\n')
+
+    assert _validate(capsys, suite) == (0, {"ok": True, "problems": []})
+
+
+@pytest.mark.parametrize(
+    ("committed", "ref", "warned"),
+    [(False, "HEAD", False), (True, "HEAD", True), (True, "HEAD:sub", True)],
+)
+def test_a_ref_warns_only_when_it_holds_the_eval(
+    committed, ref, warned, tmp_path: Path, capsys
+):
+    repo = tmp_path / "repo"
+    (repo / "sub").mkdir(parents=True)
+    (repo / "sub" / "file").write_text("x")
+    if not committed:
+        _commit_all(repo)
+    suite = repo / "sub" / "evals"
+    assert main(["init", str(suite)]) == 0
+    capsys.readouterr()
+    if committed:
+        _commit_all(repo)
+    _append(suite / "tasks" / "example.toml", f'workspace = "../../..@{ref}"\n')
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 0
+    assert bool(_problems(result, "tasks/example.toml", "warning")) is warned
+
+
+def test_a_task_with_no_workspace_under_a_check_that_needs_one(suite: Path, capsys):
+    _append(
+        suite / "graders" / "default.toml",
+        '\n[[checks]]\nname = "unit"\ntype = "test_truth"\nframework = "pytest"\ncmd = "pytest"\n',
+    )
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 0
+    (message,) = _problems(result, "graders/default.toml", "warning")
+    assert "example-task" in message and "unit" in message
+
+
+@pytest.mark.parametrize(
+    ("line", "warned"),
+    [
+        ('overaly = "../h"', True),
+        ('immutable_path = ["a"]', True),
+        ('promt = "p"', False),  # the task sets prompt
+        ('owner = "me"', False),
+    ],
+)
+def test_a_misspelt_task_key_is_warned_about(line, warned, suite: Path, capsys):
+    (suite / "tasks" / "example.toml").write_text(f'name = "t"\nprompt = "p"\n{line}\n')
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 0
+    assert bool(_problems(result, "tasks/example.toml", "warning")) is warned
+
+
+def test_decisions_for_a_grader_the_eval_lacks(suite: Path, capsys):
+    (suite / "decisions").mkdir()
+    (suite / "decisions" / "stict.json").write_text('{"version": 1, "decisions": []}')
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 0
+    assert _problems(result, "decisions/stict.json", "warning")
+
+
+def test_an_unknown_eval_key_and_a_shared_config_name_are_errors(suite: Path, capsys):
+    _append(suite / "eval.toml", 'default_grade = "default"\n')
+    (suite / "configs" / "other.toml").write_text('name = "default"\n')
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 1
+    assert "'default_grade'" in " ".join(_problems(result, "eval.toml"))
+    assert _problems(result, "configs/other.toml")
+
+
+def test_a_decisions_file_that_does_not_parse_is_an_error(suite: Path, capsys):
+    (suite / "decisions").mkdir()
+    (suite / "decisions" / "default.toml").write_text("= =\n")
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 1
+    assert "default.toml" in " ".join(_problems(result, "decisions"))
+
+
 def test_a_folder_with_no_eval_is_the_callers_mistake(tmp_path: Path, capsys):
     assert main(["validate", str(tmp_path), "--json"]) == 2
     assert json.loads(capsys.readouterr().out)["error"]["kind"] == "not_found"

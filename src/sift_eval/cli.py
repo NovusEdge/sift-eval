@@ -39,7 +39,7 @@ from sift_eval.store import (
 )
 from sift_eval.trajectory_file import TRAJECTORY_FILE, trajectory_available
 from sift_eval.undecided import build_undecided, format_undecided_text
-from sift_eval.validate import validate_suite
+from sift_eval.validate import ERROR, validate_suite
 from sift_eval.verdict import describe
 
 _EVAL_NAME_SLOT = "<eval-name>"
@@ -344,14 +344,14 @@ def _cmd_report(args: argparse.Namespace) -> int:
 
 def _cmd_validate(args: argparse.Namespace) -> int:
     problems = validate_suite(Path(args.suite))
-    errors = [problem for problem in problems if problem.severity == "error"]
+    errors = [problem for problem in problems if problem.severity == ERROR]
     if args.json:
         _print_json(
             {"ok": not errors, "problems": [dataclasses.asdict(problem) for problem in problems]}
         )
         return 1 if errors else 0
     for problem in problems:
-        label = "" if problem.severity == "error" else "warning: "
+        label = "" if problem.severity == ERROR else "warning: "
         _print_encodable(f"{problem.file}: {label}{problem.message}\n")
     if problems:
         print(f"{len(errors)} error(s), {len(problems) - len(errors)} warning(s)")

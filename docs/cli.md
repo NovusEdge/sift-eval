@@ -44,7 +44,7 @@ sift run evals -n 3 -g --json | jq -r '.trials[] | select(.status != "ok") | .di
 | Code | Meaning |
 |---|---|
 | 0 | The command ran. Where it answers a question, the answer is yes |
-| 1 | The command ran and the answer is no: `sift gate` missed a threshold, `sift selfcheck` found a task that does not fail a run that changes nothing, `sift run` had a trial with an infra error, `sift compare` found no trials to pair or the judge answered for no pair |
+| 1 | The command ran and the answer is no: `sift gate` missed a threshold, `sift validate` found an error, `sift selfcheck` found a task that does not fail a run that changes nothing, `sift run` had a trial with an infra error, `sift compare` found no trials to pair or the judge answered for no pair |
 | 2 | The command could not run because of what it was given |
 | 3 | sift itself failed. The traceback is on stderr |
 
@@ -69,16 +69,25 @@ A reader that closes the pipe early, as `head` does, ends the command with exit 
 |---|---|
 | error | A file that does not parse |
 | error | A key in `eval.toml` or a config file that sift does not read, with the nearest key it does read. Loading ignores such a key, so a misspelt `sandbox` would run the agent with no sandbox |
-| error | A key a check does not read, an outcome no check observes, and whatever else stops a grader loading |
+| error | A key a check does not read, a key at the top of a grader that sift does not read, an outcome no check observes, and whatever else stops a grader loading |
+| error, or warning | A check type sift does not have: an error when it looks like a typo of one it has, a warning otherwise, since your own code may register it |
+| error | A check that cannot run as written: `cmd` or `framework` missing, a regex that does not compile, or a grader with no checks |
+| error | A key of the wrong type, such as a string where a list belongs, or a `trace_parser` sift does not have |
+| error | An eval with no task |
 | error | Two tasks, configs or graders with one name |
 | error | `default_config` or `default_grader` that names nothing |
 | error | A task's workspace folder, workspace ref or overlay folder that is not there |
-| error | A config's runner or sandbox, or an `exec` check's script, that is given as a path and is not there or not executable. A bare program name is looked up when it runs and is not checked |
+| error | A config's runner or sandbox, or an `exec` check's script, that is given as a path and is not there, not a file or not executable. A bare program name is looked up when it runs and is not checked |
+| warning | A task with no workspace under a check of the default grader that needs one |
+| warning | A task key that looks like a misspelt `overlay`, `workspace`, `immutable_paths` or `prompt` |
 | warning | A decision that names a check or task the eval does not have |
+| warning | A decisions file for a grader the eval does not have |
 | warning | A task with an overlay, a config with no sandbox, and a default grader with no `overlay_guard` check |
 | warning | The eval folder lies inside a task's workspace folder, so every copy of the workspace holds the eval's files |
 
-Keys in a task file that sift does not read are kept for the runner and are not reported. What needs the whole eval (the defaults, decisions, the hidden-tests warning) is checked only when every file loads, so fix the errors and run it again.
+A clean result means the files are consistent, not that the eval measures anything. It does not start the runner, so a config with no `runner` and a script passed as an argument (`python3 ../check.py`) are not looked at. `sift selfcheck` is the next step: it runs the checks on a trial in which the agent did nothing.
+
+Other keys in a task file that sift does not read are kept for the runner and are not reported. What needs the whole eval (the defaults, decisions, the warnings about hidden tests and workspaces) is checked whenever the eval loads. A file that does not load hides those, so fix it and run the command again.
 
 Exit code 0 means no error; warnings do not change it. 1 means at least one error. 2 means the folder has no `eval.toml`.
 
