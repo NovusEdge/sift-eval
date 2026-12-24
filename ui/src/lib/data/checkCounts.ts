@@ -6,6 +6,19 @@ type CheckCounts = { name: string } & Pick<
   "ran" | "fail" | "uncertain" | "error"
 >
 
+/** The trials with a fail verdict, picked by `config` and `task` as `checkCounts` picks. */
+export function failedTrialCount(
+  summary: Pick<Summary, "configs">,
+  { config, task }: { config?: string; task?: string } = {}
+): number {
+  let failed = 0
+  for (const [slug, report] of Object.entries(summary.configs)) {
+    if (!matchesConfig(slug, config)) continue
+    failed += task ? (report.tasks[task]?.fail ?? 0) : report.counts.fail
+  }
+  return failed
+}
+
 /**
  * How many trials each check ran on, failed, left undecided or could not grade, the most
  * failures first. A trial counts under every counted check that failed it. `summary` holds
