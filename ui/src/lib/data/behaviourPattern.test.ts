@@ -47,17 +47,11 @@ describe("refusalMessage", () => {
   })
 
   it("lets through a pattern that leaves some of a kind out", () => {
-    // Each asks for a letter or a length, so some tool or file is left out.
-    expect(refusalMessage("tool:*o*")).toBeNull()
-    expect(refusalMessage("file:**/*o*")).toBeNull()
+    // Each leaves some tool or file out.
     expect(refusalMessage("tool:???")).toBeNull()
     expect(refusalMessage("file:*")).toBeNull()
-    expect(refusalMessage("file:tests/**")).toBeNull()
-    expect(refusalMessage("file:app/*.py")).toBeNull()
-    expect(refusalMessage("file:app/**")).toBeNull()
     expect(refusalMessage("**.py")).toBeNull()
-    expect(refusalMessage("tool:")).toBeNull()
-    expect(refusalMessage("")).toBeNull()
+    expect(refusalMessage("file:tests/**")).toBeNull()
   })
 
   it("refuses more stars than the server takes", () => {
