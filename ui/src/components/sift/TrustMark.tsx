@@ -1,9 +1,7 @@
 import { Popover } from "@base-ui/react/popover"
 import { TriangleAlert } from "lucide-react"
 
-import type { TrustReason } from "@/lib/data/trust"
-
-const REASON_TEXT: Record<TrustReason["reason"], string> = {
+const REASON_TEXT: Record<string, string | undefined> = {
   stale: "stale, the grader has changed since",
   undecided: "undecided",
   "few-trials": "graded in all, too few to rely on",
@@ -16,7 +14,8 @@ export function TrustMark({
   reasons,
   shakyTrials,
 }: {
-  reasons: TrustReason[]
+  /** A reason without a text of its own, such as a gap in the server's records, shows as is. */
+  reasons: { reason: string; count: number }[]
   /** One trial can count under two reasons, so this total cannot come from `reasons`. */
   shakyTrials?: number
 }) {
@@ -39,7 +38,7 @@ export function TrustMark({
               {reasons.map(({ reason, count }) => (
                 <li key={reason} className="flex gap-2">
                   <span className="min-w-6 text-right font-mono">{count}</span>
-                  <span>{REASON_TEXT[reason]}</span>
+                  <span>{REASON_TEXT[reason] ?? reason}</span>
                 </li>
               ))}
             </ul>
