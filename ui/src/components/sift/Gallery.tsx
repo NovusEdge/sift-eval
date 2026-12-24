@@ -169,26 +169,28 @@ export function Gallery() {
       <Section title="ScatterDots, ConsistencyBars, CheckBars and ChartDialog">
         <ExpandableTrialsChart
           title="Pass rate against cost"
-          chartOf={(shown, isExpanded) => (
+          chartOf={(shown, isExpanded, onOpen) => (
             <ScatterDots
               dots={costDots(shown)}
               xMeasure={averageCostIn(DOLLARS)}
               hasAxes={isExpanded}
+              onDotClick={onOpen}
             />
           )}
         />
         <ExpandableTrialsChart
           title="Consistency"
-          chartOf={(shown) => (
+          chartOf={(shown, _, onOpen) => (
             <ConsistencyBars
               rows={consistencyByConfig(shown)}
               show="passes"
               leadConfig="careful"
+              onSegmentClick={(...clicked) => onOpen(clicked.join(", "))}
             />
           )}
         />
         <ExpandableTrialsChart
-          title="Consistency of failures"
+          title="Failures, not clickable"
           chartOf={(shown) => (
             <ConsistencyBars
               rows={consistencyByConfig(shown)}
@@ -311,19 +313,25 @@ function ExpandableTrialsChart({
   chartOf,
 }: {
   title: string
-  chartOf: (shown: TrialListItem[], isExpanded: boolean) => ReactNode
+  chartOf: (
+    shown: TrialListItem[],
+    isExpanded: boolean,
+    onOpen: (clicked: string) => void
+  ) => ReactNode
 }) {
   const tileRef = useRef<HTMLElement>(null)
   const [isOpen, setIsOpen] = useState(false)
-  const [rangeId, setRangeId] = useState<TimeRangeId>("30d")
+  const [rangeId, setRangeId] = useState<TimeRangeId>("all")
+  const [clicked, setClicked] = useState("")
   return (
     <Tile
       ref={tileRef}
       title={title}
       onExpand={() => setIsOpen(true)}
+      actions={<span className="text-xs text-muted">{clicked}</span>}
       className="h-72 w-[348px]"
     >
-      {chartOf(trials, false)}
+      {chartOf(trials, false, setClicked)}
       <ChartDialog
         open={isOpen}
         onOpenChange={setIsOpen}
@@ -333,7 +341,8 @@ function ExpandableTrialsChart({
       >
         {chartOf(
           itemsInRange(trials, rangeId, (trial) => trial.started_at),
-          true
+          true,
+          setClicked
         )}
       </ChartDialog>
     </Tile>
@@ -343,12 +352,20 @@ function ExpandableTrialsChart({
 function ExpandableCheckBars() {
   const tileRef = useRef<HTMLElement>(null)
   const [isOpen, setIsOpen] = useState(false)
-  const bars = <CheckBars checks={checkCounts()} note="over all trials" />
+  const [clicked, setClicked] = useState("")
+  const bars = (
+    <CheckBars
+      checks={checkCounts()}
+      note="over all trials"
+      onBarClick={setClicked}
+    />
+  )
   return (
     <Tile
       ref={tileRef}
       title="By check"
       onExpand={() => setIsOpen(true)}
+      actions={<span className="text-xs text-muted">{clicked}</span>}
       className="w-[348px]"
     >
       {bars}

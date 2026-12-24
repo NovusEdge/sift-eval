@@ -22,7 +22,10 @@ export function ChartDialog({
   /** The tile it grows from and shrinks back to. */
   originRef: RefObject<Element | null>
   title: string
-  /** Leave out for a chart whose data has no dates, such as the counts by check. */
+  /**
+   * Leave out for a chart whose data has no dates, such as the counts by check. Start it
+   * at "all", so that opening the dialog changes no figure the tile shows.
+   */
   range?: { value: TimeRangeId; onChange: (value: TimeRangeId) => void }
   /** A row between the header and the chart. */
   legend?: ReactNode
