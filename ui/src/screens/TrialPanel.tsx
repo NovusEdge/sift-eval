@@ -40,6 +40,21 @@ export function TrialPanel({
     () => shownTrials && trialPosition(shownTrials, trialId, walk),
     [shownTrials, trialId, walk]
   )
+  // Held back while the walk is pending, or a repeat would show and then be replaced.
+  const counter =
+    !position || isWalkPending
+      ? null
+      : position.inWalk
+        ? {
+            at: position.inWalk.step,
+            of: position.inWalk.steps,
+            meaning: `trial ${position.inWalk.step} of ${position.inWalk.steps} in the finding`,
+          }
+        : {
+            at: position.repeat,
+            of: position.repeats,
+            meaning: `repeat ${position.repeat} of ${position.repeats}`,
+          }
   const panelRef = useRef<HTMLDivElement>(null)
   // Read on the first render, while the focus is still on what opened the panel.
   const [opener] = useState(() => document.activeElement as HTMLElement | null)
@@ -127,13 +142,11 @@ export function TrialPanel({
                 <span title={configSlug} className="truncate">
                   {configSlug}
                 </span>
-                {position && (
-                  <span
-                    title={`repeat ${position.repeat} of ${position.repeats}`}
-                  >
+                {counter && (
+                  <span title={counter.meaning}>
                     {" · "}
-                    <span className="text-text">{position.repeat}</span>
-                    {` / ${position.repeats}`}
+                    <span className="text-text">{counter.at}</span>
+                    {` / ${counter.of}`}
                   </span>
                 )}
               </p>

@@ -539,7 +539,7 @@ function RatedRow({ isLead, ...props }: RowProps & { isLead: boolean }) {
       <TableCell data-block="overview.table.last-batch" className="text-muted">
         {lastBatch ? (
           // A mark's button is wider than its symbol, so it may overlap the gaps.
-          <span className="flex items-center gap-1 [&_button]:-mx-1">
+          <span className="flex items-center gap-0.5 [&_button]:-mx-1">
             {formatPercent(lastBatch.rate)}
             {lastBatch.rateWarning && (
               <TrustMark {...lastBatch.rateWarning} label="last batch" />
