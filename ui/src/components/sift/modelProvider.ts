@@ -10,7 +10,7 @@ type Maker = {
   familyMark?: string
 }
 
-const MAKERS: Maker[] = [
+export const MAKERS: Maker[] = [
   {
     name: "Anthropic",
     mark: "anthropic",
@@ -84,7 +84,7 @@ export const programMark = (program: string): string | null =>
   PROGRAM_MARK_OF[program.toLowerCase()] ?? null
 
 /** The services a model is run through that have a mark, by the first part of a model id. */
-const HOSTS: Record<string, { label: string; mark: string }> = {
+export const HOSTS: Record<string, { label: string; mark: string }> = {
   nebius: { label: "Nebius", mark: "nebius" },
   opencode: { label: "opencode", mark: "opencode" },
   openrouter: { label: "OpenRouter", mark: "openrouter" },
