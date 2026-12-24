@@ -4,7 +4,7 @@ import json
 import os
 from typing import Any
 
-from sift_eval.checkers import CheckContext
+from sift_eval.checkers import CheckContext, save_check_log
 from sift_eval.models import CheckResult, CheckSpec
 from sift_eval.proc import build_sandbox_argv, run_process
 
@@ -64,11 +64,8 @@ def check_ael(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             notes=f"Failed to execute ael: {exc}",
         )
 
-    ctx.grade_artifacts_dir.mkdir(parents=True, exist_ok=True)
-    log_path = ctx.grade_artifacts_dir / f"{check.name}.json"
-    log_path.write_text(
-        proc.stdout if proc.stdout.strip() else proc.stderr,
-        encoding="utf-8",
+    log_path = save_check_log(
+        ctx, f"{check.name}.json", proc.stdout if proc.stdout.strip() else proc.stderr
     )
 
     if proc.timed_out:

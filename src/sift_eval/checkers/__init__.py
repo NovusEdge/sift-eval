@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import os
+import secrets
 import shlex
 import shutil
+import stat
 import tempfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +26,8 @@ class CheckContext:
     sandbox: Path | None = None
     passthrough_env: Sequence[str] = ()
     config_env: Mapping[str, str] | None = None
+    # Filled by `save_check_log`: each log of this check that could not be saved, with why.
+    unsaved_logs: list[str] = field(default_factory=list)
 
 
 CheckerFn = Callable[[CheckSpec, CheckContext], CheckResult]
@@ -196,6 +200,104 @@ def what_the_sandbox_lacks(
         f"{said[-1].removeprefix('sift: ')}, so the check's command was not started. "
         "Make it reachable in the sandbox, or set use_sandbox = false on this check"
     )
+
+
+# O_PATH where there is one: a folder is then entered without the right to list it, which
+# a command can take away (`chmod 0311` on the trial folder).
+_A_FOLDER = getattr(os, "O_PATH", os.O_RDONLY) | getattr(os, "O_DIRECTORY", 0)
+_A_REAL_FOLDER = _A_FOLDER | getattr(os, "O_NOFOLLOW", 0)
+
+
+def save_check_log(ctx: CheckContext, file_name: str, text: str) -> Path:
+    """Save a check's log as a new plain file in the grading's artifacts folder, and
+    return its path.
+
+    The check's command ran with the trial folder in reach, so nothing below it is taken
+    for what sift made. Each folder below the trial folder is opened without following
+    a link, and the log replaces whatever has its name: opened where it lay, a FIFO made
+    sift wait for good and a link made it overwrite the link's target.
+
+    A log that cannot be saved this way is not saved, and nothing is raised: the check
+    has its answer by now, and an error here would end the grading of every later
+    trial. The reason goes into `ctx.unsaved_logs`, and the path is returned all the same.
+    """
+    path = ctx.grade_artifacts_dir / file_name
+    if os.open not in os.supports_dir_fd:
+        # Windows, which has no FIFO.
+        ctx.grade_artifacts_dir.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+    try:
+        _write_below_real_folders(ctx, file_name, text)
+    except (OSError, RecursionError) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else type(exc).__name__
+        ctx.unsaved_logs.append(f"{file_name} ({reason})")
+    return path
+
+
+def _write_below_real_folders(ctx: CheckContext, file_name: str, text: str) -> None:
+    try:
+        start, below = ctx.run_dir, ctx.grade_artifacts_dir.relative_to(ctx.run_dir).parts
+    except ValueError:
+        below = ()
+    if not below:
+        # Not a grading's folder: a CheckContext put together by hand.
+        start, below = ctx.grade_artifacts_dir.parent, (ctx.grade_artifacts_dir.name,)
+        start.mkdir(parents=True, exist_ok=True)
+    open_folders: list[int] = []
+    try:
+        # A link is followed here only: a trial folder may be one, moved to another disk.
+        open_folders.append(os.open(start, _A_FOLDER))
+        *made_by_the_grading, artifacts = below
+        for part in made_by_the_grading:
+            # Not made here when missing: a trial folder swapped for another trial's
+            # would get this grading's folders.
+            open_folders.append(os.open(part, _A_REAL_FOLDER, dir_fd=open_folders[-1]))
+        try:
+            os.mkdir(artifacts, dir_fd=open_folders[-1])
+        except FileExistsError:
+            pass
+        in_artifacts = os.open(artifacts, _A_REAL_FOLDER, dir_fd=open_folders[-1])
+        open_folders.append(in_artifacts)
+        try:
+            # The command may have taken the right to write here (`chmod 555 artifacts`).
+            mode = stat.S_IMODE(os.fstat(in_artifacts).st_mode)
+            os.chmod(".", mode | stat.S_IRWXU, dir_fd=in_artifacts)
+        except OSError:
+            pass
+        # Without the log's name in it: a check name near the 255 limit would pass it.
+        unfinished = f".{secrets.token_hex(8)}.tmp"
+        fd = os.open(
+            unfinished,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            0o666,
+            dir_fd=in_artifacts,
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as log:
+                log.write(text)
+            try:
+                os.replace(unfinished, file_name, src_dir_fd=in_artifacts, dst_dir_fd=in_artifacts)
+            except IsADirectoryError:
+                # A folder at the log's name is renamed, which works where removing it
+                # does not: one that is locked inside, 3,000 levels deep, or refilled by
+                # a process the command left running. Then it is removed if it can be.
+                left_there = f".{secrets.token_hex(8)}.left-at-the-logs-name"
+                os.rename(file_name, left_there, src_dir_fd=in_artifacts, dst_dir_fd=in_artifacts)
+                os.replace(unfinished, file_name, src_dir_fd=in_artifacts, dst_dir_fd=in_artifacts)
+                try:
+                    shutil.rmtree(left_there, dir_fd=in_artifacts)
+                except (OSError, RecursionError):
+                    pass
+        except BaseException:
+            try:
+                os.unlink(unfinished, dir_fd=in_artifacts)
+            except OSError:
+                pass
+            raise
+    finally:
+        for folder in open_folders:
+            os.close(folder)
 
 
 def register_checker(name: str, fn: CheckerFn) -> None:
