@@ -255,9 +255,9 @@ def test_trace_parsers_survive_bad_shapes():
         ("apply_patch", {}),
         ("mcp__linear__list_issues", {"team": "ENG"}),
         ("file_change", {"changes": [{"path": "src/app.py", "kind": "update"}], "status": "completed"}),
-        # A type the parser has no case for keeps its fields.
-        ("a_type_added_later", {"target": "x"}),
     ]
+    # A type the parser has no case for is kept whole, and is not a tool call.
+    assert [e["item"] for e in item_events if e["type"] == "unknown_item"] == [codex_items[4]]
     assert [(e["name"], e["is_error"]) for e in item_events if e["type"] == "tool_result"] == [
         ("mcp__linear__list_issues", True)
     ]

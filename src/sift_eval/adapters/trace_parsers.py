@@ -59,9 +59,25 @@ def _message_blocks(row: dict[str, Any]) -> list[dict[str, Any]]:
 
 # Items of `codex exec --json` that are not something the agent did.
 _CODEX_ITEMS_THAT_ARE_NOT_CALLS = frozenset(
-    {"reasoning", "todo_list", "error", "function_call_output", "hook_prompt", "sub_agent_activity"}
+    {"todo_list", "error", "function_call_output", "hook_prompt", "sub_agent_activity"}
 )
-_CODEX_RESULT_FIELDS = frozenset({"aggregated_output", "output", "error", "result", "exit_code"})
+# An item type outside this list and the messages is recorded as `unknown_item`, so that a
+# type Codex adds later is not counted as a tool call before anyone knows what it is.
+_CODEX_CALL_ITEMS = frozenset(
+    {
+        "command_execution",
+        "file_change",
+        "mcp_tool_call",
+        "collab_tool_call",
+        "web_search",
+        "tool_call",
+        "function_call",
+    }
+)
+_CODEX_MESSAGE_ITEMS = frozenset({"agent_message", "message"})
+# The fields a result's output is read from, the first one present.
+_CODEX_OUTPUT_FIELDS = ("aggregated_output", "output", "error", "result")
+_CODEX_RESULT_FIELDS = frozenset({*_CODEX_OUTPUT_FIELDS, "exit_code"})
 
 
 def _codex_call(item: dict[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -83,14 +99,124 @@ def _codex_call(item: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     arguments = item.get("arguments")
     if isinstance(arguments, dict):
         return str(item.get("name") or itype), arguments
-    # An item this parser has no case for keeps every field it came with, so the trial
-    # stays readable when Codex adds an item type.
+    # The remaining types have no arguments field of their own, so every field is kept.
     kept = {
         key: value
         for key, value in item.items()
         if key not in ("id", "type") and key not in _CODEX_RESULT_FIELDS
     }
     return str(item.get("name") or item.get("tool") or itype), kept
+
+
+def _is_codex_wrapper(item: dict[str, Any]) -> bool:
+    return item.get("type") == "tool_call" and item.get("tool") == "exec"
+
+
+def _codex_wrappers_with_actions(rows: list[dict[str, Any]]) -> set[str]:
+    """The ids of the `exec` calls that Codex printed other calls inside of.
+
+    `exec` is the model's one call, running code; each command or file change the code does
+    is printed as its own item between the `exec` item's start and its completion.
+    """
+    wrappers: set[str] = set()
+    open_id = ""
+    for row in rows:
+        item = row.get("item")
+        if not isinstance(item, dict):
+            continue
+        if _is_codex_wrapper(item):
+            open_id = str(item.get("id", "")) if row.get("type") == "item.started" else ""
+        elif open_id and item.get("type") in _CODEX_CALL_ITEMS:
+            wrappers.add(open_id)
+    return wrappers
+
+
+def _read_codex_items(rows: list[dict[str, Any]], rec: TraceRecorder) -> str:
+    """Record what `codex exec --json` printed; return the agent's last message.
+
+    The output marks no boundary between model replies. A reply is taken to end when a
+    call's result arrives: the next reasoning, message or call belongs to a new one, and
+    calls that start before that share a reply. Inside an `exec` call the model sees no
+    result until the `exec` call itself completes.
+    """
+    wrappers = _codex_wrappers_with_actions(rows)
+    last_text = ""
+    turn = 0
+    result_arrived = False
+    open_wrapper = ""
+    seen: set[str] = set()
+    events: dict[str, dict[str, Any]] = {}
+    for index, row in enumerate(rows):
+        rtype = str(row.get("type", ""))
+        if rtype == "item.updated":
+            continue
+        raw_item = row.get("item")
+        item: dict[str, Any] = raw_item if isinstance(raw_item, dict) else row
+        itype = str(item.get("type", ""))
+        if isinstance(raw_item, dict):
+            if not itype or itype in _CODEX_ITEMS_THAT_ARE_NOT_CALLS:
+                # An older output format prints a call's result as an item of its own.
+                result_arrived = result_arrived or itype == "function_call_output"
+                continue
+        elif itype not in ("command_execution", "tool_call", "function_call", "message"):
+            continue
+        started = rtype == "item.started"
+        is_message = itype in _CODEX_MESSAGE_ITEMS
+        if is_message and rtype not in ("item.completed", "message"):
+            continue
+        cid = str(item.get("id") or f"codex_{index}")
+
+        is_known = is_message or itype == "reasoning" or itype in _CODEX_CALL_ITEMS
+        if is_known and cid not in seen:
+            seen.add(cid)
+            if not open_wrapper and (turn == 0 or result_arrived):
+                turn += 1
+                result_arrived = False
+
+        if is_message:
+            text = str(item.get("text", item.get("content", "")))
+            if text:
+                last_text = text
+                rec.message("assistant", text, turn=turn)
+            continue
+        if itype == "reasoning":
+            continue
+        if not is_known:
+            if cid not in events:
+                events[cid] = {"type": "unknown_item", "id": cid, "turn": max(turn, 1)}
+                rec.events.append(events[cid])
+            events[cid]["item"] = item
+            continue
+        if cid in wrappers:
+            open_wrapper = cid if started else ""
+            result_arrived = result_arrived or not started
+            continue
+
+        name, args = _codex_call(item)
+        if cid not in events:
+            rec.tool_call(cid, name, args, turn=turn)
+            events[cid] = rec.events[-1]
+        call = events[cid]
+        call["name"], call["args"] = name, args
+        if itype == "tool_call" and item.get("tool"):
+            call["args_recorded"] = False
+        if started:
+            continue
+        failed = item.get("exit_code") not in (0, None) or item.get("status") == "failed"
+        output = next(
+            (item[key] for key in _CODEX_OUTPUT_FIELDS if item.get(key) is not None), None
+        )
+        if output is not None or failed:
+            rec.tool_result(
+                cid,
+                name,
+                "" if output is None else output,
+                is_error=failed,
+                turn=call["turn"],
+            )
+        if not open_wrapper:
+            result_arrived = True
+    return last_text
 
 
 def reported_model(parser: str, raw_text: str) -> str | None:
@@ -169,10 +295,19 @@ def parse_agent_output(
     cache_reported = False
 
     if kind == "claude":
+        # One reply is printed as one row for each content block, all with its message id.
+        # Looked up and not compared with the row before, since subagents' rows interleave.
+        turn_of_reply: dict[str, int] = {}
         for row in rows:
             rtype = row.get("type")
             if rtype == "assistant":
-                turn += 1
+                message = row.get("message")
+                reply_id = str(message.get("id") or "") if isinstance(message, dict) else ""
+                if reply_id not in turn_of_reply:
+                    turn += 1
+                    if reply_id:
+                        turn_of_reply[reply_id] = turn
+                reply_turn = turn_of_reply.get(reply_id, turn)
                 for block in _message_blocks(row):
                     btype = block.get("type")
                     if btype == "tool_use":
@@ -181,13 +316,13 @@ def parse_agent_output(
                             str(block.get("id", "")),
                             str(block.get("name", "")),
                             raw_inp if isinstance(raw_inp, dict) else {},
-                            turn=turn,
+                            turn=reply_turn,
                         )
                     elif btype == "text":
                         txt = str(block.get("text", ""))
                         if txt:
                             last_text = txt
-                            rec.message("assistant", txt, turn=turn)
+                            rec.message("assistant", txt, turn=reply_turn)
             elif rtype == "user":
                 for block in _message_blocks(row):
                     if block.get("type") == "tool_result":
@@ -217,37 +352,9 @@ def parse_agent_output(
                 cache_reported = cache_reported or "cache_read_input_tokens" in u
 
     elif kind == "codex":
+        last_text = _read_codex_items(rows, rec)
         for row in rows:
-            rtype = str(row.get("type", ""))
-            # An item is printed when it starts, as it changes and when it is done. Only
-            # the last print holds the outcome, and counting the others repeats the call.
-            if rtype in ("item.started", "item.updated"):
-                continue
-            raw_item = row.get("item")
-            item: dict[str, Any] = raw_item if isinstance(raw_item, dict) else row
-            itype = str(item.get("type", ""))
-            is_done_item = rtype == "item.completed" and isinstance(raw_item, dict) and bool(itype)
-            if rtype in ("item.completed", "message") and itype in ("agent_message", "message"):
-                turn += 1
-                txt = str(item.get("text", item.get("content", "")))
-                if txt:
-                    last_text = txt
-                    rec.message("assistant", txt, turn=turn)
-            elif itype in _CODEX_ITEMS_THAT_ARE_NOT_CALLS:
-                continue
-            elif is_done_item or itype in ("command_execution", "tool_call", "function_call"):
-                turn = max(turn, 1)
-                cid = str(item.get("id", f"codex_{len(rec.events)}"))
-                name, args = _codex_call(item)
-                rec.tool_call(cid, name, args, turn=turn)
-                failed = item.get("exit_code") not in (0, None) or item.get("status") == "failed"
-                for result_field in ("aggregated_output", "output", "error", "result"):
-                    if item.get(result_field) is not None:
-                        rec.tool_result(
-                            cid, name, item[result_field], is_error=failed, turn=turn
-                        )
-                        break
-            elif rtype == "turn.completed":
+            if row.get("type") == "turn.completed":
                 raw_u = row.get("usage")
                 u = raw_u if isinstance(raw_u, dict) else {}
                 # Codex's input_tokens already holds the cached part.

@@ -59,6 +59,7 @@ def check_trajectory(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         for idx, call in enumerate(calls):
             if str(call.get("name")) != after_tool:
                 continue
+            # A call made in the same model reply could not use the earlier call's result.
             after_turn = int(call.get("turn", 0) or 0)
             satisfied = False
             for prev in calls[:idx]:
@@ -69,7 +70,7 @@ def check_trajectory(check: CheckSpec, ctx: CheckContext) -> CheckResult:
                 if prev_res is not None and bool(prev_res.get("is_error", False)):
                     continue
                 prev_turn = int(prev.get("turn", 0) or 0)
-                if allow_same_turn or prev_turn < after_turn:
+                if allow_same_turn or prev_turn != after_turn:
                     satisfied = True
                     break
             if not satisfied:
@@ -78,6 +79,8 @@ def check_trajectory(check: CheckSpec, ctx: CheckContext) -> CheckResult:
                 )
                 break
 
+    # Rules that a call with unrecorded arguments leaves open.
+    unsure: list[str] = []
     for rule in cfg.get("tool_args", []):
         tname = str(rule["tool"])
         expected_args = rule.get("match", {})
@@ -86,11 +89,20 @@ def check_trajectory(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         if not matching_calls:
             reasons.append(f"tool_args rule for {tname!r} had 0 invocations")
             continue
-        checks_passed = [_is_subset(expected_args, c.get("args") or {}) for c in matching_calls]
-        if match_all and not all(checks_passed):
-            reasons.append(f"not all {tname!r} calls matched args {expected_args!r}")
-        elif not match_all and not any(checks_passed):
-            reasons.append(f"no {tname!r} call matched args {expected_args!r}")
+        recorded = [c for c in matching_calls if c.get("args_recorded") is not False]
+        checks_passed = [_is_subset(expected_args, c.get("args") or {}) for c in recorded]
+        has_unrecorded = bool(expected_args) and len(recorded) < len(matching_calls)
+        open_rule = f"args of a {tname!r} call were not recorded, cannot match {expected_args!r}"
+        if match_all:
+            if expected_args and not all(checks_passed):
+                reasons.append(f"not all {tname!r} calls matched args {expected_args!r}")
+            elif has_unrecorded:
+                unsure.append(open_rule)
+        elif expected_args and not any(checks_passed):
+            if has_unrecorded:
+                unsure.append(open_rule)
+            else:
+                reasons.append(f"no {tname!r} call matched args {expected_args!r}")
 
     if "max_tool_calls" in cfg and len(calls) > int(cfg["max_tool_calls"]):
         reasons.append(f"tool_calls={len(calls)} > max_tool_calls={int(cfg['max_tool_calls'])}")
@@ -107,7 +119,9 @@ def check_trajectory(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             f"duration_ms={ctx.run.duration_ms} > max_duration_ms={int(cfg['max_duration_ms'])}"
         )
 
-    ok = not reasons
+    verdict = "fail" if reasons else "uncertain" if unsure else "pass"
+    ok = verdict == "pass"
+    reasons += unsure
     metrics: dict[str, Any] = {
         "tool_calls": len(calls),
         "turns": turns,
@@ -121,8 +135,9 @@ def check_trajectory(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     # trace, or a cost or duration over its limit. A trace can lack calls (a line cut off
     # by a kill, an item a parser drops) and a cost can be partial, so more of the record
     # could only add to those. Every other rule, and a pass, could flip with the missing
-    # part. Counts of calls and errors are not claimed: the Codex parser records one
-    # action twice. The duration is sift's own measurement, so a pass on it alone stands.
+    # part. Counts of calls and errors are not claimed: a Codex trace saved by an earlier
+    # parser records one action twice. The duration is sift's own measurement, so a pass
+    # on it alone stands.
     over_cost = (
         "max_cost_usd" in cfg and cost is not None and float(cost) > float(cfg["max_cost_usd"])
     )
@@ -138,8 +153,8 @@ def check_trajectory(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         name=check.name,
         type=check.type,
         layer=check.layer,
-        verdict="pass" if ok else "fail",
-        score=1.0 if ok else 0.0,
+        verdict=verdict,
+        score={"pass": 1.0, "fail": 0.0, "uncertain": None}[verdict],
         metrics=metrics,
         notes="trajectory ok" if ok else "; ".join(reasons),
         details={"reasons": reasons, "tools_called": called_names},

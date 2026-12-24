@@ -187,7 +187,10 @@ class SuiteSpec:
 
 
 class TraceRecorder:
-    """In-memory recorder emitting canonical 4-event trace.jsonl dicts."""
+    """In-memory recorder emitting canonical 4-event trace.jsonl dicts.
+
+    The Codex parser also writes `unknown_item` events, which no check counts.
+    """
 
     def __init__(self) -> None:
         self.events: list[dict[str, Any]] = []
