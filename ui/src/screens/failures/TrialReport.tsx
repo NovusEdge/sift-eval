@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 
 import { formatDayTime } from "@/components/sift/format"
+import { ModelName } from "@/components/sift/ModelName"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { RunRecord, TrialDetail } from "@/lib/api"
 import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
@@ -153,7 +154,11 @@ function Origin({ run }: { run: RunRecord }) {
       <Fact name="Agent" detail={run.agent_id}>
         {program || "not recorded"}
       </Fact>
-      {model && <Fact name="Model">{model}</Fact>}
+      {model && (
+        <Fact name="Model">
+          <ModelName model={model} />
+        </Fact>
+      )}
       <Fact name="Experiment">{run.experiment ?? UNTRACKED}</Fact>
       <Fact name="Batch" detail={batchStart && formatDayTime(batchStart)}>
         {/* In full, as `sift report --batch` takes it. */}

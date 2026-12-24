@@ -25,8 +25,9 @@ export function Failures() {
   const summary = useApi(() => fetchSummary(serverFilters), [serverFilters], {
     refetchOnFocus: true,
   })
+  const shownTrials = useShownTrials()
   const { data, error, loading } = combineAnswers(
-    useShownTrials(),
+    shownTrials,
     summary,
     useEvalData().trials
   )
@@ -43,7 +44,7 @@ export function Failures() {
         <Layout>
           <TaskGrid trials={data[0]} />
           <ByCheckTile summary={data[1]} />
-          <ConsistencyTile trials={data[0]} />
+          <ConsistencyTile trials={shownTrials.ofEveryConfig ?? data[0]} />
         </Layout>
       )}
     </ScreenFrame>
