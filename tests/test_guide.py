@@ -1,5 +1,6 @@
 """`sift guide`, and the copy `sift init` leaves in a new eval folder."""
 
+import argparse
 import os
 import re
 import shlex
@@ -22,6 +23,28 @@ def test_init_leaves_the_text_that_guide_prints(tmp_path: Path, capsys):
     assert rest.strip() == printed.strip()
     # The copy says which version wrote it and where the current text is.
     assert __version__ in first_line and "sift guide" in first_line
+
+
+def _commands(parser: argparse.ArgumentParser, name: str = "sift"):
+    yield name, parser
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for sub_name, sub_parser in action.choices.items():
+                yield from _commands(sub_parser, f"{name} {sub_name}")
+
+
+def test_every_option_of_every_command_says_what_it_does():
+    undescribed = []
+    for name, parser in _commands(build_parser()):
+        # format_help fails on a help string with a stray "%".
+        parser.format_help()
+        undescribed += [
+            f"{name} {action.option_strings[-1] if action.option_strings else action.dest}"
+            for action in parser._actions
+            if not action.help and not isinstance(action, argparse._SubParsersAction)
+        ]
+
+    assert undescribed == []
 
 
 def test_every_command_the_guide_shows_is_one_sift_accepts():
