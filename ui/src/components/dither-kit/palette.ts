@@ -39,7 +39,10 @@ function resolvePalette(): Palette {
     .createElement("canvas")
     .getContext("2d", { willReadFrequently: true })!
   const seeds = Object.entries(TOKEN_OF).map(([name, token]) => {
-    const fill = cssColorToRgb(pixel, styles.getPropertyValue(token))
+    const color = styles.getPropertyValue(token)
+    // The canvas ignores an empty fillStyle and would repeat the previous colour.
+    if (!color) throw new Error(`Chart colour token ${token} is not defined`)
+    const fill = cssColorToRgb(pixel, color)
     return [name, { fill, line: lighten(fill, 0.5), star: lighten(fill, 0.75) }]
   })
   return Object.fromEntries(seeds) as Palette
