@@ -10,7 +10,7 @@ const PLAIN_SHAPE = {
   lg: "h-3 rounded-[4.8px]",
 }
 
-/** One thin bar filled to a share of its width. Whatever surrounds it says what it shows. */
+/** One bar filled to a share of its width. Whatever surrounds it says what it shows. */
 export function ShareBar({
   share,
   color,

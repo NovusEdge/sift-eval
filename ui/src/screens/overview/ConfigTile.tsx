@@ -53,24 +53,23 @@ export function ConfigTile({
             <TrustMark {...warning} label="pass rate" />
           </span>
         )}
-        {(errored > 0 || ungraded > 0) && (
-          // At the top it can reach over the warning mark, which leaves too little room for
-          // one line. Under 240px it would reach the figure's digits, so there it wraps.
-          <div className="ml-auto self-end text-right font-mono text-xs text-muted @min-[240px]:absolute @min-[240px]:top-0 @min-[240px]:right-0">
-            {errored > 0 && <p>{gradingErrors(errored)}</p>}
-            {ungraded > 0 && <p>{withoutGrade(ungraded)}</p>}
-          </div>
-        )}
-      </div>
-      {/* The height stays without a last batch, so the bars of all tiles line up. */}
-      <div className="mb-1 flex h-6 items-center">
-        {lastBatch && <LastBatchLine lastBatch={lastBatch} />}
+        {/* Beside the figure, so the tile's height is left for the bars and their names. */}
+        <div className="ml-auto min-w-0 self-end text-right font-mono text-xs text-muted">
+          {errored > 0 && <p className="truncate">{gradingErrors(errored)}</p>}
+          {ungraded > 0 && <p className="truncate">{withoutGrade(ungraded)}</p>}
+          {lastBatch && (
+            <p className="flex items-center justify-end">
+              <LastBatchLine lastBatch={lastBatch} />
+            </p>
+          )}
+        </div>
       </div>
       <SplitBar
         passed={passed}
         undecided={undecided}
         failed={failed}
         range={passRate ?? undefined}
+        isLabelled
       />
     </Tile>
   )
@@ -83,7 +82,8 @@ function LastBatchLine({ lastBatch }: { lastBatch: LastBatch }) {
     <>
       <span
         title={`last graded batch: ${batchName(batch)}, against ${batchName(previous)}`}
-        className="font-mono text-xs whitespace-nowrap text-muted"
+        // Too narrow a tile keeps the change and drops what it is a change of.
+        className="whitespace-nowrap @max-[260px]:hidden"
       >
         last batch {formatPercent(rate)}
       </span>
