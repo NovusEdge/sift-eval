@@ -36,7 +36,11 @@ function NamedEval({ evalName }: { evalName: string }) {
     >
       {definition.data && (
         <div className="flex flex-col gap-6">
-          <DefaultGraderChain definition={definition.data} />
+          {definesDefaultGrader(definition.data) ? (
+            <DefaultGraderChain definition={definition.data} />
+          ) : (
+            <CheckChain definition={definition.data} summary={NOT_REQUESTED} />
+          )}
           <TaskTable tasks={definition.data.tasks} />
         </div>
       )}
@@ -44,18 +48,22 @@ function NamedEval({ evalName }: { evalName: string }) {
   )
 }
 
+const NOT_REQUESTED = { data: null, error: null, loading: false }
+
+/** An eval can name a default it does not define, and the server refuses such a grader. */
+function definesDefaultGrader({ default_grader, graders }: EvalDefinition) {
+  return graders.some(({ name }) => name === default_grader)
+}
+
 /** Its own component because the counts can only be asked for once the grader's name is known. */
 function DefaultGraderChain({ definition }: { definition: EvalDefinition }) {
   const { experiment, batch, agent, from, to } = useFilters().filters
-  const { default_grader: defaultName, graders } = definition
-  // The server refuses a grader the eval does not define, and a default can name one.
-  const isDefined = graders.some(({ name }) => name === defaultName)
   const filters = {
     experiment,
     batch,
     agent,
     ...startTimeRange(from, to),
-    grader: isDefined ? defaultName : undefined,
+    grader: definition.default_grader,
   }
   // Not combined with the definition: filters change the counts and nothing else here.
   const summary = useApi(() => fetchSummary(filters), [filters], {

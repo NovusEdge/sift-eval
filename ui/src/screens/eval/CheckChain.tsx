@@ -43,7 +43,8 @@ export function CheckChain({
           </p>
         )}
       </header>
-      {/* Always there: a status added together with its text may not be announced. */}
+      {/* For reloads, such as after a filter change. On the first load the element arrives with
+          its text, which screen readers may not announce. */}
       <p role="status" className="sr-only">
         {loading && "Loading counts"}
       </p>

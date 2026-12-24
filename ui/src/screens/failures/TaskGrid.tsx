@@ -113,7 +113,7 @@ export function TaskGrid({ trials }: { trials: TrialListItem[] }) {
             </li>
           ))}
         </ul>
-        <span>one mark per trial · passed / trials</span>
+        <span>one mark per trial · passed / trials · arrow keys move</span>
       </footer>
     </section>
   )
