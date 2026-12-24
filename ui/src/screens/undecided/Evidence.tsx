@@ -86,7 +86,7 @@ export function Evidence({
       {evidence.error && (
         <ScreenError
           title="Could not load the evidence"
-          error={evidence.error}
+          error={new Error(printable(evidence.error.message))}
         />
       )}
       {evidence.loading && (
@@ -188,7 +188,7 @@ function Calls({ trial }: { trial: EvidenceTrial }) {
       </p>
       {calls.map((call, index) => (
         <p key={index} className="font-mono text-xs break-all">
-          {callLine(call)}
+          {printable(callLine(call))}
           {call.truncated && <span className="text-muted"> (cut short)</span>}
         </p>
       ))}

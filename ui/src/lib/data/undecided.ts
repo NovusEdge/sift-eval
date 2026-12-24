@@ -99,13 +99,15 @@ function byMostShown(a: UndecidedLine, b: UndecidedLine): number {
 
 /**
  * The open lines, and the decided ones settled during this visit, which keep their place.
+ * `settledHere` holds the trials each showed when it was settled: a line decided in some
+ * tasks before that shows more trials once decided in all, and sorting by those would move it.
  * One that was just undone still counts as decided until the next report, so it is judged
  * by the decisions the report gives it and does not leave the list in between.
  */
 export function linesOnScreen(
   lines: UndecidedLine[],
   decided: UndecidedLine[],
-  settledHere: ReadonlySet<string>
+  settledHere: ReadonlyMap<string, number>
 ): UndecidedLine[] {
   const open = new Set(lines.map((line) => line.behaviour))
   const held = decided.filter(
@@ -114,23 +116,47 @@ export function linesOnScreen(
       !open.has(line.behaviour) &&
       decisionOnLine(line, line.decisions)
   )
-  return [...lines, ...held].sort(byMostShown)
+  const place = (line: UndecidedLine) => ({
+    ...line,
+    trials: settledHere.get(line.behaviour) ?? line.trials,
+  })
+  return [...lines, ...held].sort((a, b) => byMostShown(place(a), place(b)))
 }
 
 /**
- * Escapes what does not print, every space but the plain one, and the backslash, so that a
- * name the agent chose cannot pass for another.
+ * The decided lines to list apart from `onScreen`: those it leaves out, and the decided part
+ * of one still open in other tasks.
+ */
+export function linesUnderDecided(
+  lines: UndecidedLine[],
+  onScreen: UndecidedLine[],
+  decided: UndecidedLine[]
+): UndecidedLine[] {
+  const open = new Set(lines.map((line) => line.behaviour))
+  const shown = new Set(onScreen.map((line) => line.behaviour))
+  return decided.filter(
+    (line) => open.has(line.behaviour) || !shown.has(line.behaviour)
+  )
+}
+
+/**
+ * Escapes what does not print or draws nothing (U+2800 is a blank that Unicode counts as a
+ * symbol), every space but the plain one, and the backslash, so that a name the agent chose
+ * cannot pass for another.
  */
 export function printable(text: string): string {
-  return text.replace(/[\\\p{C}\p{Zl}\p{Zp}\p{Zs}]/gu, (char) => {
-    if (char === " ") return char
-    const quoted = JSON.stringify(char).slice(1, -1)
-    if (quoted !== char) return quoted
-    return char
-      .split("")
-      .map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)
-      .join("")
-  })
+  return text.replace(
+    /[\\\p{C}\p{Zl}\p{Zp}\p{Zs}\p{Default_Ignorable_Code_Point}\u2800]/gu,
+    (char) => {
+      if (char === " ") return char
+      const quoted = JSON.stringify(char).slice(1, -1)
+      if (quoted !== char) return quoted
+      return char
+        .split("")
+        .map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)
+        .join("")
+    }
+  )
 }
 
 /**

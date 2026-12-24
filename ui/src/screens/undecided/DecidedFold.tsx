@@ -6,9 +6,13 @@ import { isUndoable, printable, type UndecidedLine } from "@/lib/data/undecided"
 
 import { Fold } from "../failures/Fold"
 import { Warning } from "../failures/Warning"
+import type { FocusRequest } from "./focusRequest"
 import { GradedSplit } from "./UndecidedTable"
 
-/** The decided lines that the list does not show, then the decisions that cover no line. */
+/**
+ * The decided lines that the list does not show as such, then the decisions that cover no
+ * line.
+ */
 export function DecidedFold({
   lines,
   trialCount,
@@ -29,14 +33,16 @@ export function DecidedFold({
   unusedBehaviours: string[] | null
   /** The path of the hand-edited file. */
   decisionsFile: string
-  renderUndo?: (decision: CoveringDecision) => ReactNode
+  renderUndo: (decision: CoveringDecision) => ReactNode
   /** Each new object moves the focus into the section, for when an undone row is gone. */
-  focusRequest?: object | null
+  focusRequest: FocusRequest | null
 }) {
   const wrapper = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // The first button is the section's header.
-    if (focusRequest) wrapper.current?.querySelector("button")?.focus()
+    if (focusRequest?.isWanted()) {
+      wrapper.current?.querySelector("button")?.focus()
+    }
   }, [focusRequest])
   const staleCount = decisions.filter(({ stale }) => stale).length
   const rowCount = lines.length + decisions.length
@@ -102,7 +108,7 @@ function DecidedRow({
   behaviour: string
   decisions: CoveringDecision[]
   decisionsFile: string
-  renderUndo?: (decision: CoveringDecision) => ReactNode
+  renderUndo: (decision: CoveringDecision) => ReactNode
   /** What the row says besides the behaviour and its decisions. */
   children: ReactNode
 }) {
@@ -110,7 +116,10 @@ function DecidedRow({
   const undoable = decisions.filter(isUndoable)
   const isInFile = decisions.some(({ source }) => source === "file")
   return (
-    <li className="flex min-h-12 items-center gap-4 border-t border-line py-2 first:border-t-0">
+    <li
+      data-behaviour={behaviour}
+      className="flex min-h-12 items-center gap-4 border-t border-line py-2 first:border-t-0"
+    >
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-1">
         <span className="font-mono break-all whitespace-pre-wrap">
           {printable(behaviour)}
@@ -125,7 +134,7 @@ function DecidedRow({
         {children}
       </div>
       {undoable.map((decision) => (
-        <span key={JSON.stringify(decision)}>{renderUndo?.(decision)}</span>
+        <span key={JSON.stringify(decision)}>{renderUndo(decision)}</span>
       ))}
       {undoable.length === 0 && isInFile && (
         <span

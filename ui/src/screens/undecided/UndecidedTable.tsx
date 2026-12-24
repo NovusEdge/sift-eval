@@ -38,7 +38,7 @@ export function UndecidedTable({
   decisions,
   openBehaviour,
   onToggle,
-  renderRow = (_line, cells) => <TableRow>{cells}</TableRow>,
+  renderRow,
   renderControls,
   renderEvidence,
   failures,
@@ -49,13 +49,13 @@ export function UndecidedTable({
   decisions: ListedDecision[]
   openBehaviour: string | null
   onToggle: (behaviour: string) => void
-  /** Draws the line's row around `cells`, in place of a plain `TableRow`. */
-  renderRow?: (line: UndecidedLine, cells: ReactNode) => ReactElement
-  renderControls?: (line: UndecidedLine) => ReactNode
+  /** Draws the line's row around `cells`. */
+  renderRow: (line: UndecidedLine, cells: ReactNode) => ReactElement
+  renderControls: (line: UndecidedLine) => ReactNode
   /** What shows in a full-width row under the open line. */
-  renderEvidence?: (line: UndecidedLine) => ReactNode
+  renderEvidence: (line: UndecidedLine) => ReactNode
   /** Why the last save or undo of a line failed, by behaviour. */
-  failures?: ReadonlyMap<string, string>
+  failures: ReadonlyMap<string, string>
 }) {
   const [isShowingAll, setIsShowingAll] = useState(false)
   const shown = isShowingAll ? lines : lines.slice(0, SHOWN_AT_FIRST)
@@ -90,7 +90,7 @@ export function UndecidedTable({
         <TableBody>
           {shown.map((line) => {
             const isOpen = line.behaviour === openBehaviour
-            const failure = failures?.get(line.behaviour)
+            const failure = failures.get(line.behaviour)
             const cells = (
               <LineCells
                 line={line}
@@ -98,7 +98,7 @@ export function UndecidedTable({
                 decision={decisionOnLine(line, decisions)}
                 isOpen={isOpen}
                 onToggle={onToggle}
-                controls={renderControls?.(line)}
+                controls={renderControls(line)}
               />
             )
             return (
@@ -107,13 +107,11 @@ export function UndecidedTable({
                 {failure && (
                   <FullWidthRow>
                     <p role="alert" className="break-words">
-                      {failure}
+                      {printable(failure)}
                     </p>
                   </FullWidthRow>
                 )}
-                {isOpen && renderEvidence && (
-                  <FullWidthRow>{renderEvidence(line)}</FullWidthRow>
-                )}
+                {isOpen && <FullWidthRow>{renderEvidence(line)}</FullWidthRow>}
               </Fragment>
             )
           })}
@@ -244,7 +242,7 @@ export function GradedSplit({
   return (
     <div className="min-w-32">
       <div style={{ width: `${(line.trials / trialCount) * 100}%` }}>
-        <SplitBar passed={pass} undecided={uncertain} failed={fail} />
+        <SplitBar passed={pass} undecided={uncertain} failed={fail} isPlain />
       </div>
       <OtherVerdicts verdicts={line.verdicts} />
     </div>

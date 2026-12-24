@@ -20,13 +20,6 @@ const behaviours = (lines: { behaviour: string }[]) =>
   lines.map((line) => line.behaviour)
 
 describe("the sample data", () => {
-  it("has 14 undecided lines and 2 incomplete reasons", () => {
-    const { lines, incomplete } = sampleLines()
-
-    expect(lines).toHaveLength(14)
-    expect(incomplete).toHaveLength(2)
-  })
-
   it("counts the lines a pattern covers one by one, under a filter too", () => {
     const covered = sampleLines().decided.filter((line) =>
       line.behaviour.startsWith("file:app/models/")

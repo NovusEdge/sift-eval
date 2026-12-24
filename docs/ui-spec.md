@@ -134,7 +134,7 @@ Settling a line:
 
 Decided:
 
-- A section below the list, closed at first. First the decided lines not already shown in the list: behaviour, how many trials show it, how those were graded (the same bar, with the counts in words), and what covers it.
+- A section below the list, closed at first. First the decided lines not already shown in the list: behaviour, how many trials show it, how those were graded (the same bar, with the counts in words), and what covers it. A line decided in only some of the filtered tasks stays in the list for the others and is listed here too, with the trials of the decided tasks and what covers them; settling it leaves it where it was in the list.
 - What covers a line is "ignored" or the check's name, the pattern when the decision is one, the tasks it is limited to, and when it was made if the server has the time. A line that several decisions cover names each.
 - Then the decisions that cover no line of the filtered trials, without counts.
 - A decision saved from the UI, for one exact behaviour, has an Undo. No other has one. One from the hand-edited file is marked with that file's name, because sift never writes that file.

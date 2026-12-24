@@ -20,6 +20,16 @@ export function failedTrialCount(
 }
 
 /**
+ * A check's share of the failed trials, or null where no figure is right. `fail` also counts
+ * a trial whose verdict is `error` because another check errored, so it can exceed
+ * `failedTrials`.
+ */
+export function checkShare(fail: number, failedTrials: number): number | null {
+  if (fail === 0 || fail > failedTrials) return null
+  return fail / failedTrials
+}
+
+/**
  * How many trials each check ran on, failed, left undecided or could not grade, the most
  * failures first. A trial counts under every counted check that failed it. `summary` holds
  * every config and task, and `config` and `task` pick from it here.

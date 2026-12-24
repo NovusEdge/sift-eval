@@ -17,11 +17,14 @@ const QUESTION = "Which check looks at this?"
 
 /** The symbol that settles a line by naming the check that already looks at it. */
 export function CheckPicker({
+  name,
   checks,
   problem,
   disabled = false,
   onPick,
 }: {
+  /** The line's name as shown. */
+  name: string
   /** In run order; null while they load. */
   checks: GraderCheck[] | null
   /** Why the checks could not load. */
@@ -46,7 +49,11 @@ export function CheckPicker({
         disabled={disabled || hasNoChecks || (!problem && !checks)}
         render={
           // Without pointer events the hover text that says why it is off cannot show.
-          <SymbolButton label={label} className="disabled:pointer-events-auto">
+          <SymbolButton
+            label={label}
+            aria-label={`${label} (${name})`}
+            className="disabled:pointer-events-auto"
+          >
             <ShieldCheck />
           </SymbolButton>
         }

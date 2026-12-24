@@ -23,28 +23,27 @@ type CheckChoice = {
 
 /** A line's table row, with what can be done to the line on a right click or a long press. */
 export function LineMenu({
+  behaviour,
   name,
   isSettled,
   onIgnore,
   onUndo,
-  className,
   children,
   ...choice
 }: CheckChoice & {
+  behaviour: string
   /** The line's name as shown, already through `printable`. */
   name: string
   isSettled: boolean
   onIgnore: () => void
   onUndo: () => void
-  className?: string
   /** The row's cells. */
   children: ReactNode
 }) {
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger
-        render={<TableRow />}
-        className={className}
+        render={<TableRow data-behaviour={behaviour} />}
         onContextMenu={(event) => {
           if (isOwnEvent(event)) return
           event.preventBaseUIHandler()

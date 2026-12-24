@@ -470,7 +470,7 @@ export async function fetchSummary(
     const { fixtureSummary } = await import("./fixtures")
     return fixtureSummary(filters)
   }
-  return getJson<Summary>(`/api/summary${queryString(filters)}`)
+  return requestJson<Summary>(`/api/summary${queryString(filters)}`)
 }
 
 export async function fetchTrials(
@@ -480,7 +480,7 @@ export async function fetchTrials(
     const { fixtureTrials } = await import("./fixtures")
     return fixtureTrials(filters)
   }
-  return getJson<TrialListItem[]>(`/api/trials${queryString(filters)}`)
+  return requestJson<TrialListItem[]>(`/api/trials${queryString(filters)}`)
 }
 
 export async function fetchTrial(
@@ -497,7 +497,7 @@ export async function fetchTrial(
     return detail
   }
   const path = [task, configSlug, trialId].map(encodeURIComponent).join("/")
-  return getJson<TrialDetail>(`/api/trial/${path}`)
+  return requestJson<TrialDetail>(`/api/trial/${path}`)
 }
 
 /** `evalName` is the summary's `suite`. */
@@ -514,7 +514,7 @@ export async function fetchDefinition(
     return definition
   }
   const name = encodeURIComponent(evalName)
-  return getJson<EvalDefinition>(`/api/evals/${name}/definition`)
+  return requestJson<EvalDefinition>(`/api/evals/${name}/definition`)
 }
 
 export async function fetchUndecided(
@@ -525,7 +525,7 @@ export async function fetchUndecided(
     return fixtureUndecided(filters)
   }
   const query = queryString({ ...filters, decided: "1" })
-  return getJson<UndecidedReport>(`/api/undecided/grades${query}`)
+  return requestJson<UndecidedReport>(`/api/undecided/grades${query}`)
 }
 
 /** `task` replaces the filter's task. */
@@ -540,7 +540,7 @@ export async function fetchEvidence(
     return fixtureEvidence(task, behaviour, sent)
   }
   const query = queryString({ ...sent, behaviour })
-  return getJson<BehaviourEvidence>(`/api/undecided/evidence${query}`)
+  return requestJson<BehaviourEvidence>(`/api/undecided/evidence${query}`)
 }
 
 export async function fetchDecisions(): Promise<DecisionList> {
@@ -548,7 +548,7 @@ export async function fetchDecisions(): Promise<DecisionList> {
     const { fixtureDecisions } = await import("./undecidedFixtures")
     return fixtureDecisions()
   }
-  return getJson<DecisionList>("/api/decisions")
+  return requestJson<DecisionList>("/api/decisions")
 }
 
 /** Saves the decision for that one behaviour in every task, and returns it as saved. */
@@ -592,10 +592,6 @@ const NOT_ANSWERING =
 
 /** sift sends none of these; a proxy does when it cannot reach sift. */
 const PROXY_STATUSES = [502, 503, 504]
-
-function getJson<T>(url: string): Promise<T> {
-  return requestJson<T>(url)
-}
 
 function postJson<T>(url: string, body: unknown): Promise<T> {
   return requestJson<T>(url, {

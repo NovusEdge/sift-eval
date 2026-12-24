@@ -1,3 +1,5 @@
+import { checkShare } from "@/lib/data/checkCounts"
+
 import { formatPercent, gradingErrors } from "../format"
 import type { CheckCount } from "./CheckBars"
 
@@ -20,7 +22,8 @@ export function CheckList({
     <div className="flex max-h-full min-h-0 flex-col gap-4 font-mono">
       <ul className="min-h-0 divide-y divide-line overflow-y-auto border-y border-line text-sm">
         {checks.map(({ name, fail, uncertain, error }) => {
-          const share = fail > 0 ? formatPercent(fail / failedTrials) : null
+          const ratio = checkShare(fail, failedTrials)
+          const share = ratio === null ? null : formatPercent(ratio)
           const counts = [`${fail} failed`, `${uncertain} undecided`]
           if (error) counts.push(gradingErrors(error))
 

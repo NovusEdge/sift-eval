@@ -9,6 +9,7 @@ import type {
 import {
   decisionProgress,
   linesOnScreen,
+  linesUnderDecided,
   printable,
   undecidedLines,
 } from "./undecided"
@@ -116,7 +117,8 @@ describe("linesOnScreen", () => {
     const { lines, decided } = undecidedLines(
       report({ a: { "tool:Edit": 2 } }, { a: { "tool:Bash": 5 } }, decisions)
     )
-    return linesOnScreen(lines, decided, new Set(settled)).map(
+    const settledHere = new Map(settled.map((behaviour) => [behaviour, 5]))
+    return linesOnScreen(lines, decided, settledHere).map(
       (line) => line.behaviour
     )
   }
@@ -131,6 +133,37 @@ describe("linesOnScreen", () => {
     const pattern = decision("tool:*", { match: "pattern", source: "file" })
     expect(onScreen([pattern], ["tool:Bash"])).toEqual(["tool:Edit"])
   })
+
+  it("keeps a line that was decided in some tasks in its place once decided in all", () => {
+    const byFile = decision("tool:Bash", { source: "file", tasks: ["a"] })
+    const before = undecidedLines(
+      report(
+        { a: { "tool:Edit": 5 }, b: { "tool:Bash": 3 } },
+        { a: { "tool:Bash": 10 } },
+        [byFile]
+      )
+    )
+    // Its decided part is listed apart while the rest is open.
+    const open = linesOnScreen(before.lines, before.decided, new Map())
+    expect(linesUnderDecided(before.lines, open, before.decided)).toMatchObject(
+      [{ behaviour: "tool:Bash", trials: 10 }]
+    )
+
+    const after = undecidedLines(
+      report(
+        { a: { "tool:Edit": 5 }, b: {} },
+        { a: { "tool:Bash": 10 }, b: { "tool:Bash": 3 } },
+        [byFile, decision("tool:Bash")]
+      )
+    )
+    const settledHere = new Map([["tool:Bash", 3]])
+    const held = linesOnScreen(after.lines, after.decided, settledHere)
+    expect(held.map((line) => [line.behaviour, line.trials])).toEqual([
+      ["tool:Edit", 5],
+      ["tool:Bash", 13],
+    ])
+    expect(linesUnderDecided(after.lines, held, after.decided)).toEqual([])
+  })
 })
 
 describe("printable", () => {
@@ -138,6 +171,9 @@ describe("printable", () => {
     expect(printable("gpj\u202e.exe")).toBe("gpj\\u202e.exe")
     expect(printable("a\\u202e")).toBe("a\\\\u202e")
     expect(printable("a\u00a0b")).toBe("a\\u00a0b")
+    expect(printable("Bash\ufe0f\u3164\u2800")).toBe(
+      "Bash\\ufe0f\\u3164\\u2800"
+    )
     expect(printable("caf\u00e9  notes.md")).toBe("caf\u00e9  notes.md")
   })
 })

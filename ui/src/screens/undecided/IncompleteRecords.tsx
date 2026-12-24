@@ -20,7 +20,7 @@ export function IncompleteRecords({
   ignoreGlobs: string[]
   openBehaviour: string | null
   onToggle: (behaviour: string) => void
-  renderEvidence?: (line: UndecidedLine) => ReactNode
+  renderEvidence: (line: UndecidedLine) => ReactNode
 }) {
   const hasNothing =
     lines.length === 0 && incompleteDirs === 0 && ignoreGlobs.length === 0
@@ -52,7 +52,7 @@ export function IncompleteRecords({
           </button>
         ))}
       </div>
-      {openLine && renderEvidence?.(openLine)}
+      {openLine && renderEvidence(openLine)}
       {incompleteDirs > 0 && (
         <p className="text-muted">
           {incompleteDirs === 1

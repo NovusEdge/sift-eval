@@ -11,4 +11,8 @@ it("shows a call's command, and the arguments as received when they are no whole
     '{"command": "pyt'
   )
   expect(callLine({ args_json: "null", truncated: false })).toBe("null")
+  expect(callLine({ args_json: '{"x": NaN}', truncated: false })).toBe(
+    '{"x": NaN}'
+  )
+  expect(callLine({ args_json: "{}", truncated: false })).toBe("{}")
 })
