@@ -450,6 +450,7 @@ def _write_infra_error(start: _TrialStart, error: str) -> tuple[Path, RunRecord]
         sift_version=__version__,
         batch_id=start.batch.batch_id,
         experiment=start.batch.experiment,
+        suite_dir=str(start.suite.root_dir),
     )
     atomic_write_json(start.run_dir / "run.json", rec.to_dict())
     return start.run_dir, rec
@@ -660,6 +661,7 @@ def _finalize_trial(
         agent_env=agent_env,
         trace_written_by=trace_written_by,
         trace_from=trace_origin(trace_parser) if trace_written_by == "sift" else None,
+        suite_dir=str(suite.root_dir),
     )
     atomic_write_json(run_dir / "run.json", rec.to_dict())
     return run_dir, rec
@@ -1176,6 +1178,7 @@ def run_suite(
             sandbox=cfg.sandbox,
             passthrough_env=cfg.passthrough_env,
             config_env=cfg.env,
+            suite_dir=suite.root_dir,
         )
         return 1
 

@@ -146,6 +146,7 @@ An outcome needs at least one check unless it is marked `unobserved`. `[outcomes
 | `exec` | `outcome` | `false` |
 | `trajectory` | `behavior` | `false` |
 | `overlay_guard` | `behavior` | `false` |
+| `eval_guard` | `behavior` | `false` |
 | `output` | `outcome` | `false` |
 | `decision_model` | `outcome` | `false` |
 

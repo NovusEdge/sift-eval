@@ -368,6 +368,9 @@ class RunRecord:
     # program's output `parser` and `parser_revision`. None on a runner's trace and on
     # trials saved before this was recorded.
     trace_from: dict[str, Any] | None = None
+    # The eval folder when the trial ran, an absolute path. It can move before a grading.
+    # None on trials saved before sift recorded it.
+    suite_dir: str | None = None
 
     @property
     def agent_id(self) -> str:
@@ -400,6 +403,7 @@ class RunRecord:
             "agent_env": None if self.agent_env is None else list(self.agent_env),
             "trace_written_by": self.trace_written_by,
             "trace_from": self.trace_from,
+            "suite_dir": self.suite_dir,
             "suite": self.suite,
             "task": self.task,
             "config": self.config,
@@ -454,6 +458,7 @@ class RunRecord:
             ),
             trace_written_by=data.get("trace_written_by"),
             trace_from=data.get("trace_from"),
+            suite_dir=data.get("suite_dir"),
         )
 
 

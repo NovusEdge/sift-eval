@@ -446,6 +446,10 @@ def test_workspaces_made_next_to_the_eval_are_warned_about(tmp_path: Path, monke
     # run.json says where the agent worked, so a later check can place a relative path.
     ((_, rec),) = summary.runs
     assert Path(rec.workspace["path"]).parent == near.resolve()
+    # And where the eval folder was, which can move before the trial is graded.
+    ((trial_dir, _),) = summary.runs
+    saved = json.loads((trial_dir / "run.json").read_text(encoding="utf-8"))
+    assert saved["suite_dir"] == str(suite.resolve())
 
     # A sandbox decides what the agent can list.
     sandbox = suite / "sandbox.py"

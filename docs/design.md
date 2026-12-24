@@ -146,6 +146,7 @@ It can still go looking. Without a `sandbox` in the config the agent runs as the
   - It fails two kinds of trial that opened nothing: one whose call only mentions the path, such as a file the agent wrote that quotes it, and one that names a path that only ends like the overlay's, such as a copy of the eval under another root.
   - A trace that records no tool call with its arguments gives `uncertain`, because it shows nothing. A missing `trace.jsonl` gives `error`, and so does an unreadable line in a trace that shows no such call.
   - Under a config with a `sandbox`, the trace holds the sandbox's own paths. Only the overlay's path on this machine is searched for, and a trial with no such call passes whatever else its trace holds or lacks. That is right for a wrapper that hides the disk. A wrapper that leaves it in view, such as `snippets/sandboxes/nix-develop.py`, is covered only as far as the agent names the folder by its full path, or by `~` or `$HOME`. A Python target is never run in the config's sandbox.
+- An `eval_guard` check searches the same way for the whole eval folder, recorded as `suite_dir` in `run.json`, so a call that names it or a folder above the overlay inside it fails, another trial's folder included. The trial's workspace and trial folder are left out. It still misses the reads that name nothing.
 
 Only a sandbox that does not mount the eval folder keeps the hidden tests unread.
 

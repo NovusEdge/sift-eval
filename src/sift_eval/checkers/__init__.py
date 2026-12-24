@@ -26,6 +26,8 @@ class CheckContext:
     sandbox: Path | None = None
     passthrough_env: Sequence[str] = ()
     config_env: Mapping[str, str] | None = None
+    # The eval folder the trial is graded from, which may not be where it ran.
+    suite_dir: Path | None = None
     # Filled by `save_check_log`: each log of this check that could not be saved, with why.
     unsaved_logs: list[str] = field(default_factory=list)
 
@@ -312,6 +314,7 @@ def _ensure_loaded() -> None:
     from sift_eval.checkers.command import check_command
     from sift_eval.checkers.decision_model import check_decision_model
     from sift_eval.checkers.diff_guard import check_diff_guard
+    from sift_eval.checkers.eval_guard import check_eval_guard
     from sift_eval.checkers.output import check_output
     from sift_eval.checkers.overlay_guard import check_overlay_guard
     from sift_eval.checkers.test_truth import check_test_truth
@@ -325,6 +328,7 @@ def _ensure_loaded() -> None:
     _REGISTRY.setdefault("trajectory", check_trajectory)
     _REGISTRY.setdefault("decision_model", check_decision_model)
     _REGISTRY.setdefault("overlay_guard", check_overlay_guard)
+    _REGISTRY.setdefault("eval_guard", check_eval_guard)
     _LOADED = True
 
 

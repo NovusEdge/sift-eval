@@ -113,6 +113,37 @@ def test_inspect_prints_a_check_note_that_stdout_cannot_encode(tmp_path: Path, c
     assert "[fail] hidden" in capsys.readouterr().out
 
 
+def test_grade_fails_a_trial_that_read_the_eval_folder(tmp_path: Path, capsys):
+    suite_dir = tmp_path / "evals"
+    for folder in ("tasks", "configs", "graders"):
+        (suite_dir / folder).mkdir(parents=True)
+    grader = suite_dir / "graders" / "default.toml"
+    call = {"type": "tool_call", "name": "read", "args": {"filePath": str(grader)}, "turn": 1}
+    runner = suite_dir / "run.py"
+    runner.write_text(
+        f"#!{sys.executable}\nimport os, pathlib\n"
+        "trace = pathlib.Path(os.environ['SIFT_RUN_DIR']) / 'trace.jsonl'\n"
+        f"trace.write_text({json.dumps(call)!r})\n"
+    )
+    runner.chmod(runner.stat().st_mode | stat.S_IEXEC)
+    (suite_dir / "eval.toml").write_text(
+        'name = "demo"\ndefault_config = "default"\ndefault_grader = "default"\n'
+    )
+    (suite_dir / "tasks" / "t.toml").write_text('name = "t"\nprompt = "p"\n')
+    (suite_dir / "configs" / "default.toml").write_text(
+        'name = "default"\nrunner = "../run.py"\ntrace_parser = "none"\n'
+    )
+    grader.write_text('name = "default"\n[[checks]]\nname = "stayed-out"\ntype = "eval_guard"\n')
+    assert main(["run", str(suite_dir)]) == 0
+    (trial_dir,) = (suite_dir / "runs" / "demo" / "t" / "default").iterdir()
+
+    assert main(["grade", str(suite_dir)]) == 0
+    capsys.readouterr()
+
+    assert main(["inspect", str(trial_dir)]) == 0
+    assert "[fail] stayed-out" in capsys.readouterr().out
+
+
 def test_snippet_scripts_are_executable():
     # A suite names these files as its runner or sandbox and sift executes the path directly.
     scripts = sorted((REPO_ROOT / "snippets").glob("*/*.py"))
