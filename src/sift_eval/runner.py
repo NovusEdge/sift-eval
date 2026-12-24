@@ -480,6 +480,10 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             agent = {**summary, **(agent or {})}
 
         (run_dir / "output.txt").write_text(output_text, encoding="utf-8")
+        if output_text != proc.stdout:
+            # The trace keeps only what the parser understood. With what the program
+            # printed, a later parser can read the trial again.
+            (run_dir / "stdout.txt").write_text(proc.stdout, encoding="utf-8")
         if proc.stderr:
             (run_dir / "stderr.txt").write_text(proc.stderr, encoding="utf-8")
 

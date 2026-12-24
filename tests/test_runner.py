@@ -11,6 +11,7 @@ import pytest
 
 import sift_eval
 from sift_eval import InfraError, TargetOutput, TrialContext, run_suite
+from sift_eval.adapters.trace_parsers import parse_agent_output
 from sift_eval.cli import main
 from sift_eval.store import discover_runs, read_grade, read_trace_jsonl
 from sift_eval.undecided import record_gaps
@@ -472,6 +473,10 @@ def test_steps_are_recorded_from_the_program_the_runner_reports(tmp_path: Path):
     (tool_call,) = read_trace_jsonl(run_dir / "trace.jsonl")
     assert tool_call["name"] == "Edit"
     assert (run_dir / "output.txt").read_text() == "done"
+    # What the program printed is kept whole, so the trial can be read again by a later
+    # parser: it gives the same steps as the trace that was saved.
+    _, reparsed, _, _ = parse_agent_output("claude", (run_dir / "stdout.txt").read_text())
+    assert reparsed == [tool_call]
 
     config = suite / "configs" / "default.toml"
     config.write_text(config.read_text() + 'trace_parser = "none"\n')
@@ -479,6 +484,8 @@ def test_steps_are_recorded_from_the_program_the_runner_reports(tmp_path: Path):
 
     (t2_dir,) = [d for d, run in discover_runs(suite / "runs", "demo")[0] if run.task == "t2"]
     assert not (t2_dir / "trace.jsonl").exists()
+    # With parsing off output.txt already holds everything, and no second copy is made.
+    assert not (t2_dir / "stdout.txt").exists()
 
 
 def test_python_target_with_unknown_status_is_an_agent_error(tmp_path: Path):

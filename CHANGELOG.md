@@ -5,6 +5,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ## [Unreleased]
 
 ### Added
+- A trial whose output sift parsed keeps everything the agent program printed in `stdout.txt`, beside `output.txt` with the final message. The trace holds only what the parser understood, so a trial could not be read again after a parser fix.
 - `sift --version` prints the installed version, and the commit when it was installed from git.
 - `sift serve`: `undecided` and `undecided/grades` take `decided=1` and then list, per task, the behaviours a decision covers, with their trial counts and the decisions that cover each. A decided behaviour used to be absent from every answer, so nothing showed how many trials it appeared in or how many lines one pattern covered. See [Serving several evals](docs/cli.md#serving-several-evals).
 - `sift serve`: each eval in `GET /api/evals` has `pass_rates`, the pass rate of every config with the number of graded trials behind it, and `grader`, the grader they were read with. The server keeps the figures between requests and reads the trials again when a trial or grade file changes. See [Serving several evals](docs/cli.md#serving-several-evals).
@@ -46,6 +47,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - `sift serve` refuses requests another website's page could send. Bound to a loopback address, it answers only a request whose `Host` header is `localhost` or a loopback IP; before, a page on a domain pointed at `127.0.0.1` could read every saved prompt, diff and trace. Saving a review now needs an `Origin` header that matches `Host`; before, any open website could post a review. A script that posts reviews must add the header. See [Requests `sift serve` refuses](docs/cli.md#requests-sift-serve-refuses).
 
 ### Fixed
+- Codex tool calls keep their names. Most were saved as `tool_call` with an empty command, because Codex puts the name in a `tool` field that the parser did not read. A call is now saved under its tool's name, an MCP call as `mcp__<server>__<tool>` with its arguments and result, and an item type the parser has no case for under its type with every field it came with. Trials saved before this keep the old names: their raw output was not kept.
 - `sift compare` exits 1 when no pair was judged, such as when the judge cannot be reached; it used to exit 0. `--help` now says that it calls a judge model, reads saved trials, and uses Ollama unless `--provider` says otherwise.
 - `sift gate` without `--config` on a report with several configs gates the eval's `default_config`; when that is not one of them it exits 2 with the message on stderr. It used to print `GATE FAIL ()` and exit 1.
 - `sift serve`: the `undecided`, `undecided/grades` and `undecided/evidence` routes ignored `since` and `until` and answered with every trial. They now keep the trials the `trials` route keeps, and answer 400 for a time they cannot read.
