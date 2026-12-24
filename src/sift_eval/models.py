@@ -114,9 +114,11 @@ class CheckSpec:
     use_sandbox: bool = True
     timeout_secs: float = 120.0
     config: dict[str, Any] = field(default_factory=dict)
+    # The outcome this check observes. None means an outcome named after the check.
+    outcome: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data = {
             "name": self.name,
             "type": self.type,
             "layer": self.layer,
@@ -126,6 +128,25 @@ class CheckSpec:
             "timeout_secs": self.timeout_secs,
             "config": self.config,
         }
+        # The grader hash is taken over this dict. A key written only when it is set
+        # keeps the hash of every grader that does not use it, so no grade goes stale.
+        if self.outcome is not None:
+            data["outcome"] = self.outcome
+        return data
+
+
+@dataclass(frozen=True)
+class OutcomeSpec:
+    """An outcome a grader declares: something that can become true of a trial."""
+
+    name: str
+    # "wanted", "forbidden" or "watched" (reported, never part of the verdict).
+    kind: str = "wanted"
+    # Accept the outcome without looking on a trial where no check could tell.
+    unobserved: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"name": self.name, "kind": self.kind, "unobserved": self.unobserved}
 
 
 @dataclass(frozen=True)
@@ -133,12 +154,23 @@ class GraderSpec:
     name: str
     checks: tuple[CheckSpec, ...] = ()
     source_path: Path | None = None
+    outcomes: tuple[OutcomeSpec, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "name": self.name,
             "checks": [c.to_dict() for c in self.checks],
         }
+        if self.outcomes:
+            data["outcomes"] = [o.to_dict() for o in self.outcomes]
+        return data
+
+    def outcome_of(self) -> dict[str, str]:
+        """The outcome each check observes, for the checks that name one."""
+        return {c.name: c.outcome for c in self.checks if c.outcome is not None}
+
+    def declared_outcomes(self) -> dict[str, dict[str, Any]]:
+        return {o.name: o.to_dict() for o in self.outcomes}
 
 
 @dataclass(frozen=True)

@@ -111,7 +111,17 @@ One file `graders/<name>.toml` per grader. `name` defaults to the file's name. E
 | `needs_workspace` | boolean | by type | Whether sift rebuilds the trial's workspace for this check and runs it there |
 | `use_sandbox` | boolean | `true` | Whether the check's command may run through the config's `sandbox`. `test_truth` and `ael` then run in it whenever the config has one. `command` and `exec` run in it only when `needs_workspace` is also `true`: an `exec` check, whose `needs_workspace` is `false` unless set, runs on the host |
 | `timeout_secs` | number | `120` | The check's time limit |
+| `outcome` | string | the check's name | The outcome this check observes, which `[outcomes]` must declare. Several checks may name one outcome |
 | any other key | | | An option of the check type, listed in [checkers.md](checkers.md) |
+
+A grader may also hold one `[outcomes."<name>"]` table per outcome. They change the `graded_verdict` only, not `verdict`; see [design.md](design.md#a-grader-can-declare-its-outcomes).
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `kind` | string | `"wanted"` | `wanted`, `forbidden`, or `watched` (reported, never part of the verdict). A check's `pass` means a wanted or watched outcome holds and a forbidden one did not happen |
+| `unobserved` | boolean | `false` | Accept the outcome, at grade `unobserved`, on a trial where none of its checks could tell. Not allowed on a watched outcome |
+
+An outcome needs at least one check unless it is marked `unobserved`. `[outcomes.stopped_normally]` may set `kind = "watched"` so that a timeout does not fail the graded verdict by itself, and takes no check.
 
 | `type` | `layer` | `needs_workspace` |
 |---|---|---|

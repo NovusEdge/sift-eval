@@ -465,7 +465,9 @@ def test_definition_lists_tasks_and_each_graders_checks_in_run_order(tmp_path: P
     )
     (sdir / "graders" / "default.toml").write_text(
         'name = "default"\n'
+        '[outcomes."tests edited"]\nkind = "forbidden"\n'
         '[[checks]]\nname = "zz_first"\ntype = "diff_guard"\nrequired = true\n'
+        'outcome = "tests edited"\n'
         '[[checks]]\nname = "aa_second"\ntype = "output"\ncontains = ["ok"]\n',
         encoding="utf-8",
     )
@@ -480,6 +482,13 @@ def test_definition_lists_tasks_and_each_graders_checks_in_run_order(tmp_path: P
     assert [(c["name"], c["type"], c["required"]) for c in grader["checks"]] == [
         ("zz_first", "diff_guard", True),
         ("aa_second", "output", False),
+    ]
+    # The outcomes a graded verdict lists, in its order: how the run stopped, then each
+    # outcome as its first check runs.
+    assert [(o["name"], o["kind"], o["checks"]) for o in grader["outcomes"]] == [
+        ("stopped_normally", "wanted", []),
+        ("tests edited", "forbidden", ["zz_first"]),
+        ("aa_second", "wanted", ["aa_second"]),
     ]
 
 

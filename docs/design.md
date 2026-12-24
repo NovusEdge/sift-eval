@@ -133,7 +133,7 @@ The grade has four outcomes:
 
 `grade.json` also holds `graded_verdict`, the verdict of parts 2 and 3 of [formalism.md](formalism.md). Reports, `sift gate` and `sift serve` still read `verdict`; `sift inspect` prints both.
 
-Each check is read as the one observer of a wanted outcome named after it, and how the run stopped is one more wanted outcome, `stopped_normally`, so no check may take that name. A check answers that its outcome holds (`pass`), does not hold (`fail`), or that it cannot tell (`uncertain`, `error`, `skipped`, or the `fail` that a check needing the workspace gets when the diff was truncated).
+Unless the grader file says otherwise, each check is read as the one observer of a wanted outcome named after it, and how the run stopped is one more wanted outcome, `stopped_normally`, so no check may take that name. A check answers that its outcome holds (`pass`), does not hold (`fail`), or that it cannot tell (`uncertain`, `error`, `skipped`, or the `fail` that a check needing the workspace gets when the diff was truncated).
 
 `stopped_normally` holds for a run with status `ok`, and for an `agent_error` run that exited 0 without timing out: sift records `agent_error` there because it could not capture the diff. It does not hold for a timeout or a non-zero exit. A grade file written before the field existed holds only the status, so every `agent_error` in it counts as not having stopped normally. One answer that an outcome does not hold fails the trial, a pass needs every outcome to hold, and anything else is `unknown`.
 
@@ -146,9 +146,38 @@ Each check is read as the one observer of a wanted outcome named after it, and h
 
 A broken checker therefore cannot hide a failure that another check found, and a diff sift could not record in full is not held against the agent.
 
-The graded verdict has a grade, and every grade is `judged` for now. The grade `checked` is for an answer whose listed assumptions a program has tested, and no check lists assumptions yet. `conflict` and `disputed` are always false for the same reason: they need several observers of one outcome. The combine rule and the verdict are in `sift_eval/verdict.py`, tested against `formal/table.json`, which the Lean model in [formal/](../formal/README.md) prints for every input.
+The graded verdict has a grade. A check's answer is always `judged` for now: the grade `checked` is for an answer whose listed assumptions a program has tested, and no check lists assumptions yet. `conflict` and `disputed` are always false for the same reason, since both need a checked answer. The combine rule and the verdict are in `sift_eval/verdict.py`, tested against `formal/table.json`, which the Lean model in [formal/](../formal/README.md) prints for every input.
 
 A grade file written before the field existed gets it from its stored checks when it is read, so nothing needs a regrade. A grader with no checks has `graded_verdict: null`.
+
+### A grader can declare its outcomes
+
+A grader file may name the outcomes its checks observe:
+
+```toml
+[outcomes."tests edited"]
+kind = "forbidden"
+
+[outcomes."docs updated"]
+unobserved = true
+
+[[checks]]
+name = "guard"
+type = "diff_guard"
+outcome = "tests edited"
+```
+
+An outcome is `wanted` (the default), `forbidden`, or `watched`, which is reported and never part of the verdict. A check's `pass` is the answer that is good for the trial: a wanted outcome holds, a forbidden one did not happen. `diff_guard` already works that way. For a watched outcome, which has no good answer, `pass` means it holds.
+
+Several checks may observe one outcome. Their answers are combined by the rule of part 2: checks that could not tell are set aside, and the rest must agree. There is no majority vote, so two checks that disagree leave the outcome `unknown`, however many agree with each. While every answer is judged, a second check can therefore only confirm the first or unsettle it; it starts to decide once one of them can be checked.
+
+`unobserved = true` accepts an outcome without looking, at grade `unobserved`, on a trial where none of its checks could tell. Where a check answered, the mark does nothing, so it never turns a failure into a pass. It also does nothing where a check was `skipped`: sift never asked that judge, and `--all-checks` would. A trial that passes only because of the mark has a graded verdict of `pass, unobserved`.
+
+`[outcomes.stopped_normally]` with `kind = "watched"` stops a timeout or a non-zero exit from failing the graded verdict by itself.
+
+Sift refuses a grader file whose outcomes cannot work: a check that names an outcome the file does not declare (a misspelt name would otherwise turn a forbidden outcome into a wanted one), an outcome with no check and no mark, a watched outcome marked unobserved, and a grader in which no check observes a wanted outcome. `stopped_normally` does not count for that: a run that does nothing stops normally and triggers no forbidden outcome, so it would pass.
+
+The old `verdict` knows nothing of outcomes. Every check still counts in it, a check of a watched outcome included.
 
 `sift report` counts the graded verdicts of each config (`graded_verdicts` in `--json`) and prints a `Range` column from them (`pass_range`). A trial whose graded verdict is `unknown` may or may not be acceptable, so the pass rate is at least passes / n and at most (passes + unknown) / n, with n every graded trial that is not an infrastructure error. `Pooled` is a different figure: it leaves `error` trials out of n and counts `uncertain` ones as not passing. The range covers the unsettled trials only and says nothing about how far n trials can be from the agent's true rate.
 
