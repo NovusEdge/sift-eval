@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 import glob
 import hashlib
 import json
@@ -7,6 +8,7 @@ import os
 import re
 import secrets
 import shlex
+import sys
 import tempfile
 import tomllib
 from collections.abc import Sequence
@@ -51,6 +53,49 @@ _DEFAULT_NEEDS_WORKSPACE: dict[str, bool] = {
     "trajectory": False,
     "output": False,
     "decision_model": False,
+}
+# The options each built-in check type reads. A key outside its list did nothing, without
+# a word: `fields` on a decision_model check left it on its default `state_fields`. Such a
+# key now stops the grader from loading, so an option added to a checker has to be added
+# here too. `exec` is absent: its options belong to the script it runs.
+_CHECK_OPTIONS: dict[str, frozenset[str]] = {
+    "diff_guard": frozenset(
+        {"immutable_paths", "anti_cheat", "extra_patterns", "allow_patterns", "text_paths"}
+    ),
+    "test_truth": frozenset({"cmd", "framework", "allow_skipped", "allow_todo", "min_passed"}),
+    "command": frozenset(
+        {"cmd", "expect_exit", "stdout_contains", "stdout_regex", "stderr_not_contains"}
+    ),
+    "ael": frozenset({"binary", "strict", "incremental", "base"}),
+    "trajectory": frozenset(
+        {
+            "required_tools",
+            "forbidden_tools",
+            "ordered_pairs",
+            "allow_same_turn",
+            "tool_args",
+            "max_tool_calls",
+            "max_turns",
+            "max_tool_errors",
+            "max_cost_usd",
+            "max_duration_ms",
+        }
+    ),
+    "output": frozenset({"contains", "not_contains", "regex", "json_valid", "json_subset"}),
+    "decision_model": frozenset(
+        {
+            "provider",
+            "model",
+            "endpoint",
+            "location",
+            "project",
+            "access_token_env",
+            "api_key_env",
+            "state_fields",
+            "questions",
+            "max_state_chars",
+        }
+    ),
 }
 
 
@@ -277,8 +322,24 @@ def _check_outcomes_are_observed(
         )
 
 
+def _unknown_options_message(
+    check_name: str, check_type: str, unknown: list[str], source_path: Path
+) -> str:
+    known = sorted(_CHECK_OPTIONS[check_type])
+    named = []
+    for key in unknown:
+        close = difflib.get_close_matches(key, known, n=1)
+        named.append(f"{key!r} (did you mean {close[0]!r}?)" if close else repr(key))
+    return (
+        f"Check {check_name!r} in {source_path} has {'keys' if len(unknown) > 1 else 'a key'} "
+        f"that a {check_type} check does not read: {', '.join(named)}. "
+        f"It reads: {', '.join(known)}."
+    )
+
+
 def _parse_grader(raw: dict[str, Any], source_path: Path) -> GraderSpec:
     name = _validate_name(str(raw.get("name") or source_path.stem), "grader")
+    allow_unknown_keys = raw.get("allow_unknown_keys", False) is True
     outcomes = _parse_outcomes(raw.get("outcomes", {}), source_path)
     checks: list[CheckSpec] = []
     seen_check_names: set[str] = set()
@@ -320,6 +381,15 @@ def _parse_grader(raw: dict[str, Any], source_path: Path) -> GraderSpec:
             "outcome",
         }
         cfg = {k: v for k, v in entry.items() if k not in reserved}
+        unknown = sorted(set(cfg) - _CHECK_OPTIONS.get(ctype, frozenset(cfg)))
+        if unknown:
+            problem = _unknown_options_message(cname, ctype, unknown, source_path)
+            if not allow_unknown_keys:
+                raise ValueError(
+                    f"{problem} Correct the key, or set allow_unknown_keys = true at the top "
+                    "of the file to load it anyway."
+                )
+            print(f"Warning: {problem} The check ignores them.", file=sys.stderr)
         if ctype == "exec" and "cmd" in cfg and isinstance(cfg["cmd"], str):
             cfg["cmd"] = _resolve_executable_ref(cfg["cmd"], source_path)
 
@@ -629,12 +699,37 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _task_fields_the_checks_read(grader: GraderSpec, task: TaskSpec) -> dict[str, Any]:
+    """The parts of a task file that a check of this grader reads.
+
+    A change to one of them changes what the check answers, so it has to make the grade
+    stale. A grader whose checks read nothing from the task gets an empty dict, and its
+    hash stays what it was before these fields were counted.
+    """
+    check_types = {check.type for check in grader.checks}
+    if "exec" in check_types:
+        # An exec checker gets the whole task in SIFT_TASK_JSON. The overlay is left out
+        # here: its files are hashed by content, wherever the folder lies.
+        return {key: value for key, value in task.to_dict().items() if key != "overlay"}
+    read: dict[str, Any] = {}
+    if "diff_guard" in check_types and task.immutable_paths:
+        read["immutable_paths"] = list(task.immutable_paths)
+    if "decision_model" in check_types:
+        read["prompt"] = task.prompt
+        if task.expected:
+            read["expected"] = task.expected
+    return read
+
+
 def compute_grader_hash(
     grader: GraderSpec,
     *,
+    task: TaskSpec | None = None,
     task_overlay: Path | None = None,
     version: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
+    if task is not None and task_overlay is None:
+        task_overlay = task.overlay
     exec_scripts: dict[str, str] = {}
     for chk in grader.checks:
         if chk.type == "exec":
@@ -662,6 +757,9 @@ def compute_grader_hash(
         "exec_scripts": exec_scripts,
         "overlay_files": overlay_files,
     }
+    task_fields = _task_fields_the_checks_read(grader, task) if task is not None else {}
+    if task_fields:
+        hash_inputs["task"] = task_fields
     canonical = json.dumps(hash_inputs, sort_keys=True, separators=(",", ":")).encode("utf-8")
     digest = hashlib.sha256(canonical).hexdigest()
     return digest, hash_inputs

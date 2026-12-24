@@ -47,6 +47,19 @@ class TaskSpec:
     source_path: Path | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
+    @classmethod
+    def from_snapshot(cls, name: str, snapshot: dict[str, Any]) -> TaskSpec:
+        """The task as a trial saved it, for a task that is no longer in the eval."""
+        return cls(
+            name=name,
+            prompt=str(snapshot.get("prompt", "")),
+            workspace=snapshot.get("workspace"),
+            immutable_paths=tuple(snapshot.get("immutable_paths", [])),
+            overlay=Path(snapshot["overlay"]) if snapshot.get("overlay") else None,
+            tags=tuple(snapshot.get("tags", [])),
+            expected=dict(snapshot.get("expected", {})),
+        )
+
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {
             "name": self.name,
