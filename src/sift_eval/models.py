@@ -63,6 +63,7 @@ class ConfigSpec:
     name: str
     runner: str | None = None
     model: str | None = None
+    reasoning_effort: str | None = None
     sandbox: Path | None = None
     trace_parser: str = "auto"
     timeout_secs: float = 300.0
@@ -74,7 +75,7 @@ class ConfigSpec:
     source_path: Path | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data = {
             "name": self.name,
             "runner": self.runner,
             "model": self.model,
@@ -87,6 +88,11 @@ class ConfigSpec:
             "ignore_globs": list(self.ignore_globs),
             "env_keys": sorted(self.env.keys()),
         }
+        # The agent id hashes this dict. Leaving the key out when unset keeps the id of
+        # every config written before the key existed.
+        if self.reasoning_effort is not None:
+            data["reasoning_effort"] = self.reasoning_effort
+        return data
 
 
 @dataclass(frozen=True)

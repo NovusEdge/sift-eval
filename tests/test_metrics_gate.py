@@ -30,7 +30,7 @@ from sift_eval.store import (
     write_grade,
     write_trace_jsonl,
 )
-from sift_eval.undecided import build_undecided
+from sift_eval.undecided import build_undecided, format_undecided_text
 
 
 def test_combinatorial_pass_at_k_and_pass_pow_k():
@@ -57,6 +57,7 @@ def _seed_trial(
     cost: float = 0.01,
     duration_ms: int = 100,
     grader_hash: str | None = None,
+    checks: list[CheckResult] | None = None,
 ):
     rdir = run_dir_for(suite_runs, suite_name, task, slug, tid)
     rdir.mkdir(parents=True)
@@ -96,7 +97,8 @@ def _seed_trial(
             verdict=verdict,
             graded_at="2026-12-21T00:00:02Z",
             run_status=status,
-            checks=[CheckResult(name="c1", type="output", layer="outcome", verdict=verdict)],
+            checks=checks
+            or [CheckResult(name="c1", type="output", layer="outcome", verdict=verdict)],
         )
         write_grade(rdir, default_grader, g)
 
@@ -433,6 +435,47 @@ def test_report_counts_runs_without_steps(tmp_path: Path):
     assert rep["configs"]["cand"]["counts"]["no_steps"] == 1
 
 
+def test_report_counts_each_checks_failures_per_task(tmp_path: Path):
+    suite = _one_task_suite(tmp_path)
+
+    def check(name: str, verdict: str, *, counted: bool = True) -> CheckResult:
+        return CheckResult(
+            name=name, type="output", layer="outcome", verdict=verdict, counted=counted
+        )
+
+    trials = {
+        ("t1", "a"): [check("tests", "pass"), check("lint", "fail")],
+        # lint ran after tests had already failed the trial, so it does not count.
+        ("t1", "b"): [check("tests", "fail"), check("lint", "fail", counted=False)],
+        ("t2", "c"): [check("tests", "error"), check("lint", "skipped")],
+        ("t2", "d"): [check("tests", "pass"), check("lint", "uncertain")],
+    }
+    for (task, trial_id), checks in trials.items():
+        _seed_trial(
+            suite.runs_dir, suite.name, task, "cand", trial_id,
+            status="ok", verdict="fail", checks=checks,
+        )
+
+    by_check = build_report(suite, "default", k=1)["configs"]["cand"]["checks"]
+
+    assert by_check["tests"] == {
+        "layer": "outcome",
+        "ran": 4, "fail": 1, "uncertain": 0, "error": 1,
+        "tasks": {
+            "t1": {"ran": 2, "fail": 1, "uncertain": 0, "error": 0},
+            "t2": {"ran": 2, "fail": 0, "uncertain": 0, "error": 1},
+        },
+    }
+    assert by_check["lint"] == {
+        "layer": "outcome",
+        "ran": 2, "fail": 1, "uncertain": 1, "error": 0,
+        "tasks": {
+            "t1": {"ran": 1, "fail": 1, "uncertain": 0, "error": 0},
+            "t2": {"ran": 1, "fail": 0, "uncertain": 1, "error": 0},
+        },
+    }
+
+
 def _seed_trial_with_behaviours(
     suite: SuiteSpec, trial_id: str, *, tools: list[str], files: list[str], **workspace_flags: bool
 ) -> Path:
@@ -511,15 +554,27 @@ def test_undecided_marks_trials_whose_record_is_incomplete(tmp_path: Path):
     }
 
 
-def test_a_decision_naming_a_missing_check_is_refused(tmp_path: Path):
+def test_a_decision_naming_a_missing_check_is_skipped_and_reported(tmp_path: Path):
     suite = _one_task_suite(tmp_path)
+    _seed_trial_with_behaviours(suite, "r1", tools=["delete_order", "search_orders"], files=[])
     (suite.root_dir / "decisions").mkdir()
     (suite.root_dir / "decisions" / "default.toml").write_text(
         '[[decisions]]\nbehaviour = "tool:delete_order"\ncheck = "removed_check"\n'
+        '[[decisions]]\nbehaviour = "tool:search_orders"\ncheck = "removed_check"\n'
+        '[[decisions]]\nbehaviour = "tool:search_orders"\nignored = true\n'
     )
 
-    with pytest.raises(ValueError, match="removed_check"):
-        build_undecided(suite, "default")
+    report = build_undecided(suite, "default")
+
+    # search_orders is still covered by its other entry; delete_order is undecided again.
+    undecided = {row["behaviour"] for row in report["tasks"]["t1"]["undecided"]}
+    assert "tool:delete_order" in undecided
+    assert "tool:search_orders" not in undecided
+    assert report["stale_decisions"] == [
+        {"behaviour": "tool:delete_order", "check": "removed_check"},
+        {"behaviour": "tool:search_orders", "check": "removed_check"},
+    ]
+    assert "removed_check" in format_undecided_text(report)
 
 
 @pytest.mark.parametrize(

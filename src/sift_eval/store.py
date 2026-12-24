@@ -169,6 +169,7 @@ def _parse_config(raw: dict[str, Any], source_path: Path) -> ConfigSpec:
         name=name,
         runner=runner,
         model=str(raw["model"]) if raw.get("model") is not None else None,
+        reasoning_effort=(str(raw.get("reasoning_effort") or "").strip() or None),
         sandbox=sandbox,
         trace_parser=str(raw.get("trace_parser", "auto")),
         timeout_secs=float(raw.get("timeout_secs", 300.0)),
@@ -367,6 +368,7 @@ def discover_runs(
     configs: Sequence[str] | None = None,
     batch: str | None = None,
     experiment: str | None = None,
+    agent: str | None = None,
 ) -> tuple[list[tuple[Path, RunRecord]], int]:
     suite_root = runs_dir / suite
     if not suite_root.is_dir():
@@ -400,6 +402,8 @@ def discover_runs(
                 if batch is not None and run.batch_id != batch:
                     continue
                 if experiment is not None and run.experiment != experiment:
+                    continue
+                if agent is not None and run.agent_id != agent:
                     continue
                 found.append((trial_dir, run))
     return found, incomplete

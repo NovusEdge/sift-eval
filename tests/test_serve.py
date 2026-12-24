@@ -85,6 +85,8 @@ def _seed_trial(
     stderr_text: str = "",
     trace_events: list[dict[str, Any]] | None = None,
     checks: list[CheckResult] | None = None,
+    batch_id: str | None = None,
+    experiment: str | None = None,
 ) -> Path:
     trial_dir = run_dir_for(runs_dir, suite_name, task, config_slug, trial_id)
     trial_dir.mkdir(parents=True, exist_ok=True)
@@ -107,6 +109,8 @@ def _seed_trial(
         workspace=None,
         task_snapshot={"name": task, "prompt": f"Solve {task}"},
         config_snapshot={"name": config},
+        batch_id=batch_id,
+        experiment=experiment,
     )
     atomic_write_json(trial_dir / "run.json", run.to_dict())
     (trial_dir / "output.txt").write_text(output_text, encoding="utf-8")
@@ -249,6 +253,32 @@ def test_api_summary_returns_suite_metrics(tmp_path: Path) -> None:
         assert base_cfg["counts"]["uncertain"] == 1
         assert math.isclose(base_cfg["cpst_usd"], 0.06)
         assert len(data["uncertain_trials"]) == 1
+
+
+def test_api_summary_and_trials_filter_by_batch_experiment_and_agent(tmp_path: Path) -> None:
+    sdir = _make_suite(tmp_path)
+    suite = load_suite(sdir)
+    _seed_trial(
+        suite.runs_dir, "demo_suite", "t1", "base", "base", "20261222T000001Z-ddd444",
+        verdict="fail", batch_id="batch-1", experiment="exp",
+    )
+    # A different model gives the new trial an agent id of its own.
+    run_json = (
+        run_dir_for(suite.runs_dir, "demo_suite", "t1", "base", "20261222T000001Z-ddd444")
+        / "run.json"
+    )
+    run = RunRecord.from_dict({**json.loads(run_json.read_text()), "model": "other-model"})
+    atomic_write_json(run_json, run.to_dict())
+    with _running_server(sdir) as base_url:
+        for query in ("batch=batch-1", "experiment=exp", f"agent={run.agent_id}"):
+            _, _, raw = _request(base_url, f"/api/summary?{query}")
+            counts = json.loads(raw.decode("utf-8"))["configs"]["base"]["counts"]
+            assert (counts["pass"], counts["fail"], counts["uncertain"]) == (0, 1, 0)
+
+            _, _, raw = _request(base_url, f"/api/trials?{query}")
+            assert [t["trial_id"] for t in json.loads(raw.decode("utf-8"))] == [
+                "20261222T000001Z-ddd444"
+            ]
 
 
 def test_api_trials_filters_and_live_refresh(tmp_path: Path) -> None:

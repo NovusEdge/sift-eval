@@ -7,13 +7,13 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift init [dir] [--template coding-agent\|python-agent] [--force]` | Scaffold a suite |
 | `sift run <suite> [-c CONFIG] [-t TASK] [-m MODEL] [-n N] [-j JOBS] [-g [GRADER]] [--experiment NAME] [--json]` | Run trials until each task and config has `N`, optionally grading each one. `--experiment` saves a name on every trial the call starts, and `N` then counts only trials with that name |
 | `sift grade <suite> [-g GRADER] [-c CONFIG] [-t TASK] [--regrade] [--all-checks] [-j JOBS] [--json]` | Grade saved trials; `--regrade` replaces existing grades; `--all-checks` also runs judge checks on trials a required check already failed |
-| `sift report <suite> [-g GRADER] [--by-task] [--k K] [--uncertain] [--disagreements] [--undecided] [--batch ID] [--experiment NAME] [--json\|--md]` | Pass rates, `pass@k` and `pass^k`, cost per successful task, p50/p95 duration, agreement with human reviews |
+| `sift report <suite> [-g GRADER] [--by-task] [--k K] [--uncertain] [--disagreements] [--undecided] [--batch ID] [--experiment NAME] [--agent ID] [--json\|--md]` | Pass rates, `pass@k` and `pass^k`, cost per successful task, p50/p95 duration, agreement with human reviews |
 | `sift gate <suite> [--min-pass-rate R] [--min-trials N] [--baseline FILE] [--max-regression R] [--json] ...` | Exit 1 if a CI threshold is not met |
 | `sift inspect <trial_dir> [--grader GRADER] [--json]` | Print one trial and its grades |
 | `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders |
 | `sift serve <suite> [--host HOST] [--port PORT] [-g GRADER]` | Local web UI for diffs, traces and human review |
 
-With the `pretty` extra installed, the plain `report` tables, `gate` results, the grades in `inspect`, `--help`, and the progress bar and summary line of `run` are styled on a terminal. Piped, `--json` and `--md` output are unchanged.
+With `rich` and `rich-argparse` installed, as they are by default, the plain `report` tables, `gate` results, the grades in `inspect`, `--help`, and the progress bar and summary line of `run` are styled on a terminal. Piped, `--json` and `--md` output are unchanged.
 
 ## JSON output
 
@@ -24,7 +24,7 @@ With the `pretty` extra installed, the plain `report` tables, `gate` results, th
 | `run --json` | `batch_id` (the id saved on every trial this call started), `experiment`, `executed`, `ok`, `agent_error`, `infra_error`, `graded`, and `trials`: a list of `dir`, `task`, `config`, `status` |
 | `grade --json` | `graded`, `current`, `stale`, `infra_skipped`, and `grades`: a list of `dir`, `verdict` for every trial it looked at, including grades that were already current or stale. Trials counted in `infra_skipped` are not listed |
 | `gate --json` | `passed`, `config`, `reasons`. Printed on stdout for a failure too; without `--json` a failure goes to stderr |
-| `report --json` | Per config, next to the rates: `agents` (agent id to `program`, `version`, `model`, `trials`), `batches` and `experiments` (id or name to a trial count). Trials with no batch or no experiment are counted under `untracked` |
+| `report --json` | Per config, next to the rates: `agents` (agent id to `program`, `version`, `model`, `trials`), `batches` and `experiments` (id or name to a trial count). Trials with no batch or no experiment are counted under `untracked`. `checks` maps each check to its `layer`, `ran`, `fail`, `uncertain` and `error` trial counts, and to `tasks` with the same four counts per task. A check that ran after a required check had already failed the trial is left out of `checks`; the pass shares under `layers` include it |
 | `inspect --json` | `run` (the contents of `run.json` plus `agent_id`), `trace` (every event, where the text form shows the first 30), `grades` keyed by grader |
 
 A `dir` from `run --json` is the argument `inspect` takes:
@@ -76,7 +76,7 @@ tasks = ["example-task"]   # optional; without it the entry applies to every tas
 - In a pattern, `**` matches anything, and `*` and `?` stay inside one path segment: `file:src/*.py` covers `src/a.py` and not `src/auth/secret.py`. Every other character is literal, so `file:app/[id]/page.tsx` names that one file.
 - An entry with a misspelled key, an empty `tasks` list or an unknown task is refused. A typo never widens an entry to every task.
 - sift does not work out a decision from a check's settings. A `trajectory` check that forbids `delete_order` leaves `tool:delete_order` on the list until an entry names that check.
-- An entry that names a check the grader does not have is refused, so removing a check puts its behaviours back up for a decision.
+- An entry that names a check the grader does not have is skipped, and the output warns about it. Its behaviours are back up for a decision unless another entry covers them, so one behaviour can be read by two checks, each with its own entry, and either check can be removed later.
 - A trial with no `trace.jsonl`, an unreadable trace line, a truncated diff or a failed diff capture, or one that stopped at its timeout, shows as `incomplete record: <reason>`. No entry can cover that line.
 - The file is separate from the grader, so editing it never makes a grade stale. The list reads no grades, and `sift gate` does not use it.
 - The output ends with the entries that match no trial, and with any `ignore_globs` a config added, because files under those are never recorded. With `-t` or `-c` the unused entries are left out, since other trials may use them.
@@ -87,7 +87,7 @@ The list shows only what the record holds:
 - Changed files come from `git` in the workspace. A file the agent hides from git, for example with a line in `.gitignore`, is not listed. The edit to `.gitignore` itself is, unless the pattern hides that too.
 - Tool names are whatever the agent program prints.
 
-`--json` prints the same data: `tasks` (each with `trials` and `undecided`), `unused_decisions` (`null` under `-t` or `-c`), `incomplete_dirs`, `custom_ignore_globs` and `decisions_file`. `--undecided` cannot be combined with `--uncertain`, `--disagreements`, `--md` or `--by-task`.
+`--json` prints the same data: `tasks` (each with `trials` and `undecided`), `unused_decisions` (`null` under `-t` or `-c`), `stale_decisions` (each skipped entry's `behaviour` and `check`), `incomplete_dirs`, `custom_ignore_globs` and `decisions_file`. `--undecided` cannot be combined with `--uncertain`, `--disagreements`, `--md` or `--by-task`.
 
 ## What `sift gate` checks
 

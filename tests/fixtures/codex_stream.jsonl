@@ -1,0 +1,8 @@
+{"type":"thread.started","thread_id":"01a2a53b-8271-7342-a020-1f7067706123"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_4","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_5","type":"command_execution","command":"/usr/bin/zsh -lc 'cat notes.txt'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_5","type":"command_execution","command":"/usr/bin/zsh -lc 'cat notes.txt'","aggregated_output":"hello\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_4","type":"tool_call","tool":"exec"}}
+{"type":"item.completed","item":{"id":"item_6","type":"agent_message","text":"done","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":35825,"cached_input_tokens":17853,"cache_write_input_tokens":0,"output_tokens":70,"reasoning_output_tokens":0}}

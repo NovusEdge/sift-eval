@@ -82,9 +82,25 @@ The bundled runners exit 75 for problems that are not the agent's fault: a missi
 
 ## The core has no runtime dependencies
 
-`sift_eval` uses only the Python 3.11 standard library: `tomllib` for configs, `urllib` for judge calls, `http.server` for `sift serve`. Heavy tools stay outside as commands. Test runners, linters and `ael` are invoked by the `test_truth`, `command` and `ael` checkers. Docker, Incus, Daytona and Nix sit behind small wrapper scripts in `snippets/sandboxes/`.
+To run, grade and report, `sift_eval` uses only the Python 3.11 standard library: `tomllib` for configs, `urllib` for judge calls, `http.server` for `sift serve`. Heavy tools stay outside as commands. Test runners, linters and `ael` are invoked by the `test_truth`, `command` and `ael` checkers. Docker, Incus, Daytona and Nix sit behind small wrapper scripts in `snippets/sandboxes/`.
 
-An optional `pretty` extra installs `rich` and `rich-argparse`. They are used only on a terminal, and all of the code that uses them is in `pretty.py`.
+The package's two dependencies, `rich` and `rich-argparse`, are for terminal styling only. They are used only on a terminal, all of the code that uses them is in `pretty.py`, and every import of them is guarded. An install with `--no-deps` leaves them out and prints plain text. The `pretty` extra from earlier versions is now empty and kept so old install commands still work.
+
+An optional `trajectory` extra installs `atif` with its pydantic models, and needs Python 3.12 or later. With it, a trial run by Claude Code, Codex or pi also gets `trajectory.atif.jsonl`, an [ATIF 2.0](https://github.com/harbor-framework/atif) file converted from what the program printed. All of the code that uses the package is in `trajectory_file.py`.
+
+- The package's own adapters convert Claude Code and Codex output. It has none for pi, so `trajectory_pi.py` builds the same events from pi's finished messages: model, provider, thinking level (as `reasoning_effort`), token counts and cost per step, and the names of the loaded tools.
+- Sift adds the agent program's version, the trial's outcome as the trajectory status (`completed`, `failed`, or `cancelled` for a timeout), and for Claude Code the reported cost and the names of the loaded tools, MCP servers and skills.
+- A Claude Code subagent becomes a trajectory of its own, linked to the `Agent` call that started it. Its id is the session id, `#`, and that call's id.
+- For Claude Code, the session's cost and output token total are the ones its final result line reports. A step's own output token count is what Claude Code printed when that reply began, so the steps add up to less than the session total.
+- A subagent is marked `completed` only when the trial succeeded. After a failure or a timeout its status is left as the adapter set it, because the output does not say how each subagent ended.
+- A trial cut off at its timeout keeps the steps printed before the cut.
+- A runner can write `trajectory.atif.jsonl` into `$SIFT_RUN_DIR` itself. Sift then validates it and leaves it as it is.
+- Anything the package's validator reports, and any failure to convert, goes into `warnings` in `run.json`. The trial's status and grade are never affected, and no check reads the file.
+- When a trajectory was written, `agent` in `run.json` repeats a few facts from it, so a report or the UI need not open the file: `session_id`, `provider`, `models` (every model name in the file), `reasoning_effort`, and `subagents` (a count). A key the runner already reported in `agent.json` is not overwritten. The agent id does not use these keys, so a trial gets the same id with or without the extra.
+- `sift inspect` prints a `Trajectory:` line with these facts, or says the trajectory was not recorded.
+- A config can set `reasoning_effort = "<level>"`. Sift passes it to the runner as `SIFT_REASONING_EFFORT`, and the bundled runners hand it to the program as `--effort` (Claude Code), `-c model_reasoning_effort=` (Codex) or `--thinking` (pi). Sift does not check the level; the program rejects one it does not know. The value is part of the saved config, so it changes the agent id. A config without the key keeps the id it had.
+- pi prints the thinking level it ran with, and the trajectory records that. Claude Code and Codex print none, so the trajectory records the config's value, marked `reasoning_effort_source: "requested"` under the `dev.sift-eval` extension.
+- Codex prints no model name. When the config or `--model` names one, the Codex trajectory records that name, marked `name_source: "requested"`; otherwise it has no model. The real name is only in Codex's session file, and the bundled runner passes `--ephemeral` so that no session file is written: without the flag Codex also adds each trial to the user's own Codex memory.
 
 Those runner and sandbox snippets are standalone scripts you copy into a repo and edit. They are meant to be changed per project, so they are not imported from the package.
 

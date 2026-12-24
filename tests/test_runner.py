@@ -504,6 +504,25 @@ def test_agent_id_follows_the_agent_and_its_config(tmp_path: Path):
 
     assert before.agent_id == same.agent_id
     assert after.agent_id != before.agent_id
+    runs_dir = suite / "runs"
+    assert len(discover_runs(runs_dir, "demo", agent=before.agent_id)[0]) == 2
+    assert len(discover_runs(runs_dir, "demo", agent=after.agent_id)[0]) == 1
+
+
+def test_reasoning_effort_reaches_the_runner_and_changes_the_agent_id(tmp_path: Path):
+    suite = _make_suite(
+        tmp_path, "import os; print('effort=' + os.environ['SIFT_REASONING_EFFORT'] + ';done')"
+    )
+    ((unset_dir, unset),) = run_suite(suite, tasks=["t1"], n=1).runs
+    config = suite / "configs" / "default.toml"
+    config.write_text(config.read_text() + 'reasoning_effort = "high"\n')
+    ((high_dir, high),) = run_suite(suite, tasks=["t2"], n=1).runs
+
+    assert (unset_dir / "output.txt").read_text().strip() == "effort=;done"
+    assert (high_dir / "output.txt").read_text().strip() == "effort=high;done"
+    assert high.agent_id != unset.agent_id
+    # A config without the key must hash as it did before the key existed.
+    assert "reasoning_effort" not in unset.config_snapshot
 
 
 def test_report_filters_by_experiment_and_names_the_agents(tmp_path: Path, capsys):

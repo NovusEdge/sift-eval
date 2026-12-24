@@ -22,6 +22,7 @@ from sift_eval.pairwise import compare_configs, format_pairwise_text
 from sift_eval.runner import run_suite
 from sift_eval.serve import serve_suite
 from sift_eval.store import load_suite, load_trace, read_grade, read_trace_jsonl
+from sift_eval.trajectory_file import TRAJECTORY_FILE, trajectory_available
 from sift_eval.undecided import build_undecided, format_undecided_text
 
 _CODING_TEMPLATE: dict[str, str] = {
@@ -231,6 +232,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         "configs": args.config,
         "batch": args.batch,
         "experiment": args.experiment,
+        "agent": args.agent,
     }
     if args.undecided:
         if args.md or args.by_task:
@@ -339,6 +341,19 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     if run.agent:
         reported = ", ".join(f"{key}={run.agent[key]}" for key in ("program", "version", "model") if run.agent.get(key))
         print(f"Agent: {reported}")
+    if (trial_dir / TRAJECTORY_FILE).is_file():
+        session = run.agent or {}
+        parts = [f"session={session['session_id']}"] if session.get("session_id") else []
+        parts += [f"{key}={session[key]}" for key in ("provider", "reasoning_effort") if session.get(key)]
+        if len(session.get("models") or []) > 1:
+            parts.append("models=" + ",".join(session["models"]))
+        if session.get("subagents"):
+            parts.append(f"subagents={session['subagents']}")
+        print(f"Trajectory: {TRAJECTORY_FILE}" + (f" ({', '.join(parts)})" if parts else ""))
+    elif not trajectory_available():
+        print("Trajectory: not recorded (install sift-eval[trajectory], Python 3.12 or later)")
+    else:
+        print("Trajectory: not recorded")
     print(
         f"Agent id: {run.agent_id}  batch: {run.batch_id or UNTRACKED}"
         f"  experiment: {run.experiment or UNTRACKED}"
@@ -487,6 +502,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("-t", "--task", action="append")
     p_rep.add_argument("--batch", default=None, help="Only trials of one `sift run` call")
     p_rep.add_argument("--experiment", default=None, help="Only trials run with this name")
+    p_rep.add_argument(
+        "--agent", default=None, help="Only trials with this agent id, as `sift inspect` shows it"
+    )
     p_rep.add_argument("--by-task", action="store_true")
     p_rep.add_argument("--k", type=int, default=1)
     rep_view = p_rep.add_mutually_exclusive_group()
