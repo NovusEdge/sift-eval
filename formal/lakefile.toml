@@ -1,0 +1,9 @@
+name = "sift"
+defaultTargets = ["Sift", "table"]
+
+[[lean_lib]]
+name = "Sift"
+
+[[lean_exe]]
+name = "table"
+root = "Main"

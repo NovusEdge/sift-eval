@@ -47,6 +47,8 @@ workspace = "../fixtures/example-repo"
 immutable_paths = ["tests/**"]
 ```
 
+`immutable_paths = ["tests/**"]` fails a trial that edits a test. That suits a bug fix. For a task where the agent should add tests, drop the line and put the tests that decide the grade in the task's `overlay` folder, which sift copies in after the agent has exited. [reference.md](reference.md) lists every key of a task, a config and a grader.
+
 ## 2. In-Process Python Agent (e.g. Pydantic AI)
 
 ```bash

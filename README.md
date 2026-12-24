@@ -74,7 +74,7 @@ Grade (default): fail (hash=8391cbb4c60b)
 
 The agent did not run again. `sift gate` exits 1, so it can fail a CI job.
 
-To evaluate a real agent, point `configs/default.toml` at a runner and give the task a `workspace`. [quickstart.md](docs/quickstart.md) has both.
+To evaluate a real agent, point `configs/default.toml` at a runner and give the task a `workspace`. [quickstart.md](docs/quickstart.md) has both, and [reference.md](docs/reference.md) lists every key of each file.
 
 ## Trial files
 
@@ -146,3 +146,4 @@ The goal is an eval that improves in rounds: a person writes down what they want
 - [Why sift](docs/why.md): the problems it addresses, other tools, and when to use one of them instead
 - [Design](docs/design.md): the reason for each decision
 - [CLI](docs/cli.md): every command and what `sift gate` checks
+- [File reference](docs/reference.md): every key of `eval.toml`, a task, a config and a grader

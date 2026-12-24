@@ -48,7 +48,12 @@ _CODING_TEMPLATE: dict[str, str] = {
         'name = "example-task"\n'
         'prompt = """Fix the bug without modifying tests."""\n'
         '# workspace = "../fixtures/example-repo"\n'
+        "# Fails a trial that edits a test. Right for a bug fix, where the tests are the\n"
+        "# specification. For a task where the agent should add tests, remove this line and\n"
+        "# put the tests that decide the grade in an overlay folder: they are copied in\n"
+        "# after the agent has exited.\n"
         'immutable_paths = ["tests/**"]\n'
+        '# overlay = "../hidden/example-task"\n'
         'tags = ["regression"]\n'
     ),
     "configs/default.toml": (

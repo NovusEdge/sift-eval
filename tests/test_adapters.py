@@ -226,6 +226,42 @@ def test_trace_parsers_survive_bad_shapes():
     assert c_usage is None
     assert c_warnings == []
 
+    # Item shapes as codex-cli 0.179.0 defines them (codex-rs/exec/src/exec_events.rs).
+    codex_items = [
+        {"id": "item_1", "type": "tool_call", "tool": "apply_patch"},
+        {"id": "item_2", "type": "reasoning", "text": "thinking"},
+        {
+            "id": "item_3",
+            "type": "mcp_tool_call",
+            "server": "linear",
+            "tool": "list_issues",
+            "arguments": {"team": "ENG"},
+            "result": None,
+            "error": {"message": "not signed in"},
+            "status": "failed",
+        },
+        {
+            "id": "item_4",
+            "type": "file_change",
+            "changes": [{"path": "src/app.py", "kind": "update"}],
+            "status": "completed",
+        },
+        {"id": "item_5", "type": "a_type_added_later", "target": "x"},
+    ]
+    done = [json.dumps({"type": "item.completed", "item": item}) for item in codex_items]
+    updated = json.dumps({"type": "item.updated", "item": codex_items[2]})
+    _, item_events, _, _ = parse_agent_output("codex", "\n".join([updated, *done]))
+    assert [(e["name"], e["args"]) for e in item_events if e["type"] == "tool_call"] == [
+        ("apply_patch", {}),
+        ("mcp__linear__list_issues", {"team": "ENG"}),
+        ("file_change", {"changes": [{"path": "src/app.py", "kind": "update"}], "status": "completed"}),
+        # A type the parser has no case for keeps its fields.
+        ("a_type_added_later", {"target": "x"}),
+    ]
+    assert [(e["name"], e["is_error"]) for e in item_events if e["type"] == "tool_result"] == [
+        ("mcp__linear__list_issues", True)
+    ]
+
     codex_bad = "\n".join(
         [
             json.dumps({"type": "item.completed", "item": "not-a-dict"}),
