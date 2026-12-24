@@ -5,6 +5,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `sift serve`: `undecided` and `undecided/grades` take `decided=1` and then list, per task, the behaviours a decision covers, with their trial counts and the decisions that cover each. A decided behaviour used to be absent from every answer, so nothing showed how many trials it appeared in or how many lines one pattern covered. See [Serving several evals](docs/cli.md#serving-several-evals).
 - `sift serve`: each eval in `GET /api/evals` has `pass_rates`, the pass rate of every config with the number of graded trials behind it, and `grader`, the grader they were read with. The server keeps the figures between requests and reads the trials again when a trial or grade file changes. See [Serving several evals](docs/cli.md#serving-several-evals).
 - `sift serve`: `?config_slug=` keeps the trials of exactly one config slug on `summary`, `trials` and the undecided routes. `?config=base` also keeps `base@<model>`, so the plain `base` could not be shown alone. `summary` now takes `?config=` as well.
 - `sift serve`: three read-only routes for the undecided list. `undecided` returns what `sift report --undecided --json` prints, `undecided/grades` adds how the trials on each line and in each task were graded, and `undecided/evidence` returns, for one behaviour, the newest trials that show it with a sample of the tool's calls or the start of the file's diff. See [Serving several evals](docs/cli.md#serving-several-evals).

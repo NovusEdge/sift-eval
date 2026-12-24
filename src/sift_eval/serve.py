@@ -39,6 +39,7 @@ from sift_eval.undecided import (
     build_undecided,
     decision_entry,
     decisions_path,
+    described_decision,
     load_decisions,
     parse_decision,
     record_gaps,
@@ -73,6 +74,14 @@ def _validate_trial_segments(task: str, config_slug: str, trial_id: str) -> tupl
 def _query_value(query: dict[str, list[str]], name: str) -> str | None:
     """The first value of a query parameter, or None when it is absent or blank."""
     return (query.get(name) or [""])[0].strip() or None
+
+
+def _query_flag(query: dict[str, list[str]], name: str) -> bool:
+    """Whether a query parameter asks for something: `1` or `true`, and absent means no."""
+    value = (_query_value(query, name) or "false").lower()
+    if value not in ("1", "true", "0", "false"):
+        raise _ApiError(400, "invalid_request", f"?{name}= takes 1 or 0, not {value!r}")
+    return value in ("1", "true")
 
 
 def _config_filters(query: dict[str, list[str]]) -> dict[str, list[str] | None]:
@@ -579,6 +588,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
                 since=_query_time(query, "since"),
                 until=_query_time(query, "until"),
                 with_verdicts=with_verdicts,
+                with_decided=_query_flag(query, "decided"),
             )
         except DecisionsFileError as exc:
             raise _ApiError(500, "decisions_invalid", str(exc)) from exc
@@ -752,12 +762,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         except DecisionsFileError as exc:
             raise _ApiError(500, "decisions_invalid", str(exc)) from exc
         entries = [
-            {
-                **decision_entry(decision),
-                # Only a decision sift saved can be removed by a request.
-                "source": "saved" if decision.saved_by_sift else "file",
-                "stale": is_stale,
-            }
+            {**described_decision(decision), "stale": is_stale}
             for found, is_stale in ((decisions, False), (stale, True))
             for decision in found
         ]

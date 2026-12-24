@@ -253,6 +253,12 @@ def decision_entry(decision: Decision) -> dict[str, Any]:
     return entry
 
 
+def described_decision(decision: Decision) -> dict[str, Any]:
+    """A decision as a request is shown it: its entry, and which file holds it."""
+    # Only a decision sift saved can be removed by a request.
+    return {**decision_entry(decision), "source": "saved" if decision.saved_by_sift else "file"}
+
+
 def parse_decision(suite: SuiteSpec, grader_name: str, entry: Any) -> Decision:
     """The decision a request asks sift to save, covering one behaviour unless it says `pattern`.
 
@@ -537,12 +543,17 @@ def build_undecided(
     since: datetime | None = None,
     until: datetime | None = None,
     with_verdicts: bool = False,
+    with_decided: bool = False,
 ) -> dict[str, Any]:
     """The undecided list per task.
 
     `with_verdicts` adds, to each task and each of its lines, how the trials counted there
     were graded, so a line can be set against its task: 3 of the 4 trials that call a tool
     failing means little until the task as a whole is seen to fail 3 in 20.
+
+    `with_decided` adds to each task the behaviours a decision covers, counted the same
+    way, each with the decisions that cover it. Without it a behaviour is gone from the
+    answer the moment it is decided, and nothing says how much one decision took with it.
     """
     decisions, stale_decisions = load_decisions(suite, grader_name)
     runs, incomplete_dirs = discover_runs(
@@ -564,6 +575,10 @@ def build_undecided(
     # Per task, the verdict of each trial, and of each trial that shows an undecided behaviour.
     task_verdicts: dict[str, list[str]] = {}
     undecided_verdicts: dict[str, dict[str, list[str]]] = {}
+    decided_verdicts: dict[str, dict[str, list[str]]] = {}
+    # Per task and decided behaviour, the decisions that cover it. They are the same for
+    # every trial of the task, since a decision looks at the task and the behaviour only.
+    covered_by: dict[str, dict[str, list[Decision]]] = {}
     used_decisions: set[Decision] = set()
     custom_ignore_globs: set[str] = set()
     for trial_dir, run in runs:
@@ -584,6 +599,9 @@ def build_undecided(
             used_decisions.update(covering)
             if not covering:
                 behaviour_verdicts.setdefault(behaviour, []).append(verdict)
+                continue
+            decided_verdicts.setdefault(run.task, {}).setdefault(behaviour, []).append(verdict)
+            covered_by.setdefault(run.task, {})[behaviour] = covering
 
     def counted(verdicts: list[str]) -> dict[str, Any]:
         entry: dict[str, Any] = {"trials": len(verdicts)}
@@ -593,22 +611,34 @@ def build_undecided(
             entry["verdicts"] = {**dict.fromkeys(_VERDICTS, 0), **Counter(verdicts)}
         return entry
 
+    def lines(verdicts_by_behaviour: dict[str, list[str]]) -> list[dict[str, Any]]:
+        """One line for each behaviour, the one most trials show first."""
+        most_shown_first = sorted(
+            verdicts_by_behaviour.items(), key=lambda item: (-len(item[1]), item[0])
+        )
+        return [
+            {"behaviour": behaviour, **counted(verdicts)} for behaviour, verdicts in most_shown_first
+        ]
+
+    def task_entry(task: str) -> dict[str, Any]:
+        entry = {**counted(task_verdicts[task]), "undecided": lines(undecided_verdicts[task])}
+        if with_decided:
+            entry["decided"] = [
+                {
+                    **line,
+                    "decisions": [
+                        described_decision(d) for d in covered_by[task][line["behaviour"]]
+                    ],
+                }
+                for line in lines(decided_verdicts.get(task, {}))
+            ]
+        return entry
+
     return {
         "suite": suite.name,
         "grader": grader_name,
         "decisions_file": str(decisions_path(suite, grader_name)),
-        "tasks": {
-            task: {
-                **counted(task_verdicts[task]),
-                "undecided": [
-                    {"behaviour": behaviour, **counted(verdicts)}
-                    for behaviour, verdicts in sorted(
-                        undecided_verdicts[task].items(), key=lambda item: (-len(item[1]), item[0])
-                    )
-                ],
-            }
-            for task in sorted(task_verdicts)
-        },
+        "tasks": {task: task_entry(task) for task in sorted(task_verdicts)},
         "incomplete_dirs": incomplete_dirs,
         # Under any filter an entry can look unused while other trials use it.
         "unused_decisions": (
