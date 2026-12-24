@@ -608,6 +608,9 @@ def test_a_decision_is_saved_listed_and_removed_through_the_server(tmp_path: Pat
     _seed_behaving_trial(
         eval_dir, "a", calls=[("search", {}), ("delete", {})], files=["src/a.py", "src/b.py"]
     )
+    # A trial whose steps were not recorded.
+    _seed_trial(load_suite(eval_dir).runs_dir, "orders", "t1", "base", "base", "b")
+    no_steps = "incomplete record: no steps recorded"
     (eval_dir / "decisions").mkdir()
     (eval_dir / "decisions" / "default.toml").write_text(
         '[[decisions]]\nbehaviour = "tool:search"\nignored = true\n', encoding="utf-8"
@@ -623,18 +626,24 @@ def test_a_decision_is_saved_listed_and_removed_through_the_server(tmp_path: Pat
         return [row["behaviour"] for row in report["tasks"]["t1"]["undecided"]]
 
     with _running_server(tmp_path) as addr:
-        # What a pattern would take off the list, before anything is saved.
-        pattern = {"behaviour": "file:src/**", "ignored": True, "match": "pattern"}
-        status, coverage = post("decisions/coverage", pattern)
+        # What a pattern would take off the list, before anything is saved. A line for an
+        # incomplete record is not among them: no decision covers one.
+        status, coverage = post(
+            "decisions/coverage", {"behaviour": "**", "ignored": True, "match": "pattern"}
+        )
         assert status == 200
-        assert [row["behaviour"] for row in coverage["covered"]] == ["file:src/a.py", "file:src/b.py"]
-        assert len(undecided()) == 3
+        assert [row["behaviour"] for row in coverage["covered"]] == [
+            "file:src/a.py",
+            "file:src/b.py",
+            "tool:delete",
+        ]
+        assert undecided() == ["file:src/a.py", "file:src/b.py", no_steps, "tool:delete"]
 
         status, saved = post("decisions", {"behaviour": "tool:delete", "ignored": True})
         assert status == 200
         assert saved["match"] == "exact"
         assert saved["decided_at"]
-        assert undecided() == ["file:src/a.py", "file:src/b.py"]
+        assert undecided() == ["file:src/a.py", "file:src/b.py", no_steps]
 
         _, listing = _get_json(addr, f"{base}/decisions")
         assert [(d["behaviour"], d["source"]) for d in listing["decisions"]] == [

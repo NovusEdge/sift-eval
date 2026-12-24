@@ -38,7 +38,14 @@ _DECISION_KEYS = {"behaviour", "check", "ignored", "tasks"}
 _SAVED_DECISION_KEYS = _DECISION_KEYS | {"match", "decided_at"}
 _SAVED_DECISIONS_VERSION = 1
 # One server answers several requests at a time, and a save reads the file before it writes.
+# ponytail: the lock holds within one process. Two servers on one eval can lose a save;
+# a lock file beside the JSON is the fix if that is ever how sift is run.
 _saved_decisions_lock = threading.Lock()
+# Longer than any path Linux allows, and short enough that the file stays readable.
+_MAX_SAVED_BEHAVIOUR_CHARS = 4096
+# Each `*` is a place the match can back up to. On a 120-character file name a pattern of
+# five `**` took 4 seconds to try, with every other request waiting; four took 0.2.
+_MAX_PATTERN_STARS = 8
 
 
 @lru_cache(maxsize=None)
@@ -94,7 +101,13 @@ def saved_decisions_path(suite: SuiteSpec, grader_name: str) -> Path:
 
 
 def _decision_from_entry(
-    entry: Any, where: str, suite: SuiteSpec, *, saved_by_sift: bool, default_match: str
+    entry: Any,
+    where: str,
+    suite: SuiteSpec,
+    *,
+    saved_by_sift: bool,
+    default_match: str,
+    refuse_unknown_tasks: bool = True,
 ) -> Decision:
     """The decision an entry of either file describes. Raises ValueError, led by `where`."""
     behaviour = entry.get("behaviour") if isinstance(entry, dict) else None
@@ -118,7 +131,7 @@ def _decision_from_entry(
         if not is_name_list or not tasks:
             raise ValueError(f"{where} needs 'tasks' as a non-empty list of task names")
         unknown_tasks = sorted(set(tasks) - set(suite.tasks))
-        if unknown_tasks:
+        if unknown_tasks and refuse_unknown_tasks:
             raise ValueError(f"{where} names unknown task(s): {', '.join(unknown_tasks)}")
     match = entry.get("match", default_match)
     if match not in (MATCH_EXACT, MATCH_PATTERN):
@@ -167,7 +180,7 @@ def _saved_decisions(suite: SuiteSpec, grader_name: str) -> list[Decision]:
         return []
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+    except (ValueError, RecursionError) as exc:
         raise DecisionsFileError(f"{path}: {exc}") from exc
     entries = document.get("decisions") if isinstance(document, dict) else None
     if not isinstance(entries, list) or document.get("version") != _SAVED_DECISIONS_VERSION:
@@ -182,6 +195,9 @@ def _saved_decisions(suite: SuiteSpec, grader_name: str) -> list[Decision]:
                 suite,
                 saved_by_sift=True,
                 default_match=MATCH_PATTERN,
+                # A task renamed after the decision was saved must not stop the file from
+                # loading: the request that removes the decision loads it first.
+                refuse_unknown_tasks=False,
             )
             for number, entry in enumerate(entries, 1)
         ]
@@ -194,11 +210,21 @@ def _check_names(suite: SuiteSpec, grader_name: str) -> set[str]:
     return {check.name for check in grader.checks} if grader else set()
 
 
+def _what_is_gone(decision: Decision, suite: SuiteSpec, check_names: set[str]) -> str | None:
+    """What a decision names that the eval no longer has, or None when it can still apply."""
+    if decision.check is not None and decision.check not in check_names:
+        return f"check {decision.check}"
+    if decision.tasks and not set(decision.tasks) & set(suite.tasks):
+        return "task " + ", ".join(decision.tasks)
+    return None
+
+
 def load_decisions(suite: SuiteSpec, grader_name: str) -> tuple[list[Decision], list[Decision]]:
-    """Both files' decisions, and apart from them the ones whose check the grader lacks.
+    """Both files' decisions, and apart from them the ones that name what the eval lacks.
 
     A behaviour was decided as read by its check, so without the check that entry decides
-    nothing. It is set aside, not refused: another entry may still cover the behaviour.
+    nothing, and neither does a saved entry for tasks that are all gone. Such an entry is
+    set aside, not refused: another entry may still cover the behaviour.
     """
     check_names = _check_names(suite, grader_name)
     decisions: list[Decision] = []
@@ -207,7 +233,7 @@ def load_decisions(suite: SuiteSpec, grader_name: str) -> tuple[list[Decision], 
         *_hand_written_decisions(suite, grader_name),
         *_saved_decisions(suite, grader_name),
     ):
-        is_stale = decision.check is not None and decision.check not in check_names
+        is_stale = _what_is_gone(decision, suite, check_names) is not None
         (stale if is_stale else decisions).append(decision)
     return decisions, stale
 
@@ -230,8 +256,10 @@ def parse_decision(suite: SuiteSpec, grader_name: str, entry: Any) -> Decision:
     """The decision a request asks sift to save, covering one behaviour unless it says `pattern`.
 
     Raises DecisionRefusedError for an entry the hand-edited file would refuse too, for one
-    that sets `decided_at`, and for one that names a check the grader lacks.
+    that sets `decided_at` or names a check the grader lacks, and for one that could cover
+    nothing or would cost too much to keep or to match.
     """
+    _require_grader(suite, grader_name)
     if isinstance(entry, dict) and "decided_at" in entry:
         raise DecisionRefusedError("decision has unknown key(s): decided_at")
     try:
@@ -245,7 +273,27 @@ def parse_decision(suite: SuiteSpec, grader_name: str, entry: Any) -> Decision:
             f"decision ({decision.behaviour}) names check {decision.check!r}, "
             f"which grader {grader_name!r} does not have"
         )
+    if len(decision.behaviour) > _MAX_SAVED_BEHAVIOUR_CHARS:
+        raise DecisionRefusedError(
+            f"decision's behaviour is over {_MAX_SAVED_BEHAVIOUR_CHARS} characters"
+        )
+    if decision.match == MATCH_EXACT and not decision.behaviour.startswith(("tool:", "file:")):
+        raise DecisionRefusedError(
+            f"decision ({decision.behaviour}) covers nothing: "
+            'a behaviour starts with "tool:" or "file:"'
+        )
+    if decision.match == MATCH_PATTERN and decision.behaviour.count("*") > _MAX_PATTERN_STARS:
+        raise DecisionRefusedError(
+            f"decision ({decision.behaviour}) has more than {_MAX_PATTERN_STARS} '*' characters"
+        )
     return replace(decision, tasks=tuple(sorted(set(decision.tasks))))
+
+
+def _require_grader(suite: SuiteSpec, grader_name: str) -> None:
+    # The name becomes the saved file's name. One from `?grader=` was checked already; the
+    # server's `-g` and the eval's `default_grader` reach here as written.
+    if grader_name not in suite.graders:
+        raise DecisionRefusedError(f"eval has no grader named {grader_name!r}")
 
 
 def _same_slot(decision: Decision, behaviour: str, match: str, tasks: Sequence[str]) -> bool:
@@ -289,6 +337,7 @@ def remove_saved_decision(
     suite: SuiteSpec, grader_name: str, behaviour: str, *, match: str, tasks: Sequence[str]
 ) -> bool:
     """Take a decision out of the file sift writes. False when the file has no such decision."""
+    _require_grader(suite, grader_name)
     with _saved_decisions_lock:
         before = _saved_decisions(suite, grader_name)
         kept = [other for other in before if not _same_slot(other, behaviour, match, tasks)]
@@ -552,7 +601,12 @@ def build_undecided(
             else [d.behaviour for d in decisions if d not in used_decisions]
         ),
         "stale_decisions": [
-            {"behaviour": d.behaviour, "check": d.check} for d in stale_decisions
+            {
+                "behaviour": d.behaviour,
+                "check": d.check,
+                "gone": _what_is_gone(d, suite, _check_names(suite, grader_name)),
+            }
+            for d in stale_decisions
         ],
         # Files under a config's own ignore_globs never reach the record, so they cannot be listed.
         "custom_ignore_globs": sorted(custom_ignore_globs),
@@ -580,13 +634,18 @@ def format_undecided_text(report: dict[str, Any]) -> str:
         )
     if report["unused_decisions"]:
         lines.append("")
-        lines.append("Decisions that match no trial: " + ", ".join(report["unused_decisions"]))
+        # A saved decision carries a name the agent chose, as the lines above do.
+        lines.append(
+            "Decisions that match no trial: "
+            + ", ".join(escape_unprintable(b) for b in report["unused_decisions"])
+        )
     if report["stale_decisions"]:
         lines.append("")
         lines.append(
-            f"Warning: decisions skipped, their check is not in grader {report['grader']!r}: "
+            "Warning: decisions skipped, what they name is not in the eval "
+            f"or in grader {report['grader']!r}: "
             + ", ".join(
-                f"{escape_unprintable(d['behaviour'])} ({escape_unprintable(d['check'])})"
+                f"{escape_unprintable(d['behaviour'])} ({escape_unprintable(d['gone'])})"
                 for d in report["stale_decisions"]
             )
         )

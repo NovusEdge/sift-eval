@@ -90,7 +90,7 @@ tasks = ["example-task"]   # optional; without it the entry applies to every tas
 ]}
 ```
 
-`match` is `exact` or `pattern`. An `exact` entry covers the one behaviour it names, wildcard characters included; a `pattern` entry is read as an entry of the TOML file is. Commit the file with the eval: git is the record of a decision that was later removed. The routes are listed under [Serving several evals](#serving-several-evals).
+`match` is `exact` or `pattern`. An `exact` entry covers the one behaviour it names, wildcard characters included; a `pattern` entry is read as an entry of the TOML file is. Commit the file with the eval: git is the record of a decision that was later removed. A saved entry whose tasks have all been renamed or deleted is skipped with the same warning as one whose check is gone, and can still be removed. Run one `sift serve` on an eval at a time: two that save at the same moment can each drop the other's decision. The routes are listed under [Serving several evals](#serving-several-evals).
 
 The list shows only what the record holds:
 
@@ -153,7 +153,7 @@ An entry's `error` names a problem with that eval, and the other entries are lis
 | `POST /api/evals/<name>/decisions/coverage` | For the decision in the body, the undecided lines it would cover: `{"covered": [{"task", "behaviour", "trials"}]}`. Saves nothing |
 | `POST /api/evals/<name>/decisions/remove` | Removes a saved decision |
 
-A decision is posted as `{"behaviour": "tool:delete_order", "check": "no_delete"}` or `{"behaviour": "file:notes.md", "ignored": true}`, with `tasks` (a list of task names) to limit it. It covers that one behaviour unless the body has `"match": "pattern"`. The server refuses, with 400, what the TOML file would refuse, and also a check the grader does not have. Saving a decision for a behaviour, match and tasks that already have one replaces it. `decisions/remove` takes `behaviour`, and `match` and `tasks` when the decision has them; it answers 404 `decision_not_found` for a decision that is only in the TOML file, which is removed by hand. All three POST routes are writes, so the [rules for writes](#requests-sift-serve-refuses) apply.
+A decision is posted as `{"behaviour": "tool:delete_order", "check": "no_delete"}` or `{"behaviour": "file:notes.md", "ignored": true}`, with `tasks` (a list of task names) to limit it. It covers that one behaviour unless the body has `"match": "pattern"`. The server refuses, with 400, what the TOML file would refuse, and also: a check the grader does not have, a grader the eval does not define, a behaviour over 4,096 characters, an exact behaviour that starts with neither `tool:` nor `file:`, and a pattern with more than eight `*` characters, which is slow to match. Saving a decision for a behaviour, match and tasks that already have one replaces it. `decisions/remove` takes `behaviour`, and `match` and `tasks` when the decision has them; it answers 404 `decision_not_found` for a decision that is only in the TOML file, which is removed by hand. All three POST routes are writes, so the [rules for writes](#requests-sift-serve-refuses) apply.
 
 `config` takes a config's name and keeps its `name@model` variants too, as `--config` does on the command line: `config=base` keeps the trials of `base` and of `base@gpt-4o`. `config_slug` takes one slug, as trials carry it in `config_slug`, and keeps only that one: `config_slug=base` leaves `base@gpt-4o` out.
 
@@ -205,7 +205,7 @@ An error from a `GET` or `POST` is a JSON body with a message and a `code` that 
 | `decision_not_found` | 404 | `decisions/remove` names a decision the JSON file does not hold |
 | `unknown_grader` | 400 | `?grader=` names a grader the eval does not define |
 | `invalid_request` | 400 | A malformed name, body or field |
-| `body_too_large` | 413 | A review over 64 KB |
+| `body_too_large` | 413 | A request body over 64 KB |
 | `foreign_host`, `foreign_origin`, `remote_writes_off` | 403 | See the next section |
 | `not_found` | 404 | No such route |
 | `internal_error` | 500 | Anything else |

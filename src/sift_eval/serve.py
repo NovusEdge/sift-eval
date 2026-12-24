@@ -384,7 +384,11 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             return True
         # A browser puts the sending page's origin on every POST, and only a page this
         # server (or a proxy in front of it) served has an origin equal to Host.
-        origin = urllib.parse.urlsplit(self.headers.get("Origin", "")).netloc
+        try:
+            origin = urllib.parse.urlsplit(self.headers.get("Origin", "")).netloc
+        except ValueError:
+            # Not a URL at all, such as `http://[bad`.
+            origin = ""
         if not origin or origin.lower() != host.lower():
             self._send_error_json(
                 403,
@@ -678,7 +682,8 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             raise _ApiError(413, "body_too_large", "Request body exceeds 64KB limit")
         try:
             data = json.loads(self.rfile.read(content_length).decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        # ValueError also covers a number with more digits than Python will convert.
+        except (ValueError, RecursionError) as exc:
             raise _ApiError(400, "invalid_request", f"Malformed JSON body: {exc}") from exc
         if not isinstance(data, dict):
             raise _ApiError(400, "invalid_request", "Expected JSON object body")
@@ -744,7 +749,7 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
         behaviour, match, tasks = (
             data.get("behaviour"),
             data.get("match", MATCH_EXACT),
-            data.get("tasks", []),
+            data.get("tasks") or [],
         )
         is_name_list = isinstance(tasks, list) and all(isinstance(t, str) for t in tasks)
         if not isinstance(behaviour, str) or not isinstance(match, str) or not is_name_list:
@@ -755,6 +760,8 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
             removed = remove_saved_decision(
                 suite, grader_name, behaviour, match=match, tasks=tasks
             )
+        except DecisionRefusedError as exc:
+            raise _ApiError(400, "invalid_request", str(exc)) from exc
         except DecisionsFileError as exc:
             raise _ApiError(500, "decisions_invalid", str(exc)) from exc
         if not removed:

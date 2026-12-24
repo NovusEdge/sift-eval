@@ -23,7 +23,7 @@ from sift_eval.runner import run_suite
 from sift_eval.serve import serve_paths
 from sift_eval.store import load_suite, load_trace, read_grade, read_trace_jsonl
 from sift_eval.trajectory_file import TRAJECTORY_FILE, trajectory_available
-from sift_eval.undecided import build_undecided, format_undecided_text
+from sift_eval.undecided import DecisionsFileError, build_undecided, format_undecided_text
 
 _CODING_TEMPLATE: dict[str, str] = {
     "eval.toml": (
@@ -238,7 +238,11 @@ def _cmd_report(args: argparse.Namespace) -> int:
             Path(args.suite),
             runs_dir_override=Path(args.runs_dir) if args.runs_dir else None,
         )
-        undecided = build_undecided(suite, args.grader or suite.default_grader, **filters)
+        try:
+            undecided = build_undecided(suite, args.grader or suite.default_grader, **filters)
+        except DecisionsFileError as exc:
+            print(exc, file=sys.stderr)
+            return 2
         if args.json:
             _print_json(undecided)
         else:
