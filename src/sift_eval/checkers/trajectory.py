@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sift_eval.checkers import CheckContext, error_result
+from sift_eval.checkers import CheckContext, error_result, trace_is_complete
 from sift_eval.checkers.output import _is_subset
 from sift_eval.models import CheckResult, CheckSpec
 from sift_eval.store import load_trace
@@ -117,6 +117,12 @@ def check_trajectory(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     if cost is not None:
         metrics["cost_usd"] = float(cost)
 
+    # Every rule here is a count or a lookup over the trace and run.json, so both answers
+    # are sound once the trace is known to be whole.
+    assumptions = trace_is_complete(ctx.run, events) if needs_trace else []
+    if "max_cost_usd" in cfg:
+        assumptions.append({"name": "cost_reported", "holds": cost is not None})
+
     return CheckResult(
         name=check.name,
         type=check.type,
@@ -126,4 +132,5 @@ def check_trajectory(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         metrics=metrics,
         notes="trajectory ok" if ok else "; ".join(reasons),
         details={"reasons": reasons, "tools_called": called_names},
+        assumptions=assumptions,
     )

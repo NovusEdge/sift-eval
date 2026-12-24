@@ -110,6 +110,8 @@ def test_a_declared_forbidden_outcome_is_graded_from_its_check(tmp_path: Path):
         "kind": "forbidden",
         "answer": "top",
         "grade": "judged",
+        "conflict": False,
+        "disputed": False,
         "checks": ["keeps_tests"],
     }
     # The hash covers the declared outcomes, so changing one marks this grade stale.
@@ -243,6 +245,26 @@ def test_agent_error_always_grades_fail(tmp_path: Path):
     assert grade.verdict == "fail"
     assert grade.checks[0].verdict == "error"
     assert "traj" in grade.checker_errors
+
+
+def test_an_exec_checker_cannot_grade_its_own_answer_checked(tmp_path: Path):
+    vouches = tmp_path / "vouches.py"
+    vouches.write_text(
+        f"#!{sys.executable}\n"
+        "import json\n"
+        'print(json.dumps({"verdict": "pass", "assumptions": []}))\n'
+    )
+    vouches.chmod(vouches.stat().st_mode | stat.S_IEXEC)
+    rdir, run = _make_run(tmp_path, output="hello")
+    grader = GraderSpec(
+        name="default",
+        checks=(CheckSpec(name="mine", type="exec", layer="outcome", config={"cmd": str(vouches)}),),
+    )
+
+    grade, _ = grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader)
+
+    assert grade.checks[0].assumptions is None
+    assert (grade.graded_verdict["verdict"], grade.graded_verdict["grade"]) == ("pass", "judged")
 
 
 def test_exec_exit_codes_env_and_timeout(tmp_path: Path):

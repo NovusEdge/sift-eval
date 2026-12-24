@@ -33,6 +33,9 @@ def test_verdict_matches_the_formal_table(row):
     assert verdict(reversed(row["states"] + row["states"])) == (row["verdict"], row["grade"])
 
 
+STOPPED = "stopped_normally"
+
+
 def _check(name, check_verdict, **details):
     return SimpleNamespace(name=name, verdict=check_verdict, details=details)
 
@@ -90,7 +93,9 @@ def test_every_check_passing_is_a_judged_pass():
                 "name": "stopped_normally",
                 "kind": "wanted",
                 "answer": "top",
-                "grade": "judged",
+                "grade": "checked",
+                "conflict": False,
+                "disputed": False,
                 "checks": [],
             },
             {
@@ -98,6 +103,8 @@ def test_every_check_passing_is_a_judged_pass():
                 "kind": "wanted",
                 "answer": "top",
                 "grade": "judged",
+                "conflict": False,
+                "disputed": False,
                 "checks": ["tests"],
             },
             {
@@ -105,10 +112,71 @@ def test_every_check_passing_is_a_judged_pass():
                 "kind": "wanted",
                 "answer": "top",
                 "grade": "judged",
+                "conflict": False,
+                "disputed": False,
                 "checks": ["style"],
             },
         ],
     }
+
+
+def _sound(name, check_verdict, *holds):
+    """A check that lists assumptions, each holding or not."""
+    assumptions = [{"name": f"a{i}", "holds": h} for i, h in enumerate(holds)]
+    return SimpleNamespace(name=name, verdict=check_verdict, details={}, assumptions=assumptions)
+
+
+def test_an_answer_whose_assumptions_hold_is_checked():
+    result = graded_verdict("ok", [_sound("guard", "pass", True, True)], exit_code=0)
+    assert (result["verdict"], result["grade"]) == ("pass", "checked")
+
+    # A pass is only as strong as its weakest answer.
+    mixed = graded_verdict("ok", [_sound("guard", "pass"), _check("judge", "pass")], exit_code=0)
+    assert (mixed["verdict"], mixed["grade"]) == ("pass", "judged")
+
+    # A fail takes the grade of its strongest bad answer.
+    failed = graded_verdict("ok", [_sound("guard", "fail"), _check("judge", "fail")], exit_code=0)
+    assert (failed["verdict"], failed["grade"]) == ("fail", "checked")
+
+
+def test_an_answer_with_a_failed_assumption_is_no_answer():
+    result = graded_verdict("ok", [_sound("guard", "pass", True, False)], exit_code=0)
+    assert (result["verdict"], result["grade"]) == ("unknown", None)
+    assert _outcome(result, "guard")["answer"] == "unknown"
+
+
+def test_checked_answers_that_disagree_raise_the_conflict_flag():
+    result = graded_verdict(
+        "ok",
+        [_sound("a", "pass"), _sound("b", "fail")],
+        outcome_of={"a": "clean", "b": "clean"},
+        outcomes={"clean": {}},
+    )
+    assert (result["verdict"], result["conflict"]) == ("unknown", True)
+    assert _outcome(result, "clean")["conflict"] is True
+
+
+def test_a_judge_that_disagrees_with_a_checked_answer_disputes_it():
+    result = graded_verdict(
+        "ok",
+        [_sound("guard", "pass"), _check("judge", "fail")],
+        outcome_of={"guard": "clean", "judge": "clean"},
+        outcomes={"clean": {}},
+        exit_code=0,
+    )
+    assert (result["verdict"], result["grade"], result["disputed"]) == ("pass", "checked", True)
+
+
+def test_how_the_run_stopped_is_checked_when_the_exit_code_is_known():
+    def stopped(run_status, **run):
+        outcome = _outcome(graded_verdict(run_status, [_check("t", "pass")], **run), STOPPED)
+        return outcome["answer"], outcome["grade"]
+
+    assert stopped("ok") == ("top", "checked")
+    assert stopped("agent_error", exit_code=1) == ("bot", "checked")
+    assert stopped("agent_error", exit_code=0, timed_out=True) == ("bot", "checked")
+    # A stored grade holds the status alone, which also covers a failed diff capture.
+    assert stopped("agent_error") == ("bot", "judged")
 
 
 def _outcome(result, name):

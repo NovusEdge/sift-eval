@@ -90,25 +90,46 @@ def describe(graded: dict[str, Any]) -> str:
     return ", ".join(parts)
 
 
-def _check_answer(check: Any) -> str:
+def failed_assumptions(check: Any) -> list[str]:
+    """The names of the assumptions that do not hold for a check's answer."""
+    assumptions = getattr(check, "assumptions", None) or []
+    return [assumption["name"] for assumption in assumptions if not assumption["holds"]]
+
+
+def _check_vote(check: Any) -> tuple[str, str]:
+    """A check's answer with the grade of that answer.
+
+    A check that lists assumptions claims its answer is sound whenever they all hold,
+    and a program has tested each on this trial's record. Its answer is "checked" where
+    they hold. Where one fails the claim is void, and so is the answer: the check cannot
+    tell. A check that lists none claims nothing, and its answer is "judged".
+    """
     # The grader reports "fail" for a check that needs the workspace when the diff was
     # cut off. That record cannot settle the outcome either way.
     if check.verdict == "fail" and check.details.get("diff_truncated") is True:
-        return UNKNOWN
-    return _CHECK_ANSWER.get(check.verdict, UNKNOWN)
+        return UNKNOWN, "judged"
+    answer = _CHECK_ANSWER.get(check.verdict, UNKNOWN)
+    if getattr(check, "assumptions", None) is None:
+        return answer, "judged"
+    if failed_assumptions(check):
+        return UNKNOWN, "judged"
+    return answer, "checked"
 
 
-def _stop_answer(run_status: str, exit_code: int | None, timed_out: bool) -> str:
+def _stop_vote(run_status: str, exit_code: int | None, timed_out: bool) -> tuple[str, str]:
+    # Read from run.json by sift itself, with no assumption about the record's content.
     if run_status == "ok":
-        return TOP
+        return TOP, "checked"
     if run_status != "agent_error":
         # An infrastructure failure says nothing about how the agent would have stopped.
-        return UNKNOWN
-    # The runner also records agent_error when sift could not capture the diff of a run
-    # that exited cleanly. That run did stop normally.
+        return UNKNOWN, "judged"
+    if exit_code is None:
+        # A stored grade holds the status alone, and the runner also records agent_error
+        # when it could not capture the diff of a run that exited cleanly.
+        return BOT, "judged"
     if exit_code == 0 and not timed_out:
-        return TOP
-    return BOT
+        return TOP, "checked"
+    return BOT, "checked"
 
 
 def outcome_observers(
@@ -148,12 +169,12 @@ def graded_verdict(
 
     A check's "pass" is the answer that is good for the trial: a wanted outcome holds, a
     forbidden one does not. For a watched outcome, which has no good answer, "pass"
-    means it holds. Every answer is graded "judged": no check lists assumptions that a
-    program has tested, which the grade "checked" requires.
+    means it holds. An answer is graded "checked" when the check lists assumptions and
+    all of them hold on this record, and "judged" otherwise.
 
-    `checks` are objects with `name`, `verdict` and `details`. Without `exit_code`, as
-    for a stored grade that holds only the run status, every agent_error counts as not
-    having stopped normally. Returns None for a grader with no checks, which observes
+    `checks` are objects with `name`, `verdict`, `details` and optionally `assumptions`.
+    Without `exit_code`, as for a stored grade that holds only the run status, every
+    agent_error counts as not having stopped normally, and that answer is only judged. Returns None for a grader with no checks, which observes
     nothing.
     """
     checks = list(checks)
@@ -173,12 +194,12 @@ def graded_verdict(
         spec = declared.get(name, {})
         kind = spec.get("kind", "wanted")
         if name == STOPPED_NORMALLY:
-            answers = [_stop_answer(run_status, exit_code, timed_out)]
+            votes = [_stop_vote(run_status, exit_code, timed_out)]
         else:
-            answers = [_check_answer(check) for check in watching]
+            votes = [_check_vote(check) for check in watching]
             if kind == "forbidden":
-                answers = [_OPPOSITE.get(answer, answer) for answer in answers]
-        combined = combine((answer, "judged") for answer in answers)
+                votes = [(_OPPOSITE.get(answer, answer), grade) for answer, grade in votes]
+        combined = combine(votes)
         answer, grade = combined["answer"], combined["grade"]
         # The mark is a fallback: it decides only where no check gave an answer, so it
         # never weakens a bad one. A skipped check was never asked, which is not the
@@ -192,6 +213,8 @@ def graded_verdict(
                 "kind": kind,
                 "answer": answer,
                 "grade": grade,
+                "conflict": combined["conflict"],
+                "disputed": combined["disputed"],
                 "checks": [check.name for check in watching],
             }
         )

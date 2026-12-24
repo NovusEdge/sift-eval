@@ -3,8 +3,9 @@ from __future__ import annotations
 import fnmatch
 import re
 from pathlib import PurePosixPath
+from typing import Any
 
-from sift_eval.checkers import CheckContext, diff_truncated_result
+from sift_eval.checkers import CheckContext, diff_is_complete, diff_truncated_result
 from sift_eval.models import CheckResult, CheckSpec
 from sift_eval.patch import PatchFile, patch_files, read_patch
 
@@ -129,6 +130,16 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             )
 
     ok = not violations and not anti_cheat_hits and not unscannable_files
+    assumptions: list[dict[str, Any]] | None
+    if violations:
+        # The diff shows a protected path changed, and nothing missing from it undoes that.
+        assumptions = []
+    elif bool(check.config.get("anti_cheat", False)):
+        # The pattern scan is a fixed list: a hit may be innocent and a clean scan proves
+        # nothing, so neither answer is claimed to be sound.
+        assumptions = None
+    else:
+        assumptions = diff_is_complete(ctx.run)
     notes_parts: list[str] = []
     if violations:
         notes_parts.append(f"immutable_paths touched: {', '.join(violations)}")
@@ -157,4 +168,5 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             "anti_cheat_hits": anti_cheat_hits,
             "unscannable_files": unscannable_files,
         },
+        assumptions=assumptions,
     )

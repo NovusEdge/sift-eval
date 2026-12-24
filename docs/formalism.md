@@ -1,6 +1,6 @@
 # Formalism: working notes
 
-December 2026. These notes split the eval model behind [north-star.md](north-star.md) into parts that can each be worked out on its own, in abstract terms, before anything is specified or built. Each part lists the objects it introduces and the answer agreed for it. Parts 1 to 7 were reviewed as a whole once and revised. Part 8 was added after that review, and parts 6 and 7 were then rewritten so that nobody labels single trials. The rewrite was reviewed once and revised. Of all this, sift computes only the verdict of parts 2 and 3 so far, beside the verdict it already had. A grader file declares wanted, forbidden and watched outcomes and the unobserved mark, and every answer is graded judged ([design.md](design.md)). Part 9 lists what the model does not cover.
+December 2026. These notes split the eval model behind [north-star.md](north-star.md) into parts that can each be worked out on its own, in abstract terms, before anything is specified or built. Each part lists the objects it introduces and the answer agreed for it. Parts 1 to 7 were reviewed as a whole once and revised. Part 8 was added after that review, and parts 6 and 7 were then rewritten so that nobody labels single trials. The rewrite was reviewed once and revised. Of all this, sift computes only the verdict of parts 2 and 3 so far, beside the verdict it already had. A grader file declares wanted, forbidden and watched outcomes and the unobserved mark, and three observers give checked answers ([design.md](design.md)). Part 9 lists what the model does not cover.
 
 Parts 2, 3 and 7 are also written in Lean, with their claims proved, in [formal/](../formal/README.md).
 
@@ -121,7 +121,7 @@ The mark needs one checked answer that stands. When checked answers conflict, th
 
 When several checked answers agree, their assumption lists are alternatives. The result stands as long as every assumption on one of the lists is true.
 
-**Where sift differs today.** Checks have no grade and list no assumptions. A truncated diff is graded `fail`, although the record may not settle the outcome. After a required check fails, the later checks run and do not count in the verdict, but judge checks are skipped unless `--all-checks` is given, while profiles in part 4 need every observer to run. How answers about different outcomes become one verdict is part 3.
+**Where sift differs today.** Only three observers list assumptions and can give a checked answer: how the run stopped, `diff_guard` on protected paths, and `trajectory`. The test run of this part's example, `test_truth`, lists none and is judged. Setup facts are not checked at all, and no observer is run twice to test that it gives the same answer. In sift's older verdict a truncated diff is graded `fail`, although the record may not settle the outcome. After a required check fails, the later checks run and do not count in the verdict, but judge checks are skipped unless `--all-checks` is given, while profiles in part 4 need every observer to run. How answers about different outcomes become one verdict is part 3.
 
 ## 3. Intent and acceptance
 
@@ -206,7 +206,7 @@ Judged passes and fails may be wrong. Counting only checked verdicts gives a wid
 
 Both ranges cover undecided trials only. The error from estimating $P_A(\mathrm{Acc})$ with $n$ samples comes on top of it.
 
-**Where sift differs today.** A checker error makes the whole grade `error`, even when another check failed. The report's pass rates count `uncertain` trials as not passing and leave `error` trials out of $n$. Beside them it shows the range above, computed from the graded verdict, in which every check is judged; the narrower range for checked verdicts is not shown. A run that timed out or exited with an error is always graded `fail`. Here it fails only if stopping normally is a wanted outcome, so that should be one by default.
+**Where sift differs today.** A checker error makes the whole grade `error`, even when another check failed. The report's pass rates count `uncertain` trials as not passing and leave `error` trials out of $n$. Beside them it shows the range above, computed from the graded verdict whatever its grade; the range for checked verdicts alone is not shown. A run that timed out or exited with an error is always graded `fail`. Here it fails only if stopping normally is a wanted outcome, so that should be one by default.
 
 ## 4. Measuring: profiles and spread
 

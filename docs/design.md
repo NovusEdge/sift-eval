@@ -146,7 +146,7 @@ Unless the grader file says otherwise, each check is read as the one observer of
 
 A broken checker therefore cannot hide a failure that another check found, and a diff sift could not record in full is not held against the agent.
 
-The graded verdict has a grade. A check's answer is always `judged` for now: the grade `checked` is for an answer whose listed assumptions a program has tested, and no check lists assumptions yet. `conflict` and `disputed` are always false for the same reason, since both need a checked answer. The combine rule and the verdict are in `sift_eval/verdict.py`, tested against `formal/table.json`, which the Lean model in [formal/](../formal/README.md) prints for every input.
+The graded verdict has a grade: `checked`, `judged` or `unobserved`. A pass is as strong as its weakest answer and a fail as strong as its strongest bad answer. Which answers are `checked` is the subject of [the next section but one](#an-answer-is-checked-when-its-assumptions-hold). The combine rule and the verdict are in `sift_eval/verdict.py`, tested against `formal/table.json`, which the Lean model in [formal/](../formal/README.md) prints for every input.
 
 A grade file written before the field existed gets it from its stored checks when it is read, so nothing needs a regrade. A grader with no checks has `graded_verdict: null`.
 
@@ -178,6 +178,27 @@ Several checks may observe one outcome. Their answers are combined by the rule o
 Sift refuses a grader file whose outcomes cannot work: a check that names an outcome the file does not declare (a misspelt name would otherwise turn a forbidden outcome into a wanted one), an outcome with no check and no mark, a watched outcome marked unobserved, and a grader in which no check observes a wanted outcome. `stopped_normally` does not count for that: a run that does nothing stops normally and triggers no forbidden outcome, so it would pass.
 
 The old `verdict` knows nothing of outcomes. Every check still counts in it, a check of a watched outcome included.
+
+### An answer is checked when its assumptions hold
+
+An answer is `checked` when the check lists what the answer rests on and sift has tested each item on that trial's record. Every other answer is `judged`: it may be right, and nothing claims it is. Three observers list assumptions:
+
+| Observer | Answer | Rests on |
+|---|---|---|
+| `stopped_normally` | Either | Nothing: sift reads the exit code and the timeout flag from `run.json` |
+| `diff_guard` without `anti_cheat` | A protected path was touched | Nothing: the diff shows it |
+| | No protected path was touched | A complete diff: not truncated, captured, no file left out by a `.gitignore`, no file git could not record |
+| `trajectory` | Either | A whole trace when a tool rule is set (the run did not time out, every tool call has a name), and a reported cost when `max_cost_usd` is set |
+
+Where an assumption fails, the claim is void and so is the answer: the check counts as unable to tell, and `sift inspect` prints `does not hold:` with the assumption's name under the check. A `diff_guard` that passed on a trial with files left out of the diff therefore gives `unknown` in the graded verdict, where `verdict` still says `pass`. The same happens to a trial recorded before sift counted those files, because its record says nothing about them.
+
+`diff_guard` with `anti_cheat` claims nothing for a pass, since its patterns are a fixed list that a new trick gets past, and nothing for a fail caused by a pattern alone, since a matching line can be innocent. It still claims a fail caused by a protected path. To get a checked answer about protected paths and keep the scan, use two `diff_guard` checks.
+
+`test_truth`, `command`, `ael`, `output`, `decision_model` and `exec` list no assumptions, so their answers are judged. A checker cannot vouch for itself: sift never reads assumptions from an `exec` checker's output.
+
+With checked answers the two flags can be set. `conflict` means two checked answers about one outcome disagree, so one of their assumptions is false although it tested true: the outcome is `unknown`, and something in sift or the record is wrong. `disputed` means a judged answer disagrees with a checked one: the checked answer stands and the trial is worth a look.
+
+What a checked answer still takes on trust: that `run.json`, the diff and the trace are what really happened, and that sift's own code is right.
 
 `sift report` counts the graded verdicts of each config (`graded_verdicts` in `--json`) and prints a `Range` column from them (`pass_range`). A trial whose graded verdict is `unknown` may or may not be acceptable, so the pass rate is at least passes / n and at most (passes + unknown) / n, with n every graded trial that is not an infrastructure error. `Pooled` is a different figure: it leaves `error` trials out of n and counts `uncertain` ones as not passing. The range covers the unsettled trials only and says nothing about how far n trials can be from the agent's true rate.
 

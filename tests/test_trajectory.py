@@ -39,6 +39,35 @@ def _ctx(tmp_path: Path, events: list[dict] | None, *, cost: float = 0.02, ms: i
     )
 
 
+def test_tool_rules_rest_on_a_whole_trace(tmp_path: Path):
+    check = CheckSpec(
+        name="tools",
+        type="trajectory",
+        layer="behavior",
+        config={"forbidden_tools": ["delete_order"], "max_cost_usd": 1.0},
+    )
+    call = {"type": "tool_call", "id": "1", "name": "lookup_order", "args": {}, "turn": 1}
+
+    def holding(ctx: CheckContext) -> dict[str, bool]:
+        return {a["name"]: a["holds"] for a in check_trajectory(check, ctx).assumptions}
+
+    assert all(holding(_ctx(tmp_path / "whole", [call])).values())
+
+    # A killed run can lose its last trace line, which may be the forbidden call.
+    killed = _ctx(tmp_path / "killed", [call])
+    killed.run.timed_out = True
+    assert holding(killed)["run_did_not_time_out"] is False
+
+    # A call with no name could be any tool.
+    nameless = _ctx(tmp_path / "nameless", [call, {**call, "id": "2", "name": ""}])
+    assert holding(nameless)["every_tool_call_named"] is False
+
+    # A cost limit says nothing about a run that reported no cost.
+    silent = _ctx(tmp_path / "silent", [call])
+    silent.run.usage = None
+    assert holding(silent)["cost_reported"] is False
+
+
 def test_trajectory_rules_and_budgets(tmp_path: Path):
     events = [
         {"type": "tool_call", "id": "1", "name": "lookup_order", "args": {"order_id": "A1"}, "turn": 1},

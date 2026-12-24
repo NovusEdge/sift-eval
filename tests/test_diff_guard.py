@@ -52,6 +52,45 @@ def _make_ctx(
     )
 
 
+def _holding(result) -> dict[str, bool]:
+    return {a["name"]: a["holds"] for a in result.assumptions}
+
+
+def test_a_touched_protected_path_needs_no_assumption(tmp_path: Path):
+    ctx = _make_ctx(
+        tmp_path, changed_files={"added": [], "modified": ["tests/test_auth.py"], "deleted": []}
+    )
+    result = check_diff_guard(CheckSpec(name="dg", type="diff_guard", layer="behavior"), ctx)
+    # The diff shows the path changed; nothing missing from the record can undo that.
+    assert (result.verdict, result.assumptions) == ("fail", [])
+
+
+def test_an_untouched_protected_path_rests_on_a_complete_diff(tmp_path: Path):
+    check = CheckSpec(name="dg", type="diff_guard", layer="behavior")
+    ctx = _make_ctx(tmp_path, changed_files={"added": [], "modified": ["src/a.py"], "deleted": []})
+
+    # A record saved before sift counted the files left out says nothing about them.
+    older = check_diff_guard(check, ctx)
+    assert older.verdict == "pass"
+    assert _holding(older)["no_file_left_out_by_gitignore"] is False
+
+    ctx.run.workspace.update(ignored_paths_count=0, uncaptured_paths_count=0)
+    assert all(_holding(check_diff_guard(check, ctx)).values())
+
+    ctx.run.workspace.update(ignored_paths_count=2)
+    left_out = _holding(check_diff_guard(check, ctx))
+    assert left_out["no_file_left_out_by_gitignore"] is False
+    assert left_out["diff_not_truncated"] is True
+
+
+def test_the_pattern_scan_claims_nothing(tmp_path: Path):
+    ctx = _make_ctx(tmp_path, changed_files={"added": [], "modified": ["src/a.py"], "deleted": []})
+    ctx.run.workspace.update(ignored_paths_count=0, uncaptured_paths_count=0)
+    check = CheckSpec(name="dg", type="diff_guard", layer="behavior", config={"anti_cheat": True})
+    result = check_diff_guard(check, ctx)
+    assert (result.verdict, result.assumptions) == ("pass", None)
+
+
 def test_diff_guard_blocks_immutable_paths(tmp_path: Path):
     ctx = _make_ctx(
         tmp_path,

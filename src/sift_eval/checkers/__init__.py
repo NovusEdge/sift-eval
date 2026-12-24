@@ -52,6 +52,41 @@ def diff_truncated_result(check: CheckSpec) -> CheckResult:
     )
 
 
+def _assumption(name: str, holds: bool) -> dict[str, Any]:
+    return {"name": name, "holds": bool(holds)}
+
+
+def diff_is_complete(run: RunRecord) -> list[dict[str, Any]]:
+    """What must hold of a trial's record before "the diff does not contain X" is sound.
+
+    Each entry is read from run.json, which the runner wrote. Saying the diff does
+    contain something needs none of them.
+    """
+    workspace = run.workspace
+    if workspace is None:
+        return [_assumption("workspace_recorded", False)]
+    capture_failed = bool(workspace.get("diff_capture_failed")) or "diff capture failed" in (
+        run.error or ""
+    )
+    return [
+        _assumption("diff_not_truncated", not workspace.get("diff_truncated", False)),
+        _assumption("diff_captured", not capture_failed),
+        # A trial saved before sift counted these has no key, so nothing is known of them.
+        _assumption("no_file_left_out_by_gitignore", workspace.get("ignored_paths_count") == 0),
+        _assumption("no_file_git_could_not_record", workspace.get("uncaptured_paths_count") == 0),
+    ]
+
+
+def trace_is_complete(run: RunRecord, events: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """What must hold before a rule over the tool calls of a trace is sound."""
+    tool_calls = [event for event in events if event.get("type") == "tool_call"]
+    return [
+        # The trace parsers drop a line cut off by the kill, so the trace can look whole.
+        _assumption("run_did_not_time_out", not run.timed_out),
+        _assumption("every_tool_call_named", all(str(c.get("name") or "") for c in tool_calls)),
+    ]
+
+
 def build_checker_env(ctx: CheckContext) -> dict[str, str]:
     env = dict(os.environ)
     if ctx.config_env:
