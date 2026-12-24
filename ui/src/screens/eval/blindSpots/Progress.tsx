@@ -36,7 +36,7 @@ export function Progress({
         >
           {progress && (
             <>
-              <span className="text-[64px] leading-12 font-bold tracking-tighter">
+              <span className="text-[64px] leading-12 font-bold tracking-tight">
                 {progress.decided}
               </span>
               <span className="font-mono text-2xl leading-12 text-muted">

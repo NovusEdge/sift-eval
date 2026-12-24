@@ -594,7 +594,7 @@ function ConfigsStage({ data: { configs } }: NodeProps<ConfigsNode>) {
   )
 }
 
-const FIGURE = "text-[64px] leading-14 font-bold tracking-tighter"
+const FIGURE = "text-[64px] leading-14 font-bold tracking-tight"
 
 function RunStage({ data: { trials, isLoading } }: NodeProps<RunNode>) {
   const run = trials && runCounts(trials)

@@ -106,7 +106,7 @@ function Outcome({ detail: { run, grade } }: { detail: TrialDetail }) {
         <span title={cost === null ? "cost: not recorded" : "cost"}>
           {cost === null ? (
             <>
-              <span aria-hidden>–</span>
+              <span aria-hidden>?</span>
               <span className="sr-only">cost not recorded</span>
             </>
           ) : (

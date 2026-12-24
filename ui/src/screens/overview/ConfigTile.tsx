@@ -56,7 +56,7 @@ export function ConfigTile({
       <div className="@container relative mb-1 flex h-12 items-baseline gap-2.5">
         <p title={meaning} className="flex items-baseline gap-2.5">
           <span className="sr-only">{meaning}: </span>
-          <span className="text-[64px] leading-12 font-bold tracking-tighter">
+          <span className="text-[64px] leading-12 font-bold tracking-tight">
             {passRate ? Math.round(passRate.rate * 100) : "?"}
           </span>
           {passRate && (

@@ -55,14 +55,14 @@ function Card({ row }: { row: AgentRow }) {
           <AgentAvatar agentId={agent.agentId} size={48} />
         </span>
         <div className="min-w-0">
-          <p>{agent.model ? <ModelName model={agent.model} /> : "–"}</p>
+          <p>{agent.model ? <ModelName model={agent.model} /> : "?"}</p>
           <p className="text-xs text-muted">{agent.configs.join(", ")}</p>
         </div>
       </div>
       <div className="mb-1 flex h-12 items-baseline gap-2.5">
         <p className="flex items-baseline gap-2.5">
           <span className="sr-only">{meaning}: </span>
-          <span className="text-[64px] leading-12 font-bold tracking-tighter">
+          <span className="text-[64px] leading-12 font-bold tracking-tight">
             {agent.passRate === null ? "–" : Math.round(agent.passRate * 100)}
           </span>
           {agent.passRate !== null && (
