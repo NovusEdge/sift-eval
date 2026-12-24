@@ -3,7 +3,9 @@ from __future__ import annotations
 import argparse
 import importlib.metadata
 import json
+import os
 import sys
+import traceback
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
@@ -21,7 +23,7 @@ from sift_eval.metrics import (
     format_report_text,
     report_tables,
 )
-from sift_eval.models import RunRecord, SuiteSpec
+from sift_eval.models import RunRecord, SuiteSpec, UnknownNameError
 from sift_eval.pairwise import compare_configs, format_pairwise_text
 from sift_eval.runner import run_suite
 from sift_eval.selfcheck import grade_unchanged_runs
@@ -34,7 +36,7 @@ from sift_eval.store import (
     read_trace_jsonl,
 )
 from sift_eval.trajectory_file import TRAJECTORY_FILE, trajectory_available
-from sift_eval.undecided import DecisionsFileError, build_undecided, format_undecided_text
+from sift_eval.undecided import build_undecided, format_undecided_text
 from sift_eval.verdict import describe
 
 _EVAL_NAME_SLOT = "<eval-name>"
@@ -301,14 +303,9 @@ def _cmd_report(args: argparse.Namespace) -> int:
     }
     if args.undecided:
         if args.md or args.by_task:
-            print("--undecided cannot be combined with --md or --by-task", file=sys.stderr)
-            return 2
+            raise ValueError("--undecided cannot be combined with --md or --by-task")
         suite = _load_suite_arg(args)
-        try:
-            undecided = build_undecided(suite, args.grader or suite.default_grader, **filters)
-        except DecisionsFileError as exc:
-            print(exc, file=sys.stderr)
-            return 2
+        undecided = build_undecided(suite, args.grader or suite.default_grader, **filters)
         if args.json:
             _print_json(undecided)
         else:
@@ -352,13 +349,9 @@ def _selfcheck_line(row: dict[str, Any]) -> str:
 
 
 def _cmd_selfcheck(args: argparse.Namespace) -> int:
-    try:
-        result = grade_unchanged_runs(
-            args.suite, config=args.config, grader=args.grader, tasks=args.task
-        )
-    except KeyError as exc:
-        print(f"Error: {exc.args[0]}", file=sys.stderr)
-        return 2
+    result = grade_unchanged_runs(
+        args.suite, config=args.config, grader=args.grader, tasks=args.task
+    )
     if args.json:
         _print_json(result)
         return 0 if result["ok"] else 1
@@ -384,12 +377,10 @@ def _cmd_gate(args: argparse.Namespace) -> int:
             config_slug = suite.default_config
         else:
             # Exit 2, not 1: CI must tell a wrong command from a missed threshold.
-            print(
-                f"sift gate: the report has several configs ({', '.join(sorted(configs))}) and "
-                f"default_config {suite.default_config!r} is not one of them; pass -c/--config",
-                file=sys.stderr,
+            raise ValueError(
+                f"the report has several configs ({', '.join(sorted(configs))}) and "
+                f"default_config {suite.default_config!r} is not one of them; pass -c/--config"
             )
-            return 2
 
     baseline_obj: dict | str | None = None
     if args.baseline:
@@ -462,8 +453,7 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     trial_dir = Path(args.trial_dir).resolve()
     run_json = trial_dir / "run.json"
     if not run_json.is_file():
-        print(f"Missing run.json in {trial_dir}", file=sys.stderr)
-        return 1
+        raise FileNotFoundError(f"Missing run.json in {trial_dir}")
     run = RunRecord.from_dict(json.loads(run_json.read_text(encoding="utf-8")))
     if args.json:
         _print_json(_inspect_payload(trial_dir, run, args.grader))
@@ -817,10 +807,50 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+# What a command raises for a mistake in what the caller gave it: a folder or file that
+# is not there, a file that does not parse or holds a key sift does not read, a name the
+# eval does not have. Anything else is a failure of sift itself.
+_INPUT_ERRORS = (
+    UnknownNameError,
+    FileNotFoundError,
+    NotADirectoryError,
+    PermissionError,
+    ValueError,
+)
+
+
+def _report_failure(command: str, exc: Exception, *, as_json: bool) -> int:
+    """Say on one line why a command could not run, and return its exit code.
+
+    2 for the caller's input and 3 for sift's own failure, so that 1 stays the code of a
+    command that ran and answered no.
+    """
+    if isinstance(exc, UnknownNameError):
+        kind = "unknown_name"
+    elif isinstance(exc, (FileNotFoundError, NotADirectoryError)):
+        kind = "not_found"
+    elif isinstance(exc, _INPUT_ERRORS):
+        kind = "invalid"
+    else:
+        kind = "internal"
+    message = str(exc) if kind != "internal" else f"{type(exc).__name__}: {exc}"
+    if kind == "internal" or os.environ.get("SIFT_DEBUG"):
+        traceback.print_exception(exc)
+    print(f"sift {command}: {message}", file=sys.stderr)
+    if as_json:
+        _print_json({"error": {"kind": kind, "message": message}})
+    return 3 if kind == "internal" else 2
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except Exception as exc:  # noqa: BLE001
+        # The one place a failure becomes an exit code. KeyboardInterrupt and argparse's
+        # SystemExit are not Exceptions and pass through.
+        return _report_failure(args.command, exc, as_json=bool(getattr(args, "json", False)))
 
 
 if __name__ == "__main__":
