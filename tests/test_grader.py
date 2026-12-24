@@ -903,6 +903,79 @@ def test_a_grades_folder_swapped_for_a_link_is_put_back_without_touching_the_lin
     assert (action, strict_grade.verdict) == ("current", "fail")
 
 
+def _grade_with_a_command_that_first_runs(tmp_path: Path, python_lines: str):
+    """Grade a trial with one `command` check named `tests` that runs `python_lines` and
+    prints "ran", where `staging` is the folder its log is saved under. The grading runs
+    in a thread: a log opened through a FIFO would wait for good."""
+    rdir, run = _make_run(tmp_path)
+    script = tmp_path / "plants.py"
+    script.write_text(
+        "import os, pathlib, shutil\n"
+        "grades = pathlib.Path(os.environ['SIFT_RUN_DIR']) / 'grades'\n"
+        "staging = next(grades.glob('.default.staging-*'))\n"
+        f"{python_lines}"
+        "print('ran')\n"
+    )
+    check = CheckSpec(
+        name="tests",
+        type="command",
+        layer="outcome",
+        needs_workspace=False,
+        config={"cmd": f"{sys.executable} {script}"},
+    )
+    grader = GraderSpec(name="default", checks=(check,))
+    graded: list = []
+    grading = threading.Thread(
+        target=lambda: graded.append(grade_run(rdir, run, TaskSpec(name="t1", prompt="p"), grader)),
+        daemon=True,
+    )
+    grading.start()
+    grading.join(timeout=30)
+    assert not grading.is_alive(), "the grading is still waiting"
+    ((grade, _),) = graded
+    return rdir, grade
+
+
+@pytest.mark.parametrize(
+    "left_at_the_logs_name",
+    [
+        "os.mkfifo(staging / 'artifacts' / 'tests.log')\n",
+        "(staging / 'artifacts' / 'tests.log').symlink_to(grades.parent.parent / 'victim.txt')\n",
+        "(staging / 'artifacts' / 'tests.log' / 'deep').mkdir(parents=True)\n",
+    ],
+    ids=["fifo", "link", "folder"],
+)
+def test_a_checks_log_replaces_what_its_command_left_at_its_name(
+    tmp_path: Path, left_at_the_logs_name: str
+):
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep")
+
+    rdir, grade = _grade_with_a_command_that_first_runs(tmp_path, left_at_the_logs_name)
+
+    assert grade.verdict == "pass"
+    log = rdir / "grades" / "default" / "artifacts" / "tests.log"
+    assert log.is_file() and not log.is_symlink()
+    assert log.read_text().startswith("ran")
+    assert victim.read_text() == "keep"
+
+
+def test_a_checks_log_is_not_written_through_a_link_on_the_way_to_it(tmp_path: Path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+
+    rdir, grade = _grade_with_a_command_that_first_runs(
+        tmp_path, f"shutil.rmtree(staging)\nstaging.symlink_to({str(elsewhere)!r})\n"
+    )
+
+    assert list(elsewhere.iterdir()) == []
+    # The check's answer stands, and its notes say that the log is missing.
+    (check,) = grade.checks
+    assert check.verdict == "pass"
+    assert "log" in check.notes and "not saved" in check.notes
+    assert read_grade(rdir, "default").verdict == "pass"
+
+
 def test_a_grade_is_not_written_through_a_link_in_place_of_its_staging_folder(tmp_path: Path):
     rdir, run = _make_run(tmp_path, output="gave up")
     review = {"reviewer": "alice", "verdict": "fail", "notes": "stopped early"}

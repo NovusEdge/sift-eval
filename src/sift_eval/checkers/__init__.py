@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 import shlex
 import shutil
 import tempfile
@@ -196,6 +197,68 @@ def what_the_sandbox_lacks(
         f"{said[-1].removeprefix('sift: ')}, so the check's command was not started. "
         "Make it reachable in the sandbox, or set use_sandbox = false on this check"
     )
+
+
+_A_REAL_FOLDER = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+
+
+def save_check_log(ctx: CheckContext, file_name: str, text: str) -> Path:
+    """Save a check's log as a new plain file in the grading's artifacts folder, and
+    return its path.
+
+    The check's command ran with the trial folder in reach, so nothing on the way to the
+    log is taken for what sift made. Each folder from the trial folder down is opened
+    without following a link, and the log replaces whatever has its name: opened where
+    it lay, a FIFO made sift wait for good and a link made it overwrite the link's
+    target. Where a folder on the way is no longer a real folder, the log is not saved
+    and the path is returned all the same; `sift grade` then says so in the check's notes.
+    """
+    path = ctx.grade_artifacts_dir / file_name
+    try:
+        below_the_trial = ctx.grade_artifacts_dir.relative_to(ctx.run_dir).parts
+    except ValueError:
+        below_the_trial = ()
+    if not below_the_trial or os.open not in os.supports_dir_fd:
+        # Not a grading's folder, or Windows, which has no FIFO and lets only an
+        # administrator make a link.
+        ctx.grade_artifacts_dir.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+    open_folders: list[int] = []
+    try:
+        try:
+            open_folders.append(os.open(ctx.run_dir, _A_REAL_FOLDER))
+            *made_by_the_grading, artifacts = below_the_trial
+            for part in made_by_the_grading:
+                # Not made here when missing: a trial folder swapped for another
+                # trial's would get this grading's folders.
+                open_folders.append(os.open(part, _A_REAL_FOLDER, dir_fd=open_folders[-1]))
+            try:
+                os.mkdir(artifacts, dir_fd=open_folders[-1])
+            except FileExistsError:
+                pass
+            open_folders.append(os.open(artifacts, _A_REAL_FOLDER, dir_fd=open_folders[-1]))
+        except OSError:
+            return path
+        in_artifacts = open_folders[-1]
+        unfinished = f".{file_name}.{secrets.token_hex(4)}.tmp"
+        fd = os.open(
+            unfinished,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            0o644,
+            dir_fd=in_artifacts,
+        )
+        with os.fdopen(fd, "w", encoding="utf-8") as log:
+            log.write(text)
+        try:
+            os.replace(unfinished, file_name, src_dir_fd=in_artifacts, dst_dir_fd=in_artifacts)
+        except IsADirectoryError:
+            shutil.rmtree(file_name, dir_fd=in_artifacts)
+            os.replace(unfinished, file_name, src_dir_fd=in_artifacts, dst_dir_fd=in_artifacts)
+    finally:
+        for folder in open_folders:
+            os.close(folder)
+    return path
 
 
 def register_checker(name: str, fn: CheckerFn) -> None:

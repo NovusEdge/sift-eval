@@ -7,6 +7,7 @@ from sift_eval.checkers import (
     build_checker_env,
     error_result,
     prepared_command,
+    save_check_log,
     what_the_sandbox_lacks,
 )
 from sift_eval.models import CheckResult, CheckSpec
@@ -27,11 +28,10 @@ def check_command(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     lacking = what_the_sandbox_lacks(check, ctx, proc.exit_code, proc.stderr)
     if lacking is not None:
         return error_result(check, lacking)
-    ctx.grade_artifacts_dir.mkdir(parents=True, exist_ok=True)
-    log_path = ctx.grade_artifacts_dir / f"{check.name}.log"
-    log_path.write_text(
+    log_path = save_check_log(
+        ctx,
+        f"{check.name}.log",
         proc.stdout + ("\n--- STDERR ---\n" + proc.stderr if proc.stderr else ""),
-        encoding="utf-8",
     )
 
     if proc.timed_out:
