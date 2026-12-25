@@ -31,7 +31,8 @@ export function Comments({
   apply: (proposal: Proposal) => void
 }) {
   const now = useNow()
-  const { agents } = useOpenEval()
+  const { agents, areAgentsKnown } = useOpenEval()
+  const connected = areAgentsKnown ? agents : null
   const { mark, sending, failure } = useMark(proposal, apply)
   // No agent can act on a closed one, so its comments stay as they were left.
   const canMark = !isClosed(proposal.state)
@@ -39,7 +40,7 @@ export function Comments({
     <section>
       <h2 className="mb-2.5 text-base font-medium">Comments</h2>
       <ol className="flex flex-col gap-3.5">
-        {threadEntries(proposal, now, agents).map((entry, index) => {
+        {threadEntries(proposal, now, connected).map((entry, index) => {
           const resolution = entry.comment?.resolution
           return (
             <li

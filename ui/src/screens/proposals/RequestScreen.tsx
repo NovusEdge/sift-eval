@@ -48,10 +48,12 @@ export function RequestScreen({ id }: { id: string }) {
     [],
     "proposals"
   )
-  const { agents } = useOpenEval()
-  const request = data?.requests.find((each) => each.id === id)
+  const { agents, areAgentsKnown } = useOpenEval()
+  // What the page says of a taken request follows whether its agent is still connected.
+  const requests = areAgentsKnown ? data?.requests : undefined
+  const request = requests?.find((each) => each.id === id)
 
-  if (data && !request) {
+  if (requests && !request) {
     return (
       <ScreenFrame title="Request" showFilters={false}>
         <div role="alert" className="m-auto max-w-lg text-center wrap-anywhere">
@@ -72,7 +74,9 @@ export function RequestScreen({ id }: { id: string }) {
       showFilters={false}
       error={error}
       data={request ?? null}
-      loading={loading && <Skeleton shape="block" height={180} />}
+      loading={
+        (loading || !areAgentsKnown) && <Skeleton shape="block" height={180} />
+      }
       titleAside={
         request && (
           <Tag className="font-sans">

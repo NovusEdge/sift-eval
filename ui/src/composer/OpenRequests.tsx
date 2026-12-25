@@ -30,7 +30,7 @@ export function OpenRequests({ lastSent }: { lastSent: string | null }) {
     [lastSent],
     "proposals"
   )
-  const { agents } = useOpenEval()
+  const { agents, areAgentsKnown } = useOpenEval()
   const route = useRoute()
   const now = useNow(5_000)
   const [notWithdrawn, setNotWithdrawn] = useState<string | null>(null)
@@ -40,7 +40,8 @@ export function OpenRequests({ lastSent }: { lastSent: string | null }) {
   const isShownByScreen =
     route.screen === "proposals" ||
     (route.screen === "request" && route.id === newest?.id)
-  if (!newest || isShownByScreen) return null
+  // Nor before the agents are known, when one that is taken would read as given up.
+  if (!newest || isShownByScreen || !areAgentsKnown) return null
 
   const outcome = requestOutcome(newest, agents, now)
   const isWithAgent =

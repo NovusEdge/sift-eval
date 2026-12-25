@@ -8,12 +8,15 @@ export type AgentsData = {
   /** Every agent that works through `sift mcp` on a served eval, the last to act first. */
   agents: readonly ConnectedAgent[]
   evals: readonly EvalEntry[]
+  /** False until the server has answered for both, when an empty list says nothing yet. */
+  isKnown: boolean
 }
 
 /** Above every screen, the home included. */
 export const AgentsContext = createContext<AgentsData>({
   agents: [],
   evals: [],
+  isKnown: true,
 })
 
 export const useAgentsData = () => useContext(AgentsContext)
@@ -41,18 +44,23 @@ export function recipientOf<Agent extends { id: string }>(
   )
 }
 
-/** The eval on the screen and the agents that serve it. `name` is null on the home. */
+/**
+ * The eval on the screen and the agents that serve it. `name` is null on the home. While
+ * `areAgentsKnown` is false, no agents does not mean that the one that had something has gone.
+ */
 export function useOpenEval(): {
   name: string | null
   entry: EvalEntry | undefined
   agents: readonly ConnectedAgent[]
+  areAgentsKnown: boolean
 } {
-  const { agents, evals } = useAgentsData()
+  const { agents, evals, isKnown } = useAgentsData()
   const name = evalIn(usePathname())
   const entry = evals.find((listed) => listed.name === name)
   return {
     name,
     entry,
+    areAgentsKnown: isKnown,
     agents: entry
       ? agents.filter(({ paths }) => servesEval(paths, entry.path))
       : [],

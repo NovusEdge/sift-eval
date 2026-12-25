@@ -28,24 +28,28 @@ export function Proposals() {
     [],
     "proposals"
   )
-  const { entry, agents } = useOpenEval()
+  const { entry, agents, areAgentsKnown } = useOpenEval()
+  // A request's column follows whether its agent is still connected.
+  const board = areAgentsKnown ? data : null
   return (
     <ScreenFrame
       title="Threads"
       showFilters={false}
       error={error}
-      data={data}
-      loading={loading && <Skeleton shape="block" height={180} />}
+      data={board}
+      loading={
+        (loading || !areAgentsKnown) && <Skeleton shape="block" height={180} />
+      }
     >
-      {data && (
+      {board && (
         <div className="flex flex-col gap-7">
-          <Unreadable messages={data.unreadable} />
-          {data.proposals.length === 0 && data.requests.length === 0 ? (
+          <Unreadable messages={board.unreadable} />
+          {board.proposals.length === 0 && board.requests.length === 0 ? (
             <NoProposals path={entry?.path ?? "/path/to/evals"} />
           ) : (
             <ProposalBoard
-              entries={data.proposals}
-              requests={data.requests}
+              entries={board.proposals}
+              requests={board.requests}
               agents={agents}
               onChanged={() => refetch()}
             />

@@ -95,14 +95,14 @@ type Agent = Pick<ConnectedAgent, "id" | "calls">
 function givenComment(
   proposal: Pick<Proposal, "state" | "revisions" | "thread">,
   entry: ThreadEntry,
-  agents: readonly Agent[],
+  agents: readonly Agent[] | null,
   now: number
 ): { words: string[]; stuck: string | null } {
   const nothing = { words: [], stuck: null }
   const { delivered_to: givenTo, delivered_at: givenAt } = entry
-  if (isClosed(proposal.state) || !isComment(entry) || entry.resolved) {
-    return nothing
-  }
+  const canBeHeld =
+    !isClosed(proposal.state) && isComment(entry) && !entry.resolved
+  if (!agents || !canBeHeld) return nothing
   const agentsSaid =
     proposal.revisions.length +
     proposal.thread.filter(({ author }) => author === "agent").length
@@ -128,12 +128,12 @@ function givenComment(
 
 /**
  * The thread with each revision's arrival in it, which the server keeps apart. `agents` are
- * those that serve the eval now.
+ * those that serve the eval now, or null while that is not known.
  */
 export function threadEntries(
   proposal: Pick<Proposal, "state" | "revisions" | "thread">,
   now: number,
-  agents: readonly Agent[] = []
+  agents: readonly Agent[] | null = null
 ): ShownEntry[] {
   const { revisions, thread } = proposal
   const sent = revisions.map((revision, index) => ({
