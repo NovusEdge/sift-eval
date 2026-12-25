@@ -20,6 +20,7 @@ Nothing described here is built.
 | Permission modes with allow, ask and deny lists | Settled |
 | Discussion between person and agent | Settled for now: comments on a thing, and moving to the agent's own program |
 | A chat bar in the UI | Put off |
+| Version one | Designed and split into seven parts, tracked in [#191](https://github.com/NovusEdge/sift-eval/issues/191). Nothing is built |
 | A special interface for web or computer-use agents | Proposed: none. The user has not answered |
 | How an idle agent hears a message | Open |
 
@@ -150,6 +151,14 @@ An agent reads failing trials and the behaviours no check reads, then proposes a
 - **Stack:** FastMCP for `sift mcp`, FastAPI for `sift serve`, pydantic models shared by both, and server-sent events for live updates.
 - **Proposals** are files in the eval folder. Each holds a list of file changes, so that a sentence of `intent.md` and the check that enforces it can later be accepted together.
 - **A trial that loads the server:** `sift mcp` refuses to start in a trial's workspace. Claude Code, Codex, opencode and pi were each tried on 2026-12-25, and all four start a server in the folder the agent works in.
+
+### Tried with real agents
+
+On 2026-12-25 a draft of the server ran against a copy of the sample eval, with a script in the person's place. Claude Code 2.1.355 took 64 seconds to propose a check, get it sent back, revise it and have it accepted. Codex 0.179.0 took 96 seconds.
+
+- Comments sent beside a tool's result reached the model in both.
+- Codex asks before each call of a tool that does not say it only reads, and `codex exec` refuses such a call. The reading tools now say so. `regrade` replaces saved grades, so Codex asks for it until the person's settings allow it.
+- The preview compared no trial, because a grade counts as stale once its eval has been copied to another folder and the grader has an `exec` check ([#204](https://github.com/NovusEdge/sift-eval/issues/204)).
 
 ## Risks
 
