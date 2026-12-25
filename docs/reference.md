@@ -88,7 +88,7 @@ status_for_unknown_id = 404
 
 `immutable_paths` and `overlay` protect tests in different ways. With a required `diff_guard` check, `immutable_paths = ["tests/**"]` fails any trial that changes a file under `tests/`; a test file elsewhere, such as `test_app.py` at the top, needs its own pattern. That suits a bug fix where the tests are the specification, and it fails an agent that adds tests for a new feature. Putting the tests that decide the grade in `overlay` lets the agent edit and add tests freely: its versions of those files are replaced before a check runs in the workspace. The grader then needs such a check, for example `test_truth`, to run them; `diff_guard` alone never looks at the overlay.
 
-Keep the overlay folder outside the workspace folder. Even then, without a sandbox the agent runs on the same machine and can read any path the person can, the overlay included. An `overlay_guard` check in the grader fails a trial whose trace shows a tool call that names the overlay folder.
+Keep the overlay folder outside the workspace folder. Even then, without a sandbox the agent runs on the same machine and can read any path you can, the overlay included. An `overlay_guard` check in the grader fails a trial whose trace shows a tool call that names the overlay folder.
 
 ## Config
 

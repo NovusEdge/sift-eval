@@ -146,7 +146,7 @@ When trials have reviews saved by `sift serve`, `sift report` adds a line that c
 
 | Grade | Human reviews | Counted as |
 |---|---|---|
-| `pass`, `fail` or `uncertain` | All the same as the grade | agree |
+| `pass`, `fail` or `uncertain` | All agree with the grade | agree |
 | `pass` | All `fail` | disagree |
 | `fail` | All `pass` | disagree |
 | `uncertain` | All `pass` or all `fail` | undecided |
@@ -167,7 +167,7 @@ example-task: not decided (6 trials)
      1  file:notes.md
 ```
 
-A person decides a line in `<suite>/decisions/<grader>.toml`. A behaviour is either read by a named check or ignored, and a pattern decides many at once:
+You decide each line in `<suite>/decisions/<grader>.toml`. A behaviour is either read by a named check or ignored, and a pattern decides many at once:
 
 ```toml
 [[decisions]]
@@ -181,7 +181,7 @@ tasks = ["example-task"]   # optional; without it the entry applies to every tas
 ```
 
 - In a pattern, `**` matches anything, and `*` and `?` stay inside one path segment: `file:src/*.py` covers `src/a.py` and not `src/auth/secret.py`. Every other character is literal, so `file:app/[id]/page.tsx` names that one file.
-- An entry with a misspelled key, an empty `tasks` list or an unknown task is refused. A typo never widens an entry to every task.
+- sift rejects an entry with a misspelled key, an empty `tasks` list or an unknown task. A typo never widens an entry to every task.
 - sift does not work out a decision from a check's settings. A `trajectory` check that forbids `delete_order` leaves `tool:delete_order` on the list until an entry names that check.
 - An entry that names a check the grader does not have is skipped, and the output warns about it. Its behaviours are back up for a decision unless another entry covers them, so one behaviour can be read by two checks, each with its own entry, and either check can be removed later.
 - A trial with no `trace.jsonl`, an unreadable trace line, a truncated diff or a failed diff capture, files that a `.gitignore` or git itself kept out of the diff, or one that stopped at its timeout, shows as `incomplete record: <reason>`. No entry can cover that line. For ignored files, `sift inspect` names them; take the pattern out of the fixture's `.gitignore`, or add it to the config's `ignore_globs` when the files are not part of the answer.

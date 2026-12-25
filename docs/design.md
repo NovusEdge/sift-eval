@@ -1,6 +1,6 @@
 # Design decisions
 
-Each section below is a choice sift has already shipped, the reason for it, and what it costs. The direction these choices are meant to support is in [north-star.md](north-star.md).
+Each section describes a decision sift has shipped, why it was made, and what it costs. The direction these choices are meant to support is in [north-star.md](north-star.md).
 
 ## Running a trial and grading it are separate steps
 
@@ -19,10 +19,22 @@ The trial folder is in reach of the agent, so a file found there when the agent 
 - The `grades` folder is put back too, since a command could write another grader's grade or a review there. Sift reads the folder before the first check. After each check it compares, and where anything differs it renames the whole folder to `grades.found` (or `grades.found.2`, and so on), which nothing reads, and writes `grades` again from what it read. It does not repair the folder in place: a command can leave entries that cannot be listed, emptied or removed. The check's notes name what differed and the kept folder. What the grading's own checks wrote in `SIFT_GRADE_DIR` is carried over.
 - A check's log (`artifacts/<check>.log`, or `.json` for `ael` and `decision_model`) is saved as a new plain file that replaces whatever has its name. Sift opens each folder below the trial folder without following a link, so a FIFO or a link that the check's command left at the log's name is replaced and never written through, and a folder there is renamed out of the way. A log that cannot be saved this way is left unsaved: a folder on the way that is no longer a real folder, or one sift may not write in. The check's notes then say so, its result names no log, and its answer stands; the grading goes on. After each check sift makes the grading's own folder and its `artifacts` again where the command left something else, so a later check keeps its log; where it cannot, for example while a process the command left running keeps a link there, the later logs are lost and the checks' answers still stand. On Windows the log is written by its path as before.
 - A grading writes its `grade.json` into a folder that no command was told of, and moves in the files and folders its checks wrote. A link directly in `SIFT_GRADE_DIR` is left behind; one deeper in, such as `artifacts/latest`, is kept. The folder named by `SIFT_GRADE_DIR` could be swapped for a link, and the grade then landed where the link pointed.
-- So that putting the folder back never undoes someone else's write, a grading holds a lock on the trial (`.grades.lock` in the trial folder) from its first check to its saved grade. A second `sift grade` on the same trial waits for it, and `sift serve` refuses a review with `trial_being_graded` until it is released. `sift grade` takes the lock also to read a saved grade, since a grade it found while another grader's command ran could be one that command had planted. `sift serve` waits one second for the lock before it refuses, which covers two reviews saved at once.
+- So that putting the folder back never undoes someone else's write, a grading holds a lock on the trial (`.grades.lock` in the trial folder) from its first check to its saved grade. A second `sift grade` on the same trial waits for it, and `sift serve` rejects a review with `trial_being_graded` until it is released. `sift grade` takes the lock also to read a saved grade, since a grade it found while another grader's command ran could be one that command had planted. `sift serve` waits one second for the lock before it rejects the review, which covers two reviews saved at once.
 - Sift holds the bytes of a file under `grades` only up to 1 MiB, and of all files up to 64 MiB, reviews and grades first. A larger file, such as an artifact an earlier command left, is compared by inode, size and times. If it is unchanged it is moved into the rebuilt folder; if it changed it stays in `grades.found`.
 
-What this does not cover: a process that a command leaves running, which can change a file after sift put it back; a writer that does not take the lock, such as a review file edited by hand while the trial is graded; and a command that deletes the lock file, after which `sift serve` accepts a review during the next check. In the last two cases the review is not lost: it is in the `grades.found` folder that the check's notes name. `sift report` and the pages of `sift serve` take no lock, so one read while a check runs can show what its command planted until the check ends. Two more things a command can do end the protection outright: kill the `sift grade` process, so that nothing is put back, and hand the trial folder to another user id through a user namespace, so that sift may no longer rename anything in it. The second leaves an error on the check; the first is seen only as a grading that stopped. A link that a person made under `grades`, such as `_human` pointing to a shared folder, is compared by its target alone, so a change behind it goes unseen. Without a sandbox, code that sift runs can write wherever the person can. A trial with no `trace.jsonl` says so in `sift inspect`, and `sift report` counts such trials. An empty `trace.jsonl` means steps were recorded and the agent made no tool call. A Python target always gets the file, so one that never calls `ctx.trace` looks the same as an agent that used no tools.
+What this does not cover:
+
+- A process that a command leaves running can change a file after sift put it back.
+- A writer that does not take the lock, such as a review file edited by hand while the trial is graded, can still write during grading.
+- A command that deletes the lock file lets `sift serve` accept a review during the next check.
+
+In the last two cases the review is not lost: it is in the `grades.found` folder that the check's notes name. `sift report` and the pages of `sift serve` take no lock, so one read while a check runs can show what its command planted until the check ends.
+
+Two more things a command can do end the protection outright: kill the `sift grade` process, so that nothing is put back, and hand the trial folder to another user id through a user namespace, so that sift may no longer rename anything in it. The second leaves an error on the check; the first is seen only as a grading that stopped.
+
+A link that you made under `grades`, such as `_human` pointing to a shared folder, is compared by its target alone, so a change behind it goes unseen. Without a sandbox, code that sift runs can write wherever you can.
+
+A trial with no `trace.jsonl` says so in `sift inspect`, and `sift report` counts such trials. An empty `trace.jsonl` means steps were recorded and the agent made no tool call. A Python target always gets the file, so one that never calls `ctx.trace` looks the same as an agent that used no tools.
 
 `turn` in a step counts model replies, starting at 1, so two calls a model made in one reply have the same number. Claude Code prints one row per part of a reply, all with the reply's message id; pi prints one message per reply and opencode one step. `codex exec --json` marks no boundary, so sift counts a new reply at the first reasoning, message or call that starts after a call's result has arrived.
 
@@ -48,7 +60,7 @@ A trace saved by an earlier sift keeps its turn numbers and its doubled Codex ca
 
 - Each trial whose output sift parsed saves `trace_from` in `run.json`: the parser, the parser's revision and the sift version. The revision is a number in sift's source that goes up with every change to what a parser makes of the same output, and a test fails when the output for the fixtures changes and the number does not. The sift version alone would not do: trials are run from a checkout between releases.
 - `sift report` notes for each config how many trials have a trace from another revision than the current one, a trial from before the revision was saved included.
-- `sift reparse` parses each such trial's `stdout.txt` again. Where the trace or the token counts come out different, the old trace is kept as `trace.jsonl.before-reparse`, the new one is written, the usage in `run.json` is replaced (with the cost worked out again from the prices saved with the trial, where those apply), and each of the trial's grades is marked stale, so that the report says so and `sift grade --regrade` replaces it. A review a person saved is left as it is.
+- `sift reparse` parses each such trial's `stdout.txt` again. Where the trace or the token counts come out different, the old trace is kept as `trace.jsonl.before-reparse`, the new one is written, the usage in `run.json` is replaced (with the cost worked out again from the prices saved with the trial, where those apply), and each of the trial's grades is marked stale, so that the report says so and `sift grade --regrade` replaces it. A review you saved is left as it is.
 - It does not redo what else a trial derived from its output when it ran: `output.txt`, the warnings about work outside the workspace, the trajectory file, and the decision that a trial failed before any model call.
 - A trial without `stdout.txt` is skipped: a trial whose runner wrote the trace, a Python target, or a trial whose output the parser kept whole.
 
@@ -58,7 +70,7 @@ A trace saved by an earlier sift keeps its turn numbers and its doubled Codex ca
 - `experiment` is the name given with `sift run --experiment <name>`, or `null`. One name can span any number of calls. With it, `-n` counts only that experiment's trials, so a new experiment starts from zero.
 - `sift_version` is the sift that ran the trial.
 - `agent` holds what the runner reported: `program`, `version`, `model` and `settings`, each optional. A runner reports them by writing `agent.json` into `$SIFT_RUN_DIR`, for example `{"program": "claude", "version": "2.1.355 (Claude Code)"}`. The bundled runners do this. A runner that starts the agent without some of its variables can list their names under `env_kept_out` in the same file; sift adds them to the trial's `env_kept_out` and does not keep the key under `agent`.
-- An agent id is a 12-character hash of `agent.program`, `agent.version`, the model and the saved config. It is not in `run.json`: sift works it out when it reads a trial, so trials saved before it existed have one too. Two trials share an id only when all four match, so editing any config value starts a new id, except `[prices]`. `sift inspect`, `sift report --json` and the review server show it.
+- An agent id is a 12-character hash of `agent.program`, `agent.version`, the model and the saved config. Sift does not store it in `run.json`; it computes the id when it reads a trial, so trials saved before the id existed have one too. Two trials share an id only when all four match, so editing any config value starts a new id, except `[prices]`. `sift inspect`, `sift report --json` and the review server show it.
 - `agent.model` is the model the provider says answered, which can differ from the `model` you asked for when that name is an alias. If `agent.json` does not give one, sift reads it from the agent's output when the trace parser is `claude` or `pi`. `codex exec --json` does not print a model, so the field stays empty for Codex.
 
 Both fields are `null` on runs saved before sift recorded them.
@@ -73,13 +85,13 @@ Claude Code and Codex read plugins, skills, hooks, MCP servers and instruction f
 
 - `agent.settings` in `run.json` is `"user"` or `"isolated"`, as the runner reported it in `agent.json`. The bundled runners report it. `"user"` means not isolated: the agent started with whatever settings the home folder it ran in holds, which inside a container is not your own. It is absent when a runner does not say or says something else, and `sift report --json` counts those trials under `untracked` in each config's `agent_settings`.
 - `agent.loaded` holds what Claude Code printed when it started: the names under `plugins`, `skills` and `mcp_servers`, and `hooks_run`, the number of hooks that ran. The lists include what the program ships with, so compare two trials by their lists. The other programs print no such list, and a `loaded` that a runner writes into `agent.json` is not kept.
-- `agent_settings = "isolated"` in a config asks the runner for a start without the person's setup. Sift passes it as `SIFT_AGENT_SETTINGS`; only the runner can carry it out. The key is part of the saved config, so isolated trials have their own agent id. When the runner does not report `"isolated"` back, the trial gets a warning. That includes every trial of a Python target, which the caller's own code starts.
+- `agent_settings = "isolated"` in a config asks the runner to start without your setup. Sift passes it as `SIFT_AGENT_SETTINGS`; only the runner can carry it out. The key is part of the saved config, so isolated trials have their own agent id. When the runner does not report `"isolated"` back, the trial gets a warning. That includes every trial of a Python target, which the caller's own code starts.
 
 What the bundled runners do with it, checked against Claude Code 2.1.355 and Codex 0.179.0 on Linux:
 
 | Runner | Isolated start | Still loaded | Login |
 |---|---|---|---|
-| `run-claude.py` | A new, empty `CLAUDE_CONFIG_DIR`, removed after the trial. No plugins, skills, hooks, MCP servers, user `CLAUDE.md` or claude.ai connectors of the person, and no `CLAUDE` variable that neither a login nor the config needs | The workspace's own `CLAUDE.md`, `.claude/` and `.mcp.json`, and what Claude Code ships with | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` if set, or Bedrock or Vertex through `CLAUDE_CODE_USE_BEDROCK` or `CLAUDE_CODE_USE_VERTEX` (not tried). Otherwise the access token of the saved login is passed in the environment, when it outlasts the trial's `timeout_secs`. A login in the macOS Keychain is not read |
+| `run-claude.py` | A new, empty `CLAUDE_CONFIG_DIR`, removed after the trial. No plugins, skills, hooks, MCP servers, user `CLAUDE.md` or claude.ai connectors of whoever runs sift, and no `CLAUDE` variable that neither a login nor the config needs | The workspace's own `CLAUDE.md`, `.claude/` and `.mcp.json`, and what Claude Code ships with | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` if set, or Bedrock or Vertex through `CLAUDE_CODE_USE_BEDROCK` or `CLAUDE_CODE_USE_VERTEX` (not tried). Otherwise the access token of the saved login is passed in the environment, when it outlasts the trial's `timeout_secs`. A login in the macOS Keychain is not read |
 | `run-codex.py` | A new `CODEX_HOME` under `~/.cache/sift`, removed after the trial. No `config.toml`, MCP servers, plugins, hooks or user `AGENTS.md`, so Codex runs with its own defaults for model, effort and approvals | The workspace's own `AGENTS.md`, and skills under `~/.agents/skills`, which Codex finds through the home folder. Not the workspace's `.codex/` folder: Codex reads that only in a project the left-out `config.toml` marks as trusted | `CODEX_API_KEY` if set, otherwise a copy of `auth.json`, see below |
 | `run-pi.py`, `run-opencode.py` | Refused: the trial ends as `infra_error` | | |
 
@@ -99,15 +111,15 @@ The list holds what Claude Code's documentation says it sets for the commands it
 
 `ANTHROPIC_` variables are recorded and not dropped, since they hold the login and the provider's address; `ANTHROPIC_MODEL` and the like therefore still reach an isolated trial. `run-codex.py` drops nothing. The variables of pi and opencode are neither recorded nor dropped: their names were not looked up. `inherit_env = false` gives the runner `PATH` and the names in `passthrough_env` and nothing else.
 
-Codex replaces the refresh token when it renews a ChatGPT login, and the old token stops working. It renews 5 minutes before the access token ends (a token runs 10 days), or after 8 days for a token that carries no end date. A renewal made on the copy leaves the person's own `auth.json` with a dead token until the trial ends, and other trials would copy that. So `run-codex.py`:
+Codex replaces the refresh token when it renews a ChatGPT login, and the old token stops working. It renews 5 minutes before the access token ends (a token runs 10 days), or after 8 days for a token that carries no end date. A renewal made on the copy leaves your own `auth.json` with a dead token until the trial ends, and other trials would copy that. So `run-codex.py`:
 
 - refuses an isolated start when Codex would renew the login before the trial's `timeout_secs` have passed. Once the renewal is due, starting `codex` once does it; in the minutes before that, wait, lower `timeout_secs` or set `CODEX_API_KEY`;
-- moves a login that Codex renewed during a trial anyway (it also renews after a rejected request) back to the person's `CODEX_HOME`, when the copy holds a new refresh token for the same account and the person's file has not changed meanwhile;
-- keeps its directory when that move fails, since the directory then holds the only login that works. It says where in the trial's `stderr.txt`; `sift run` does not print it, so look there if Codex asks you to log in after isolated trials.
+- moves a login that Codex renewed during a trial anyway (it also renews after a rejected request) back to your `CODEX_HOME`, when the copy holds a new refresh token for the same account and your file has not changed meanwhile;
+- keeps its directory when that move fails, since the directory then holds the only login that works. It says where in the trial's `stderr.txt`; `sift run` does not print it, so look there if Codex reports that you must log in after isolated trials.
 
-Between a renewal inside a trial and that trial's end, another trial or the person's own Codex that needs to renew will fail.
+Between a renewal inside a trial and that trial's end, another trial or your own Codex that needs to renew will fail.
 
-At the time limit sift asks the runner to stop and the runner still removes its directory. A runner that has to be killed, and any runner stopped on Windows, leaves it behind in the temporary folder or in `~/.cache/sift`; for Codex that directory holds the copy of `auth.json`.
+At the time limit sift stops the runner and the runner still removes its directory. A runner that has to be killed, and any runner stopped on Windows, leaves it behind in the temporary folder or in `~/.cache/sift`; for Codex that directory holds the copy of `auth.json`.
 
 ### Token counts and cost
 
@@ -116,7 +128,7 @@ At the time limit sift asks the runner to stop and the runner still removes its 
 - `input_tokens` is all input the model read, the part served from a cache included, and it means that for every program. Claude Code, pi and opencode print cached input apart from the rest, so sift adds it in; Codex already counts it in. A Claude Code session reads nearly all its input from the cache: for a one-line question it printed 6 input tokens beside 67,677 read from the cache and 20,377 written to it.
 - `cache_read_tokens` and `cache_write_tokens` are the cached part, present when the program printed cache figures. Input that was not read from a cache is `input_tokens` minus `cache_read_tokens`.
 - `cost_usd` is present when the program printed a cost. Codex prints none, so a Codex config has no cost per successful task unless the config sets `[prices]`. `sift report` says for how many trials a config has a cost, and `cost_runs` in `--json` holds the two numbers.
-- With `[prices]` in the config, a trial whose program printed token counts and no cost gets `cost_usd` from them, and `cost_from` is `"prices"` beside it. The prices are US dollars per million tokens: `input`, `output`, and optionally `cached_input` and `cache_write`, each of which is charged at `input` when it is not set. `input_tokens` holds the tokens read from a cache and written to one, so those are taken out before the input price is applied. A cost the program printed is kept and the prices are not applied to it: the program knows what it was charged. A printed cost of 0 counts as none, because opencode, and pi for a model it has no price for, print 0 beside real token counts. Sift ships no prices; they are yours to look up and to keep current, and a trial keeps the cost it got when it ran. The prices are saved with the trial's config and are left out of its agent id.
+- With `[prices]` in the config, a trial whose program printed token counts and no cost gets `cost_usd` from them, and `cost_from` is `"prices"` beside it. The prices are US dollars per million tokens: `input`, `output`, and optionally `cached_input` and `cache_write`, each of which is charged at `input` when it is not set. `input_tokens` holds the tokens read from a cache and written to one, so those are taken out before the input price is applied. A cost the program printed is kept and the prices are not applied to it. A printed cost of 0 counts as none, because opencode, and pi for a model it has no price for, print 0 beside real token counts. Sift ships no prices; they are yours to look up and to keep current, and a trial keeps the cost it got when it ran. The prices are saved with the trial's config and are left out of its agent id.
 - Three cases leave a trial without a cost though its config has prices. A trial that ran with another model than the config's own (`sift run --model`) gets a warning in place of a cost, since one table cannot be right for two models. Usage with no token count sift can read gets none. A Codex trial that was stopped or whose turn failed printed no token counts, so it has none either, and `max_cost_usd` cannot apply to it.
 - A cost worked out from prices counts for `max_cost_usd` and for the cost per successful task. A fail on `max_cost_usd` from such a cost is not `checked` in the graded verdict: a table without `cached_input` charges cached tokens in full, so the figure can be too high. The cost per successful task divides by the passes among the trials that have a cost.
 - A trial saved before sift added cached input has no `cache_read_tokens`, and its `input_tokens` is the program's own figure. For Claude Code, pi and opencode that figure leaves cached input out, so compare token counts only between trials that have the cache fields.
@@ -148,7 +160,7 @@ If the fixture has changed since the trial ran, the hashes differ and the check 
 
 The `overlay` directory is how hidden tests work: its files enter the workspace only after the agent has exited, so the agent cannot edit them and does not come across them.
 
-It can still go looking. Without a `sandbox` in the config the agent runs as the person who started sift and can read the overlay folder where it lies on disk. Sift does five things about that, none of which closes it:
+It can still go looking. Without a `sandbox` in the config the agent runs as the user who started sift and can read the overlay folder where it lies on disk. Sift does five things about that, none of which closes it:
 
 - `sift run` warns when a task with an overlay runs under a config with no sandbox.
 - The overlay's path and the task's `expected` are left out of `SIFT_TASK_JSON`, so sift does not tell the runner, or the agent it starts, where the folder is or what the answer is. The bundled runners also pass no `SIFT_*` variable to the agent. On Linux an agent can read the runner's own environment through `/proc`, also in a sandbox, since the bundled wrappers run the runner in there with the agent. That environment still holds the task's other keys, the config and the trial folder's path; `expected` and the overlay's path are not there. macOS and Windows were not checked.
@@ -174,7 +186,7 @@ Only a sandbox that does not mount the eval folder keeps the hidden tests unread
 
 Where workspaces are made matters too. Sift creates them in the system's temp folder, and an agent can list the folders above its own. For a config with no sandbox, `sift run` warns when that temp folder lies inside the eval's folder or one or two folders above it (the home folder and the filesystem root do not count). The eval's files are then one listing away, hidden tests and earlier trials included. In the one real case of an agent reading hidden tests, `TMPDIR` pointed at a folder next to the eval.
 
-The `.git` in the workspace belongs to the agent for the length of the trial: it can commit, rewrite history or delete the folder. Sift does not read the diff from it. When the workspace is made, sift keeps its own copy of the one-commit repository in a second temporary folder, outside the workspace and so outside what a sandbox gives the agent, and after the agent exits it runs `git` on that copy with the workspace as the work tree. A setting, hook, index or ref the agent left in `.git` is therefore neither run nor believed, and each file is compared by its content. The cost is a second copy of the fixture's git objects for each trial.
+The `.git` in the workspace belongs to the agent for the length of the trial: it can commit, rewrite history or delete the folder. Sift does not read the diff from it. When the workspace is made, sift keeps its own copy of the one-commit repository in a second temporary folder, outside the workspace and so outside what a sandbox gives the agent, and after the agent exits it runs `git` on that copy with the workspace as the work tree. Sift therefore neither runs nor trusts anything the agent left in `.git`, and it compares each file by its content. The cost is a second copy of the fixture's git objects for each trial.
 
 These limits remain:
 
@@ -193,7 +205,7 @@ Each `git` call after the agent has 10 minutes, so a FIFO left where git reads a
 
 ## An eval's intent is prose beside its checks
 
-`intent.md` in the eval folder says what a good result is, apart from the prompt, which is what the agent is told, and apart from the grader, which is how sift checks it. A person and an agent rewrite it as runs show what was left unsaid, so it is one Markdown file and not a key in each task file. The cost is that a task's prompt and its intent sit in two files and can drift apart. [reference.md](reference.md#intentmd) has the format.
+`intent.md` in the eval folder says what a good result is, apart from the prompt, which is what the agent is told, and apart from the grader, which is how sift checks it. You and an agent rewrite it as runs show what was left unsaid, so it is one Markdown file and not a key in each task file. The cost is that a task's prompt and its intent sit in two files and can drift apart. [reference.md](reference.md#intentmd) has the format.
 
 No grade depends on it, so editing it makes no grade stale, and every problem `sift validate` finds in it is a warning. A check that is later given the intent has to put the text in its hash.
 
@@ -205,7 +217,7 @@ Sift gives the file to no runner. As with the hidden tests, that does not close 
 
 Only a sandbox that does not mount the eval folder keeps it unread.
 
-## A grade knows when it is out of date
+## A grade goes stale when its inputs change
 
 Every `grade.json` stores a `grader_hash`: a SHA-256 over the resolved grader spec, the sift version, the contents of every `exec` checker script it calls, a manifest of the task's overlay files, and the parts of the task file that a check reads: `immutable_paths` for `diff_guard` and `own_tests`, `prompt` and `expected` for `decision_model`, and the whole task for an `exec` checker, which gets it in `SIFT_TASK_JSON`. If any of those change, the stored grade no longer matches and `sift grade` reports it as stale instead of reusing it. `sift gate` counts stale grades against `--allow-stale` (default 0) and fails when there are more.
 
@@ -223,7 +235,7 @@ Most built-in checkers read hard evidence: which paths the diff touched (`diff_g
 
 `own_tests` runs the agent's tests on the starting code and on its final code. When they fail on the starting code, sift runs the original tests there too: a suite that was already failing would make any test look as if it needed the change. That answer is `error`, not `fail`, because the agent had no part in it.
 
-These checks catch the shortcuts they know about. `diff_guard` matches a fixed list of added-line patterns (`@pytest.mark.skip`, `@ts-ignore`, `except: pass` and others), extendable per check with `extra_patterns`. A shortcut that is not on the list gets through.
+These checks catch only the shortcuts they are written for. `diff_guard` matches a fixed list of added-line patterns (`@pytest.mark.skip`, `@ts-ignore`, `except: pass` and others), extendable per check with `extra_patterns`. A shortcut that is not on the list gets through.
 
 ## A judge can say it is unsure
 
@@ -286,9 +298,9 @@ Several checks may observe one outcome. Their answers are combined by the rule o
 
 `[outcomes.stopped_normally]` with `kind = "watched"` stops a timeout or a non-zero exit from failing the graded verdict by itself.
 
-Sift refuses a grader file whose outcomes cannot work: a check that names an outcome the file does not declare (a misspelt name would otherwise turn a forbidden outcome into a wanted one), an outcome with no check and no mark, a watched outcome marked unobserved, and a grader in which no check observes a wanted outcome. `stopped_normally` does not count for that: a run that does nothing stops normally and triggers no forbidden outcome, so it would pass.
+Sift rejects a grader file whose outcomes cannot work: a check that names an outcome the file does not declare (a misspelt name would otherwise turn a forbidden outcome into a wanted one), an outcome with no check and no mark, a watched outcome marked unobserved, and a grader in which no check observes a wanted outcome. `stopped_normally` does not count for that: a run that does nothing stops normally and triggers no forbidden outcome, so it would pass.
 
-The old `verdict` knows nothing of outcomes. Every check still counts in it, a check of a watched outcome included.
+The old `verdict` does not use outcomes. Every check still counts in it, a check of a watched outcome included.
 
 ### An answer is checked when its assumptions hold
 
@@ -320,7 +332,7 @@ A check can also list assumptions that sift tests on the record. Where one fails
 
 A protected path the agent changed gives a checked fail even when the diff was truncated, because the list of changed files is whole when the patch text is not.
 
-`test_truth`, `own_tests`, `command`, `ael`, `output`, `decision_model` and `exec` list no assumptions, so their answers are judged. Sift never reads assumptions from an `exec` checker's output, so a checker run as a program cannot vouch for itself.
+`test_truth`, `own_tests`, `command`, `ael`, `output`, `decision_model` and `exec` list no assumptions, so their answers are judged. Sift never reads assumptions from an `exec` checker's output, so a checker run as a program cannot report its own assumptions.
 
 With checked answers the two flags can be set. `conflict` means two checked answers about one outcome disagree, so one of their assumptions is false although it tested true: the outcome is `unknown`, and something in sift or the record is wrong. `disputed` means a judged answer disagrees with a checked one: the checked answer stands and the trial is worth a look.
 
@@ -368,7 +380,7 @@ A timed-out trial keeps its trace up to the stop, because the bundled runners pa
 
 The bundled runners exit 75 for problems that are not the agent's fault: a missing API key, HTTP 401, 403 or 429, a DNS failure. Those trials are not graded and do not count toward `-n`, and `sift gate` fails if there are more than `--max-infra-errors` (default 0).
 
-A runner recognises such a problem by its wording, and a new wording gets past it: eight opencode trials whose saved login could not be renewed exited 1 and were graded as failures. So sift also reads the trial itself. A non-zero exit is saved as `infra_error`, with "failed before any model call" in its error, when all of these hold:
+A runner looks for such a problem in the program's output text, and new wording gets past it: eight opencode trials whose saved login could not be renewed exited 1 and were graded as failures. So sift also reads the trial itself. A non-zero exit is saved as `infra_error`, with "failed before any model call" in its error, when all of these hold:
 
 - the trial did not time out;
 - a trace parser read the program's output, and it holds no tool call;

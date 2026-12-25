@@ -53,7 +53,7 @@ The server keeps these figures between requests and reads the trials again when 
 
 An eval is addressed by the `name` in its `eval.toml`, or its folder's name when the file sets none. A folder reached by two of the paths, or through a symlink, is listed once.
 
-An entry's `error` names a problem with that eval, and the other entries are listed all the same:
+An entry's `error` names a problem with that eval, and the other entries are still listed:
 
 - Its `eval.toml` cannot be read. `name` is then `null` and the eval has no address.
 - Another eval under the served paths has the same name. Neither can be addressed.
@@ -79,7 +79,7 @@ An entry's `error` names a problem with that eval, and the other entries are lis
 
 ## Decisions
 
-A decision is posted as `{"behaviour": "tool:delete_order", "check": "no_delete"}` or `{"behaviour": "file:notes.md", "ignored": true}`, with `tasks` (a list of task names) to limit it. It covers that one behaviour unless the body has `"match": "pattern"`. The server refuses, with 400, what the TOML file would refuse, and also: a check the grader does not have, a grader the eval does not define, a behaviour over 4,096 characters, an exact behaviour that starts with neither `tool:` nor `file:`, and a pattern with more than eight `*` characters, which is slow to match. Saving a decision for a behaviour, match and tasks that already have one replaces it. `decisions/remove` takes `behaviour`, and `match` and `tasks` when the decision has them; it answers 404 `decision_not_found` for a decision that is only in the TOML file, which is removed by hand. All three POST routes are writes, so the [rules for writes](#refused-requests) apply.
+A decision is posted as `{"behaviour": "tool:delete_order", "check": "no_delete"}` or `{"behaviour": "file:notes.md", "ignored": true}`, with `tasks` (a list of task names) to limit it. It covers that one behaviour unless the body has `"match": "pattern"`. The server returns 400 for anything the TOML file would reject, and also for: a check the grader does not have, a grader the eval does not define, a behaviour over 4,096 characters, an exact behaviour that starts with neither `tool:` nor `file:`, and a pattern with more than eight `*` characters, which is slow to match. Saving a decision for a behaviour, match and tasks that already have one replaces it. `decisions/remove` takes `behaviour`, and `match` and `tasks` when the decision has them; it answers 404 `decision_not_found` for a decision that is only in the TOML file, which is removed by hand. All three POST routes are writes, so the [rules for writes](#refused-requests) apply.
 
 ## UI settings
 
@@ -87,7 +87,7 @@ A decision is posted as `{"behaviour": "tool:delete_order", "check": "no_delete"
 
 | Route | Document | File |
 |---|---|---|
-| `GET` and `PUT /api/preferences` | The person's. Answers with any number of evals, and with none | `ui.json` in sift's configuration folder |
+| `GET` and `PUT /api/preferences` | User-level settings. Answers with any number of evals, and with none | `ui.json` in sift's configuration folder |
 | `GET` and `PUT /api/evals/<name>/settings` | That eval's | `ui.json` in the eval folder, beside `eval.toml` |
 
 sift's configuration folder is `%APPDATA%\sift` on Windows (`AppData\Roaming\sift` under the home folder when `APPDATA` is not set), `~/Library/Application Support/sift` on macOS, and elsewhere `$XDG_CONFIG_HOME/sift` when that variable holds an absolute path, else `~/.config/sift`.
@@ -213,4 +213,4 @@ curl -X POST http://127.0.0.1:8765/api/trial/<task>/<config>/<trial-id>/annotate
   -d '{"reviewer": "sam", "verdict": "pass", "notes": ""}'
 ```
 
-With `--host` set to a non-loopback address, such as `0.0.0.0`, the `Host` check is off: anyone who can reach the port can read the trials and, as with every `GET`, the [UI settings](#ui-settings), the person's included, and the `Origin` rule alone does not stop a page that points its own domain at that address. Such a server is therefore read-only: every write gets 403 with the code `remote_writes_off`, and the server says so when it starts. `--allow-remote-writes` turns writes back on, for anyone who can reach the port; the `Origin` rule still applies.
+With `--host` set to a non-loopback address, such as `0.0.0.0`, the `Host` check is off: anyone who can reach the port can read the trials and, as with every `GET`, the [UI settings](#ui-settings), your preferences included, and the `Origin` rule alone does not stop a page that points its own domain at that address. Such a server is therefore read-only: every write gets 403 with the code `remote_writes_off`, and the server says so when it starts. `--allow-remote-writes` turns writes back on, for anyone who can reach the port; the `Origin` rule still applies.

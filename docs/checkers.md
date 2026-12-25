@@ -4,7 +4,7 @@
 
 Graders run checks in order. A required check that fails settles the verdict; the checks after it still run and are saved as not counted, except model judges, which are skipped unless `sift grade --all-checks` is given. Put fast deterministic checks before model judges.
 
-When the agent's diff is larger than the config's `max_diff_bytes` (10 MiB by default), it is saved truncated, and every check that needs the diff or the workspace returns `fail`. This is deliberate. If a truncated diff gave `uncertain` instead, an agent could hide a failing change, such as deleted tests, by also writing one very large file.
+When the agent's diff is larger than the config's `max_diff_bytes` (10 MiB by default), it is saved truncated, and every check that needs the diff or the workspace returns `fail`. That is intentional: if a truncated diff gave `uncertain` instead, an agent could make a failing change, such as deleting tests, and hide it by also writing one very large file.
 
 | Type | Layer | Purpose |
 |---|---|---|
