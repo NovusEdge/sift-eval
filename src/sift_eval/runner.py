@@ -304,6 +304,7 @@ SIFT_TOOL_NAMES = {
     "read_trial",
     "regrade",
     "reply_to_proposal",
+    "try_on_examples",
 }
 
 

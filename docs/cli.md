@@ -230,9 +230,10 @@ codex mcp add sift -- sift mcp /path/to/evals
 | `propose_change` | A new [proposal](reference.md#proposals), or a new revision of one. It can carry the person's `sentence` and up to 10 `examples`: trials with the answer each should get. The reply says which examples the check gets wrong, how many trials of each task it fails, and the verdicts that would change |
 | `read_proposal` | Its state, preview and comments. With `wait`, returns when the person answers |
 | `reply_to_proposal` | Adds a comment, or withdraws the proposal |
+| `try_on_examples` | Runs the checks that have no preview on the examples and on trials sift picked, once the person has allowed it for this revision. No saved grade changes |
 | `regrade` | Grades the saved trials again with an accepted grader, and reports the verdicts that changed |
 
-No tool accepts a proposal, starts a trial, or changes a file of the eval other than those in `proposals/`. An accepted grader's checks can run commands, and `regrade` runs them.
+No tool accepts a proposal, starts a trial, or changes a file of the eval other than those in `proposals/`. A grader's checks can run commands. `regrade` runs those of an accepted grader, and `try_on_examples` those of a proposal that the person allowed to be tried.
 
 `sift serve` has [routes](api.md#proposals) with which a person reads and answers proposals. The web UI has no screen for them yet; it is planned in [issue 196](https://github.com/NovusEdge/sift-eval/issues/196).
 
@@ -243,7 +244,7 @@ Codex asks before each `regrade`, and `codex exec` refuses it, until `~/.codex/c
 approval_mode = "approve"
 ```
 
-Some clients start a server with only a few of your environment variables. `regrade` refuses to start when a `decision_model` check names a variable the server lacks. It cannot tell for a `command` check, so give the server what your checks need: `claude mcp add` and `codex mcp add` both take `--env NAME=value`.
+Some clients start a server with only a few of your environment variables. `regrade` and `try_on_examples` refuse to start when a `decision_model` check names a variable the server lacks. They cannot tell for a `command` check, so give the server what your checks need: `claude mcp add` and `codex mcp add` both take `--env NAME=value`.
 
 An agent under test must not have these tools, because it could read the graders and earlier trials. `sift mcp` exits 2 when it is started inside a trial's workspace or saved folder, and `sift run` warns about a trial whose agent had a server named `sift` or called one of the tools. Neither stops an agent that starts the server from another folder.
 

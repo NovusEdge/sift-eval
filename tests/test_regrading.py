@@ -85,14 +85,27 @@ def test_the_scope_names_the_commands_and_judges_a_regrade_would_run(tmp_path: P
     grader.write_text(
         STRICTER
         + '\n[[checks]]\nname = "tests"\ntype = "command"\ncmd = "pytest -q"\n'
-        + '\n[[checks]]\nname = "judge"\ntype = "decision_model"\nprovider = "openai"\n',
+        + '\n[[checks]]\nname = "rules"\ntype = "ael"\nbinary = "./my-ael"\n'
+        + '\n[[checks]]\nname = "judge"\ntype = "decision_model"\nprovider = "vertex"\n'
+        + '\n[[checks]]\nname = "own"\ntype = "decision_model"\nprovider = "system_one"\n'
+        + 'model = "m1"\nendpoint = "https://judge.example/v1"\n',
         encoding="utf-8",
     )
     suite = load_suite(root)
     scope = regrade_scope(suite, suite.graders["default"])
     assert scope.trials == 4
-    assert [(c.check, c.command) for c in scope.commands] == [("tests", "pytest -q")]
-    assert scope.judge_checks == ["judge"]
+    assert [(c.check, c.command) for c in scope.commands] == [
+        ("tests", "pytest -q"),
+        ("rules", "./my-ael"),
+    ]
+    [vertex, own] = scope.judge_checks
+    assert (vertex.check, vertex.provider, vertex.endpoint) == ("judge", "vertex", None)
+    assert vertex.model  # the one that is asked when the check names none
+    assert (own.provider, own.model, own.endpoint) == (
+        "system_one",
+        "m1",
+        "https://judge.example/v1",
+    )
 
     # A new comment in the file changes no answer, so no grade is stale.
     grader.write_text(GRADER + "\n# why: see the notes\n", encoding="utf-8")

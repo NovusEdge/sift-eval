@@ -230,7 +230,15 @@ There is no preview, and the proposal says why, when only a real grading could t
 
 Some trials are left out and counted: one whose saved grade is not by the grader as it is now, and one where a judge that was skipped would count. A trial graded by the same grader under another version of sift is compared and counted apart, because sift's own checks can differ between versions. On an eval with 433 graded trials a preview takes under a second. It starts no trial after its time limit, but it cannot stop a regular expression that is already running.
 
-Accepting a proposal changes the grader's file and no grade. The trials are graded again after that, and only then do the new grader's commands run.
+Accepting a proposal changes the grader's file and no grade. The trials are graded again after that.
+
+The changed verdicts do not say whether a check is right. In a test on 399 saved trials, one check gave the right answer on both trials it was written for and failed all 26 passing trials of another task. So the check is also run on examples the agent names with the answer each should get, on one trial per task that sift picks, and on every trial for a count per task. An example that came out wrong stays visible when a later revision leaves it out.
+
+### A check that runs a command is tried first
+
+A new grader's commands and judges run after the person accepted it, or earlier when the person allows a try. The permission is for the revision they read. `sift serve` only records it, and the agent's `sift mcp` process does the run, on the examples and sift's picks.
+
+Each trial is copied to a temporary folder without its grades and graded there, because a command can write to the trial's folder. The whole grader runs, since its commands share one workspace. Only the answers of the checks without a preview are kept: `overlay_guard` and `eval_guard` compare paths, and the copy has another one.
 
 ## Cheap checks run first and can stop the pipeline
 

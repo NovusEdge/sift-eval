@@ -233,6 +233,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  "/api/evals/{eval_name}/proposals/{proposal_id}/try": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Post Proposal Try
+     * @description Lets the agent's `sift mcp` run the checks that have no answers yet. Runs nothing here.
+     */
+    post: operations["post_proposal_try"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   "/api/evals/{eval_name}/settings": {
     parameters: {
       query?: never
@@ -1159,6 +1179,17 @@ export interface components {
       /** Trial Id */
       trial_id: string
     }
+    /** JudgeCheck */
+    JudgeCheck: {
+      /** Check */
+      check: string
+      /** Endpoint */
+      endpoint: string | null
+      /** Model */
+      model: string
+      /** Provider */
+      provider: string
+    }
     /** LeadConfig */
     LeadConfig: {
       /**
@@ -1319,6 +1350,8 @@ export interface components {
       state: "open" | "sent_back" | "accepted" | "rejected" | "withdrawn"
       /** Thread */
       thread: components["schemas"]["ThreadEntry"][]
+      /** @description Trying the last revision before it is accepted, which runs the commands and judges in regrade_scope. Null when each of its checks was run already */
+      tryout: components["schemas"]["ShownTryout"] | null
     }
     /** ProposalEntry */
     ProposalEntry: {
@@ -1372,7 +1405,7 @@ export interface components {
       /** Commands */
       commands: components["schemas"]["CheckCommand"][]
       /** Judge Checks */
-      judge_checks: string[]
+      judge_checks: components["schemas"]["JudgeCheck"][]
       /** Trials */
       trials: number
     }
@@ -1607,6 +1640,21 @@ export interface components {
        */
       sentence_in_intent: boolean | null
     }
+    /** ShownTryout */
+    ShownTryout: {
+      /**
+       * Allowed At
+       * @description Null until the person allows the last revision to be tried
+       */
+      allowed_at: string | null
+      /** Remaining */
+      remaining: number
+      /**
+       * Trials
+       * @description The examples and those sift picked
+       */
+      trials: number
+    }
     /** StaleDecision */
     StaleDecision: {
       /** Behaviour */
@@ -1775,7 +1823,13 @@ export interface components {
        * Event
        * @enum {string}
        */
-      event: "comment" | "sent_back" | "accepted" | "rejected" | "withdrawn"
+      event:
+        | "comment"
+        | "sent_back"
+        | "try_allowed"
+        | "accepted"
+        | "rejected"
+        | "withdrawn"
       /**
        * Text
        * @default
@@ -2722,6 +2776,55 @@ export interface operations {
           /** @description That of the revision the person read */
           digest: string
           text: string
+        }
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ProposalDetail"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  post_proposal_try: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+        proposal_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description That of the revision the person read */
+          digest: string
+          text?: string
         }
       }
     }

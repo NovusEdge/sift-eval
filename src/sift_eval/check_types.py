@@ -20,7 +20,8 @@ _FRAMEWORK = "pytest, vitest, jest, cargo or go. Required: the counts are read f
 COMMON_SETTINGS = {
     "name": "Unique in the grader.",
     "type": "One of the types below.",
-    "required": "true: a fail of this check fails the trial. Default false.",
+    "required": "A failed check fails the trial with any value. true: the checks after it are "
+    "then not counted, and judges are skipped. Default false.",
     "outcome": "The outcome it observes, which [outcomes] has to declare. Default the name.",
     "layer": "outcome, behavior or runtime: where the report counts it. Set by the type.",
     "needs_workspace": "true: rebuild the workspace with the agent's changes in it for the "
