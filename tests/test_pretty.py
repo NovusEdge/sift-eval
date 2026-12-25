@@ -114,7 +114,8 @@ def test_a_note_the_terminal_cannot_encode_prints_escaped():
 
 def test_styled_run_summary_is_the_plain_line_unwrapped():
     summary = SimpleNamespace(
-        executed=3, ok=2, agent_error=1, infra_error=0, graded=3, batch_id="20261224T000000Z-ab12"
+        executed=3, ok=2, agent_error=1, infra_error=0, graded=3, batch_id="20261224T000000Z-ab12",
+        batch_name="before the fix"
     )
     # Narrower than the line: a styled line that wrapped would no longer match.
     console = _console(40)
