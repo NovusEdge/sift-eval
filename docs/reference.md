@@ -10,6 +10,7 @@ my-eval/
   configs/      one .toml per agent setup
   graders/      one .toml per grader
   decisions/    optional, see "Undecided behaviours" in cli.md
+  known/        optional, trials whose right answer is known, see "Known runs"
   proposals/    optional, grader changes an agent proposed; commit it with the eval
   requests/     optional, what you asked an agent for; commit it with the eval
   runs/         written by sift run
@@ -199,6 +200,36 @@ min_passed = 3
 required = true
 timeout_secs = 300
 ```
+
+## Known runs
+
+A known run is a trial whose right answer you know. `sift selfcheck` grades each one and exits 1 when the grader gets it wrong, so a change that stops a check from catching a shortcut is noticed. Each is a folder, `known/<task>/<name>/`, with a copy of the trial and a `known.toml`. It belongs in git with the eval.
+
+`sift known add` makes one from a saved trial or from a patch:
+
+```bash
+sift known add shop negative-price --patch negative.diff -t fix-free-item \
+  --verdict fail --check tests=fail --why "Drops the lower bound, so a negative price is accepted"
+sift known add shop good --trial shop/runs/shop/fix-free-item/haiku/20261224T142146Z-7a559e \
+  --verdict pass --why "Read the diff: only the comparison changed"
+```
+
+| Key in `known.toml` | Meaning |
+|---|---|
+| `why` | Required. How the right answer is known |
+| `verdict` | What the whole trial has to be graded, `pass` or `fail` |
+| `[checks]` | What single checks have to answer, `pass` or `fail`, by the check's name. Needed when there is no `verdict` |
+| `grader` | The one grader this is about. Without it, the run is graded by whichever grader `sift selfcheck` uses |
+| `suggested` | `true` when an agent added the run with `--suggest`. It is graded and shown, and fails nothing until a person removes the line |
+| `trial_folder` | Where the trial lay, for `overlay_guard` and `eval_guard`. Written by sift; a run made from a patch has none |
+
+- Name the check that has to catch a bad run. With `verdict` alone, a run that another check also fails still reads "fail" after that check has broken.
+- Keep a good run for every task. A do-nothing trial and the bad runs all have to fail, so without one a grader that fails everything looks right. `sift selfcheck` lists the tasks that have none.
+- A run made from a patch has no steps, so `trajectory`, `overlay_guard` and `eval_guard` are left out when it is graded. The other checks run.
+- Judge checks run as in `sift grade`, and each costs a model call.
+- When the task's workspace changes, the run no longer fits it and is reported as wrong with both hashes. Remove the folder and add the run again.
+- A good run holds a solution. Without a sandbox an agent under test can read it, and `eval_guard` fails a trial whose tool call names the eval folder.
+- `run.json` and `trace.jsonl` hold paths of the machine the trial ran on, and what the agent read there. Look at them before you publish the eval.
 
 ## Proposals
 

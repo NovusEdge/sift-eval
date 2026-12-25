@@ -10,7 +10,7 @@ The open-folder button in the form ("Another folder") takes a path the server do
 
 ## Selfcheck
 
-Before you spend trials on tasks of your own, run `sift selfcheck my-eval`. It grades a trial in which the agent did nothing and names every task that passes it: such a task's checks hold before any work is done. The scaffold's example task is one, since its only check is `diff_guard`.
+Before you spend trials on tasks of your own, run `sift selfcheck my-eval`. It grades a trial in which the agent did nothing and names every task that passes it: such a task's checks hold before any work is done. The scaffold's example task is one, since its only check is `diff_guard`. It also grades the eval's [known runs](reference.md#known-runs). Add a correct solution for each task with `sift known add`, or a grader that fails everything will look right.
 
 ## Changing a check and regrading
 

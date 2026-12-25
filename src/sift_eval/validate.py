@@ -18,6 +18,7 @@ from typing import Any
 from sift_eval import checkers, store
 from sift_eval.adapters.trace_parsers import KNOWN_PARSERS
 from sift_eval.cross_os import command_words, is_given_as_path
+from sift_eval.known_runs import KNOWN_KEYS, known_run_files, parse_known_run
 from sift_eval.models import CheckSpec, ConfigSpec, GraderSpec, SuiteSpec, TaskSpec
 from sift_eval.undecided import (
     DecisionsFileError,
@@ -508,6 +509,7 @@ def _check_whole_eval(suite: SuiteSpec, eval_toml: Path, found: _Findings) -> No
 
     _check_decisions(suite, found)
     _check_intent(suite, found)
+    _check_known_runs(suite, found)
 
     grader = suite.graders.get(suite.default_grader)
     if grader is None:
@@ -556,6 +558,28 @@ def _check_decisions(suite: SuiteSpec, found: _Findings) -> None:
                 f"the decision for {decision.behaviour!r} (check {decision.check!r}) names a "
                 "check or task the eval does not have, so it decides nothing",
             )
+
+
+def _check_known_runs(suite: SuiteSpec, found: _Findings) -> None:
+    for path in known_run_files(suite.root_dir):
+        raw = found.read(path)
+        if raw is None:
+            continue
+        found.unknown_keys(raw, KNOWN_KEYS, path)
+        known = found.parsed(path, raw, parse_known_run)
+        if known is None:
+            continue
+        if known.task not in suite.tasks:
+            found.add(ERROR, path, f"the eval has no task {known.task!r}")
+        if not os.path.isfile(known.folder / "run.json"):
+            found.add(ERROR, path, "there is no run.json beside it, so there is no trial to grade")
+        grader = suite.graders.get(known.grader or suite.default_grader)
+        if grader is None:
+            if known.grader:
+                found.add(ERROR, path, f"the eval has no grader {known.grader!r}")
+            continue
+        for name in sorted(known.checks.keys() - {check.name for check in grader.checks}):
+            found.add(ERROR, path, f"grader {grader.name!r} has no check {name!r}")
 
 
 def _check_intent(suite: SuiteSpec, found: _Findings) -> None:

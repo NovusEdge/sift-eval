@@ -1,4 +1,5 @@
-"""Does a run that changes nothing fail every task?"""
+"""Does a grader answer rightly where the right answer is known? A run that changes nothing
+has to fail every task, and each of the eval's known runs says what it has to get."""
 
 from __future__ import annotations
 
@@ -8,19 +9,20 @@ from pathlib import Path
 from typing import Any
 
 from sift_eval.grader import checks_outside_sandbox_warning, grade_suite
+from sift_eval.known_runs import grade_known_runs
 from sift_eval.models import UnknownNameError
 from sift_eval.runner import run_suite
 from sift_eval.store import load_suite
 
 
-def grade_unchanged_runs(
+def check_grader(
     suite_dir: Path | str,
     *,
     config: str | None = None,
     grader: str | None = None,
     tasks: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    """Grade, for each task, one trial in which the agent did nothing.
+    """Grade, for each task, one trial in which the agent did nothing, and the known runs.
 
     A task that passes such a trial measures nothing: its checks hold before any work is
     done. The trials are kept in a temporary folder, so they reach no report. They are
@@ -66,11 +68,17 @@ def grade_unchanged_runs(
         if grade is None:
             row["error"] = run.error or f"the trial ended as {run.status}"
         rows.append(row)
+    known = grade_known_runs(suite, config=config, grader=grader, tasks=tasks)
+    counted = [row for row in known if not row["suggested"]]
+    has_to_pass = {row["task"] for row in counted if row["expected"]["verdict"] == "pass"}
     warning = checks_outside_sandbox_warning(suite.graders[grader], [suite.configs[config]])
     return {
         "config": config,
         "grader": grader,
         "warnings": [warning] if warning else [],
         "tasks": rows,
-        "ok": all(row["verdict"] == "fail" for row in rows),
+        "known": known,
+        "without_known_good": [row["task"] for row in rows if row["task"] not in has_to_pass],
+        "ok": all(row["verdict"] == "fail" for row in rows)
+        and not any(row["wrong"] for row in counted),
     }
