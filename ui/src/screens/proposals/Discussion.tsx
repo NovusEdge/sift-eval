@@ -1,7 +1,7 @@
 import type { ProposalRevision } from "@/lib/api"
 import { Link, trialPath } from "@/lib/route"
 
-import { namedTrials, reasonParts } from "./page"
+import { namedTrials, reasonParts, type TrialRef } from "./page"
 
 const HEADING = "mb-2.5 text-base font-medium"
 
@@ -23,26 +23,42 @@ export function Asked({ revision }: { revision: ProposalRevision }) {
   )
 }
 
+/** What an agent wrote, with each id of a trial among `trials` as a link to that trial. */
+export function AgentText({
+  text,
+  trials,
+}: {
+  text: string
+  trials: readonly TrialRef[]
+}) {
+  return (
+    <p className="leading-relaxed wrap-anywhere whitespace-pre-wrap">
+      {reasonParts(text, trials).map((part, index) =>
+        part.trial ? (
+          <Link
+            key={index}
+            to={trialPath(
+              part.trial.task,
+              part.trial.config_slug,
+              part.trial.trial_id
+            )}
+            className="font-mono text-xs underline decoration-muted underline-offset-3"
+          >
+            {part.text}
+          </Link>
+        ) : (
+          part.text
+        )
+      )}
+    </p>
+  )
+}
+
 export function Reason({ revision }: { revision: ProposalRevision }) {
   return (
     <section>
       <h2 className={HEADING}>Why</h2>
-      <p className="leading-relaxed wrap-anywhere whitespace-pre-wrap">
-        {reasonParts(revision.reason, namedTrials(revision)).map(
-          ({ text, trial }, index) =>
-            trial ? (
-              <Link
-                key={index}
-                to={trialPath(trial.task, trial.config_slug, trial.trial_id)}
-                className="font-mono text-xs underline decoration-muted underline-offset-3"
-              >
-                {text}
-              </Link>
-            ) : (
-              text
-            )
-        )}
-      </p>
+      <AgentText text={revision.reason} trials={namedTrials(revision)} />
     </section>
   )
 }

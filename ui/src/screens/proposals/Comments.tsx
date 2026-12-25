@@ -121,7 +121,7 @@ export function Comments({
   )
 }
 
-function AgentMark({
+export function AgentMark({
   agent,
   isSmall = false,
 }: {
