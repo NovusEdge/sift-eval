@@ -104,8 +104,6 @@ A message that starts with "From the person" can come with any result. Read it b
 _PART_CHARS = 20_000
 _MOST_CHANGES_SHOWN = 30
 _POLL_SECS = 0.5
-# Once told that it repeats itself, an agent is told again after this many more.
-_REPEAT_NOTE_EVERY = 10
 # Which arguments of a call the person is shown. The rest are long, or not about anything.
 _NAMED_IN_ACTIVITY = (
     "eval_name",
@@ -318,17 +316,21 @@ def _is_waiting(tool: str, arguments: dict[str, Any], text: str) -> bool:
         return False
 
 
-def _repeats_itself(times: int, held: Sequence[str]) -> str:
+def _left_out(times: int, held: Sequence[str], taken_back: Sequence[str]) -> str:
+    """What an agent is given in place of a result it has had `times` times in a row."""
     note = (
-        f"(From sift: this is the {times}th time in a row that this call returned the same "
-        "result. Repeating it changes nothing."
+        f"This call returned the same result {times} times in a row, so sift leaves the result "
+        "out. Repeating the call changes nothing. The result is given again once it differs, "
+        "or after another call."
     )
     for request_id in held:
         note += (
             f" You hold request {request_id}: answer it with propose_change and "
             f"request_id={request_id}, or close it with close_request."
         )
-    return note + ")"
+    for request_id in taken_back:
+        note += f" sift has taken request {request_id} back from you, for another agent."
+    return _answer({"left_out": note})
 
 
 class _Watch(Middleware):
@@ -355,6 +357,9 @@ class _Watch(Middleware):
             if arguments.get(name) is not None
         }
         tool = context.message.name
+        ctx = context.fastmcp_context
+        client = ctx.session.client_params.client_info.name
+        session = AgentSession(id=self.activity.id, client=client)
         call = await asyncio.to_thread(self.activity.record, tool, about)
         # Before the tool runs, so that the call that takes a request is not counted on it.
         held = await asyncio.to_thread(self._held)
@@ -362,20 +367,20 @@ class _Watch(Middleware):
             result = await call_next(context)
         except Exception as exc:
             # A call that fails the same way every time is a repeat too.
-            await asyncio.to_thread(self._count, call, str(exc), held)
+            await asyncio.to_thread(self._count, call, str(exc), held, session)
             raise
         text = "\0".join(getattr(part, "text", "") for part in result.content)
         waiting = _is_waiting(tool, arguments, text)
-        now, still_held = await asyncio.to_thread(
-            self._count, call, None if waiting else text, held
+        now, still_held, taken_back = await asyncio.to_thread(
+            self._count, call, None if waiting else text, held, session
         )
-        ctx = context.fastmcp_context
-        client = ctx.session.client_params.client_info.name
-        session = AgentSession(id=self.activity.id, client=client)
-        messages = await asyncio.to_thread(self._messages, _agent_name(ctx), session)
         times = now.unchanged + 1
-        if times >= STUCK_AFTER and (times - STUCK_AFTER) % _REPEAT_NOTE_EVERY == 0:
-            messages.append(_repeats_itself(times, still_held))
+        if times >= STUCK_AFTER:
+            # The tool has run, so a result that differs is never kept from the agent. What
+            # the agent is spared is reading the same one again, which is what it pays for.
+            left_out = _left_out(times, still_held, taken_back)
+            result.content = [TextContent(type="text", text=left_out)]
+        messages = await asyncio.to_thread(self._messages, _agent_name(ctx), session)
         for message in messages:
             result.content.append(TextContent(type="text", text=message))
         return result
@@ -401,17 +406,22 @@ class _Watch(Middleware):
         ]
 
     def _count(
-        self, call: ToolCall, result: str | None, held: Sequence[tuple[SuiteSpec, str]]
-    ) -> tuple[ToolCall, list[str]]:
-        """Count a finished call, and give it with the ids of the requests still held."""
+        self,
+        call: ToolCall,
+        result: str | None,
+        held: Sequence[tuple[SuiteSpec, str]],
+        session: AgentSession,
+    ) -> tuple[ToolCall, list[str], list[str]]:
+        """Count a finished call. Gives it with the ids of the requests still held, and of
+        those that this call had taken back."""
         digest = None
         if result is not None:
             digest = hashlib.sha256(result.encode("utf-8", errors="replace")).hexdigest()
         now = self.activity.answered(call, digest)
-        still_held = []
+        still_held, taken_back = [], []
         for suite, request_id in held:
             try:
-                request = agent_requests.count_call(suite, request_id, self.activity.id, now)
+                request = agent_requests.count_call(suite, request_id, session, now)
             except (
                 OSError,
                 proposals.ProposalConflictError,
@@ -420,9 +430,11 @@ class _Watch(Middleware):
             ):
                 # The count is not worth the result of the call.
                 continue
-            if request.state == "taken" and request.agent_id == self.activity.id:
+            if request.state == "taken" and request.agent_id == session.id:
                 still_held.append(request.id)
-        return now, still_held
+            elif any(lost.id == session.id for lost in request.taken_back_from):
+                taken_back.append(request.id)
+        return now, still_held, taken_back
 
     def _messages(self, agent: str, session: AgentSession) -> list[str]:
         messages = []

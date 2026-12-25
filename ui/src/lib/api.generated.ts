@@ -638,6 +638,12 @@ export interface components {
       state: "asked" | "taken" | "answered" | "declined" | "withdrawn"
       /** @description Set while the holder repeats a call to no effect */
       stuck?: components["schemas"]["StuckCall"] | null
+      /**
+       * Taken Back From
+       * @description The sessions it was taken back from, for repeating a call to no effect. None of them is given it again
+       * @default []
+       */
+      taken_back_from: components["schemas"]["AgentSession"][]
       /** Text */
       text: string
       to?: components["schemas"]["AgentSession"] | null
