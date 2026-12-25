@@ -21,8 +21,20 @@ _WRITING_TOOLS = frozenset(
 _PATH_KEYS = ("file_path", "filePath", "path", "notebook_path")
 _COMMAND_KEYS = ("command", "cmd")
 _PATCHED_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.MULTILINE)
-# `cd /abs/folder` at the start of a command or after ; & | ( , quoted or not.
-_CD_TO_ABSOLUTE = re.compile(r"""(?:^|[;&|(]\s*)cd\s+(?:--\s+)?(["']?)(/[^\s;&|"')]*)\1""")
+_WINDOWS = os.name == "nt"
+_SEPARATORS = "/" + os.sep
+_ABSOLUTE_START = r"(?:[A-Za-z]:)?[\\/]" if _WINDOWS else "/"
+# `cd /abs/folder` at the start of a command or after ; & | ( , quoted or not. cmd.exe
+# changes the drive too only with `cd /d`.
+_CD_TO_ABSOLUTE = re.compile(
+    r"(?:^|[;&|(]\s*)cd\s+(?:--\s+"
+    + (r"|/d\s+" if _WINDOWS else "")
+    + rf""")?(["']?)({_ABSOLUTE_START}[^\s;&|"')]*)\1"""
+)
+_HOME_SPELLINGS = ("${HOME}", "$HOME", "~") + (
+    ("$env:USERPROFILE", "%USERPROFILE%") if _WINDOWS else ()
+)
+_BASH_DRIVE = re.compile(r"\A/([A-Za-z])(?:[\\/]+|\Z)")
 
 
 @dataclass(frozen=True)
@@ -90,6 +102,24 @@ def _strings(value: Any) -> Iterable[str]:
             pending.extend(item)
 
 
+def _native(path: str) -> str:
+    r"""``path`` with the drive as Windows spells it: Git Bash writes /c/evals for C:\evals."""
+    return _BASH_DRIVE.sub(r"\1:\\", path) if _WINDOWS else path
+
+
+def _roots(folder: Path) -> set[str]:
+    """``folder`` as written and through any link, to compare with a path in normcase."""
+    return {
+        os.path.normcase(path)
+        for path in (os.path.normpath(str(folder)), os.path.realpath(folder))
+    }
+
+
+def _is_within(path: str, folder_roots: set[str]) -> bool:
+    path = os.path.normcase(path)
+    return any(path == root or path.startswith(root + os.sep) for root in folder_roots)
+
+
 def outside_workspace(events: Iterable[dict[str, Any]], workspace: Path) -> OutsideWorkspace:
     """The files the agent's tools wrote, and the folders its commands changed to, that lie
     outside ``workspace``.
@@ -97,11 +127,12 @@ def outside_workspace(events: Iterable[dict[str, Any]], workspace: Path) -> Outs
     It reads what the tools were asked to do. A command that writes elsewhere without a
     ``cd`` to an absolute folder, through a redirect or ``git -C``, leaves nothing here.
     """
-    roots = {os.path.normpath(str(workspace)), os.path.realpath(workspace)}
+    roots = _roots(workspace)
 
     def is_outside(path: str) -> bool:
-        resolved = os.path.normpath(os.path.join(str(workspace), path))
-        return not any(resolved == root or resolved.startswith(root + os.sep) for root in roots)
+        return not _is_within(
+            os.path.normpath(os.path.join(str(workspace), _native(path))), roots
+        )
 
     written: set[str] = set()
     command_folders: set[str] = set()
@@ -113,7 +144,7 @@ def outside_workspace(events: Iterable[dict[str, Any]], workspace: Path) -> Outs
             written.update(path for path in _path_arguments(tool_input) if is_outside(path))
         for _quote, folder in _CD_TO_ABSOLUTE.findall(_command_text(tool_input)):
             if is_outside(folder):
-                command_folders.add(os.path.normpath(folder))
+                command_folders.add(os.path.normpath(_native(folder)))
     return OutsideWorkspace(written=sorted(written), command_folders=sorted(command_folders))
 
 
@@ -126,22 +157,33 @@ def _spellings(folder_roots: set[str]) -> set[str]:
     if home == "~":
         return spellings
     # Both: a folder's path is resolved, and HOME may reach it through a link.
-    for home_folder in {home, os.path.realpath(home)}:
+    for home_folder in map(os.path.normcase, {home, os.path.realpath(home)}):
         for root in folder_roots:
             if root.startswith(home_folder + os.sep):
                 rest = root[len(home_folder) :]
-                spellings |= {"~" + rest, "$HOME" + rest, "${HOME}" + rest}
+                spellings |= {home_spelling + rest for home_spelling in _HOME_SPELLINGS}
     return spellings
 
 
 def _from_home(path: str) -> str:
-    for prefix in ("${HOME}", "$HOME", "~"):
-        if path.startswith(prefix):
+    for prefix in _HOME_SPELLINGS:
+        if os.path.normcase(path[: len(prefix)]) == os.path.normcase(prefix):
             return os.path.expanduser("~") + path[len(prefix) :]
     return path
 
 
-def _path_named(root: str, separators: str, ends_before_joined: bool) -> re.Pattern[str]:
+def _root_pattern(root: str) -> str:
+    r"""``root`` in every form a command can give it. On Windows C:\x is also C:/x, C:\\x
+    and, in Git Bash, /c/x.
+    """
+    if not _WINDOWS:
+        return re.escape(root)
+    drive, rest = (root[0], root[2:]) if root[1:2] == ":" else ("", root)
+    start = rf"(?:{drive}:|/{drive}(?=[\\/]))" if drive else ""
+    return start + r"[\\/]+".join(re.escape(part) for part in re.split(r"[\\/]+", rest))
+
+
+def _path_named(root: str, ends_before_joined: bool) -> re.Pattern[str]:
     """``root`` and whatever path follows it in a command or a sentence.
 
     Not before a character that continues the folder's name: /x/overlays/t is neither
@@ -150,15 +192,18 @@ def _path_named(root: str, separators: str, ends_before_joined: bool) -> re.Patt
     list or JSON. With ``ends_before_joined``, it also ends where a second path is joined to
     it, as in ``a:/b``, ``a=~/b`` or ``a#$HOME/b``.
     """
-    stops = r"\s\"'`;|&()<>,\]}" + ("" if "\\" in separators else r"\\")
-    rest = rf"(?:(?![:=#][/~$])[^{stops}])*" if ends_before_joined else rf"[^{stops}]*"
+    stops = r"\s\"'`;|&()<>,\]}" + ("" if _WINDOWS else r"\\")
+    joined = r"[:=#](?:[/~$%]|[A-Za-z]:[\\/])" if _WINDOWS else "[:=#][/~$]"
+    rest = rf"(?:(?!{joined})[^{stops}])*" if ends_before_joined else rf"[^{stops}]*"
     return re.compile(
-        re.escape(root) + rf"(?![\w~+@-]|\.[\w-])(?:[{re.escape(separators)}]{rest})?"
+        _root_pattern(root) + rf"(?![\w~+@-]|\.[\w-])(?:[{re.escape(_SEPARATORS)}]{rest})?",
+        re.IGNORECASE if _WINDOWS else 0,
     )
 
 
 def _placed(path: str) -> tuple[str, str]:
     """Where an absolute path leads: as written, and through any link."""
+    path = _native(path)
     written = os.path.normpath(path)
     try:
         # The agent may spell the folder through a link, such as /home for /var/home.
@@ -210,7 +255,8 @@ def _path_before(text: str, start: int) -> str | None:
         if before.partition("/")[0] not in ("~", "$HOME", "${HOME}"):
             return ""
         return _from_home(before)
-    if os.path.isabs(before) or before.startswith("\\"):
+    # Not isabs alone: from Python 3.13 it is false on Windows for a path with no drive.
+    if os.path.isabs(before) or before.startswith(("\\", "/")):
         return before
     return None
 
@@ -239,36 +285,31 @@ def calls_naming_folder(
     still spells the whole folder; a command that first changes into a folder above
     ``folder``; and a call that names only a folder above it and reads down from it.
     """
-    roots = {os.path.normpath(str(folder)), os.path.realpath(folder)}
-    own_roots = {
-        root for own in own_folders for root in (os.path.normpath(str(own)), os.path.realpath(own))
-    }
+    roots = _roots(folder)
+    own_roots = {root for own in own_folders for root in _roots(own)}
     # The folder's path anywhere in the text, so that -C/x/overlays/t, file:///x/overlays/t
     # and ../../x/overlays/t are found. A path that only ends like it, such as a copy under
     # another root, is found too.
-    named = [_path_named(root, "/", bool(own_roots)) for root in _spellings(roots)]
+    named = [_path_named(root, bool(own_roots)) for root in _spellings(roots)]
     # One of the agent's own folders can hold a space, where the search above would cut the
-    # path short. With Windows separators too, so that own\..\other is followed out of it.
-    named_as_own = [_path_named(root, "/" + os.sep, True) for root in _spellings(own_roots)]
-
-    def is_within(path: str, folder_roots: set[str]) -> bool:
-        return any(path == root or path.startswith(root + os.sep) for root in folder_roots)
+    # path short.
+    named_as_own = [_path_named(root, True) for root in _spellings(own_roots)]
 
     def leads_into_own_folder(named_path: str) -> bool:
         if not own_roots:
             return False
         written, real = _placed(_from_home(named_path))
-        if is_within(real, own_roots):
+        if _is_within(real, own_roots):
             return True
         # A link of the agent's own that leads out of ``folder``, such as the python of a
         # virtual environment, stays its own. One that leads into it does not.
-        return is_within(written, own_roots) and not is_within(real, roots)
+        return _is_within(written, own_roots) and not _is_within(real, roots)
 
     def leads_into_folder(absolute_path: str) -> bool:
         """Into ``folder``, and not into one of the agent's own folders."""
         placed = _placed(absolute_path)
-        return not is_within(placed[1], own_roots) and any(
-            is_within(path, roots) and not is_within(path, own_roots) for path in placed
+        return not _is_within(placed[1], own_roots) and any(
+            _is_within(path, roots) and not _is_within(path, own_roots) for path in placed
         )
 
     def without_punctuation(path: str) -> str:
@@ -326,7 +367,7 @@ def calls_naming_folder(
             path_arguments = list(_path_arguments(tool_input))
             for argument in path_arguments:
                 try:
-                    path = os.path.expanduser(argument)
+                    path = _native(os.path.expanduser(argument))
                 except ValueError:
                     # "~name" with characters the password database refuses.
                     path = argument
@@ -337,12 +378,12 @@ def calls_naming_folder(
                 written = path if os.path.isabs(path) else os.path.join(str(workspace), path)
                 placed = _placed(written)
                 # Its own folder can be written through a link that lies in ``folder``.
-                if is_within(placed[1], own_roots):
+                if _is_within(placed[1], own_roots):
                     continue
                 paths |= {
                     candidate
                     for candidate in placed
-                    if is_within(candidate, roots) and not is_within(candidate, own_roots)
+                    if _is_within(candidate, roots) and not _is_within(candidate, own_roots)
                 }
             for text in _strings(tool_input):
                 if text not in path_arguments:
