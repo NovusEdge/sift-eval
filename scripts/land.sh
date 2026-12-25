@@ -102,9 +102,12 @@ fi
 conflicting_polls=0
 SECONDS=0
 while [ "$SECONDS" -lt "$limit_secs" ]; do
+  # gh prints a ten-line hint against polling on stderr each time it reads an open pull
+  # request, which would fill the context of the agent that waits.
   read -r state mergeable auto < <(gh pr view "$number" --json state,mergeable,autoMergeRequest \
-    --jq '"\(.state) \(.mergeable) \(.autoMergeRequest != null)"' || echo "UNREAD - -")
+    --jq '"\(.state) \(.mergeable) \(.autoMergeRequest != null)"' 2>/dev/null || echo "UNREAD - -")
   case $state in
+    UNREAD) echo "land: could not read #$number from GitHub, trying again" >&2 ;;
     MERGED)
       echo "land: #$number is merged"
       git fetch -q origin main
