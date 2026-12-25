@@ -12,5 +12,4 @@ export const CHART_FORMS = [
 ] as const
 export type ChartForm = (typeof CHART_FORMS)[number]["id"]
 
-export const TRIALS_HINT =
-  "one mark per trial, oldest first; a wider space starts a new batch"
+export const TRIALS_HINT = "one mark per trial"

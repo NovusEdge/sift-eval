@@ -61,7 +61,7 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 
 ## Shell
 
-- A left sidebar, 232px expanded and 72px collapsed. Top: the sift logo (mark alone when collapsed), which links to Overview. Then the eval's name beside a 28px moon, then Overview, Failures, Eval, Agents, Experiments, Dashboards.
+- A left sidebar, 232px expanded and 72px collapsed. Top: the sift logo (mark alone when collapsed), which links to Overview. Then the eval's name beside a 28px moon, then Overview, Dashboards, Failures, Eval, Agents, Experiments.
 - At the bottom, in this order: "Star on GitHub", a link to the repository that opens in a new tab; the mode switch, named after the mode a click changes to; Settings; the collapse control. Each shows its icon alone when collapsed.
 - The star beside the GitHub mark fills and twinkles once shortly after the page loads, and again on hover and focus. It never loops, and does not move under reduced motion. No star count is fetched: the UI calls no outside service.
 - A filter bar in the header of every screen but Settings: batch, experiment, config, task, then "More", which holds the agent filter and the two dates. A filter under More that has a value is shown in the bar, so nothing set is hidden; it moves there when More closes. It has a row of its own under the screen's title, aligned with the content's left edge, and wraps on a narrow window. A screen's own controls sit at the right end of the title's row. It lives in the URL query, so a link carries it. The config filter means exactly one config: it is sent as `config_slug`, so `fast` does not include `fast@model`. A batch is listed by its start time (UTC) and short id.

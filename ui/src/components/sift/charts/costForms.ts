@@ -45,31 +45,68 @@ function sortedOut(
   }
 }
 
+/** The columns the rows of either form can be put in order by. */
+export type CostSortKey = "config" | "rate" | "cost"
+export type CostSort = {
+  key: CostSortKey
+  direction: "ascending" | "descending"
+}
+
+/** Where a column starts when it is picked: names from A, the best rate and the lowest cost first. */
+export const FIRST_DIRECTION: Record<CostSortKey, CostSort["direction"]> = {
+  config: "ascending",
+  rate: "descending",
+  cost: "ascending",
+}
+
+/** The order each form opens in. */
+export const OPENING_SORT = {
+  "pass-cost": { key: "cost", direction: "ascending" },
+  bars: { key: "rate", direction: "descending" },
+} as const satisfies Record<string, CostSort>
+
+/** Rows with the same value stay in the order of their names, in either direction. */
+function inOrder<Row extends Rated>(
+  rows: Row[],
+  { key, direction }: CostSort,
+  costOf: (row: Row) => number
+): Row[] {
+  const sign = direction === "ascending" ? 1 : -1
+  const valueOf = (row: Row) => (key === "rate" ? row.rate : costOf(row))
+  return rows.sort((a, b) =>
+    key === "config"
+      ? sign * byName(a, b)
+      : sign * (valueOf(a) - valueOf(b)) || byName(a, b)
+  )
+}
+
 /**
- * What one pass costs: the average cost of a trial over the pass rate, the cheapest first.
- * A config that passed nothing has no such figure and is apart.
+ * What one pass costs: the average cost of a trial over the pass rate. A config that passed
+ * nothing has no such figure and is apart.
  */
 export function costOfPass(
   trials: readonly TrialListItem[],
-  configs: readonly string[]
+  configs: readonly string[],
+  sort: CostSort = OPENING_SORT["pass-cost"]
 ) {
   const { priced, unpriced, ungraded } = sortedOut(trials, configs)
+  const rows = priced
+    .filter(({ rate }) => rate > 0)
+    .map((entry) => ({ ...entry, perPass: entry.cost / entry.rate }))
   return {
-    rows: priced
-      .filter(({ rate }) => rate > 0)
-      .map((entry) => ({ ...entry, perPass: entry.cost / entry.rate }))
-      .sort((a, b) => a.perPass - b.perPass || byName(a, b)),
+    rows: inOrder(rows, sort, ({ perPass }) => perPass),
     noPass: priced.filter(({ rate }) => rate === 0).sort(byName),
     unpriced,
     ungraded,
   }
 }
 
-/** Pass rate and cost side by side, the highest pass rate first. */
+/** Pass rate and cost side by side. */
 export function rateAndCost(
   trials: readonly TrialListItem[],
-  configs: readonly string[]
+  configs: readonly string[],
+  sort: CostSort = OPENING_SORT.bars
 ) {
   const { priced, unpriced, ungraded } = sortedOut(trials, configs)
-  return { rows: priced.sort(byRate), unpriced, ungraded }
+  return { rows: inOrder(priced, sort, ({ cost }) => cost), unpriced, ungraded }
 }

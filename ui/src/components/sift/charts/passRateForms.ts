@@ -8,7 +8,7 @@ import { startLabels } from "./points"
 /** What the pass rate card's lines run along. `text` is the switch's choice, `axis` its x title. */
 export const PASS_RATE_FORMS = [
   { id: "trials", text: "as trials come in", axis: "trials so far" },
-  { id: "tasks", text: "as tasks get harder", axis: "tasks, easiest first" },
+  { id: "tasks", text: "as tasks get harder", axis: "easiest task first" },
   { id: "batch", text: "by batch", axis: "batch" },
 ] as const
 
