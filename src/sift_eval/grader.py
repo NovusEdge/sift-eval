@@ -5,7 +5,7 @@ import os
 import secrets
 import shutil
 import stat
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -172,6 +172,58 @@ def checks_outside_sandbox_warning(grader: GraderSpec, cfgs: Sequence[ConfigSpec
         f"{', '.join(opted_out)} of grader {grader.name} set use_sandbox = false, so their "
         f"commands run on this machine and not in the sandbox of {', '.join(sandboxed)}"
     )
+
+
+def _checks_for_the_sandbox(grader: GraderSpec) -> list[str]:
+    return [
+        check.name
+        for check in grader.checks
+        if check.use_sandbox and check.type not in _CHECK_TYPES_THAT_RUN_NO_COMMAND
+    ]
+
+
+def _lost_sandbox(suite: SuiteSpec, run: RunRecord) -> str | None:
+    """Why a check's command cannot run for this trial, or None when it can.
+
+    The path in `run.json` is not used instead. A program that sift starts on this machine
+    is named by the eval, not by a file in a trial folder.
+    """
+    if run.config in suite.configs or not run.config_snapshot.get("sandbox"):
+        return None
+    return (
+        f"not run: the trial ran in the sandbox of config {run.config}, which is no longer in "
+        "the eval, and this check's command can run what the agent wrote. Put the config back "
+        f"and run `sift grade --regrade -c {run.config}`"
+    )
+
+
+def _removed_config_warnings(
+    suite: SuiteSpec, grader: GraderSpec, graded: Sequence[RunRecord]
+) -> list[str]:
+    sandboxed = _checks_for_the_sandbox(grader)
+    trials_not_checked = Counter(run.config for run in graded if _lost_sandbox(suite, run))
+    warnings = []
+    if sandboxed and trials_not_checked:
+        counts = ", ".join(f"{name} ({n})" for name, n in sorted(trials_not_checked.items()))
+        warnings.append(
+            f"{', '.join(sandboxed)} did not run and ended as error for trials whose config is "
+            f"no longer in the eval, because its sandbox is not known: {counts}. Put the "
+            "config back and run `sift grade --regrade -c NAME`"
+        )
+    if any(check.type not in _CHECK_TYPES_THAT_RUN_NO_COMMAND for check in grader.checks):
+        for name, variables in sorted(
+            {
+                run.config: ", ".join(run.config_snapshot.get("env_keys") or ())
+                for run in graded
+                if run.config not in suite.configs and not _lost_sandbox(suite, run)
+            }.items()
+        ):
+            if variables:
+                warnings.append(
+                    f"config {name} is no longer in the eval, so checks of its trials ran "
+                    f"without the variables of its [env]: {variables}"
+                )
+    return warnings
 
 
 def _record_file_state(path: Path) -> object:
@@ -539,8 +591,12 @@ def grade_run(
     all_checks: bool = False,
     suite_dir: Path | None = None,
     copied_from: Path | None = None,
+    lost_sandbox: str | None = None,
 ) -> tuple[GradeRecord, str]:
     """Grade one trial and write grade.json.
+
+    With `lost_sandbox`, a check whose command belongs in the sandbox does not run and ends
+    as an error with that text.
 
     Once a required check fails, the verdict is settled, but the remaining checks still run
     so that every trial has an answer from every check. Their results are marked
@@ -572,6 +628,7 @@ def grade_run(
             all_checks=all_checks,
             suite_dir=suite_dir,
             copied_from=copied_from,
+            lost_sandbox=lost_sandbox,
         )
 
 
@@ -589,7 +646,9 @@ def _grade_locked_trial(
     all_checks: bool,
     suite_dir: Path | None,
     copied_from: Path | None,
+    lost_sandbox: str | None,
 ) -> tuple[GradeRecord, str]:
+    needs_the_lost_sandbox = _checks_for_the_sandbox(grader) if lost_sandbox else []
     grades_root = run_dir / "grades"
     grades_root.mkdir(parents=True, exist_ok=True)
     grade_dir = grades_root / grader.name
@@ -659,6 +718,10 @@ def _grade_locked_trial(
                         record(chk, error_result(chk, materialize_err))
                         continue
                     ws_for_check = materialized_ws
+
+                if lost_sandbox and chk.name in needs_the_lost_sandbox:
+                    record(chk, error_result(chk, lost_sandbox))
+                    continue
 
                 ctx = CheckContext(
                     run_dir=run_dir,
@@ -789,6 +852,7 @@ def grade_trial(
         all_checks=all_checks,
         suite_dir=suite.root_dir,
         copied_from=copied_from,
+        lost_sandbox=_lost_sandbox(suite, run),
     )
 
 
@@ -816,11 +880,15 @@ def grade_suite(
             continue
         to_grade.append((rdir, run))
 
+    graded_now: list[RunRecord] = []
+
     def _one(item: tuple[Path, RunRecord]) -> tuple[Path, GradeRecord, str]:
         rdir, run = item
         grade, action = grade_trial(
             suite, grader, rdir, run, regrade=regrade, all_checks=all_checks
         )
+        if action == "graded":
+            graded_now.append(run)
         return rdir, grade, action
 
     graded = 0
@@ -861,5 +929,8 @@ def grade_suite(
         stale_detected=stale_detected,
         skipped_infra=skipped_infra,
         results=out_results,
-        warnings=[warning] if warning else [],
+        warnings=[
+            *([warning] if warning else []),
+            *_removed_config_warnings(suite, grader, graded_now),
+        ],
     )
