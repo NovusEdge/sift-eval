@@ -20,6 +20,7 @@ import { recipientOf, useOpenEval } from "@/shell/connectedAgents"
 import { Composer, ComposerDock, ComposerIcon } from "./Composer"
 import { clearSent, isBlank, useDraft } from "./drafts"
 import { keptState } from "./kept"
+import { OpenRequests } from "./OpenRequests"
 import { picksToSend } from "./picks"
 import { placeOf } from "./place"
 import { useKnownTrials } from "./useKnownTrials"
@@ -32,12 +33,15 @@ const bars = keptState<{
   failure: Failure | null
   /** What to say of a message that went. */
   sent: string | null
+  /** The request the last message became. */
+  lastSent: string | null
   /** What is drawn next takes the focus, because the control that had it goes. */
   movesFocus: boolean
 }>({
   isSending: false,
   failure: null,
   sent: null,
+  lastSent: null,
   movesFocus: false,
 })
 
@@ -53,7 +57,7 @@ export function RequestBar() {
 }
 
 function OfEval({ evalName }: { evalName: string }) {
-  const { isSending, failure, sent, movesFocus } = bars.use(evalName)
+  const { isSending, failure, sent, lastSent, movesFocus } = bars.use(evalName)
   const [draft, setDraft] = useDraft(evalName)
   const known = useKnownTrials()
   const { agents } = useOpenEval()
@@ -106,6 +110,7 @@ function OfEval({ evalName }: { evalName: string }) {
       bars.change(evalName, {
         isSending: false,
         sent: sentWords({ agent, only, copiesPrompt, isCopied }),
+        lastSent: id,
         movesFocus: hadFocus && isByKeyboard,
       })
     } catch (error) {
@@ -128,6 +133,7 @@ function OfEval({ evalName }: { evalName: string }) {
           </Notice>
         </div>
       )}
+      <OpenRequests lastSent={lastSent} />
       <div
         ref={box}
         {...{ [BAR]: true }}

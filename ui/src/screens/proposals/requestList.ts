@@ -51,6 +51,21 @@ export function requestOutcome(
   }
 }
 
+/** The open requests, the newest first. */
+export const openRequests = (requests: readonly AgentRequest[]) =>
+  requests
+    .filter(isOpenRequest)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+
+/** Where an open request is, in a few words: who has it, or what keeps it waiting. */
+export function openRequestStatus(
+  request: AgentRequest,
+  agents: readonly Agent[]
+): string {
+  const waiting = requestOutcome(request, agents)?.basis
+  return waiting ?? `With ${agentNames(request.agent ?? "").program}`
+}
+
 function whoIsNext({ to }: AgentRequest, agents: readonly Agent[]): string {
   const next = recipientOf(agents, to?.id ?? null)
   return next
