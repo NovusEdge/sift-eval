@@ -9,8 +9,8 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift runner list` | The bundled runners |
 | `sift run <suite> [-c CONFIG] [-t TASK] [-m MODEL] [-n N] [-j JOBS] [-g [GRADER]] [--experiment NAME] [--name NAME] [--max-cost-usd USD] [--json]` | Run trials until each task and config has `N`, optionally grading each one. `--max-cost-usd` starts no trial that could bring this call above that [cost](design.md#cost-limits). `--experiment` saves a name on every trial the call starts, and `N` then counts only trials with that name. `--name` labels this call's [batch](design.md#batch-names) |
 | `sift grade <suite> [-g GRADER] [-c CONFIG] [-t TASK] [--regrade] [--all-checks] [-j JOBS] [--json]` | Grade saved trials; `--regrade` replaces existing grades; `--all-checks` also runs judge checks on trials a required check already failed |
-| `sift report <suite> [-g GRADER] [--by-task] [--k K] [--uncertain] [--disagreements] [--undecided] [--batch ID] [--experiment NAME] [--agent ID] [--compare per-task\|pooled\|none] [--json\|--md]` | Pass rates with a 95% interval, whether each pair of configs can be [told apart](design.md#intervals-and-comparisons), `pass@k` and `pass^k`, cost per successful task, p50/p95 duration, agreement with human reviews |
-| `sift selfcheck <suite> [-c CONFIG] [-g GRADER] [-t TASK] [--json]` | Grade, for each task, a trial in which the agent did nothing, and exit 1 unless every task fails it. A task that passes has checks that hold before any work is done, so it measures nothing. Also grade the eval's [known runs](reference.md#known-runs), and exit 1 when one gets a wrong answer. No agent is started, no trial is saved, and judge checks are skipped as in `sift grade`. The checks run in `CONFIG`'s sandbox, and a warning on stderr (`warnings` with `--json`) names each check that sets `use_sandbox = false` and so runs outside it |
+| `sift report <suite> [-g GRADER] [--by-task] [--k K] [--uncertain] [--disagreements] [--undecided] [--ready] [--batch ID] [--experiment NAME] [--agent ID] [--compare per-task\|pooled\|none] [--json\|--md]` | Pass rates with a 95% interval, whether each pair of configs can be [told apart](design.md#intervals-and-comparisons), `pass@k` and `pass^k`, cost per successful task, p50/p95 duration, agreement with human reviews |
+| `sift selfcheck <suite> [-c CONFIG] [-g GRADER] [-t TASK] [--json]` | Grade, for each task, a trial in which the agent did nothing, and exit 1 unless every task fails it. A task that passes has checks that hold before any work is done, so it measures nothing. Also grade the eval's [known runs](reference.md#known-runs), and exit 1 when one gets a wrong answer. The answers are kept in the runs folder for [`sift report --ready`](#telling-when-an-eval-is-ready). No agent is started, no trial is saved, and judge checks are skipped as in `sift grade`. The checks run in `CONFIG`'s sandbox, and a warning on stderr (`warnings` with `--json`) names each check that sets `use_sandbox = false` and so runs outside it |
 | `sift known add <suite> <name> (--trial DIR \| --patch FILE -t TASK [-c CONFIG]) --why TEXT [--verdict pass\|fail] [--check NAME=ANSWER] [-g GRADER] [--suggest]` | Keep a saved trial, or one made from a patch, as a [known run](reference.md#known-runs) that `sift selfcheck` grades. Needs a `--verdict` or a `--check`. With `--suggest` it fails nothing until a person confirms it |
 | `sift reparse <suite> [-t TASK] [-c CONFIG] [--dry-run] [--json]` | Write the saved trials' `trace.jsonl` and usage again from `stdout.txt` with the current parser. A trial that comes out different keeps its old trace as `trace.jsonl.before-reparse` and its grades become stale; run `sift grade --regrade` after. `--dry-run` says which trials would change and writes nothing |
 | `sift validate <suite> [--json]` | Report every problem in the eval's files without starting a trial, and exit 1 if any is an error. Each file is loaded on its own, so one bad file does not hide the next |
@@ -254,6 +254,35 @@ The list shows only what the record holds:
 - Tool names are whatever the agent program prints.
 
 `--json` prints the same data: `tasks` (each with `trials` and `undecided`), `unused_decisions` (`null` under `-t` or `-c`), `stale_decisions` (each skipped entry's `behaviour`, its `check`, the `tasks` it is limited to, empty for all tasks, and `gone`, which says what it names that the eval lacks, such as `check no_delete` or `task t1`), `incomplete_dirs`, `custom_ignore_globs` and `decisions_file`. `--undecided` cannot be combined with `--uncertain`, `--disagreements`, `--md` or `--by-task`.
+
+## Telling when an eval is ready
+
+`sift report <suite> --ready` says for each task and config whether the eval is good enough to stop changing it. It takes `-t`, `-c`, `-g` and `--json`, and runs no check:
+
+```text
+fix-login / haiku: ready. At most 12% of further trials would show something undecided (30 trials, round 1)
+add-search / haiku: not ready
+  - too few trials: 8 of the 30 its newest batch needs
+  - nobody has decided on tool:WebFetch (2)
+
+1 of 2 ready, by grader default.
+```
+
+A task and config is ready when all of these hold:
+
+- Its newest batch finished, and since it started nobody changed what the grader's checks read, the decisions, the config, or the task's prompt or workspace. The workspace is compared last, when nothing else is missing. A batch run by a sift older than this command cannot tell, and says so.
+- That batch has at least `trials` trials, from [`[ready]`](reference.md#evaltoml) in `eval.toml`.
+- Each tool called and file changed in it is [decided on](#listing-what-no-decision-covers), and no trial's record is incomplete.
+- Its trials are graded by the grader as it is now, and at most the share `max_unknown` of them is `uncertain` or `error`.
+- The last `sift selfcheck` was of the grader and the [known runs](reference.md#known-runs) as they are now. The trial that changes nothing failed, no confirmed known run got a wrong answer, and at least one of them has to pass.
+
+A change inside the runner script, or a new version of the agent program or its model, is not noticed. Run a fresh batch after one.
+
+For a fresh batch, run `sift run` with `-n 30` and a new `--experiment` name: without one, `-n` counts the trials there are.
+
+The percentage follows from the number of trials and the round, which is how many batches of at least `trials` trials this task and config have had. Followed from the first batch on, the rule stops with a higher share than it prints in at most 5% of cases. [formalism.md](formalism.md#6-refinement-and-the-loop) has the calculation and what it assumes. It does not say how often a verdict is wrong.
+
+The exit code is 0 either way. In the JSON, `pairs` has for each task and config `ready`, `missing` (each with `what`, a fixed name, and `says`), `batch_id`, `trials`, `round` and `undecided_bound`, which is `null` while something is missing.
 
 ## Connecting an agent
 
