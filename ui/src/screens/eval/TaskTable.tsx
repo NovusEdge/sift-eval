@@ -7,7 +7,7 @@ import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Tag } from "@/components/sift/Tag"
 import { TrustMark } from "@/components/sift/TrustMark"
 import { pickable } from "@/composer/pickable"
-import { countPick } from "@/composer/picks"
+import { countPick, promptPick } from "@/composer/picks"
 import type { TaskDefinition } from "@/lib/api"
 import type { TrustWarning } from "@/lib/data/trust"
 import { cn } from "@/lib/utils"
@@ -147,6 +147,7 @@ function TaskRows({
         <tr id={promptId}>
           <td colSpan={4} className="pb-4">
             <p
+              {...pickable(`prompt:${name}`, () => promptPick(name, prompt))}
               className={cn(
                 // Keeps a long prompt out of the column widths, which would move on opening.
                 "max-w-3xl leading-6 wrap-anywhere whitespace-pre-wrap [contain:inline-size]",
