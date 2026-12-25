@@ -58,7 +58,8 @@ export function ExperimentTable({ groups }: { groups: ExperimentGroup[] }) {
             >
               vs previous
             </TableHead>
-            <TableHead className={cn(HEAD, "w-2/5")}>
+            {/* Wraps: on one line these three words set the table's least width. */}
+            <TableHead className={cn(HEAD, "w-2/5 py-1 whitespace-normal")}>
               {/* In the order and colours of a row's three bars. */}
               <span className="text-pass">passed</span>
               {" · "}
@@ -166,7 +167,7 @@ function Figures({ batch, run }: { batch: BatchRow; run?: BatchProgress }) {
   return (
     <>
       {run ? <RunningFigures run={run} /> : <SettledFigures batch={batch} />}
-      <TableCell>
+      <TableCell className="min-w-24">
         <SplitBar
           passed={passed}
           undecided={undecided}
