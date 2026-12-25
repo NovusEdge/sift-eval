@@ -43,6 +43,34 @@ export function runBars(
   return { shown, moreRunning: Math.max(0, running - MOST_RUNNING_BARS) }
 }
 
+const STATES_IN_ORDER = ["running", "stopped", "finished"] as const
+
+/**
+ * The bars as a folded list shows them: one lead, and the others behind a count. The lead is
+ * the newest running batch, or the newest batch where none runs.
+ */
+export function foldRunBars({ shown, moreRunning }: RunBars): {
+  lead: BatchProgress | undefined
+  others: BatchProgress[]
+  /** The others and the running batches that have no bar. */
+  othersCount: number
+  /** "2 running, 1 stopped" */
+  othersText: string
+} {
+  const lead = shown.find(({ state }) => state === "running") ?? shown[0]
+  const others = shown.filter((batch) => batch !== lead)
+  const counts = { running: moreRunning, stopped: 0, finished: 0 }
+  for (const { state } of others) counts[state] += 1
+  return {
+    lead,
+    others,
+    othersCount: others.length + moreRunning,
+    othersText: STATES_IN_ORDER.filter((state) => counts[state] > 0)
+      .map((state) => `${counts[state]} ${state}`)
+      .join(", "),
+  }
+}
+
 /**
  * The batches whose figures are still partial: none is compared with another or picked as
  * the newest. A stopped batch gets no more trials, and one with no progress was run by an

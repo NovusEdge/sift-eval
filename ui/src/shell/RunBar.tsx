@@ -1,6 +1,6 @@
 import { Tooltip } from "@base-ui/react/tooltip"
-import { X } from "lucide-react"
-import { useMemo } from "react"
+import { ChevronDown, X } from "lucide-react"
+import { type ReactNode, useMemo } from "react"
 
 import { DitherGradient } from "@/components/dither-kit/gradient"
 import { Moon, type MoonState } from "@/components/fabricui/moon"
@@ -10,6 +10,7 @@ import type { BatchProgress } from "@/lib/api"
 import {
   addDismissed,
   finishedText,
+  foldRunBars,
   lastHeard,
   parseDismissed,
   progressLabel,
@@ -28,12 +29,16 @@ import {
   useStoredText,
 } from "@/lib/settings"
 import { useNow } from "@/lib/useNow"
+import { cn } from "@/lib/utils"
 
 import { useRuns } from "./runs"
 
 const MOST_TRIALS_LISTED = 6
 
 const dismissedStore = textStore("sift.dismissedRuns", () => localStorage)
+
+/** Kept, so that the bars a person opened are still open on the next screen. */
+const openStore = textStore("sift.runBarsOpen", () => localStorage)
 
 function dismiss(batchId: string) {
   dismissedStore.write(addDismissed(dismissedStore.read(), batchId))
@@ -50,19 +55,45 @@ export function RunBars() {
   )
   // A day's limit does not need the second that the elapsed times tick by.
   const now = useNow()
-  const { shown, moreRunning } = runBars(batches, {
-    now,
-    dismissed,
-    justFinished,
-  })
-  if (shown.length === 0) return null
+  const bars = runBars(batches, { now, dismissed, justFinished })
+  const { lead, others, othersCount, othersText } = foldRunBars(bars)
+  const isOpen = useStoredText(openStore) === "open"
+  if (!lead) return null
   return (
     <div className="flex flex-col gap-2">
-      {shown.map((batch) => (
-        <RunBar key={batch.batch_id} batch={batch} />
-      ))}
-      {moreRunning > 0 && (
-        <p className="text-xs text-muted">{moreRunning} more running</p>
+      <RunBar
+        batch={lead}
+        end={
+          othersCount > 0 && (
+            <Button
+              variant="secondary"
+              size="xs"
+              aria-expanded={isOpen}
+              title={isOpen ? "Show only this batch" : `Also: ${othersText}`}
+              aria-label={
+                isOpen
+                  ? "Show only this batch"
+                  : `Show ${othersCount} more: ${othersText}`
+              }
+              onClick={() => {
+                openStore.write(isOpen ? "" : "open")
+                announceStoredText()
+              }}
+              className="font-mono"
+            >
+              +{othersCount}
+              <ChevronDown
+                aria-hidden
+                className={cn("transition-transform", isOpen && "rotate-180")}
+              />
+            </Button>
+          )
+        }
+      />
+      {isOpen &&
+        others.map((batch) => <RunBar key={batch.batch_id} batch={batch} />)}
+      {isOpen && bars.moreRunning > 0 && (
+        <p className="text-xs text-muted">{bars.moreRunning} more running</p>
       )}
     </div>
   )
@@ -95,7 +126,14 @@ export function BatchMoon({ state }: { state: BatchProgress["state"] }) {
   )
 }
 
-function RunBar({ batch }: { batch: BatchProgress }) {
+function RunBar({
+  batch,
+  end,
+}: {
+  batch: BatchProgress
+  /** A control after the figures. */
+  end?: ReactNode
+}) {
   const { setFilters } = useFilters()
   const name = runName(batch)
   const { state, batch_id } = batch
@@ -117,6 +155,7 @@ function RunBar({ batch }: { batch: BatchProgress }) {
         {state === "finished" && (
           <span className="shrink-0">{finishedText(batch)}</span>
         )}
+        {end}
       </div>
     </div>
   )
