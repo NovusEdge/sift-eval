@@ -180,7 +180,11 @@ function RailEval({
                 leaf={leaf}
                 isCurrent={leaf.path === openLeaf}
                 isInFlyout
-                onFollow={() => setOpen(false)}
+                onFollow={(row) => {
+                  // The focus goes back to the icon, as after Escape.
+                  isDismissed.current = row.contains(document.activeElement)
+                  setOpen(false)
+                }}
               />
             ))}
           </Popover.Popup>
@@ -199,7 +203,7 @@ function LeafLink({
   leaf: Leaf
   isCurrent: boolean
   isInFlyout?: boolean
-  onFollow?: () => void
+  onFollow?: (row: HTMLElement) => void
 }) {
   // The flyout is on the raised colour itself.
   const fill = isInFlyout ? "bg-surface" : "bg-raised"
@@ -207,7 +211,7 @@ function LeafLink({
   return (
     <Link
       to={path}
-      onClick={onFollow}
+      onClick={(event) => onFollow?.(event.currentTarget)}
       aria-current={isCurrent ? "page" : undefined}
       className={cn(
         "flex h-8 items-center rounded px-2.5 text-sm whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",

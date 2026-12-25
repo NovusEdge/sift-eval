@@ -6,6 +6,8 @@ The [README](../README.md#quickstart) installs sift and runs the scaffolded eval
 
 Start `sift serve` on a folder that holds evals, empty or not, and press "New eval". It asks for a name, a template and an agent, and writes what `sift init` writes into a new folder there. It never writes over an existing one. A server started on a single eval has no such button.
 
+"Another folder…" in the form takes a path the server does not serve yet. sift [remembers it](cli.md#remembered-folders) and serves it every time from then on, so the evals of several projects open together. `sift folders add PATH` does the same from the terminal.
+
 ## Selfcheck
 
 Before you spend trials on tasks of your own, run `sift selfcheck my-eval`. It grades a trial in which the agent did nothing and names every task that passes it: such a task's checks hold before any work is done. The scaffold's example task is one, since its only check is `diff_guard`.

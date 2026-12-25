@@ -5,8 +5,10 @@ import { redirectFrom } from "./evalList"
 import {
   createFailure,
   firstRunCommands,
+  folderField,
   isFirstRun,
   nameProblem,
+  pathPlaceholder,
 } from "./newEval"
 
 describe("the first-run steps", () => {
@@ -59,12 +61,47 @@ describe("a refused create", () => {
   })
 })
 
+describe("the folder field", () => {
+  const can = { canAdd: true, wantsPath: false }
+
+  it("opens on a path to type, with no way back, when none is offered", () => {
+    expect(folderField([], undefined, can)).toMatchObject({
+      kind: "path",
+      canCancel: false,
+    })
+    expect(
+      folderField(["/a"], "/a", { canAdd: true, wantsPath: true })
+    ).toMatchObject({ kind: "path", canCancel: true })
+  })
+
+  it("has no way to another folder where the server takes none", () => {
+    const cannot = { canAdd: false, wantsPath: true }
+    expect(folderField(["/a"], "/a", cannot)).toMatchObject({
+      kind: "single",
+      canAdd: false,
+    })
+  })
+
+  it("offers an added folder before the new list has arrived", () => {
+    expect(folderField(["/a"], "/b", can)).toMatchObject({
+      kind: "select",
+      options: ["/a", "/b"],
+    })
+    expect(folderField([], "/b", can)).toMatchObject({ kind: "single" })
+  })
+
+  it("shows the server's kind of path", () => {
+    expect(pathPlaceholder("C:\\Users\\a\\evals")).toBe("C:\\Users\\a\\…")
+    expect(pathPlaceholder("/home/a/evals")).toBe("/home/a/…")
+  })
+})
+
 it("runs a python eval by its script and quotes a path with a space", () => {
   const entry = { path: "/a b/x", guide_path: null, run_script_path: null }
   expect(firstRunCommands(entry)).toEqual({
     guide: "sift guide",
-    run: 'sift run "/a b/x" -g',
-    report: 'sift report "/a b/x"',
+    run: "sift run '/a b/x' -g",
+    report: "sift report '/a b/x'",
   })
   const python = { ...entry, run_script_path: "C:\\e\\run_eval.py" }
   expect(firstRunCommands(python).run).toBe("python C:\\e\\run_eval.py")

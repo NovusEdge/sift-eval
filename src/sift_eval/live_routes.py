@@ -65,14 +65,14 @@ def list_agents(request: Request) -> Response:
 @live_router.get("/api/events", response_class=EventSourceResponse)
 async def stream_events(request: Request) -> AsyncIterator[models.Change]:
     """Says what kind of thing changed. A page reads it again from its own route."""
-    served_paths = _state(request).served_paths
-    seen = await asyncio.to_thread(_look, served_paths)
+    state = _state(request)
+    seen = await asyncio.to_thread(_look, state.served_paths)
     # A page that reads everything on this event misses nothing: what changes from here
     # on differs from `seen`. It also comes again after a lost connection.
     yield models.Change(changed=list(seen))
     while True:
         await asyncio.sleep(_LOOK_EVERY_SECS)
-        now = await asyncio.to_thread(_look, served_paths)
+        now = await asyncio.to_thread(_look, state.served_paths)
         changed = [kind for kind in now if now[kind] != seen[kind]]
         seen = now
         if changed:

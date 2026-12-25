@@ -17,8 +17,9 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift gate <suite> [--min-pass-rate R] [--min-trials N] [--baseline FILE] [--max-regression R] [--json] ...` | Exit 1 if a CI threshold is not met |
 | `sift inspect <trial_dir> [--grader GRADER] [--json]` | Print one trial and its grades |
 | `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders, by a judge model over saved trials; no agent runs. The judge is served by Ollama on this machine unless `--provider` says otherwise. Exits 1 when no pair was judged |
-| `sift serve [path ...] [--host HOST] [--port PORT] [-g GRADER] [--allow-remote-writes]` | Local web UI and JSON API for diffs, traces and human review. A path is an eval or a folder of evals; [api.md](api.md) lists the routes. Needs `fastapi`, `uvicorn` and `platformdirs`, which are installed with sift; an install with `--no-deps` exits 2 and names them |
-| `sift mcp [path ...]` | [Give an agent sift's tools](#connecting-an-agent), over the Model Context Protocol on stdin and stdout. The paths are those of `sift serve`. Needs `fastmcp`, which is installed with sift; an install with `--no-deps` exits 2 and names it |
+| `sift serve [path ...] [--no-remembered] [--host HOST] [--port PORT] [-g GRADER] [--allow-remote-writes]` | Local web UI and JSON API for diffs, traces and human review. A path is an eval or a folder of evals, and the [remembered folders](#remembered-folders) are served beside them; [api.md](api.md) lists the routes. Needs `fastapi`, `uvicorn` and `platformdirs`, which are installed with sift; an install with `--no-deps` exits 2 and names them |
+| `sift folders [--json]`, `sift folders add PATH`, `sift folders remove PATH` | List, add to and take from the [remembered folders](#remembered-folders) |
+| `sift mcp [path ...]` | [Give an agent sift's tools](#connecting-an-agent), over the Model Context Protocol on stdin and stdout. A path is an eval or a folder of evals, and with none it is the current folder; the remembered folders are not added. Needs `fastmcp`, which is installed with sift; an install with `--no-deps` exits 2 and names it |
 | `sift update [--check] [--from SOURCE] [--json]` | [Update the installed sift](#the-installed-sift) to the published build of `main`. No eval is touched |
 | `sift info [--json]` | Show how the [installed sift](#the-installed-sift) was installed |
 
@@ -44,6 +45,28 @@ A `dir` from `run --json` is the argument `inspect` takes:
 ```bash
 sift run evals -n 3 -g --json | jq -r '.trials[] | select(.status != "ok") | .dir'
 ```
+
+## Remembered folders
+
+`sift serve` also serves every folder you told it to remember, so the evals of several projects open together without naming them each time. The "New eval" form of the web UI adds to the same list.
+
+```sh
+sift folders add ~/work/shop/evals
+sift folders
+sift folders remove ~/work/shop/evals
+```
+
+| `sift serve` with | Remembered folders | Serves |
+|---|---|---|
+| no path | none | the current folder |
+| no path, in an eval or a folder of evals | some | the current folder, then the folders, each once |
+| no path, elsewhere | some | those folders only |
+| paths | some | the paths, then the folders, each once |
+| `--no-remembered` | ignored | the paths, or else the current folder |
+
+A remembered folder that is not there is skipped with a warning and stays in the list. A server started on one eval keeps the routes without the eval's name when folders are served beside it. Two evals with one name cannot be addressed, also when one of them is in a remembered folder.
+
+`add` takes an existing folder that sift can list and that is neither an eval nor inside one. A relative path is taken from the current folder. The list is `folders.json` in sift's [configuration folder](api.md#ui-settings), a JSON list of absolute paths. A file that is something else is read as an empty list, with a warning, and is not written over.
 
 ## Exit codes
 
@@ -148,7 +171,7 @@ When trials have reviews saved by `sift serve`, `sift report` adds a line that c
 
 | Grade | Human reviews | Counted as |
 |---|---|---|
-| `pass`, `fail` or `uncertain` | All the same as the grade | agree |
+| `pass`, `fail` or `uncertain` | All agree with the grade | agree |
 | `pass` | All `fail` | disagree |
 | `fail` | All `pass` | disagree |
 | `uncertain` | All `pass` or all `fail` | undecided |
@@ -169,7 +192,7 @@ example-task: not decided (6 trials)
      1  file:notes.md
 ```
 
-A person decides a line in `<suite>/decisions/<grader>.toml`. A behaviour is either read by a named check or ignored, and a pattern decides many at once:
+You decide each line in `<suite>/decisions/<grader>.toml`. A behaviour is either read by a named check or ignored, and a pattern decides many at once:
 
 ```toml
 [[decisions]]
@@ -183,7 +206,7 @@ tasks = ["example-task"]   # optional; without it the entry applies to every tas
 ```
 
 - In a pattern, `**` matches anything, and `*` and `?` stay inside one path segment: `file:src/*.py` covers `src/a.py` and not `src/auth/secret.py`. Every other character is literal, so `file:app/[id]/page.tsx` names that one file.
-- An entry with a misspelled key, an empty `tasks` list or an unknown task is refused. A typo never widens an entry to every task.
+- sift rejects an entry with a misspelled key, an empty `tasks` list or an unknown task. A typo never widens an entry to every task.
 - sift does not work out a decision from a check's settings. A `trajectory` check that forbids `delete_order` leaves `tool:delete_order` on the list until an entry names that check.
 - An entry that names a check the grader does not have is skipped, and the output warns about it. Its behaviours are back up for a decision unless another entry covers them, so one behaviour can be read by two checks, each with its own entry, and either check can be removed later.
 - A trial with no `trace.jsonl`, an unreadable trace line, a truncated diff or a failed diff capture, files that a `.gitignore` or git itself kept out of the diff, or one that stopped at its timeout, shows as `incomplete record: <reason>`. No entry can cover that line. For ignored files, `sift inspect` names them; take the pattern out of the fixture's `.gitignore`, or add it to the config's `ignore_globs` when the files are not part of the answer.
@@ -227,15 +250,15 @@ codex mcp add sift -- sift mcp /path/to/evals
 | `read_trial` | One trial's record and check results. The diff, trace, output and check logs come in parts |
 | `list_unchecked` | Behaviours no check or decision covers. With a behaviour named, the trials that show it |
 | `list_check_types` | What each check type looks at, its settings, and whether a proposal with one comes with a preview |
-| `propose_change` | A new [proposal](reference.md#proposals), or a new revision of one. It can carry the person's `sentence` and up to 10 `examples`: trials with the answer each should get. The reply says which examples the check gets wrong, how many trials of each task it fails, and the verdicts that would change |
-| `read_proposal` | Its state, preview and comments. With `wait`, returns when the person answers |
+| `propose_change` | A new [proposal](reference.md#proposals), or a new revision of one. It can carry the user's `sentence` and up to 10 `examples`: trials with the answer each should get. The reply says which examples the check gets wrong, how many trials of each task it fails, and the verdicts that would change |
+| `read_proposal` | Its state, preview and comments. With `wait`, returns when the user answers |
 | `reply_to_proposal` | Adds a comment, or withdraws the proposal |
-| `try_on_examples` | Runs the checks that have no preview on the examples and on trials sift picked, once the person has allowed it for this revision. No saved grade changes |
+| `try_on_examples` | Runs the checks that have no preview on the examples and on trials sift picked, once the user has allowed it for this revision. No saved grade changes |
 | `regrade` | Grades the saved trials again with an accepted grader, and reports the verdicts that changed |
 
-No tool accepts a proposal, starts a trial, or changes a file of the eval other than those in `proposals/`. A grader's checks can run commands. `regrade` runs those of an accepted grader, and `try_on_examples` those of a proposal that the person allowed to be tried.
+No tool accepts a proposal, starts a trial, or changes a file of the eval other than those in `proposals/`. A grader's checks can run commands. `regrade` runs those of an accepted grader, and `try_on_examples` those of a proposal that the user allowed to be tried.
 
-`sift serve` has [routes](api.md#proposals) with which a person reads and answers proposals. The web UI has no screen for them yet; it is planned in [issue 196](https://github.com/NovusEdge/sift-eval/issues/196).
+`sift serve` has [routes](api.md#proposals) for reading and answering proposals. The web UI has no screen for them yet; it is planned in [issue 196](https://github.com/NovusEdge/sift-eval/issues/196).
 
 Codex asks before each `regrade`, and `codex exec` refuses it, until `~/.codex/config.toml` allows it:
 

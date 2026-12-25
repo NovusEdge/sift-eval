@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from sift_eval.eval_folders import served_folders
+from sift_eval.remembered_folders import same_folder
 from sift_eval.store import load_suite, parse_time
 
 _DEFAULT_EVIDENCE_TRIALS = 5
@@ -137,6 +138,7 @@ class _SiftServer:
             import uvicorn
 
             from sift_eval.serve_app import ServeState, build_app
+            from sift_eval.serve_http import ServedFolders
         except ImportError as exc:
             # An OSError so that the CLI reports it in one line, as a command that
             # could not run, and not as a fault of sift's with a traceback.
@@ -151,7 +153,7 @@ class _SiftServer:
         bound_to_loopback = ipaddress.ip_address(self.server_address[0]).is_loopback
         self.accepts_writes = bound_to_loopback or allow_remote_writes
         state = ServeState(
-            served_paths=list(served_paths),
+            folders=ServedFolders(served_paths),
             single_eval_dir=single_eval_dir,
             grader=grader,
             bound_to_loopback=bound_to_loopback,
@@ -197,6 +199,7 @@ def create_server(
     port: int = 8765,
     grader: str | None = None,
     allow_remote_writes: bool = False,
+    remembered: Sequence[Path] = (),
 ) -> _SiftServer:
     """A server for the evals under `paths`: each an eval, or a folder whose children are evals.
 
@@ -204,6 +207,9 @@ def create_server(
     serves the routes without an eval name, and the built-in page where there is no
     packaged UI, and that eval must load. Otherwise it starts with whatever it finds,
     which may be nothing.
+
+    `remembered` folders are served too. They do not count towards "exactly one eval",
+    so a remembered folder takes nothing from a server started on one.
 
     Bound to a non-loopback `host`, it refuses every write unless `allow_remote_writes`.
     """
@@ -213,6 +219,9 @@ def create_server(
     if len(served_paths) == 1 and (served_paths[0] / "eval.toml").is_file():
         single_eval_dir = served_paths[0]
         load_suite(single_eval_dir)
+    for folder in served_folders(remembered):
+        if not any(same_folder(folder, served) for served in served_paths):
+            served_paths.append(folder)
     return _SiftServer((host, port), served_paths, single_eval_dir, grader, allow_remote_writes)
 
 
@@ -223,9 +232,15 @@ def serve_paths(
     port: int = 8765,
     grader: str | None = None,
     allow_remote_writes: bool = False,
+    remembered: Sequence[Path] = (),
 ) -> int:
     server = create_server(
-        paths, host=host, port=port, grader=grader, allow_remote_writes=allow_remote_writes
+        paths,
+        host=host,
+        port=port,
+        grader=grader,
+        allow_remote_writes=allow_remote_writes,
+        remembered=remembered,
     )
     bound_host, bound_port = server.server_address[:2]
     print(f"sift serve listening on http://{bound_host}:{bound_port}/", flush=True)

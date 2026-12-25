@@ -1,6 +1,6 @@
 # Formalism: working notes
 
-December 2026. These notes split the eval model behind [north-star.md](north-star.md) into parts that can each be worked out on its own, in abstract terms, before anything is specified or built. Each part lists the objects it introduces and the answer agreed for it. Parts 1 to 7 were reviewed as a whole once and revised. Part 8 was added after that review, and parts 6 and 7 were then rewritten so that nobody labels single trials. The rewrite was reviewed once and revised. Of all this, sift computes only the verdict of parts 2 and 3 so far, beside the verdict it already had. A grader file declares wanted, forbidden and watched outcomes and the unobserved mark, and three observers give checked answers ([design.md](design.md)). Part 9 lists what the model does not cover.
+December 2026. These notes work out the eval model behind [north-star.md](north-star.md) in parts, each on its own, in abstract terms, before anything is specified or built. Each part lists its objects and the answer settled for it. Parts 1 to 7 were reviewed together and revised once. Part 8 was added later, and parts 6 and 7 were rewritten so that no one labels single trials; that rewrite was reviewed and revised once. Sift currently computes only the verdict of parts 2 and 3, beside its existing verdict. A grader file declares wanted, forbidden and watched outcomes and the unobserved mark, and three observers give checked answers ([design.md](design.md)). Part 9 lists what the model does not cover.
 
 Parts 2, 3 and 7 are also written in Lean, with their claims proved, in [formal/](../formal/README.md).
 
@@ -71,14 +71,14 @@ A new observer is graded judged until its assumptions have been checked.
 
 "The tests cover the bug" is not allowed. No program can check it, and the tests are often written by an agent, so a reader who accepts them is giving an opinion. What a test run shows is the narrower outcome "the hidden tests pass". That answer is checked under assumptions such as: the test files and configuration are unchanged, every hidden test was collected, and a second run on the same record gives the same result. Whether the tests fail on the original code is checked once for the task, since tests that already pass say nothing about a patch.
 
-"The bug is fixed" is a separate outcome. An observer that answers it from the test result is graded judged, because it is not claimed to be sound. A trial that hardcodes the expected value passes the tests without fixing the bug. The answer "the hidden tests pass" was right on that trial. What the spec lacks is an outcome, such as "the patch special-cases the tests". A saved run that hardcodes the value and must fail shows the gap: once a person adds one, the loop of part 6 does not stop while it passes.
+"The bug is fixed" is a separate outcome. An observer that answers it from the test result is graded judged, because it is not claimed to be sound. A trial that hardcodes the expected value passes the tests without fixing the bug. The answer "the hidden tests pass" was right on that trial. What the spec lacks is an outcome, such as "the patch special-cases the tests". A saved run that hardcodes the value and must fail shows the gap: once you add one, the loop of part 6 does not stop while it passes.
 
 An observer that always says $?$ is sound and useless. How often it answers, $P(\mathrm{obs}_k(\mathrm{rec}(\tau)) \ne\ ?)$, is therefore reported separately.
 
 | Grade | Claim |
 |---|---|
 | checked | The answer is sound on $K_{k,a}$, and the listed assumptions have been checked |
-| judged | The answer depends on the record and is not claimed to be sound: the opinion of a model or person, or a program's guess. It has an error rate |
+| judged | The answer depends on the record and is not claimed to be sound: the opinion of a model or a reviewer, or a program's guess. It has an error rate |
 | unobserved | The answer does not depend on the record: nobody looked. No observer has this grade. It is the grade of an outcome that the spec marks unobserved (part 3). The name is kept apart from the assumptions above, which are facts a program checked |
 
 **Combining observers of one outcome.** The result is an answer, its grade and what it rests on.
@@ -135,7 +135,7 @@ When several checked answers agree, their assumption lists are alternatives. The
 | $v_o(r) \in \{\top, \bot, ?\}$ | The combined answer for outcome $o$ on record $r$, from part 2, with its grade and any flag |
 | $V(r) \in \{\text{pass}, \text{fail}, ?\}$ | The verdict |
 
-In docket, $\iota$ is what a chain aimed at. Here it is what the person wants, and it is the same for every trial of a task.
+In docket, $\iota$ is what a chain aimed at. Here it is what you want, and it is the same for every trial of a task.
 
 **Answer: a verdict is three-valued and carries a grade and what it rests on.** For a wanted outcome the good answer is $\top$ and the bad one is $\bot$; for a forbidden one it is the other way round. With $Q = \iota \cup F$:
 
@@ -229,7 +229,7 @@ H = -\sum_{G} \frac{\lvert G \rvert}{n} \log_2 \frac{\lvert G \rvert}{n}
 
 $2^H$ is easier to read than $H$: it is the number of equally common groups that would give the same spread. It is 1 when every trial has the same profile. Spread also depends on which outcomes are named and how often observers answer, so it is only compared under one version of the spec.
 
-**Answer: differences are ranked without a model, and a person decides which matter.** A group whose trials did different things points to an outcome not yet in $N$. Sift ranks pairs within a group by $d$, largest first. A fixed cutoff on $d$ is not used, because a harmless pair can score higher than one that matters.
+**Answer: differences are ranked without a model, and you decide which matter.** A group whose trials did different things points to an outcome not yet in $N$. Sift ranks pairs within a group by $d$, largest first. A fixed cutoff on $d$ is not used, because a harmless pair can score higher than one that matters.
 
 ```mermaid
 flowchart LR
@@ -323,13 +323,13 @@ flowchart LR
 |---|---|
 | $B$ | Behaviours: facts that a fixed program with no model reads from a record. A tool was called, a file was changed, the run stopped a certain way |
 | $\beta(r) \subseteq B$ | The behaviours of one trial |
-| $\Gamma$ | A person's decisions: each decided behaviour is mapped to the check that reads it, or to ignored |
+| $\Gamma$ | Your decisions: each decided behaviour is mapped to the check that reads it, or to ignored |
 | $D$, $D'$ | The frozen trials, and a fresh batch of trials |
 | $U(D) = \bigcup_{r \in D} \beta(r) \setminus \mathrm{dom}\,\Gamma$ | The undecided behaviours of the trials $D$ |
 | $W$ | Runs that are wrong on purpose, and known-good ones: saved records, each with the set $V_w$ of verdicts it may get |
-| $S = (N, \iota, F, \{\mathrm{obs}_k\}, \Gamma, W)$ | An eval spec, for one task and one agent under a fixed $C$. Each observer comes with its grades and whether a person has confirmed it, and each outcome with whether it is marked unobserved |
+| $S = (N, \iota, F, \{\mathrm{obs}_k\}, \Gamma, W)$ | An eval spec, for one task and one agent under a fixed $C$. Each observer comes with its grades and whether you have confirmed it, and each outcome with whether it is marked unobserved |
 
-Nobody labels a trial. A person decides on behaviours, and one decision covers every trial that shows the behaviour.
+You do not label trials. You decide on behaviours, and one decision covers every trial that shows the behaviour.
 
 Outcomes and observers are identified by name, and their order in a spec means nothing.
 
@@ -343,7 +343,7 @@ not decided (20 trials)
    1  called delete_order
 ```
 
-`lookup_order` and the normal stop are missing from the list because both are already in $\Gamma$. The person decides each line. A line they care about gets a check:
+`lookup_order` and the normal stop are missing from the list because both are already in $\Gamma$. You decide each line. A line you care about gets a check:
 
 ```toml
 [[checks]]
@@ -357,14 +357,14 @@ A line they do not care about, such as `search_orders`, is marked ignored. Eithe
 Three rules keep the list from being emptied without a decision:
 
 - $\beta$ is the same for every spec. A spec that could choose a coarser $\beta$ could hide a line.
-- A line leaves the list only when a person decides it. A check added automatically in part 7 does not remove one.
+- A line leaves the list only when you decide it. A check added automatically in part 7 does not remove one.
 - A trial whose steps were not recorded, or whose diff was truncated, has behaviours the list cannot show. It gets the behaviour "incomplete record", which can never be in $\Gamma$, so a batch that holds one cannot end the loop. Leaving such trials out would hide a run that truncates its diff because it changed too much. A task whose trials are often incomplete needs a better recorder first.
 
 Part 4 compares trials with each other, inside a group. The list compares trials with the spec. A file that every trial changes never shows up in part 4 and shows up here.
 
 **Wrong-on-purpose runs.** Checks are code, often written by an agent, so the spec is tested the way code is. $W$ holds saved records with the verdicts each may get. A no-op must not pass, so $V_w = \{\text{fail}, ?\}$. A known-good solution must pass. Known gaming moves, such as deleting the tests or hardcoding the expected value, must fail. $W$ always holds at least a no-op and a known-good run. A check for a behaviour that no trial has shown yet has only ever given one answer. A run in $W$ that shows the behaviour is how it gets tested.
 
-**Answer: stop when a fresh batch shows nothing undecided.** The person chooses these beforehand:
+**Answer: stop when a fresh batch shows nothing undecided.** You choose these beforehand:
 
 - $n$, the number of trials in a batch,
 - $\theta$, the largest share of $?$ verdicts allowed in it.
@@ -392,7 +392,7 @@ For 30 trials this is 12% after one round, 15% after two and 17% after three. Fo
 ```mermaid
 flowchart LR
     A["Grade the frozen trials"] --> L["Print the undecided behaviours"]
-    L --> P["Person decides each line:<br/>add a check, or ignore.<br/>Checks are fixed if needed"]
+    L --> P["You decide each line:<br/>add a check, or ignore.<br/>Checks are fixed if needed"]
     P --> G["Regrade the same trials"]
     G --> B["Run a fresh batch"]
     B --> Q{"Nothing undecided, few enough ?,<br/>wrong-on-purpose runs as expected"}
@@ -402,13 +402,13 @@ flowchart LR
 
 **What stopping does not show.** Nothing here bounds how often a verdict is wrong. The bound above is on how often a trial shows a behaviour in $B$ that nobody has decided on, and $B$ holds only what $\beta$ reads: tool names, changed files and how the run stopped. A trial can show only decided behaviours and still be bad. A patch that hardcodes the expected value changes `src/orders.py`, as a real fix does, and a decided `bash` tool can delete files outside the repo, which the diff does not cover (part 1). Such a trial is caught only if some check reads what differs, and the test of that is a run in $W$ that does the same. Against wrong verdicts the model offers the checked grade of part 2, the disputed flag and $W$.
 
-**Convergence is not guaranteed.** An agent with many rare behaviours shows a new line in most batches (part 4). A wider pattern in $\Gamma$ decides more behaviours at once, and a constraint from part 5 leaves the agent fewer of them. If the person changes their mind about a behaviour, its entry in $\Gamma$ is changed and the trials are regraded.
+**Convergence is not guaranteed.** An agent with many rare behaviours shows a new line in most batches (part 4). A wider pattern in $\Gamma$ decides more behaviours at once, and a constraint from part 5 leaves the agent fewer of them. If you change your mind about a behaviour, its entry in $\Gamma$ is changed and the trials are regraded.
 
-**Where sift differs today.** `sift grade --regrade` regrades saved trials under a changed grader. `sift report --undecided` prints the undecided list for tools called and files changed, with $\Gamma$ kept in `decisions/<grader>.toml`. It does not list how a run stopped, because sift fails every timeout and agent error without a check. It checks that a check $\Gamma$ names exists, not that a person confirmed it (part 7, rule 5). The wrong-on-purpose runs and the stop rule are not built. `sift serve` saves a person's review of a trial and `sift report --disagreements` compares the reviews with the grades. The loop here uses neither.
+**Where sift differs today.** `sift grade --regrade` regrades saved trials under a changed grader. `sift report --undecided` prints the undecided list for tools called and files changed, with $\Gamma$ kept in `decisions/<grader>.toml`. It does not list how a run stopped, because sift fails every timeout and agent error without a check. It checks that a check $\Gamma$ names exists, not that you confirmed it (part 7, rule 5). The wrong-on-purpose runs and the stop rule are not built. `sift serve` saves your review of a trial and `sift report --disagreements` compares the reviews with the grades. The loop here uses neither.
 
 ## 7. The trusted checker
 
-The eval-shaping agent proposes $S_{i+1}$. A small checker, with no model in it, sorts each proposal into one of three results: rejected, accepted, or waiting for a person.
+The eval-shaping agent proposes $S_{i+1}$. A small checker, with no model in it, sorts each proposal into one of three results: rejected, accepted, or waiting for you.
 
 ```mermaid
 flowchart TD
@@ -416,7 +416,7 @@ flowchart TD
     B -->|no| X["Rejected"]
     B -->|yes| C{"Changes what counts as good,<br/>or could hide a failure?"}
     C -->|no| Y["Accepted, logged, can be undone"]
-    C -->|yes| P["Waits for a person"]
+    C -->|yes| P["Waits for you"]
 ```
 
 **Rules.** The checker can test these from the spec, the frozen trials $D$ and the runs in $W$:
@@ -430,11 +430,11 @@ flowchart TD
 
 Rules 2, 4, 5 and 6 are tested on $S'$ alone, so the first spec has to follow them: a spec that breaks one rejects every change that does not repair it.
 
-**Confirmed observers.** An observer counts in a combined answer $v_o$, and so in a verdict, only once a person has confirmed it. Until then it runs, and its answers are shown next to the verdicts with what each verdict would become. An observer that an agent adds can therefore change no verdict, hide no failure and not end the loop.
+**Confirmed observers.** An observer counts in a combined answer $v_o$, and so in a verdict, only once you have confirmed it. Until then it runs, and its answers are shown next to the verdicts with what each verdict would become. An observer that an agent adds can therefore change no verdict, hide no failure and not end the loop.
 
-**What a person decides.** Following the rules does not show that $\iota$ and $F$ match what the person wants, so changes to that wait. So does any change that can alter a verdict or the stop rule:
+**What you decide.** Following the rules does not show that $\iota$ and $F$ match what you want, so changes to that wait. So does any change that can alter a verdict or the stop rule:
 
-| Accepted automatically | Waits for a person |
+| Accepted automatically | Waits for you |
 |---|---|
 | Adding an unconfirmed observer, graded judged, that gives each of the two answers on at least one run in $D$ or $W$ | Confirming an observer |
 | Adding a watched outcome | Adding, removing or changing an outcome in $\iota$ or $F$ |
@@ -445,7 +445,7 @@ Rules 2, 4, 5 and 6 are tested on $S'$ alone, so the first spec has to follow th
 | | Adding, removing or changing a run in $W$, or the verdicts it may get |
 | | Changing the constraint $C$, the batch size $n$ or the limit $\theta$ |
 
-Anything in neither column waits for a person. An observer that answers $\top$ on everything is not worth running or showing, so it waits. A new observer for a behaviour that no run has shown waits too, until a run in $W$ shows the behaviour or a person accepts it. Giving both answers is a cheap filter and not a test of the observer: one that differs on a single run in $W$ meets it. The person's confirmation is the test.
+Anything in neither column waits for you. An observer that answers $\top$ on everything is not worth running or showing, so it waits. A new observer for a behaviour that no run has shown waits too, until a run in $W$ shows the behaviour or you accept it. Giving both answers is a cheap filter and not a test of the observer: one that differs on a single run in $W$ meets it. Your confirmation is the test.
 
 For a change from $S$ to $S'$:
 
@@ -464,18 +464,18 @@ For a change from $S$ to $S'$:
 
 $C$, $n$ and $\theta$ are outside $S$ and fixed for the loop.
 
-**Keeping the person from being a bottleneck.** The person reads the undecided list, the unconfirmed observers and the waiting changes in one sitting. The length of each follows the number of distinct behaviours and changes, not the number of trials. Removing a check that $\Gamma$ names, or moving its outcome out of $\iota \cup F$, breaks rule 5, so the behaviour has to be decided again in the same change.
+**Keeping review from being a bottleneck.** You read the undecided list, the unconfirmed observers and the waiting changes in one sitting. The length of each follows the number of distinct behaviours and changes, not the number of trials. Removing a check that $\Gamma$ names, or moving its outcome out of $\iota \cup F$, breaks rule 5, so the behaviour has to be decided again in the same change.
 
 **What is taken on trust.** The checker's result is only as good as these, and the list is kept with the eval:
 
 - The checker and sift's own code are correct, including the program that reads $\beta$.
-- The record is what really happened: the runner, the sandbox and the stored files are honest.
+- The record is what really happened: the runner, the sandbox and the stored files were not tampered with.
 - The programs that check each observer's assumptions are correct, and so is its own code.
 - The grading environment stays the same between regrades.
 - Trials are independent runs of one unchanged agent, and the fresh batch was run after the last change to the spec. Every bound in parts 4 to 6 needs this.
 - The runs in $W$ are what they claim to be. A program can check some of them: a no-op has an empty diff, and a run that deletes the tests has a diff that removes them. A known-good solution cannot be checked this way. With no labels, $W$ and the frozen trials are the only tests of whether a check can give both answers.
 - A behaviour marked ignored does not matter.
-- $\iota$ and $F$ are what the person actually wants. Nothing in the checker can test this one.
+- $\iota$ and $F$ are what you actually want. Nothing in the checker can test this one.
 
 ## 8. Forecasts and residuals
 

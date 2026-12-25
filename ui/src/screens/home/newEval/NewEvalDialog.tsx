@@ -1,5 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog"
-import { LoaderCircle, Plus, Terminal, X } from "lucide-react"
+import { LoaderCircle, Terminal, X } from "lucide-react"
 import { type FormEvent, type ReactNode, useRef, useState } from "react"
 
 import { AgentLogo } from "@/components/sift/ModelName"
@@ -13,16 +13,12 @@ import {
   type EvalTemplate,
   type NewEval,
 } from "@/lib/api"
-import {
-  createFailure,
-  initFiles,
-  nameProblem,
-  separatorOf,
-} from "@/lib/data/newEval"
+import { createFailure, initFiles, nameProblem } from "@/lib/data/newEval"
 import { evalPath, navigate } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
 import { FilesFolder } from "./FilesFolder"
+import { FolderField } from "./FolderField"
 
 const TEMPLATES: { id: EvalTemplate; label: string; line: string }[] = [
   { id: "coding-agent", label: "Coding agent", line: "Agent works on a repo" },
@@ -43,15 +39,25 @@ const AGENTS: { id: Agent; label: string }[] = [
 ]
 
 type Props = {
-  /** The served folders an eval can be created in, at least one. */
+  /** The served folders an eval can be created in. Empty only where `canAdd`. */
   folders: string[]
+  canAdd: boolean
   evals: readonly EvalEntry[]
   onCreated: (entry: EvalEntry) => void
 }
 
-/** The "New eval" button, and the dialog it opens with what `sift init` takes. */
-export function NewEvalDialog({ folders, evals, onCreated }: Props) {
-  const [isOpen, setOpen] = useState(false)
+/**
+ * The dialog that takes what `sift init` takes. The home holds whether it is open: its
+ * button moves once a folder added here brings evals, and the form must not go with it.
+ */
+export function NewEvalDialog({
+  isOpen,
+  onOpenChange,
+  folders,
+  canAdd,
+  evals,
+  onCreated,
+}: Props & { isOpen: boolean; onOpenChange: (isOpen: boolean) => void }) {
   const [isCreating, setCreating] = useState(false)
   const nameField = useRef<HTMLInputElement>(null)
 
@@ -59,12 +65,8 @@ export function NewEvalDialog({ folders, evals, onCreated }: Props) {
     <Dialog.Root
       open={isOpen}
       // Held open while the server writes: its answer has nowhere else to go.
-      onOpenChange={(open) => !isCreating && setOpen(open)}
+      onOpenChange={(open) => !isCreating && onOpenChange(open)}
     >
-      <Dialog.Trigger render={<Button size="lg" />}>
-        <Plus aria-hidden />
-        New eval
-      </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim" />
         <Dialog.Popup
@@ -82,6 +84,7 @@ export function NewEvalDialog({ folders, evals, onCreated }: Props) {
           {/* Mounted with the dialog, so each opening starts empty. */}
           <NewEvalForm
             folders={folders}
+            canAdd={canAdd}
             evals={evals}
             nameField={nameField}
             isCreating={isCreating}
@@ -99,6 +102,7 @@ export function NewEvalDialog({ folders, evals, onCreated }: Props) {
 
 function NewEvalForm({
   folders,
+  canAdd,
   evals,
   nameField,
   isCreating,
@@ -112,7 +116,10 @@ function NewEvalForm({
   const [name, setName] = useState("")
   const [template, setTemplate] = useState<EvalTemplate>("coding-agent")
   const [agent, setAgent] = useState<Agent>("claude")
-  const [folder, setFolder] = useState(folders[0])
+  const [folder, setFolder] = useState<string | undefined>(folders[0])
+  const [wantsPath, setWantsPath] = useState(false)
+  // While a path is being typed, the folder chosen before is not what the person means.
+  const isTypingPath = canAdd && (wantsPath || folder === undefined)
   const [refusal, setRefusal] = useState<ReturnType<
     typeof createFailure
   > | null>(null)
@@ -124,6 +131,7 @@ function NewEvalForm({
   async function create(event: FormEvent) {
     event.preventDefault()
     if (name === "" || problem || isCreating) return
+    if (folder === undefined || isTypingPath) return
     onCreatingChange(true)
     setRefusal(null)
     try {
@@ -208,26 +216,19 @@ function NewEvalForm({
           )}
 
           <Field label="Folder">
-            {folders.length > 1 && (
-              <select
-                aria-label="Folder"
-                value={folder}
-                onChange={(event) => {
-                  setFolder(event.target.value)
-                  setRefusal(null)
-                }}
-                className="h-9 rounded-sm border border-line bg-surface px-2 font-mono text-xs outline-ring focus-visible:outline-2"
-              >
-                {folders.map((path) => (
-                  <option key={path}>{path}</option>
-                ))}
-              </select>
-            )}
-            <p className="font-mono text-xs leading-5 break-all text-muted">
-              {folder}
-              {separatorOf(folder)}
-              <span className="text-text">{name || "?"}</span>
-            </p>
+            <FolderField
+              offered={folders}
+              canAdd={canAdd}
+              sample={folders[0] ?? evals[0]?.path}
+              name={name}
+              folder={folder}
+              wantsPath={wantsPath}
+              onWantsPathChange={setWantsPath}
+              onChoose={(path) => {
+                setFolder(path)
+                setRefusal(null)
+              }}
+            />
           </Field>
         </fieldset>
         <div className="flex items-center justify-center">
@@ -254,7 +255,7 @@ function NewEvalForm({
         <Button
           type="submit"
           size="lg"
-          disabled={name === "" || !!problem || isCreating}
+          disabled={name === "" || !!problem || isCreating || isTypingPath}
         >
           {isCreating && <LoaderCircle aria-hidden className="animate-spin" />}
           {isCreating ? "Creating" : "Create"}

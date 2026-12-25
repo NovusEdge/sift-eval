@@ -82,9 +82,13 @@ The switcher is the eval's name in the sidebar, with its folder under it; collap
 
 ## New eval
 
-The server can create an eval in a served path that is a folder of evals; a server started on a single eval has none, and shows no button. Where it can, the home has a "New eval" button in its header, and with no evals the same button is the main action, over the folder's path.
+The server can create an eval in a served path that is a folder of evals. The home has a "New eval" button in its header when such a folder is offered or one can be added (`can_add_folders`), and with no evals the same button is the main action, over the first folder's path. A server started on a single eval opens that eval, so it has no home and no button.
 
-The button opens a dialog: name, template ("Coding agent", "Python agent", one line each), agent (coding agent only), and the folder's path with the name on it, a select when several folders are offered. The name is checked while typed against the server's rules, and against the names of the evals listed; the server's refusal is shown under the field, and any other failure under the form with its reason. The dialog stays open while it creates. On success the UI opens the new eval's Overview.
+The button opens a dialog: name, template ("Coding agent", "Python agent", one line each), agent (coding agent only), and the folder's path with the name on it, a select when several folders are offered.
+
+Where a folder can be added, "Another folder…" is a quiet button beside the one path, or the select's last choice. It turns the field into a path input, whose placeholder has the shape of the server's paths, with Add and Cancel. Enter adds, Escape returns to the list without closing the dialog, and the server's refusal shows under the input. The added folder is selected. With no folder offered the form opens on the input, with no Cancel. Create is off while the input shows. A folder with no eval in it shows nothing on the home.
+
+The name is checked while typed against the server's rules, and against the names of the evals listed; the server's refusal is shown under the field, and any other failure under the form with its reason. The dialog stays open while it creates. On success the UI opens the new eval's Overview.
 
 Beside the form, under 900px below it, is Fabric Kit's Folder, open: one paper for each file the current choices write, and the name on its front. The list is `ui/src/lib/data/initFiles.json`, which a Python test compares with what is written. The vendored component differs from the published one where its comments say so.
 
@@ -293,10 +297,12 @@ A proposal's page, at `/eval/proposals/<id>`, has two columns from a window of 1
 
 - Left, 380px: the sentence of the intent it quotes, the reason, the comments, and the answer: a text box with Accept, Send back, Reject and Comment only. The box stays at the window's bottom while the page scrolls. Send back and Comment only need text.
 - Right: the effect, one row per task with changed verdicts, each opening to its trials; how the new check answers the agent's examples, with what suggests that the check is wrong; and the diff.
-- Accept asks first when grading again runs a command or calls a model. The dialog gives the number of trials, every command in full, the models and who starts it.
+- Accept asks first when grading again runs a command or calls a model. The dialog gives the number of trials, every command in full, the models and who starts it. It also asks when sift cannot tell what grading would run. A saved grade that cannot be read leaves only the number unknown, and the page says so.
+- Commands, check names, endpoints and the diff show characters that are not drawn, direction controls included, as `\u` escapes.
 - A check that runs a command or calls a model has no known effect before it runs. The page shows what a try would run and has "Allow the try", which lets the agent grade a few trials without saving a grade.
-- After an accept the page shows the regrade: the command to start it, then its progress, then the trials whose verdict changed beside what the preview expected.
-- An answer counts only for the revision on the page. When a newer one arrives, the page says so and offers it, and every answer but a comment waits until it is shown. Typed text is never lost to it.
+- After an accept the page shows the regrade: the command to start it, then its progress, then the trials whose verdict changed beside what the preview expected. With no progress and no trial left to grade, it says the saved trials are graded again.
+- An answer counts only for the revision on the page. When a newer one arrives, the page says so and offers it, and every answer but a comment waits until it is shown. Typed text is never lost to it, nor to a visit to another screen.
+- An answer counts as not saved only when the server refused it. After any other failure the page says it is not known, reads the proposal again, and drops the notice if the answer is there. It never sends again by itself.
 - With no agent connected, comments it has not received come with a prompt to paste into the agent.
 
 ### Agents

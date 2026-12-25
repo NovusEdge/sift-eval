@@ -233,15 +233,42 @@ def test_a_damaged_proposal_hides_no_other(root: Path) -> None:
 
 
 def test_a_grade_that_cannot_be_read_does_not_fail_an_answer_that_was_saved(root: Path) -> None:
-    proposal = _propose(root)
+    command = GRADER + '\n[[checks]]\nname = "tests"\ntype = "command"\ncmd = "pytest -q"\n'
+    proposal = _propose(root, command)
     [grade] = root.glob("runs/**/grade.json")
     grade.write_text("{", encoding="utf-8")
     one = f"{BASE}/{proposal.id}"
+    # The person still has to see what accepting allows to run.
+    scope = {
+        "trials": None,
+        "commands": [{"check": "tests", "command": "pytest -q"}],
+        "judge_checks": [],
+    }
     with _running_server(root) as addr:
+        assert _get(addr, one)[1]["regrade_scope"] == scope
         read = {"digest": proposal.revisions[0].digest}
         status, accepted = _post(addr, f"{one}/accept", read)
-        assert (status, accepted["state"], accepted["regrade_scope"]) == (200, "accepted", None)
+        assert (status, accepted["state"], accepted["regrade_scope"]) == (200, "accepted", scope)
         assert _get(addr, one)[0] == 200
+
+
+def test_the_page_gets_the_graders_own_name_not_its_file_name(root: Path) -> None:
+    strict = GRADER.replace('name = "default"', 'name = "main"')
+    file = root / "graders" / "strict.toml"
+    file.write_text(strict, encoding="utf-8", newline="\n")
+    proposal = proposals.propose_change(
+        load_suite(root),
+        grader="main",
+        base_sha256=proposals.grader_sha256(file.read_bytes()),
+        new_text=strict + "# stricter\n",
+        reason="r",
+        agent="codex",
+    )
+    with _running_server(root) as addr:
+        one = f"{BASE}/{proposal.id}"
+        assert _get(addr, one)[1]["grader"] == "main"
+        file.unlink()
+        assert _get(addr, one)[1]["grader"] is None
 
 
 def test_an_eval_whose_proposals_are_locked_hides_no_other_eval(

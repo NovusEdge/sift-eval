@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 
 import type { RegradeScope } from "@/lib/api"
+import { printableCode } from "@/lib/data/undecided"
 
 /** What grading would run and call. A command is shown whole: the person allows it to run. */
 export function ScopeTable({
@@ -22,7 +23,7 @@ export function ScopeTable({
         <ul className="flex flex-col gap-1.5">
           {scope.commands.map(({ check, command }) => (
             <Named key={check} name={check}>
-              {command}
+              {printableCode(command)}
             </Named>
           ))}
         </ul>
@@ -32,8 +33,9 @@ export function ScopeTable({
         <ul className="flex flex-col gap-1.5">
           {scope.judge_checks.map(({ check, provider, model, endpoint }) => (
             <Named key={check} name={check}>
-              {provider} {model}
-              {endpoint && ` at ${endpoint}`}
+              {printableCode(
+                `${provider} ${model}${endpoint ? ` at ${endpoint}` : ""}`
+              )}
             </Named>
           ))}
         </ul>
@@ -55,7 +57,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 function Named({ name, children }: { name: string; children: ReactNode }) {
   return (
     <li className="grid grid-cols-[96px_minmax(0,1fr)] gap-3">
-      <span className="wrap-anywhere">{name}</span>
+      <span className="wrap-anywhere">{printableCode(name)}</span>
       <code className="font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-muted">
         {children}
       </code>

@@ -45,6 +45,43 @@ export function initFiles(template: EvalTemplate, agent: string): string[] {
 /** The separator of a path the server gave, which is a backslash on Windows. */
 export const separatorOf = (path: string) => (path.includes("\\") ? "\\" : "/")
 
+/**
+ * What the Folder field shows for the folders the server offers, plus the chosen one. A
+ * server that offers none has only a path to type, and one that takes no folder has no
+ * way to another.
+ */
+export function folderField(
+  offered: readonly string[],
+  chosen: string | undefined,
+  { canAdd, wantsPath }: { canAdd: boolean; wantsPath: boolean }
+) {
+  // A folder just added is chosen before the list that offers it has arrived.
+  const options =
+    chosen === undefined || offered.includes(chosen)
+      ? [...offered]
+      : [...offered, chosen]
+  if (canAdd && (wantsPath || options.length === 0)) {
+    return {
+      kind: "path",
+      options,
+      canCancel: options.length > 0,
+    } as const
+  }
+  return {
+    kind: options.length > 1 ? "select" : "single",
+    options,
+    canAdd,
+  } as const
+}
+
+/** The shape of a path on the server's machine, from one it has given. */
+export function pathPlaceholder(sample: string | undefined): string {
+  // The server expands `~` on every system.
+  if (!sample) return "~/evals"
+  const separator = separatorOf(sample)
+  return `${sample.slice(0, sample.lastIndexOf(separator))}${separator}…`
+}
+
 /** A path's last folder and file, where there is no room for the whole of it. */
 export function pathEnd(path: string): string {
   const separator = separatorOf(path)
@@ -61,8 +98,16 @@ export function isFirstRun(
   return trials?.length === 0
 }
 
-/** A path with a space would reach a command as two. */
-export const argument = (path: string) => (/\s/.test(path) ? `"${path}"` : path)
+export const isWindowsPath = (path: string) => /^[a-z]:|\\/i.test(path)
+
+/**
+ * Quoted where a shell could split or expand it. cmd knows no single quotes, so a value
+ * that goes with a Windows path gets double ones.
+ */
+export function argument(value: string, isWindows = isWindowsPath(value)) {
+  if (/^[\p{L}\p{M}\p{N}_\-./\\:]+$/u.test(value)) return value
+  return isWindows ? `"${value}"` : `'${value.replaceAll("'", "'\\''")}'`
+}
 
 /** What a person runs, or hands to an agent, for an eval that has no trials yet. */
 export function firstRunCommands({

@@ -44,6 +44,7 @@ from sift_eval.proposals import (
     ProposalRefusedError,
     ProposalUnreadableError,
 )
+from sift_eval.remembered_folders import FolderError, checked_folder, remember
 from sift_eval.saved_trials import (
     TrialAddressError,
     TrialNotFoundError,
@@ -309,7 +310,13 @@ def list_evals(request: Request) -> Response:
         for folder in find_eval_folders(state.served_paths)
     ]
     folders = [str(path) for path in creatable_folders(state.served_paths)]
-    return _json_reply({"evals": entries, "new_eval_folders": folders})
+    return _json_reply(
+        {
+            "evals": entries,
+            "new_eval_folders": folders,
+            "can_add_folders": state.bound_to_loopback,
+        }
+    )
 
 
 @server_router.post(
@@ -339,6 +346,33 @@ def post_eval(request: Request, body: _Body) -> Response:
     listed = find_eval_folders(state.served_paths)
     entry = next(found for found in listed if found.path == created.resolve())
     return _json_reply(eval_list_entry(entry, state.grader, state.trial_figures_cache))
+
+
+@server_router.post(
+    "/api/folders", response_model=models.AddedFolder, openapi_extra=models.FOLDER_BODY
+)
+def post_folder(request: Request, body: _Body) -> Response:
+    state = _state(request)
+    # --allow-remote-writes opens the writes inside the served folders. This one says
+    # which folders those are.
+    if not state.bound_to_loopback:
+        raise _ApiError(
+            403,
+            "local_only",
+            "A folder can be added only on a server bound to a loopback address. "
+            "Run sift folders add on the server's machine",
+        )
+    raw = _json_object(request, body).get("path")
+    if not isinstance(raw, str):
+        raise _ApiError(400, "invalid_request", "Expected 'path'")
+    try:
+        folder = checked_folder(raw)
+        remember(folder)
+    except FolderError as exc:
+        raise _ApiError(exc.status, exc.code, str(exc)) from exc
+    except OSError as exc:
+        raise _ApiError(500, "folders_unwritable", f"Cannot save the folder: {exc}") from exc
+    return _json_reply({"folder": str(state.folders.add(folder))})
 
 
 @server_router.get("/api/preferences", response_model=dict[str, Any])
