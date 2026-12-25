@@ -1,0 +1,1 @@
+- The tabs of the Eval screen are rows under Eval in the sidebar: Checks and tasks, Blind spots and Proposals. Their addresses are the same.

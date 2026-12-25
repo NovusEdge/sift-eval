@@ -127,6 +127,9 @@ def test_a_preview_gives_the_verdicts_a_regrade_gives(old: str, new: str, trials
         grade_suite(after, regrade=True)
         regraded = _verdicts(after, new_grader)
         assert preview.compared == len(trials)
+        passing = sum(verdict == "pass" for verdict, _ in verdicts_before.values())
+        counts = [(count.task, count.compared, count.passing) for count in preview.per_task]
+        assert counts == [("t1", len(trials), passing)]
         for which, changes in enumerate((preview.changes, preview.graded_changes)):
             assert _changed(changes) == {
                 key: (verdicts_before[key][which], verdicts[which])
@@ -190,6 +193,7 @@ def test_a_trial_the_preview_cannot_judge_is_counted_and_left_out(tmp_path: Path
     graders = old.graders["default"], suite.graders["default"]
     preview = preview_change(suite, *graders, give_up_after=30)
     assert (preview.compared, preview.stale, preview.needs_skipped_check) == (0, 1, 1)
+    assert preview.per_task == []
 
     out_of_time = preview_change(suite, *graders, give_up_after=0)
     assert (out_of_time.compared, out_of_time.not_reached) == (0, 2)

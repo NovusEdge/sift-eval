@@ -75,10 +75,29 @@ function CardBody({ entry }: { entry: EvalEntry }) {
         <span className="px-2">·</span>
         <Count value={entry.trial_count} noun="trial" />
       </p>
-      <p className="mt-3 flex h-4 items-center">
+      <p className="mt-3 flex h-4 items-center justify-between gap-3">
         {entry.lead && <Failures entry={entry} />}
+        <WaitingProposals entry={entry} />
       </p>
     </>
+  )
+}
+
+function WaitingProposals({
+  entry: { name, open_proposals: waiting },
+}: {
+  entry: EvalEntry
+}) {
+  if (name === null || !waiting) return null
+  return (
+    // Above the card's own link, which covers it.
+    <Link
+      to={evalPath(name, "/eval/proposals")}
+      leavesEval
+      className="relative z-10 ml-auto shrink-0 rounded-sm text-undecided underline outline-ring focus-visible:outline-2"
+    >
+      {waiting} {waiting === 1 ? "proposal waits" : "proposals wait"}
+    </Link>
   )
 }
 

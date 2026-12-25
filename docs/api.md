@@ -201,7 +201,7 @@ A [proposal](reference.md#proposals) is a change to a grader that an agent wrote
 
 | Route | Body | Does |
 |---|---|---|
-| `GET /api/evals/<name>/proposals` | | `proposals`, newest first, each with its `state`, `reason`, `paths`, number of `revisions` and number of `verdict_changes`. `unreadable` says what is wrong with each file in `proposals/` that holds no proposal |
+| `GET /api/evals/<name>/proposals` | | `proposals`, newest first, each with its `state`, `reason`, `paths`, number of `revisions`, when it was last `updated_at`, how many saved trials its preview `compared`, and how many `verdict_changes` that found, with those `pass_to_fail` and `fail_to_pass`. `unreadable` says what is wrong with each file in `proposals/` that holds no proposal |
 | `GET /api/evals/<name>/proposals/<id>` | | One proposal |
 | `POST /api/evals/<name>/proposals/<id>/comment` | `text` | Adds a comment. The state stays |
 | `POST /api/evals/<name>/proposals/<id>/send-back` | `digest`, `text` | Asks the agent for a new revision |
@@ -211,7 +211,7 @@ A [proposal](reference.md#proposals) is a change to a grader that an agent wrote
 
 All but the first answer with the proposal as it then is:
 
-- `revisions`, oldest first. Each has its `digest`, `reason`, the `preview` of the verdicts it would change, and in `files` a unified `diff` of each file, with the whole file as context. The four fields below belong to a revision too.
+- `revisions`, oldest first. Each has its `digest`, `reason`, the `preview` of the verdicts it would change (its `per_task` counts the `compared` trials of each task and those of them that pass now), and in `files` a unified `diff` of each file, with the whole file as context. The four fields below belong to a revision too.
   - `sentence`, what the user said a good result is, and `sentence_in_intent`, whether `intent.md` holds it now, line breaks aside. Both are `null` when the agent gave none.
   - `examples`, the trials the agent named. Each has the `check`, the `expected` answer, `why`, and the check's `verdict` and `notes`. `outcome` is `right`, `wrong`, or `not_known` when the check was not run or gave neither pass nor fail. `dropped` marks an example that only an earlier revision named. `reviews` holds what people said of the whole trial.
   - `evidence`, the answers of each new or changed check. `per_task` counts the `trials`, `fails` and trials with `no_answer`, and says how many trials that pass today (`passing`) it fails (`passing_failed`). For a grader that has graded no trial yet, those are the trials that pass with the eval's default grader. `picks` are trials that sift chose, one per task. `answers` holds the check's answer on each example and pick, with `cut_off` when the saved diff was cut short. `not_run` says why a check was not run when it was proposed; `answers` gains its answers when it is tried. `not_reached` is how many trials the time limit left out of the counts.

@@ -12,7 +12,8 @@ import {
 } from "@/components/ui/combobox"
 import type { EvalEntry } from "@/lib/api"
 import { byLastRun, evalTitle } from "@/lib/data/evalList"
-import { evalPath, matchRoute, navigate, screenPathIn } from "@/lib/route"
+import { screenAfterSwitch } from "@/lib/data/screenAfterSwitch"
+import { evalPath, navigate } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
 import { EvalMoon } from "./EvalMoon"
@@ -42,7 +43,7 @@ export function EvalSwitcher({
   function pick(item: Item | null) {
     if (item === HOME) navigate("/", { leavesEval: true })
     else if (item?.name && item.name !== current) {
-      const path = evalPath(item.name, screenAfterSwitch())
+      const path = evalPath(item.name, screenAfterSwitch(location.pathname))
       navigate(path, { leavesEval: true })
     }
   }
@@ -157,12 +158,4 @@ function matches(item: Item, query: string): boolean {
   if (item === HOME) return true
   const text = `${evalTitle(item)} ${item.project}`.toLowerCase()
   return text.includes(query.trim().toLowerCase())
-}
-
-/** The screen stays, but one eval's trial is no other's. */
-function screenAfterSwitch(): string {
-  const path = screenPathIn(location.pathname)
-  const { screen } = matchRoute(path)
-  if (screen === "trial") return "/failures"
-  return screen === "not-found" ? "/" : path
 }

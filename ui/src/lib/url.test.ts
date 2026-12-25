@@ -12,6 +12,7 @@ import {
   findingIn,
   inEval,
   matchRoute,
+  proposalPath,
   screenPathIn,
   trialPath,
 } from "./route"
@@ -33,6 +34,13 @@ describe("an eval's part of the address", () => {
 })
 
 describe("matchRoute", () => {
+  it("reads a proposal's id back from its path", () => {
+    const id = "20261225T101804Z-3f9a1c"
+    expect(matchRoute(proposalPath(id))).toEqual({ screen: "proposal", id })
+    expect(matchRoute("/eval/proposals")).toEqual({ screen: "proposals" })
+    expect(matchRoute("/eval/proposals/%")).toEqual({ screen: "not-found" })
+  })
+
   it("matches a screen with or without a trailing slash", () => {
     expect(matchRoute("/")).toEqual({ screen: "overview" })
     expect(matchRoute("/failures")).toEqual({ screen: "failures" })
