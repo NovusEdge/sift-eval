@@ -256,10 +256,11 @@ function NavLink({
   className: string
 }) {
   const { screen } = useRoute()
-  // A trial counts as part of Failures, and Blind spots is a tab of Eval.
+  // A trial counts as part of Failures, and Eval has two more addresses.
   const parents: Partial<Record<typeof screen, typeof screen>> = {
     trial: "failures",
     "blind-spots": "eval",
+    "eval-canvas": "eval",
   }
   const openScreen = parents[screen] ?? screen
   const isCurrent = openScreen === matchRoute(path).screen

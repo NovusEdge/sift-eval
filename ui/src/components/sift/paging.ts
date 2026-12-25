@@ -53,6 +53,7 @@ const TABLES = {
   agentsGrid: table("sift.agents.gridPageSize", CARD_SIZES),
   blindSpots: table("sift.blindSpots.pageSize", SIZES, 25),
   configs: table("sift.configs.pageSize"),
+  evalTasks: table("sift.eval.tasksPageSize", SIZES, 25),
   experiments: table("sift.experiments.pageSize"),
 }
 
