@@ -40,7 +40,7 @@ function Effect({ revision: { preview, evidence }, grader }: EffectProps) {
       >
         {tried.map(({ check, answers }) => (
           <p key={check}>
-            {check} answers {answers}.
+            {check}: {answers}.
           </p>
         ))}
         <p>The verdicts of the saved trials show once they are graded again.</p>
