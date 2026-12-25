@@ -361,9 +361,11 @@ Such a trial says nothing about the agent, because no model took part in it. The
 
 ## The core has no runtime dependencies
 
-To run, grade and report, `sift_eval` uses only the Python 3.11 standard library: `tomllib` for configs, `urllib` for judge calls, `http.server` for `sift serve`. Heavy tools stay outside as commands. Test runners, linters and `ael` are invoked by the `test_truth`, `command` and `ael` checkers. Docker, Incus, Daytona and Nix sit behind small wrapper scripts in `snippets/sandboxes/`.
+To run, grade and report, `sift_eval` uses only the Python 3.11 standard library: `tomllib` for configs, `urllib` for judge calls. Heavy tools stay outside as commands. Test runners, linters and `ael` are invoked by the `test_truth`, `command` and `ael` checkers. Docker, Incus, Daytona and Nix sit behind small wrapper scripts in `snippets/sandboxes/`.
 
-The package's two dependencies, `rich` and `rich-argparse`, are for terminal styling only. They are used only on a terminal, all of the code that uses them is in `pretty.py`, and every import of them is guarded. An install with `--no-deps` leaves them out and prints plain text. The `pretty` extra from earlier versions is now empty and kept so old install commands still work.
+The package installs four dependencies, and every import of them is guarded. `rich` and `rich-argparse` are for terminal styling: they are used only on a terminal, all of the code that uses them is in `pretty.py`, and an install with `--no-deps` prints plain text. The `pretty` extra from earlier versions is now empty and kept so old install commands still work.
+
+`fastapi` and `uvicorn` run `sift serve`, and only it imports them, so no other command loads them or needs them. Without them `sift serve` says what to install and exits 2. FastAPI was chosen over the standard library's `http.server` because typed request and response models give an OpenAPI schema, from which the UI's API types can be generated; [issue 179](https://github.com/NovusEdge/sift-eval/issues/179) has the alternatives that were set aside. Neither package takes its `standard` extra, which would add compiled packages; `pydantic-core`, which FastAPI needs, is the one compiled dependency. FastAPI's OpenTelemetry support is switched off, so an exporter configured in the environment receives nothing about the trials that are read.
 
 An optional `trajectory` extra installs `atif` with its pydantic models, and needs Python 3.12 or later. With it, a trial run by Claude Code, Codex, pi or opencode also gets `trajectory.atif.jsonl`, an [ATIF 2.0](https://github.com/harbor-framework/atif) file converted from what the program printed. All of the code that uses the package is in `trajectory_file.py`.
 

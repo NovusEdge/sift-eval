@@ -471,7 +471,7 @@ class _SiftServer:
             # An OSError so that the CLI reports it in one line, as a command that
             # could not run, and not as a fault of sift's with a traceback.
             raise OSError(
-                f"sift serve needs fastapi and uvicorn ({exc}). Install them beside sift: "
+                f"needs fastapi and uvicorn ({exc}). Install them beside sift: "
                 "pip install fastapi uvicorn"
             ) from exc
 
@@ -505,7 +505,7 @@ class _SiftServer:
                 proxy_headers=False,
                 # Without a limit, a client that stops halfway through a body keeps
                 # Ctrl-C from ending the server.
-                timeout_graceful_shutdown=5,
+                timeout_graceful_shutdown=2,
             )
         )
 
