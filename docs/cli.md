@@ -98,6 +98,14 @@ A reader that closes the pipe early, as `head` does, ends the command with exit 
 
 The extras of the install are kept, and so are packages added with `--with` by name and version. Any other added requirement, such as a URL or a path, stops the update with exit 2.
 
+Other ways to install:
+
+- From source: `uv tool install "git+https://github.com/NovusEdge/sift-eval"`. That build has no web UI, so `sift serve` shows its plain built-in page.
+- Core only, with no runtime dependencies: `uv pip install --no-deps "git+https://github.com/NovusEdge/sift-eval"`. It runs, grades and reports with plain text and has no `sift serve`.
+- With ATIF trajectories, on Python 3.12 or later: `uv tool install "sift-eval[trajectory] @ git+https://github.com/NovusEdge/sift-eval"`. The extra saves each trial as `trajectory.atif.jsonl` with the session id, model, token counts, steps and subagents. See [design.md](design.md#the-core-has-no-runtime-dependencies).
+
+The installer has been run on Linux and Windows, and not yet on macOS.
+
 The newest build can also be installed by piping the installer into Python, on Linux and macOS or in PowerShell:
 
 ```sh
