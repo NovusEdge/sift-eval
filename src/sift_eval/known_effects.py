@@ -8,8 +8,6 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from sift_eval.known_runs import (
-    KNOWN_DIR,
-    KNOWN_FILE,
     KnownRun,
     grade_a_copy,
     known_run_files,
@@ -24,7 +22,7 @@ from sift_eval.proposal_preview import (
     checks_with_a_command,
     why_not_run,
 )
-from sift_eval.store import _load_toml, load_json
+from sift_eval.store import KNOWN_DIR, KNOWN_FILE, _load_toml, load_json
 
 
 class KnownEffect(BaseModel):

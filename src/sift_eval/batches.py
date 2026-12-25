@@ -182,6 +182,7 @@ class RunProgress:
         planned: list[dict[str, Any]],
         jobs: int,
         grader: str | None,
+        eval_hashes: dict[str, Any],
     ) -> None:
         self.warning: str | None = None
         self._suite_root = suite_root
@@ -192,6 +193,7 @@ class RunProgress:
             "end": None,
             "jobs": jobs,
             "grader": grader,
+            "eval": eval_hashes,
             "planned": planned,
             "started": {},
         }
