@@ -57,11 +57,13 @@ def _file_states(files: Iterable[Path]) -> set[tuple[str, int, int]]:
 
 
 def _proposal_files(eval_dirs: set[Path]) -> set[tuple[str, int, int]]:
-    """What a proposal shows depends on: its own file, and the grader it would change."""
+    """What the proposals board and a proposal show depends on: their own files, the requests,
+    and the graders that a proposal would change."""
     return _file_states(
         file
         for eval_dir in eval_dirs
-        for file in (*eval_dir.glob("proposals/*.json"), *eval_dir.glob("graders/*.toml"))
+        for pattern in ("proposals/*.json", "requests/*.json", "graders/*.toml")
+        for file in eval_dir.glob(pattern)
     )
 
 

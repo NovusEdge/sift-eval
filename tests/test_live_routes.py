@@ -57,6 +57,7 @@ def test_an_open_page_hears_of_each_change_and_of_nothing_else(tmp_path: Path) -
             grader="default",
             base_sha256=proposals.grader_sha256((root / "graders" / "default.toml").read_bytes()),
             new_text=GRADER + "# why\n",
+            title="t",
             reason="r",
             agent="codex",
         )

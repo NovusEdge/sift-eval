@@ -4,13 +4,12 @@ import { useEffect, useEffectEvent, useState } from "react"
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { Tag } from "@/components/sift/Tag"
 import { ApiError, fetchProposal, type Proposal } from "@/lib/api"
-import { servesEval } from "@/lib/data/agentCalls"
 import { programName } from "@/lib/data/agentName"
 import { useLiveApi } from "@/lib/live"
-import { evalIn, Link, usePathname } from "@/lib/route"
+import { Link } from "@/lib/route"
 import { useNow } from "@/lib/useNow"
 import { cn } from "@/lib/utils"
-import { useAgentsData } from "@/shell/connectedAgents"
+import { useOpenEval } from "@/shell/connectedAgents"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
 import { ProposalColumns } from "./ProposalColumns"
@@ -107,24 +106,28 @@ function Loaded({
       ? read
       : { revision: proposal.revisions[found], number: found + 1 }
 
-  const evalName = evalIn(usePathname())
-  const { agents, evals } = useAgentsData()
-  const entry = evals.find(({ name }) => name === evalName)
-  const connected =
-    entry && agents.find(({ paths }) => servesEval(paths, entry.path))
-  const paths = shown.revision.files.map(({ path }) => path)
+  const { name: evalName, entry, agents } = useOpenEval()
+  const [connected] = agents
+  const paths = shown.revision.files.map(({ path }) => path).join(" and ")
+  const { title } = shown.revision
   const grader = graderToName(proposal.grader, entry?.grader ?? null)
 
   return (
     <ScreenFrame
-      title={`Change to ${paths.join(" and ")}`}
+      title={title ?? `Change to ${paths}`}
       documentTitle="Proposal"
       showFilters={false}
       error={error}
       data={proposal}
       titleAside={<StateTag state={proposal.state} />}
       back={<BackLink />}
-      belowTitle={<Meta proposal={proposal} shown={shown.number} />}
+      belowTitle={
+        <Meta
+          proposal={proposal}
+          shown={shown.number}
+          paths={title ? paths : null}
+        />
+      }
     >
       <ProposalColumns
         proposal={proposal}
@@ -159,10 +162,20 @@ function BackLink() {
   )
 }
 
-function Meta({ proposal, shown }: { proposal: Proposal; shown: number }) {
+function Meta({
+  proposal,
+  shown,
+  paths,
+}: {
+  proposal: Proposal
+  shown: number
+  /** The files it changes, when the title does not name them. */
+  paths: string | null
+}) {
   const now = useNow()
   return (
     <p className="-mt-2.5 text-sm wrap-anywhere text-muted">
+      {paths && `Change to ${paths} · `}
       {headerMeta(proposal, shown, now)}
     </p>
   )

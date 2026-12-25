@@ -33,6 +33,7 @@ JUDGED = (
 CHANGE = {
     "grader": "default",
     "base_sha256": proposals.grader_sha256(GRADER.encode()),
+    "title": "t",
     "reason": "r",
 }
 TRIAL = {"task": "t1", "config_slug": "default", "trial_id": "20261225T100000Z-aaa111"}
@@ -74,8 +75,14 @@ def test_an_agent_proposes_is_answered_revises_and_regrades(root: Path) -> None:
         shown, _ = await call("read_eval")
         [grader] = shown["graders"]
         assert grader["text"] == GRADER
-        wanted = {"grader": "default", "base_sha256": grader["sha256"], "reason": "No end"}
+        wanted = {
+            "grader": "default",
+            "base_sha256": grader["sha256"],
+            "title": "Fail trials that never finish",
+            "reason": "No end",
+        }
         proposed, _ = await call("propose_change", new_text=STRICTER, **wanted)
+        assert proposed["title"] == "Fail trials that never finish"
         assert proposed["preview"]["verdicts"] == {"pass -> fail": 1}
         proposal_id = proposed["proposal_id"]
 
@@ -110,6 +117,7 @@ def test_waiting_for_an_answer_ends_when_the_person_answers(root: Path) -> None:
         grader="default",
         base_sha256=proposals.grader_sha256(GRADER.encode()),
         new_text=STRICTER,
+        title="t",
         reason="r",
         agent="codex",
     )
