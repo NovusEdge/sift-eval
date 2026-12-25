@@ -82,6 +82,7 @@ export type ProposalRevision = Schemas["ShownRevision"]
 export type ProposalExample = Schemas["ShownExample"]
 export type ProposalPreview = Schemas["Preview"]
 export type ProposalEvidence = Schemas["Evidence"]
+export type Resolution = Schemas["Resolution"]
 export type VerdictChange = Schemas["VerdictChange"]
 export type RegradeScope = Schemas["RegradeScope"]
 export type RegradeProgress = Schemas["RegradeProgress"]
@@ -344,6 +345,18 @@ export function commentOnProposal(
   body: { text: string; picks: PagePick[] }
 ): Promise<Proposal> {
   return postJson<Proposal>(proposalRoute(id, "comment"), body)
+}
+
+/** `comment` is the comment's place in the thread, counted from 1. */
+export function resolveComment(id: string, comment: number): Promise<Proposal> {
+  return postJson<Proposal>(
+    proposalRoute(id, `comments/${comment}/resolve`),
+    {}
+  )
+}
+
+export function reopenComment(id: string, comment: number): Promise<Proposal> {
+  return postJson<Proposal>(proposalRoute(id, `comments/${comment}/reopen`), {})
 }
 
 function proposalRoute(id: string, answer?: string): string {

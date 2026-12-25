@@ -321,3 +321,29 @@ def test_a_proposal_whose_grader_changed_or_is_gone_is_still_shown(root: Path) -
         file.unlink()
         gone = _get(addr, f"{BASE}/{proposal.id}")[1]
         assert (gone["outdated"], gone["regrade_scope"]) == (["graders/other.toml"], None)
+
+
+def test_a_person_resolves_a_comment_and_reopens_it(root: Path) -> None:
+    proposal = _propose(root)
+    one = f"{BASE}/{proposal.id}"
+    proposals.add_comment(load_suite(root), proposal.id, "Why?")
+    first = f"{one}/comments/1"
+    with _running_server(root) as addr:
+        status, _, body = _request(addr, f"{first}/resolve", method="POST")
+        resolved = json.loads(body)
+        _matches(models.ProposalDetail, resolved)
+        assert (status, resolved["thread"][0]["resolved"]["agent"]) == (200, None)
+        assert _post(addr, f"{first}/resolve", {})[0] == 409
+        status, reopened = _post(addr, f"{first}/reopen", {})
+        assert (status, reopened["thread"][0]["resolved"]) == (200, None)
+        assert reopened["thread"][0]["reopened_at"] is not None
+        assert _post(addr, f"{first}/reopen", {})[0] == 409
+        for number in ("2", "0", "-1", "1.5", "one", "%20", "", "9" * 5000):
+            status, refused = _post(addr, f"{one}/comments/{number}/resolve", {})
+            assert (status, refused["code"]) == (400, "invalid_request"), number
+        missing = f"{BASE}/20261225T100000Z-none/comments/1/resolve"
+        assert _post(addr, missing, {})[0] == 404
+        status, refused = _post(addr, f"{first}/resolve", {}, origin="https://example.com")
+        assert (status, refused["code"]) == (403, "foreign_origin")
+    saved = proposals.read_proposal(load_suite(root), proposal.id)
+    assert saved.thread[0].resolved is None
