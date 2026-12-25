@@ -4,12 +4,11 @@ import { type ReactNode, useMemo, useRef, useState } from "react"
 import { LineChartDialog } from "@/components/sift/LineChartDialog"
 import { ConsistencyBars } from "@/components/sift/charts/ConsistencyBars"
 import type { Filters } from "@/lib/filters"
-import { leadSeries } from "@/components/sift/charts/leadSeries"
 import { ExpandingTile } from "@/components/sift/ExpandingTile"
 import { NothingToDraw } from "@/components/sift/NothingToDraw"
 import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Tile } from "@/components/sift/Tile"
-import { consistencyByConfig } from "@/lib/data/consistency"
+import { consistencyByConfig, gradedTaskCount } from "@/lib/data/consistency"
 import { navigate } from "@/lib/route"
 import { ConfigDialog } from "@/screens/overview/ConfigDialog"
 import { ConfigTile } from "@/screens/overview/ConfigTile"
@@ -82,12 +81,12 @@ export function TilePreview({
   content: TileContent
   data: DashboardData
 }) {
-  const { trials, series, figures } = data
+  const { trials, figures } = data
   if (content.kind === "chart") {
     return <ChartView chart={content.chart} trials={trials} data={data} />
   }
   if (content.kind === "consistency") {
-    return <ConsistencyChart trials={trials} series={series} />
+    return <ConsistencyChart trials={trials} isStatic />
   }
   const own = figures.find(({ config }) => config === content.config)
   if (!own) return <NoConfigTrials config={content.config} data={data} />
@@ -105,37 +104,34 @@ function ConsistencyTile({ data, menu }: TileProps) {
       trials={data.trials}
       actions={menu}
       className="h-full"
-      chartOf={(trials, { isExpanded, rangeFilter }) => (
-        <ConsistencyChart
-          trials={trials}
-          series={data.series}
-          isExpanded={isExpanded}
-          rangeFilter={rangeFilter}
-        />
-      )}
+      chartOf={(trials, view) => <ConsistencyChart trials={trials} {...view} />}
     />
   )
 }
 
 function ConsistencyChart({
   trials,
-  series,
   isExpanded,
+  isStatic,
   rangeFilter,
-}: Pick<DashboardData, "trials" | "series"> & {
+  expand,
+}: Pick<DashboardData, "trials"> & {
   isExpanded?: boolean
+  isStatic?: boolean
   rangeFilter?: Filters
+  expand?: () => void
 }) {
-  const rows = consistencyByConfig(trials)
-  if (rows.length === 0) return <NothingToDraw>No graded trials</NothingToDraw>
+  if (gradedTaskCount(trials) === 0) {
+    return <NothingToDraw>No graded trials</NothingToDraw>
+  }
   return (
     <ConsistencyBars
-      rows={rows}
+      rows={consistencyByConfig(trials)}
       trials={trials}
-      show="passes"
       isExpanded={isExpanded}
+      isStatic={isStatic}
       rangeFilter={rangeFilter}
-      leadConfig={leadSeries(series)?.config}
+      onExpand={expand}
     />
   )
 }
