@@ -160,7 +160,7 @@ export function BackLink() {
       className="-mb-2 inline-flex items-center gap-1 self-start text-sm text-muted hover:text-text"
     >
       <ChevronLeft aria-hidden className="size-4" />
-      Proposals
+      Threads
     </Link>
   )
 }

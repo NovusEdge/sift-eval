@@ -8,7 +8,7 @@ Version 1 covers each eval `sift serve` finds, one at a time.
 
 | In | Out, and why |
 |---|---|
-| Home, new eval, eval switcher, Overview, Failures, Trial, Eval with Blind spots and Proposals, Agents, Experiments, Settings, Dashboards | Editing tasks or checks, starting a run, cross-eval views |
+| Home, new eval, eval switcher, Overview, Failures, Trial, Eval with Blind spots, Threads, Agents, Experiments, Settings, Dashboards | Editing tasks or checks, starting a run, cross-eval views |
 | Expanded chart dialog, trust marks, step strip, running batches | A running trial's steps |
 | Loading and empty state for every screen | Decisions for single tasks: made in the hand-edited file |
 | | Search, sounds, step graph with subagents, saving human reviews |
@@ -76,7 +76,7 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 ## Shell
 
 - A left sidebar, 232px expanded and 72px collapsed. Top: the sift logo (mark alone when collapsed), which links to Overview. Then the eval's name beside a 28px moon (the switcher when several evals are served, see Home and switcher), then Overview, Dashboards, Failures, Eval, Agents, Experiments.
-- Eval holds three rows of its own: Checks & tasks, Blind spots with the number of behaviours to decide under the filters, and Proposals with the number that wait for the person. Both numbers are amber and show only when above zero. Each row has an icon before its name: a checked list, an eye in a frame and a file with a change. The rows are open on Eval's own screens, where the open one has the raised fill and Eval has the text colour without a fill. On every other screen they are folded, and Eval carries the number of waiting proposals. Collapsed, the icon has an amber dot when a proposal waits, and hover or keyboard focus opens the three rows beside it.
+- Eval holds two rows of its own: Checks & tasks, and Blind spots with the number of behaviours to decide under the filters. The number is amber and shows only when above zero. Each row has an icon before its name: a checked list and an eye in a frame. The rows are open on Eval's own screens, where the open one has the raised fill and Eval has the text colour without a fill. On every other screen they are folded. Collapsed, hover or keyboard focus on the icon opens the two rows beside it. Threads has no row in the sidebar: the prompt bar opens it ([Writing to the agent](#writing-to-the-agent)).
 - The connected agent's line, at the right end of the title's row on every screen: the agent's avatar, its name and what it does now ("reading trial patch-item · codex-low"). The avatar holds the program's logo, or a letter where sift has no logo for it, and a dot while the agent works. Next to a screen's own button only the avatar and the name show. Two agents read "2 agents" and the time of the last action. Up to three avatars show, and with more agents there are two and a count; with none connected there is no line. A click opens the agent's last actions, each linked to the trial, check or proposal it was about. Above them, on a screen of an eval, is a link to each of that eval's requests the agent has taken and not yet answered ("Has your request", then its first sentence). The names and actions come from `/api/agents`, which holds the calls made through `sift mcp`.
 - While an agent works, the thing its latest call names has a frame on the page itself, on every screen that shows the thing: a solid outline, a band of dots that sweeps through it, and a flag at its top left with the agent's logo, or its first letter, and three moving dots. The flag's hover text says what the agent does. What the thing belongs to, a trial's task and config, has a quieter dashed frame with no flag. A thing as small as a column head's logo has the frame and no flag. Each agent on the eval has its own colour for its frames, from the accent and the three series colours in the order the agents connected, so two agents' frames can be told apart; no frame has a verdict's colour. The outline takes no clicks, so the thing under it works as always. A click on the flag opens that agent's last actions, as its avatar in the title row does. The frame goes when the agent has made no call for a minute, and does not move under reduced motion.
 - At the bottom, in this order: "Star on GitHub", a link to the repository that opens in a new tab; the mode switch, named after the mode a click changes to; Settings; the collapse control. Each shows its icon alone when collapsed.
@@ -247,7 +247,7 @@ An id with no trial says "Trial not found" with the way back.
 
 ### Eval
 
-Three screens, each a row under Eval in the sidebar and titled with that row's name: Checks & tasks at `/eval`, Blind spots at `/eval/blind-spots` and Proposals at `/eval/proposals`.
+Three screens. Two are rows under Eval in the sidebar and titled with that row's name: Checks & tasks at `/eval` and Blind spots at `/eval/blind-spots`. The third, Threads at `/eval/proposals`, opens from the prompt bar.
 
 Checks & tasks:
 
@@ -331,9 +331,9 @@ States:
 - A server that refuses writes (code `remote_writes_off`) shows this at the first refused save: a line under the header with the server's message, and the settle and undo controls, ticking and the pattern box included, are off until the screen is opened again. Such a server also refuses the pattern box's coverage request, whose message shows under the field. The list and evidence keep working.
 - A decisions file that cannot be read (code `decisions_invalid`) stops the list from loading. The screen shows the server's message, which names the file and the entry. The file is corrected by hand, and the screen loads again when the window regains focus.
 
-### Proposals
+### Threads
 
-At `/eval/proposals`: what the person asked an agent for, and the changes to the eval that an agent proposed through `sift mcp`. The filters do not apply. The list and the page follow the server's changes without a reload.
+At `/eval/proposals`: what the person asked an agent for, and the changes to the eval that an agent proposed through `sift mcp`. Each card is one exchange between the person and an agent, which is why the screen is not named after the proposals alone. The filters do not apply. The list and the page follow the server's changes without a reload.
 
 List:
 
@@ -437,7 +437,9 @@ Every screen of an eval has a prompt bar at the bottom centre. At rest it is one
 - A click on the avatar of the one connected agent opens its last actions, as in the title row. With none there is a dashed circle, and its hover text says that sift keeps the message until an agent connects.
 - With several agents connected, a click on the avatars lists them, each with what it does now, and chooses who gets the message. "Whoever calls sift first" is chosen at the start. On a proposal it is the agent that sent the last revision, while that one is connected. The bar then shows only the chosen agent's avatar and names it. The choice stays for the next message. When the chosen agent disconnects, the bar goes back to all of them.
 - A message goes with the screen it is sent from and that screen's filters, which the agent gets as the screen's path. While the bar is grown, its first chip names them, as "Failures · config codex-low", and has no cross. A trial's screen is named by its task and config. Filters in the address of a screen with no filter bar are left out of the name.
-- Send saves a request ([Proposals](#proposals)). For ten seconds the bar says who it went to, with an arrow to the board. With no agent connected a second icon also copies a prompt for the person's own agent.
+- Send saves a request ([Threads](#threads)). For ten seconds the bar says who it went to. With no agent connected a second icon also copies a prompt for the person's own agent.
+- The bar's Threads icon, before Send, opens the Threads board from every screen of an eval. It carries the amber number of proposals that wait for the person's answer, and its hover text says "Threads: 2 wait for you".
+- From the moment a request is sent until an agent answers it or the person withdraws it, a pill over the bar shows the newest open request on every screen: its first sentence and where it is ("With Claude Code", with the agent's avatar, or what keeps it waiting). A click opens the request's page. With more open requests a second pill, "+2", opens Threads. The pills do not show on Threads or on that request's own page.
 - A right click on a thing that can be picked opens a menu. "Ask Claude Code about this" puts the thing in the bar and the cursor in the text. For a thing that is already there the menu offers to take it out. Where the thing holds a link the menu also has "Open in a new tab" and "Copy link". Selected text and everything that cannot be picked keep the browser's menu, and a chart on Dashboards keeps its own.
 - Pick turns picking on until Escape or a second click. The thing under the pointer, or under the keyboard's focus, gets a frame with its name, and a click attaches it in place of using it. A second click takes it out. What is attached stays outlined. The sidebar and the bar work as always, and picking stays on when the screen changes, so things from several screens can go into one message. One message takes 50 picks and about 400 trials.
 - What can be picked by its data: a cell of By task (all of its trials), a finding, a check, a task, a config, a trial that a proposal names, and the lines of a proposal's diff, which are also picked by dragging. Anything else attaches its text and the name of the screen. A pick never holds a picture or a selector.

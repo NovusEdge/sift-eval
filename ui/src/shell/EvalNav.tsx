@@ -1,12 +1,6 @@
 import { Collapsible } from "@base-ui/react/collapsible"
 import { Popover } from "@base-ui/react/popover"
-import {
-  FileDiff,
-  ListChecks,
-  type LucideIcon,
-  ScanEye,
-  Workflow,
-} from "lucide-react"
+import { ListChecks, type LucideIcon, ScanEye, Workflow } from "lucide-react"
 import { type FocusEvent, useContext, useRef, useState } from "react"
 
 import { Link, useRoute } from "@/lib/route"
@@ -28,12 +22,9 @@ type Leaf = {
 
 /** Eval in the sidebar, with its screens: a tree when open, a flyout from the rail. */
 export function EvalNav({
-  waiting,
   isCollapsed,
   className,
 }: {
-  /** Proposals that wait for the person. */
-  waiting: number
   isCollapsed: boolean
   className: string
 }) {
@@ -56,23 +47,11 @@ export function EvalNav({
       count: toDecide,
       countWords: "to decide",
     },
-    {
-      path: "/eval/proposals",
-      label: "Proposals",
-      icon: FileDiff,
-      count: waiting,
-      countWords: waiting === 1 ? "waits" : "wait",
-    },
   ]
 
   if (isCollapsed) {
     return (
-      <RailEval
-        leaves={leaves}
-        openLeaf={openLeaf}
-        waiting={waiting}
-        className={className}
-      />
+      <RailEval leaves={leaves} openLeaf={openLeaf} className={className} />
     )
   }
   return (
@@ -87,12 +66,6 @@ export function EvalNav({
           className={cn("size-5 shrink-0", openLeaf && "text-accent")}
         />
         <FadingText isHidden={false}>Eval</FadingText>
-        {!openLeaf && (
-          <Count
-            value={waiting}
-            words={waiting === 1 ? "proposal waits" : "proposals wait"}
-          />
-        )}
       </Link>
       <Collapsible.Root open={openLeaf !== null}>
         <Collapsible.Panel className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-200 data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
@@ -112,12 +85,10 @@ export function EvalNav({
 function RailEval({
   leaves,
   openLeaf,
-  waiting,
   className,
 }: {
   leaves: Leaf[]
   openLeaf: EvalLeaf | null
-  waiting: number
   className: string
 }) {
   const [isOpen, setOpen] = useState(false)
@@ -157,24 +128,11 @@ function RailEval({
           className
         )}
       >
-        <span className="relative flex shrink-0">
-          <Workflow
-            aria-hidden
-            className={cn("size-5", openLeaf && "text-accent")}
-          />
-          {waiting > 0 && (
-            <span
-              aria-hidden
-              className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-undecided"
-            />
-          )}
-        </span>
+        <Workflow
+          aria-hidden
+          className={cn("size-5 shrink-0", openLeaf && "text-accent")}
+        />
         <FadingText isHidden>Eval</FadingText>
-        {waiting > 0 && (
-          <span className="sr-only">
-            {waiting} {waiting === 1 ? "proposal waits" : "proposals wait"}
-          </span>
-        )}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner

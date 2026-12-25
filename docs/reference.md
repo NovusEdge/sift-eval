@@ -202,7 +202,7 @@ timeout_secs = 300
 
 ## Proposals
 
-A proposal is a change to a grader that an agent wrote and you answer. Each is one file, `proposals/<id>.json`. An agent writes them through [`sift mcp`](cli.md#connecting-an-agent). You answer them on the Proposals screen of `sift serve`, or through its [routes](api.md#proposals).
+A proposal is a change to a grader that an agent wrote and you answer. Each is one file, `proposals/<id>.json`. An agent writes them through [`sift mcp`](cli.md#connecting-an-agent). You answer them on the Threads screen of `sift serve`, or through its [routes](api.md#proposals).
 
 | Key | Meaning |
 |---|---|

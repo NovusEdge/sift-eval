@@ -31,7 +31,7 @@ export function Proposals() {
   const { entry, agents } = useOpenEval()
   return (
     <ScreenFrame
-      title="Proposals"
+      title="Threads"
       showFilters={false}
       error={error}
       data={data}
