@@ -216,6 +216,8 @@ export type MessageEvent = {
   role: string
   content: unknown
   turn: number
+  /** ISO 8601 in UTC. This and the other such fields are absent where the program printed none. */
+  at?: string
 }
 
 export type ToolCallEvent = {
@@ -225,6 +227,7 @@ export type ToolCallEvent = {
   name?: string
   args?: Record<string, unknown>
   turn: number
+  at?: string
 }
 
 export type ToolResultEvent = {
@@ -236,7 +239,11 @@ export type ToolResultEvent = {
   /** A trace the runner wrote itself can leave it out. */
   is_error?: boolean
   turn: number
+  at?: string
+  /** How long the call ran. */
   ms?: number
+  /** What a shell command returned. */
+  exit_code?: number
 }
 
 export type UsageEvent = {
