@@ -63,11 +63,12 @@ jobs:
       - name: Run pytest
         run: uv run --group dev pytest -v
 
-  # On main only, and it reports without blocking: 201 tests fail on Windows (issue
-  # 161), so on a pull request the job told nothing and took a job slot from a queue
-  # that was 18 runs long. Back into the matrix above once it is green.
+  # Not on pull requests, and it reports without blocking: many tests fail on Windows
+  # (issue 161), so there the job told nothing and took a job slot from a queue that was
+  # 18 runs long. To try a branch on Windows: `gh workflow run ci.yml --ref BRANCH`. Back
+  # into the matrix above once it is green.
   test-windows:
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     continue-on-error: true
     steps:

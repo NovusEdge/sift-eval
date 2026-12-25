@@ -11,6 +11,7 @@ import {
   lastHeard,
   newestFinished,
   parseDismissed,
+  foldRunBars,
   progressLabel,
   runBars,
   runName,
@@ -82,6 +83,37 @@ describe("runBars", () => {
     expect(ids(runBars(stopped, nothing).shown)).toEqual(["fresh"])
     const dismissed = { ...nothing, dismissed: new Set(["fresh"]) }
     expect(runBars(stopped, dismissed).shown).toEqual([])
+  })
+})
+
+describe("foldRunBars", () => {
+  const stopped = (batch_id: string) => batch({ batch_id, state: "stopped" })
+
+  it("leads with the newest running batch and says what the others are", () => {
+    const shown = [
+      stopped("newer"),
+      batch({ batch_id: "live" }),
+      stopped("old"),
+    ]
+    const folded = foldRunBars({ shown, moreRunning: 2 })
+    expect(folded.lead?.batch_id).toBe("live")
+    expect(ids(folded.others)).toEqual(["newer", "old"])
+    expect(folded.othersCount).toBe(4)
+    expect(folded.othersText).toBe("2 running, 2 stopped")
+  })
+
+  it("leads with the newest batch when none runs", () => {
+    const folded = foldRunBars({
+      shown: [stopped("newer"), stopped("old")],
+      moreRunning: 0,
+    })
+    expect(folded.lead?.batch_id).toBe("newer")
+    expect(folded.othersText).toBe("1 stopped")
+  })
+
+  it("has no others for a single bar", () => {
+    const folded = foldRunBars({ shown: [stopped("only")], moreRunning: 0 })
+    expect(folded.othersCount).toBe(0)
   })
 })
 

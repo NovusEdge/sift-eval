@@ -5,7 +5,6 @@ import inspect
 import json
 import math
 import os
-import shlex
 import subprocess
 import tempfile
 import time
@@ -26,6 +25,7 @@ from sift_eval.adapters.trace_parsers import (
     resolve_parser,
 )
 from sift_eval.batches import RunProgress, checked_name, save_batch_name
+from sift_eval.cross_os import command_words
 from sift_eval.grader import checks_outside_sandbox_warning, grade_run
 from sift_eval.models import (
     EX_TEMPFAIL,
@@ -870,7 +870,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
                 f"Config {cfg.name!r} has no 'runner' and no Python target was supplied"
             )
         try:
-            raw_cmd = shlex.split(cfg.runner)
+            raw_cmd = command_words(cfg.runner)
         except ValueError as exc:
             return _write_infra_error(start, f"Invalid runner command: {exc}")
         if not raw_cmd:

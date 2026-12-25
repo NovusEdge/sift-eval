@@ -66,6 +66,9 @@ sift run my-agent-eval -c claude -n 3 -g
 
 Grading never starts the agent. It rebuilds the task's workspace from the verified baseline, applies the saved diff, adds the task's hidden tests and runs the grader, so a regrade a month later sees the same files as the first grade.
 
+<details>
+<summary>Trial folder</summary>
+
 ```text
 runs/<suite>/<task>/<config>/<trial_id>/
   run.json                        status, exit code, duration, hash of the starting files
@@ -76,6 +79,8 @@ runs/<suite>/<task>/<config>/<trial_id>/
   grades/<grader>/grade.json      verdict, each check's result, hash of the grader
   grades/_human/<reviewer>.json   a review saved from `sift serve`
 ```
+
+</details>
 
 ## What you get
 

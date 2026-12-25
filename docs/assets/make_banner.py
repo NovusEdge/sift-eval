@@ -39,7 +39,7 @@ BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
 CELL = 5
 TILE = CELL * 4
 
-LOOP_SECS, FPS = 6, 10
+LOOP_SECS, FPS = 6, 20
 FRAMES = LOOP_SECS * FPS
 X_LEFT = 430  # the fade mask shows nothing left of this
 
@@ -191,7 +191,7 @@ def wave_parts(i, wave, t, theme):
     # A negative delay puts frame n at n / FPS seconds into the loop from the start.
     frames = "".join(
         f'<path class="f{" f0" if n == 0 else ""}" d="{under_crest(wave, n / FRAMES)}" '
-        f'style="animation-delay:{(n - FRAMES) / FPS:.1f}s"/>'
+        f'style="animation-delay:{(n - FRAMES) / FPS:.2f}s"/>'
         for n in range(FRAMES)
     )
     defs = [f'<g id="w{i}">{frames}</g>']

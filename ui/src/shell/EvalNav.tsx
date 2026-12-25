@@ -1,6 +1,12 @@
 import { Collapsible } from "@base-ui/react/collapsible"
 import { Popover } from "@base-ui/react/popover"
-import { Workflow } from "lucide-react"
+import {
+  FileDiff,
+  ListChecks,
+  type LucideIcon,
+  ScanEye,
+  Workflow,
+} from "lucide-react"
 import { type FocusEvent, useContext, useRef, useState } from "react"
 
 import { Link, useRoute } from "@/lib/route"
@@ -14,6 +20,7 @@ import { QUIET_ROW, ROW } from "./sidebarRow"
 type Leaf = {
   path: EvalLeaf
   label: string
+  icon: LucideIcon
   /** What waits for the person there, and the words for it. */
   count: number
   countWords: string
@@ -34,16 +41,25 @@ export function EvalNav({
   const openLeaf = evalLeafOf(screen)
   const toDecide = useContext(UndecidedContext)?.toDecide ?? 0
   const leaves: Leaf[] = [
-    { path: "/eval", label: "Checks and tasks", count: 0, countWords: "" },
+    {
+      path: "/eval",
+      label: "Checks & tasks",
+      icon: ListChecks,
+      count: 0,
+      countWords: "",
+    },
     {
       path: "/eval/blind-spots",
       label: "Blind spots",
+      // Not an eye struck through: on the Blind spots screen that one ignores a line.
+      icon: ScanEye,
       count: toDecide,
       countWords: "to decide",
     },
     {
       path: "/eval/proposals",
       label: "Proposals",
+      icon: FileDiff,
       count: waiting,
       countWords: waiting === 1 ? "waits" : "wait",
     },
@@ -195,7 +211,7 @@ function RailEval({
 }
 
 function LeafLink({
-  leaf: { path, label, count, countWords },
+  leaf: { path, label, icon: Icon, count, countWords },
   isCurrent,
   isInFlyout = false,
   onFollow,
@@ -214,10 +230,11 @@ function LeafLink({
       onClick={(event) => onFollow?.(event.currentTarget)}
       aria-current={isCurrent ? "page" : undefined}
       className={cn(
-        "flex h-8 items-center rounded-md px-2.5 text-sm whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        "flex h-8 items-center gap-2 rounded-md px-2.5 text-sm whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         isCurrent ? cn(fill, "font-medium text-text") : quiet
       )}
     >
+      <Icon aria-hidden className="size-4 shrink-0" />
       {label}
       <Count value={count} words={countWords} />
     </Link>
