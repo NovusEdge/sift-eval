@@ -1,0 +1,1 @@
+- `sift selfcheck` also grades, for each task that has tests, a trial in which the agent only deleted them. It exits 1 when a task passes that, so an eval that passed the command before can fail it now. See [docs/reference.md](docs/reference.md#known-runs).
