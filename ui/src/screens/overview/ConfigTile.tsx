@@ -107,5 +107,7 @@ function LastBatchLines({ lastBatch }: { lastBatch: LastBatch }) {
   )
 }
 
-const batchName = ({ id, startedAt }: Batch) =>
-  `${formatDay(startedAt)}, ${batchLabel(id)}`
+const batchName = ({ id, name, startedAt }: Batch) =>
+  name
+    ? `${name}, ${formatDay(startedAt)}`
+    : `${formatDay(startedAt)}, ${batchLabel(id)}`

@@ -9,7 +9,7 @@ Version 1 covers each eval `sift serve` finds, one at a time.
 | In | Out, and why |
 |---|---|
 | Home, new eval, eval switcher, Overview, Failures, Trial, Eval with Blind spots, Agents, Experiments, Settings, Dashboards | Editing tasks or checks, starting a run, cross-eval views |
-| Expanded chart dialog, trust marks, step strip | Running batches: sift writes no batch record at start |
+| Expanded chart dialog, trust marks, step strip | Running batches: sift records only a batch's name at start |
 | Loading and empty state for every screen | Decisions for single tasks: made in the hand-edited file |
 | | Search, sounds, step graph with subagents, saving human reviews |
 
@@ -65,6 +65,7 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 - At the bottom, in this order: "Star on GitHub", a link to the repository that opens in a new tab; the mode switch, named after the mode a click changes to; Settings; the collapse control. Each shows its icon alone when collapsed.
 - The star beside the GitHub mark fills and twinkles once shortly after the page loads, and again on hover and focus. It never loops, and does not move under reduced motion. No star count is fetched: the UI calls no outside service.
 - A filter bar in the header of every screen but Settings: batch, experiment, config, task, then "More", which holds the agent filter and the two dates. A filter under More that has a value is shown in the bar, so nothing set is hidden; it moves there when More closes. It has a row of its own under the screen's title, aligned with the content's left edge, and wraps on a narrow window. A screen's own controls sit at the right end of the title's row. It lives in the URL query, so a link carries it. The config filter means exactly one config: it is sent as `config_slug`, so `fast` does not include `fast@model`. A batch is listed by its start time (UTC) and short id.
+- A named batch shows its name first, wherever a batch is shown or picked, with the time or short id as the quiet second part; a batch without one looks as above, and no "?" stands for a missing name. A long name is cut with an ellipsis and given in full in the title. A chart's batch axis is labelled with the name, cut to 16 characters. The picker's search matches names. Each batch's row in the picker, and the Batch fact on the trial screen, has a pencil that turns the name into a text field in place: Enter saves, Escape cancels, an empty field clears the name, the server's refusal shows under the field, and focus returns to the pencil.
 - Dates go to the server as `since` and `until` on the summary, the trial list and the undecided routes, so every figure follows the date filter.
 
 ## Addresses

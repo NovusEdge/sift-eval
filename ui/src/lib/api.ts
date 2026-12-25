@@ -279,6 +279,20 @@ export async function removeDecision(decision: Decision): Promise<void> {
   await postJson(evalRoute("decisions/remove"), { behaviour, match, tasks })
 }
 
+/** An empty `name` clears the batch's name. */
+export async function renameBatch(
+  batchId: string,
+  name: string
+): Promise<void> {
+  if (usesFixtures()) throw new Error("Sample data is read only")
+  const route = `batches/${encodeURIComponent(batchId)}/name`
+  await requestJson(evalRoute(route), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  })
+}
+
 /** True when `fixtures=1` in the address replaces the server's answers with sample data. */
 export function usesFixtures(): boolean {
   return new URLSearchParams(location.search).get("fixtures") === "1"

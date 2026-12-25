@@ -156,6 +156,18 @@ def make_config_slug(
     return config_name
 
 
+# Characters that str.isprintable accepts and a terminal draws as nothing or as a blank:
+# the rest of Unicode's Default_Ignorable_Code_Point, and the blank braille pattern.
+_DRAWN_AS_NOTHING = frozenset(
+    [0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0]
+    + [*range(0x180B, 0x1810), *range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0)])
+
+
+def is_drawn(char: str) -> bool:
+    """Whether a reader sees this character, as a letter or a plain space."""
+    return char.isprintable() and ord(char) not in _DRAWN_AS_NOTHING
+
+
 def _validate_name(name: str, kind: str) -> str:
     if not name or name in {".", ".."} or not _NAME_RE.match(name):
         raise ValueError(f"Invalid {kind} name: {name!r}")

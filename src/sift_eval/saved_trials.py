@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from sift_eval.batches import batch_name, batch_names
 from sift_eval.metrics import current_grader_hash
 from sift_eval.models import GradeRecord, RunRecord, SuiteSpec
 from sift_eval.patch import read_patch
@@ -98,6 +99,7 @@ def list_trials(
     **filters: Any,
 ) -> list[dict[str, Any]]:
     """The saved trials that match, newest first. `filters` are those of `discover_runs`."""
+    names = batch_names(suite.runs_dir / suite.name)
     trials: list[dict[str, Any]] = []
     for trial_dir, run in discover_runs(suite.runs_dir, suite.name, **filters)[0]:
         if status is not None and run.status != status:
@@ -113,6 +115,7 @@ def list_trials(
                 "config_slug": run.config_slug,
                 "trial_id": run.trial_id,
                 "batch_id": run.batch_id,
+                "batch_name": names.get(run.batch_id or ""),
                 "experiment": run.experiment,
                 "agent_id": run.agent_id,
                 "status": run.status,
@@ -144,6 +147,7 @@ def trial_record(suite: SuiteSpec, grader_name: str, trial_dir: Path) -> dict[st
     )
     return {
         "run": {**run.to_dict(), "agent_id": run.agent_id},
+        "batch_name": batch_name(suite.runs_dir / suite.name, run.batch_id),
         "grade": grade.to_dict() if grade is not None else None,
         "stale": is_stale,
         "human_annotations": read_human_annotations(trial_dir),

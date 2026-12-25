@@ -12,6 +12,7 @@ export function testTrial(fields: Partial<TrialListItem> = {}): TrialListItem {
     config_slug: config,
     trial_id: `trial-${String(created).padStart(4, "0")}`,
     batch_id: "batch-1",
+    batch_name: null,
     experiment: null,
     agent_id: "agent-1",
     status: "ok",

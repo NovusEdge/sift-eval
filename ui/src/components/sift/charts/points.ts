@@ -1,6 +1,6 @@
 import type { SeriesPoint } from "@/lib/data/series"
 
-import { formatDay, formatDayTime } from "../format"
+import { formatDay, formatDayTime, shorten } from "../format"
 
 const MOST_LABELS = 8
 const LABEL_GAP = 12
@@ -20,11 +20,29 @@ export function labelStep(
   return Math.max(stepThatFits, Math.ceil(batchCount / MOST_LABELS))
 }
 
+/** A longer name takes the room of its neighbours' labels. */
+const MOST_NAME_CHARACTERS = 16
+
 /**
- * When each batch started, no longer than it takes to tell them apart: "Dec 24", with the
- * time where another batch started that day, and with seconds where one started that minute.
+ * A batch's name, or when it started for one without: "Dec 24", with the time where another
+ * batch started that day, and with seconds where one started that minute. Two names that
+ * read alike get the time too.
  */
 export function startLabels(
+  points: readonly Pick<SeriesPoint, "startedAt" | "name">[]
+): string[] {
+  const names = points.map(
+    ({ name }) => name && shorten(name, MOST_NAME_CHARACTERS)
+  )
+  return startTimes(points).map((time, i) => {
+    const name = names[i]
+    if (!name) return time
+    const isShared = names.filter((other) => other === name).length > 1
+    return isShared ? `${name} ${time}` : name
+  })
+}
+
+function startTimes(
   points: readonly Pick<SeriesPoint, "startedAt">[]
 ): string[] {
   const sharedUpTo = (startedAt: string, length: number) =>

@@ -2,7 +2,8 @@ import { Popover } from "@base-ui/react/popover"
 import { ChevronDown, X } from "lucide-react"
 import { useState } from "react"
 
-import { formatDayTime, shortBatchId } from "@/components/sift/format"
+import { BatchRename } from "@/components/sift/BatchRename"
+import { batchOption } from "@/components/sift/format"
 import { Button } from "@/components/ui/button"
 import {
   Combobox,
@@ -26,7 +27,12 @@ import { cn } from "@/lib/utils"
 import { useEvalData } from "./evalData"
 import { filterControlId } from "./filterControl"
 
-type Option = { value: string; label: string }
+type Option = {
+  value: string
+  label: string
+  /** Set on the options that stand for one batch, which can be renamed. */
+  batch?: { name?: string; stamp: string }
+}
 type ChoiceName = Exclude<FilterName, "from" | "to">
 
 export function FilterBar() {
@@ -146,6 +152,7 @@ function OverviewBatchChoice({
     false
   ).batch
   const newestBatch = batches.find(({ value }) => value === newestId)
+  // Without `batch`: this stands for whichever batch is newest, and is not where one is renamed.
   const newest: Option | null = newestBatch
     ? { value: "", label: `Newest batch · ${newestBatch.label}` }
     : null
@@ -215,7 +222,10 @@ function FilterChoice({
           {isWritten ? selected.label : name}
         </span>
       </ComboboxTrigger>
-      <ComboboxContent align="start" className={unset ? "w-96" : "w-64"}>
+      <ComboboxContent
+        align="start"
+        className={unset || name === "batch" ? "w-96" : "w-64"}
+      >
         <ComboboxInput
           showTrigger={false}
           placeholder={`Find ${name}`}
@@ -223,14 +233,38 @@ function FilterChoice({
         />
         <ComboboxEmpty>No match</ComboboxEmpty>
         <ComboboxList>
-          {(option: Option) => (
-            <ComboboxItem key={option.value} value={option}>
-              <span className="min-w-0 break-words">{option.label}</span>
-            </ComboboxItem>
-          )}
+          {(option: Option) =>
+            option.batch ? (
+              <BatchRename
+                key={option.value}
+                batchId={option.value}
+                name={option.batch.name}
+              >
+                <ComboboxItem value={option} className="min-w-0 flex-1">
+                  <BatchOptionText {...option.batch} />
+                </ComboboxItem>
+              </BatchRename>
+            ) : (
+              <ComboboxItem key={option.value} value={option}>
+                <span className="min-w-0 break-words">{option.label}</span>
+              </ComboboxItem>
+            )
+          }
         </ComboboxList>
       </ComboboxContent>
     </Combobox>
+  )
+}
+
+function BatchOptionText({ name, stamp }: { name?: string; stamp: string }) {
+  if (!name) return <span className="min-w-0 break-words">{stamp}</span>
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span title={name} className="truncate">
+        {name}
+      </span>
+      <span className="truncate text-xs text-muted">{stamp}</span>
+    </span>
   )
 }
 
@@ -307,10 +341,7 @@ function filterOptions(
   const batches = groupByBatch(trials).filter(({ id }) => id !== UNTRACKED)
   return {
     experiment: namedOptions(trials.flatMap((trial) => trial.experiment ?? [])),
-    batch: batches.reverse().map(({ id, startedAt }) => ({
-      value: id,
-      label: `${formatDayTime(startedAt)} · ${shortBatchId(id)}`,
-    })),
+    batch: batches.reverse().map(batchOption),
     agent: distinctAgents(trials, summary ?? { configs: {} }).map((agent) => ({
       value: agent.agentId,
       label: agentLabel(agent),

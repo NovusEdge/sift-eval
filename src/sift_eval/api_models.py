@@ -46,6 +46,11 @@ class Removed(_Answer):
     removed: Literal[True]
 
 
+class BatchName(_Answer):
+    batch_id: str
+    name: str | None
+
+
 # Request bodies. Documentation only: the handlers read a body themselves, so that the
 # order of the refusals and their messages stay theirs.
 
@@ -62,6 +67,9 @@ _TEXT = {"type": "string"}
 _NAMES = {"type": "array", "items": _TEXT}
 _MATCH = {"type": "string", "enum": ["exact", "pattern"]}
 
+BATCH_NAME_BODY = _object(
+    ["name"], name={"type": ["string", "null"], "description": "Null or empty clears it"}
+)
 DOCUMENT_BODY = _body({"type": "object", "additionalProperties": True})
 REVIEW_BODY = _object(
     ["reviewer", "verdict"],
@@ -345,6 +353,7 @@ class HumanReview(_Answer):
 
 class Summary(_Answer):
     suite: str
+    batch_names: dict[str, str] = Field(description="By batch id, for the batches that have one")
     grader: str
     k: int
     incomplete_dirs: int
@@ -367,6 +376,7 @@ class TrialListItem(_Answer):
     config_slug: str
     trial_id: str
     batch_id: str | None
+    batch_name: str | None
     experiment: str | None
     agent_id: str
     status: RunStatus
@@ -594,6 +604,7 @@ class HumanAnnotation(_Answer):
 
 class TrialDetail(_Answer):
     run: RunRecord
+    batch_name: str | None
     grade: GradeRecord | None
     stale: bool = Field(description="The grader has changed since this trial was graded")
     diff: str = Field(description="Empty when no diff was captured")

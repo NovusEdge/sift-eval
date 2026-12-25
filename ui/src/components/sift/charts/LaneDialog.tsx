@@ -14,7 +14,7 @@ import {
 import type { SeriesPoint } from "@/lib/data/series"
 import { navigate } from "@/lib/route"
 
-import { formatDay } from "../format"
+import { formatDay, shorten } from "../format"
 import { GrowingDialog } from "../GrowingDialog"
 import { ConfigLogo } from "../ModelName"
 import { reasonText } from "../reasonText"
@@ -28,6 +28,7 @@ import { ShapePath } from "./SeriesShape"
 const MARGINS = { top: 28, right: 32, bottom: 52, left: 64 }
 /** A batch's column of labels, in px. */
 const LABEL_WIDTH = 58
+const NAME_CHARACTERS = 8
 
 /** One lane at full size, grown out of it. */
 export function LaneDialog({
@@ -120,16 +121,19 @@ const clockTime = (startedAt: string) =>
   startedAt.slice("YYYY-MM-DDT".length, "YYYY-MM-DDTHH:MM".length)
 
 const batchNames = (points: SeriesPoint[]) =>
-  points.map(
-    ({ startedAt }) => `${formatDay(startedAt)}, ${clockTime(startedAt)}`
-  )
+  points.map(({ name, startedAt }) => {
+    const when = `${formatDay(startedAt)}, ${clockTime(startedAt)}`
+    return name ? `${name}, ${when}` : when
+  })
 
 function LaneChart({ lane, points, measure, summary }: ChartProps) {
   const { ref, size } = useChartDimensions<HTMLDivElement>()
   const palette = usePalette()
   const color = rgb(palette[lane.color].fill)
   const width = size.width - MARGINS.left - MARGINS.right
-  const floor = size.height - MARGINS.bottom
+  // A line for names, above the other three, only where a batch has one.
+  const nameRow = points.some(({ name }) => name) ? 15 : 0
+  const floor = size.height - MARGINS.bottom - nameRow
   const highest = Math.max(0, ...lane.stops.map(({ value }) => value))
   const top = measure.isShare ? 1 : highest * 1.15 || 1
   const y = (value: number) =>
@@ -189,7 +193,7 @@ function LaneChart({ lane, points, measure, summary }: ChartProps) {
                 </text>
               </g>
             ))}
-            {points.map(({ batchId, startedAt }, index) => {
+            {points.map(({ batchId, name, startedAt }, index) => {
               const mark = marks.find((m) => m.index === index)
               if (index % labelEvery !== 0 && !mark) return null
               const isNewDay =
@@ -202,16 +206,25 @@ function LaneChart({ lane, points, measure, summary }: ChartProps) {
                   textAnchor="middle"
                 >
                   <line y2={4} className="stroke-line" />
-                  <text y={18} className={mark ? "fill-text" : "fill-muted"}>
+                  {name && (
+                    <text y={18} className="fill-text">
+                      <title>{name}</title>
+                      {shorten(name, NAME_CHARACTERS)}
+                    </text>
+                  )}
+                  <text
+                    y={18 + nameRow}
+                    className={mark && !name ? "fill-text" : "fill-muted"}
+                  >
                     {clockTime(startedAt)}
                   </text>
                   {mark && (
-                    <text y={33} className="fill-muted">
+                    <text y={33 + nameRow} className="fill-muted">
                       {mark.tasks} {mark.tasks === 1 ? "task" : "tasks"}
                     </text>
                   )}
                   {isNewDay && (
-                    <text y={48} className="fill-muted">
+                    <text y={48 + nameRow} className="fill-muted">
                       {formatDay(startedAt)}
                     </text>
                   )}

@@ -179,6 +179,32 @@
         "title": "Answer",
         "type": "object"
       },
+      "BatchName": {
+        "additionalProperties": false,
+        "properties": {
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "batch_id",
+          "name"
+        ],
+        "title": "BatchName",
+        "type": "object"
+      },
       "BehaviourEvidence": {
         "additionalProperties": false,
         "properties": {
@@ -3278,6 +3304,14 @@
             "title": "All Passed",
             "type": "boolean"
           },
+          "batch_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "By batch id, for the batches that have one",
+            "title": "Batch Names",
+            "type": "object"
+          },
           "comparisons": {
             "items": {
               "$ref": "#/components/schemas/Comparison"
@@ -3342,6 +3376,7 @@
         },
         "required": [
           "suite",
+          "batch_names",
           "grader",
           "k",
           "incomplete_dirs",
@@ -3748,6 +3783,17 @@
       "TrialDetail": {
         "additionalProperties": false,
         "properties": {
+          "batch_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Name"
+          },
           "diff": {
             "description": "Empty when no diff was captured",
             "title": "Diff",
@@ -3813,6 +3859,7 @@
         },
         "required": [
           "run",
+          "batch_name",
           "grade",
           "stale",
           "diff",
@@ -3858,6 +3905,17 @@
               }
             ],
             "title": "Batch Id"
+          },
+          "batch_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Name"
           },
           "config": {
             "title": "Config",
@@ -3956,6 +4014,7 @@
           "config_slug",
           "trial_id",
           "batch_id",
+          "batch_name",
           "experiment",
           "agent_id",
           "status",
@@ -4442,6 +4501,84 @@
           }
         },
         "summary": "Post Eval"
+      }
+    },
+    "/api/evals/{eval_name}/batches/{batch_id}/name": {
+      "put": {
+        "operationId": "put_batch_name",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "name": {
+                    "description": "Null or empty clears it",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchName"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Put Batch Name"
       }
     },
     "/api/evals/{eval_name}/decisions": {

@@ -217,12 +217,15 @@ function PassRateDialog({
 
   const configs = configsOf(series)
   const drawn = pickedSeries(series, picked ?? undefined) ?? series
+  const batchName = everyBatch.find(
+    (trial) => trial.batch_id === batch
+  )?.batch_name
   const which =
     form === "batch" || !batch
       ? "Every batch"
       : isNewest
         ? "Newest batch"
-        : `Batch ${shortBatchId(batch)}`
+        : (batchName ?? `Batch ${shortBatchId(batch)}`)
 
   return (
     <GrowingDialog
@@ -242,8 +245,11 @@ function PassRateDialog({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <FormSwitch value={form} onChange={setForm} />
-        <span className="text-xs text-muted">
-          {which} · {drawn.length} {drawn.length === 1 ? "config" : "configs"}
+        <span className="flex text-xs whitespace-pre text-muted">
+          <span title={which} className="max-w-64 truncate">
+            {which}
+          </span>
+          {` · ${drawn.length} ${drawn.length === 1 ? "config" : "configs"}`}
         </span>
       </div>
       <div className="min-h-0 flex-1">
