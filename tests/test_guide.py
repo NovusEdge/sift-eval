@@ -72,6 +72,20 @@ def test_init_does_not_write_through_a_link_to_a_missing_file(tmp_path: Path, fl
     assert not target.exists()
 
 
+@pytest.mark.parametrize("template", ["coding-agent", "python-agent"])
+def test_init_never_overwrites_the_persons_intent(template, tmp_path: Path, capsys):
+    folder = tmp_path / "evals"
+    init = ["init", str(folder), "--template", template]
+    assert main(init) == 0
+    intent = folder / "intent.md"
+    assert intent.is_file()
+    intent.write_text("Refunds are never sent twice.\n", encoding="utf-8")
+
+    assert main([*init, "--force"]) == 0
+
+    assert intent.read_text(encoding="utf-8") == "Refunds are never sent twice.\n"
+
+
 def test_init_keeps_an_agents_file_it_did_not_write(tmp_path: Path, capsys):
     mine = tmp_path / "mine"
     mine.mkdir()
