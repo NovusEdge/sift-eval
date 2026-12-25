@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import traceback
+from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from typing import Any
 from sift_eval import __version__, install, pretty
 from sift_eval.agent_runners import AGENTS, add_runner, runner_paths
 from sift_eval.batches import batch_name
+from sift_eval.eval_folders import GUIDE_FILE
 from sift_eval.grader import grade_suite
 from sift_eval.metrics import (
     COMPARE_MODES,
@@ -153,7 +155,6 @@ _PYTHON_TEMPLATE: dict[str, str] = {
 }
 
 
-_GUIDE_FILE = "AGENTS.md"
 _GUIDE_WRITTEN_BY = "<!-- Written by sift "
 
 
@@ -184,23 +185,34 @@ def _cmd_guide(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_init(args: argparse.Namespace) -> int:
-    agents = list(dict.fromkeys(args.agent or []))
-    if agents and args.template != "coding-agent":
+def init_eval(
+    target_dir: Path,
+    template: str,
+    agents: Sequence[str],
+    *,
+    force: bool = False,
+    eval_name: str | None = None,
+    say: Callable[[str], object] = print,
+) -> None:
+    """Write a new eval into `target_dir`: what `sift init` and the server's new eval make.
+
+    `say` gets one line for each file, written or left.
+    """
+    if agents and template != "coding-agent":
         raise ValueError("--agent needs the coding-agent template")
-    target_dir = Path(args.dir).resolve()
-    files = _PYTHON_TEMPLATE if args.template == "python-agent" else _CODING_TEMPLATE
+    files = _PYTHON_TEMPLATE if template == "python-agent" else _CODING_TEMPLATE
     # Named after its folder, so that two evals scaffolded side by side differ: `sift
     # serve` cannot address two evals that share a name.
-    try:
-        eval_name = _validate_name(target_dir.name, "eval")
-    except ValueError:
-        eval_name = _DEFAULT_EVAL_NAMES[args.template]
+    if eval_name is None:
+        try:
+            eval_name = _validate_name(target_dir.name, "eval")
+        except ValueError:
+            eval_name = _DEFAULT_EVAL_NAMES[template]
     for rel, content in files.items():
         dest = target_dir / rel
         # The intent is the person's own writing, and no other file can restore it.
-        if dest.exists() and (not args.force or rel == INTENT_FILE):
-            print(f"skip existing {dest}")
+        if dest.exists() and (not force or rel == INTENT_FILE):
+            say(f"skip existing {dest}")
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         if agents and rel == "eval.toml":
@@ -208,19 +220,24 @@ def _cmd_init(args: argparse.Namespace) -> int:
                 'default_config = "default"', f'default_config = "{agents[0]}"'
             )
         dest.write_text(content.replace(_EVAL_NAME_SLOT, eval_name), encoding="utf-8")
-        print(f"wrote {dest}")
-    guide = target_dir / _GUIDE_FILE
+        say(f"wrote {dest}")
+    guide = target_dir / GUIDE_FILE
     # A person may keep their own AGENTS.md in this folder, and --force is about the files
     # of the eval. Only a copy sift wrote is refreshed.
     # A link to a missing file does not "exist", and writing to it would create its target.
     is_present = guide.exists() or guide.is_symlink()
-    if is_present and not (args.force and _is_guide_sift_wrote(guide)):
-        print(f"skip existing {guide}")
+    if is_present and not (force and _is_guide_sift_wrote(guide)):
+        say(f"skip existing {guide}")
     else:
         guide.write_text(_guide_file_text(), encoding="utf-8")
-        print(f"wrote {guide}")
+        say(f"wrote {guide}")
     for agent in agents:
-        add_runner(agent, target_dir, force=args.force)
+        add_runner(agent, target_dir, force=force, say=say)
+
+
+def _cmd_init(args: argparse.Namespace) -> int:
+    agents = list(dict.fromkeys(args.agent or []))
+    init_eval(Path(args.dir).resolve(), args.template, agents, force=args.force)
     return 0
 
 

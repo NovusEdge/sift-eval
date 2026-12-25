@@ -7,6 +7,16 @@ type Schemas = components["schemas"]
 
 /** One eval the server offers, as `/api/evals` lists it. */
 export type EvalEntry = Schemas["EvalListEntry"]
+export type EvalList = Schemas["EvalList"]
+export type EvalTemplate = "coding-agent" | "python-agent"
+export type NewEval = {
+  name: string
+  template: EvalTemplate
+  /** With the coding template only. */
+  agent?: "claude" | "codex" | "pi" | "opencode"
+  /** One of the list's `new_eval_folders`. */
+  folder: string
+}
 export type EvalDefinition = Schemas["EvalDefinition"]
 export type TaskDefinition = Schemas["TaskDefinition"]
 export type GraderDefinition = Schemas["GraderDefinition"]
@@ -127,12 +137,16 @@ export class ApiError extends Error {
   }
 }
 
-export async function fetchEvals(): Promise<EvalEntry[]> {
+export async function fetchEvalList(): Promise<EvalList> {
   if (usesFixtures()) {
     const { fixtureEvals } = await import("./fixtures")
-    return fixtureEvals()
+    return { evals: fixtureEvals(), new_eval_folders: [] }
   }
-  return (await requestJson<Schemas["EvalList"]>("/api/evals")).evals
+  return requestJson<EvalList>("/api/evals")
+}
+
+export function createEval(wanted: NewEval): Promise<EvalEntry> {
+  return postJson<EvalEntry>("/api/evals", wanted)
 }
 
 /** The route of the eval the address is in. */

@@ -1,11 +1,13 @@
 import { createContext, useContext } from "react"
 
-import type { Summary, TrialListItem } from "@/lib/api"
+import type { EvalEntry, Summary, TrialListItem } from "@/lib/api"
 import type { ApiState } from "@/lib/useApi"
 
 export type EvalData = {
   summary: ApiState<Summary>
   trials: ApiState<TrialListItem[]>
+  /** The eval's entry in the list of evals, once that has loaded. */
+  entry?: EvalEntry
 }
 
 export const EvalDataContext = createContext<EvalData | null>(null)

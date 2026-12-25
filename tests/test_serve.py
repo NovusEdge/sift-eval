@@ -397,7 +397,7 @@ def test_several_paths_are_served_and_an_eval_reached_twice_is_one_eval(tmp_path
 
 def test_an_eval_added_while_the_server_runs_is_served(tmp_path: Path) -> None:
     with _running_server(tmp_path) as addr:
-        assert _get_json(addr, "/api/evals") == (200, {"evals": []})
+        assert _get_json(addr, "/api/evals")[1]["evals"] == []
 
         _make_eval(tmp_path / "late", "late", ["20261221T000001Z-aaa111"])
 

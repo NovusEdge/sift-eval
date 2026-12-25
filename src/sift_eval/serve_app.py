@@ -27,10 +27,16 @@ from sift_eval.batches import (
     checked_name,
     save_batch_name,
 )
-from sift_eval.eval_folders import eval_definition, eval_list_entry, find_eval_folders
+from sift_eval.eval_folders import (
+    creatable_folders,
+    eval_definition,
+    eval_list_entry,
+    find_eval_folders,
+)
 from sift_eval.live_routes import live_router
 from sift_eval.metrics import build_report
 from sift_eval.models import VALID_HUMAN_VERDICTS, SuiteSpec
+from sift_eval.new_eval import NewEvalError, create_eval
 from sift_eval.proposal_routes import proposal_router
 from sift_eval.proposals import (
     ProposalConflictError,
@@ -302,7 +308,37 @@ def list_evals(request: Request) -> Response:
         eval_list_entry(folder, state.grader, state.trial_figures_cache)
         for folder in find_eval_folders(state.served_paths)
     ]
-    return _json_reply({"evals": entries})
+    folders = [str(path) for path in creatable_folders(state.served_paths)]
+    return _json_reply({"evals": entries, "new_eval_folders": folders})
+
+
+@server_router.post(
+    "/api/evals", response_model=models.EvalListEntry, openapi_extra=models.NEW_EVAL_BODY
+)
+def post_eval(request: Request, body: _Body) -> Response:
+    state = _state(request)
+    data = _json_object(request, body)
+    name, template, folder, agent = (
+        data.get(key) for key in ("name", "template", "folder", "agent")
+    )
+    if not all(isinstance(value, str) for value in (name, template, folder)) or not isinstance(
+        agent, str | None
+    ):
+        raise _ApiError(
+            400,
+            "invalid_request",
+            "Expected 'name', 'template' and 'folder', and optionally 'agent'",
+        )
+    try:
+        created = create_eval(
+            state.served_paths, folder=folder, name=name, template=template, agent=agent
+        )
+    except NewEvalError as exc:
+        raise _ApiError(exc.status, exc.code, str(exc)) from exc
+    # `create_eval` has made it under a served folder, so the list has it.
+    listed = find_eval_folders(state.served_paths)
+    entry = next(found for found in listed if found.path == created.resolve())
+    return _json_reply(eval_list_entry(entry, state.grader, state.trial_figures_cache))
 
 
 @server_router.get("/api/preferences", response_model=dict[str, Any])

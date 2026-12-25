@@ -90,6 +90,17 @@ _DIGEST = {**_TEXT, "description": "That of the revision the person read"}
 COMMENT_BODY = _object(["text"], text=_TEXT)
 SEND_BACK_BODY = _object(["text", "digest"], text=_TEXT, digest=_DIGEST)
 ANSWER_BODY = _object(["digest"], text=_TEXT, digest=_DIGEST)
+NEW_EVAL_BODY = _object(
+    ["name", "template", "folder"],
+    name=_TEXT,
+    template={"type": "string", "enum": ["coding-agent", "python-agent"]},
+    agent={
+        "type": "string",
+        "enum": ["claude", "codex", "pi", "opencode"],
+        "description": "With the coding-agent template only",
+    },
+    folder={**_TEXT, "description": "One of `new_eval_folders`, as the list gives it"},
+)
 
 
 # The list of evals
@@ -138,10 +149,17 @@ class EvalListEntry(_Answer):
     )
     tasks_failing_every_time: int | None
     open_proposals: int | None = Field(description="How many wait for the person's answer")
+    guide_path: str | None = Field(description="The eval's AGENTS.md, null where it has none")
+    run_script_path: str | None = Field(
+        description="The run_eval.py of a python eval, null where it has none"
+    )
 
 
 class EvalList(_Answer):
     evals: list[EvalListEntry]
+    new_eval_folders: list[str] = Field(
+        description="The served folders a new eval can be created in"
+    )
 
 
 # What the eval's files define
