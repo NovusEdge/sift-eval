@@ -84,6 +84,22 @@ runs/<suite>/<task>/<config>/<trial_id>/
 
 </details>
 
+## Agent access
+
+`sift mcp` gives your own coding agent tools to read an eval's results and propose a change to a grader:
+
+```bash
+claude mcp add sift -- sift mcp /path/to/evals
+codex mcp add sift -- sift mcp /path/to/evals
+opencode mcp add sift -- sift mcp /path/to/evals
+```
+
+You read each proposal in `sift serve`: the reason, the diff, and what the new check answers on saved trials. You accept it, reject it, or send it back with a comment. After you accept, the agent regrades the saved trials.
+
+<img alt="A proposal in sift serve. On the left, the sentence it is for, the agent's reason and the comments, with one the agent resolved in revision 2. On the right, five example trials with the expected answer and the check's answer, all right." src="docs/assets/proposal.webp" width="100%">
+
+See [Connecting an agent](docs/cli.md#connecting-an-agent) for the tools and what they cannot do.
+
 ## What you get
 
 | Feature | What it does |
