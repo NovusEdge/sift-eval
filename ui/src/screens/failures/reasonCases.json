@@ -1,0 +1,135 @@
+[
+  {
+    "name": "a pass",
+    "run": { "status": "ok", "timed_out": false, "error": null, "exit_code": 0 },
+    "grade": {
+      "verdict": "pass",
+      "checks": [{ "name": "tests", "verdict": "pass", "counted": true }],
+      "checker_errors": []
+    },
+    "reason": null
+  },
+  {
+    "name": "the first counted check with the trial's verdict",
+    "run": { "status": "ok", "timed_out": false, "error": null, "exit_code": 0 },
+    "grade": {
+      "verdict": "fail",
+      "checks": [
+        { "name": "style", "verdict": "fail", "counted": false },
+        { "name": "diff", "verdict": "uncertain", "counted": true },
+        { "name": "tests", "verdict": "fail", "counted": true },
+        { "name": "lint", "verdict": "fail", "counted": true }
+      ],
+      "checker_errors": []
+    },
+    "reason": "tests"
+  },
+  {
+    "name": "an undecided trial",
+    "run": { "status": "ok", "timed_out": false, "error": null, "exit_code": 0 },
+    "grade": {
+      "verdict": "uncertain",
+      "checks": [
+        { "name": "tests", "verdict": "pass", "counted": true },
+        { "name": "judge", "verdict": "uncertain", "counted": true }
+      ],
+      "checker_errors": []
+    },
+    "reason": "judge"
+  },
+  {
+    "name": "a check that could not run",
+    "run": { "status": "ok", "timed_out": false, "error": null, "exit_code": 0 },
+    "grade": {
+      "verdict": "error",
+      "checks": [{ "name": "tests", "verdict": "error", "counted": true }],
+      "checker_errors": ["tests: boom"]
+    },
+    "reason": "tests"
+  },
+  {
+    "name": "a timeout comes before the failed check",
+    "run": {
+      "status": "agent_error",
+      "timed_out": true,
+      "error": "runner timed out after 10s",
+      "exit_code": 1
+    },
+    "grade": {
+      "verdict": "fail",
+      "checks": [{ "name": "tests", "verdict": "fail", "counted": true }],
+      "checker_errors": []
+    },
+    "reason": "timed out"
+  },
+  {
+    "name": "a lost diff",
+    "run": {
+      "status": "agent_error",
+      "timed_out": false,
+      "error": "Workspace diff capture failed (no .git)",
+      "exit_code": 1
+    },
+    "grade": { "verdict": "fail", "checks": [], "checker_errors": [] },
+    "reason": "diff not captured"
+  },
+  {
+    "name": "a crash comes before the failed check",
+    "run": {
+      "status": "agent_error",
+      "timed_out": false,
+      "error": "TypeError",
+      "exit_code": 1
+    },
+    "grade": {
+      "verdict": "fail",
+      "checks": [{ "name": "tests", "verdict": "fail", "counted": true }],
+      "checker_errors": []
+    },
+    "reason": "agent crashed"
+  },
+  {
+    "name": "a crash nobody graded",
+    "run": {
+      "status": "agent_error",
+      "timed_out": false,
+      "error": "TypeError",
+      "exit_code": 1
+    },
+    "grade": null,
+    "reason": "agent crashed"
+  },
+  {
+    "name": "sift's own setup broke",
+    "run": {
+      "status": "infra_error",
+      "timed_out": false,
+      "error": "no sandbox",
+      "exit_code": null
+    },
+    "grade": null,
+    "reason": "run failed"
+  },
+  {
+    "name": "the grader broke",
+    "run": { "status": "ok", "timed_out": false, "error": null, "exit_code": 0 },
+    "grade": {
+      "verdict": "error",
+      "checks": [],
+      "checker_errors": ["no such grader"]
+    },
+    "reason": "grader failed"
+  },
+  {
+    "name": "not graded yet",
+    "run": { "status": "ok", "timed_out": false, "error": null, "exit_code": 0 },
+    "grade": null,
+    "reason": null
+  },
+  {
+    "name": "a failure nothing explains",
+    "run": { "status": "ok", "timed_out": false, "error": null, "exit_code": 0 },
+    "grade": { "verdict": "fail", "checks": [], "checker_errors": [] },
+    "reason": null
+  }
+]

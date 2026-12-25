@@ -66,6 +66,23 @@ export function verdictReason({
   }
 }
 
+const SHORT_TITLES: Record<string, string> = {
+  "The agent timed out": "timed out",
+  "The diff could not be captured": "diff not captured",
+  "The agent crashed": "agent crashed",
+  "The run failed": "run failed",
+  "The grader failed": "grader failed",
+}
+
+/** The `reason` the server's trial list gives this trial, for the fixtures' list. */
+export function shortReason(
+  detail: Pick<TrialDetail, "run" | "grade">
+): string | null {
+  const reason = verdictReason(detail)
+  if (!reason) return null
+  return reason.isCheck ? reason.title : SHORT_TITLES[reason.title]
+}
+
 /** sift records a timeout and a lost diff as `agent_error` too, and neither is a crash. */
 function agentErrorTitle({ timed_out, error }: RunRecord): string {
   if (timed_out) return "The agent timed out"
