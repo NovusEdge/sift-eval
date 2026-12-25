@@ -165,9 +165,47 @@ def test_numbers_that_point_to_a_wrong_check_are_said(
     old = load_suite(root)
     grade_suite(old)
     _write_grader(root, grader)
-    lines = look_at(_evidence(root, old, []), [])
+    lines = look_at(_evidence(root, old, []), [], [])
     assert len(lines) == len(said)
     assert all(part in line for part, line in zip(said, lines))
+
+
+def test_a_new_check_that_fails_nothing_is_said_when_no_trial_passes_either(
+    tmp_path: Path,
+) -> None:
+    root = make_eval(tmp_path / "orders")
+    save_trial(root, OLD_TRIAL, output="done")
+    old = load_suite(root)
+    grade_suite(old)
+    _write_grader(root, GRADER + DONE)
+    [line] = look_at(_evidence(root, old, []), [], [])
+    assert "'says_done' fails none of the 1 saved trials" in line
+
+
+@pytest.mark.parametrize(("second", "said"), [("error", 1), ("pass", 0)])
+def test_a_check_that_answered_on_no_trial_it_was_tried_on_is_said(second: str, said: int) -> None:
+    trials = {OLD_TRIAL: "uncertain", NEW_TRIAL: second}
+    answers = [
+        Answer(
+            task="t1", config_slug="default", trial_id=trial, check="mine", verdict=verdict, notes=""
+        )
+        for trial, verdict in trials.items()
+    ]
+    evidence = Evidence(new_checks=["mine"], not_run={"mine": "a command check runs a command"})
+    # Not tried yet, there is nothing to say.
+    assert look_at(evidence, [], []) == []
+    assert len(look_at(evidence, [], answers)) == said
+
+
+def test_sift_picks_trials_when_every_saved_grade_is_stale(tmp_path: Path) -> None:
+    root = make_eval(tmp_path / "orders")
+    save_trial(root, OLD_TRIAL, output="ok")
+    grade_suite(load_suite(root))
+    # Another grader than the one that graded, so a preview compares no verdict.
+    _write_grader(root, GRADER + "required = true\n")
+    old = load_suite(root)
+    _write_grader(root, GRADER + "required = true\n" + DONE)
+    assert [pick.trial_id for pick in _evidence(root, old, []).picks] == [OLD_TRIAL]
 
 
 @pytest.mark.parametrize(

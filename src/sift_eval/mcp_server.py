@@ -152,7 +152,7 @@ def _shown_proposal(suite: SuiteSpec, proposal: Proposal) -> dict[str, Any]:
         "proposal_id": proposal.id,
         "state": proposal.state,
         "revision": len(proposal.revisions),
-        "look_at": look_at(evidence, examples),
+        "look_at": look_at(evidence, examples, answers),
         "diffs": {change.path: _diff(change) for change in latest.files},
         "sentence": latest.sentence,
         "reason": latest.reason,

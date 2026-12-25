@@ -150,8 +150,13 @@ def shown_examples(
     return shown
 
 
-def look_at(evidence: Evidence, examples: Iterable[ShownExample]) -> list[str]:
-    """What in these answers points to a check that does not do what it is for."""
+def look_at(
+    evidence: Evidence, examples: Iterable[ShownExample], answers: Iterable[Answer]
+) -> list[str]:
+    """What points to a check that does not do what it is for.
+
+    `answers` are those of the evidence and, once the checks were tried, of the try.
+    """
     lines = []
     counted = " counted before the time was over" if evidence.not_reached else ""
     by_check: dict[str, list[TaskCount]] = defaultdict(list)
@@ -169,12 +174,27 @@ def look_at(evidence: Evidence, examples: Iterable[ShownExample]) -> list[str]:
             lines.append(
                 f"The check {name!r} fails none of the trials that pass today ({passing}{counted})."
             )
+        elif name in evidence.new_checks and not any(count.fails for count in counts):
+            lines.append(
+                f"The check {name!r} fails none of the {trials} saved trials{counted}. No trial "
+                "passes today either."
+            )
         lines += [
             f"The check {name!r} fails every trial of {count.task} that passes today "
             f"({count.passing_failed} of {count.passing}{counted})."
             for count in counts
             if count.passing and count.passing_failed == count.passing
         ]
+    tried: dict[str, list[Answer]] = defaultdict(list)
+    for answer in answers:
+        if answer.check in evidence.not_run:
+            tried[answer.check].append(answer)
+    lines += [
+        f"The check {name!r} gave neither pass nor fail on any trial it was tried on "
+        f"({len(its_answers)})."
+        for name, its_answers in tried.items()
+        if all(answer.clear_verdict is None for answer in its_answers)
+    ]
     for example in examples:
         trial = "/".join(example.key)
         if example.outcome == "wrong":
@@ -239,9 +259,8 @@ def gather_evidence(
     counts: dict[tuple[str, str], TaskCount] = {}
     newest_passing: dict[str, TrialName] = {}
     grades = list(saved_grades(suite, old))
-    graded_nothing_yet = not grades
-    if graded_nothing_yet and suite.default_grader in suite.graders:
-        # A preview has nothing to compare then. What passes today is the default grader's word.
+    if not grades and suite.default_grader in suite.graders:
+        # What passes today is then the default grader's word.
         grades = list(saved_grades(suite, suite.graders[suite.default_grader]))
     for saved in grades:
         run = saved.run
@@ -275,8 +294,8 @@ def gather_evidence(
         )
         if name.key not in named:
             newest_changed.setdefault(change.task, name)
-    no_changes_known = preview.not_possible or graded_nothing_yet
-    picked = newest_passing if no_changes_known else newest_changed
+    # No verdict was compared when a check needs a command, or when no saved grade is current.
+    picked = newest_changed if preview.compared else newest_passing
     found.picks = list(picked.values())[:MOST_PICKS]
 
     asked = {(example.key, example.check): example for example in examples}

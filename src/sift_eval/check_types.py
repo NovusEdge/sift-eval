@@ -44,7 +44,8 @@ CHECK_TYPES: dict[str, DescribedType] = {
     "diff_guard": DescribedType(
         "The diff: which files changed, and with anti_cheat each added line by itself.",
         {
-            "immutable_paths": "Globs. A change to a file they match fails.",
+            "immutable_paths": "Globs, on top of the task's own immutable_paths, which this check "
+            "reads without being told. A change to a file that one of them matches fails.",
             "required_paths": "Globs. Each needs a file that was added or modified.",
             "anti_cheat": "true: look for skipped tests, silenced type errors and the like on "
             "added lines. The next three settings are read only with anti_cheat = true.",

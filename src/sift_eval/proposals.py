@@ -485,6 +485,15 @@ def _require_as_read(proposal: Proposal, digest: str) -> None:
         )
 
 
+def _require_not_outdated(suite: SuiteSpec, proposal: Proposal) -> None:
+    outdated = outdated_files(suite, proposal)
+    if outdated:
+        raise ProposalConflictError(
+            f"{', '.join(outdated)} changed after this was proposed. "
+            "The agent has to send a new revision."
+        )
+
+
 def _require_revisable(proposal: Proposal, change: FileChange) -> None:
     _require_state(proposal, "open", "sent_back")
     if proposal.revisions[-1].files[0].path != change.path:
@@ -551,12 +560,7 @@ def accept(suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: str) -
         changes = proposal.revisions[-1].files
         targets = [(_grader_path(suite, change), change) for change in changes]
         # Every file, before the first is written.
-        outdated = outdated_files(suite, proposal)
-        if outdated:
-            raise ProposalConflictError(
-                f"{', '.join(outdated)} changed after this was proposed. "
-                "The agent has to send a new revision."
-            )
+        _require_not_outdated(suite, proposal)
         proposed_grader(suite, proposal)
 
         proposal.acceptance = Acceptance(started_at=utc_now_iso(), text=text)
@@ -592,6 +596,7 @@ def allow_tryout(suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: 
     with _changing(suite, proposal_id) as proposal:
         _require_state(proposal, "open")
         _require_as_read(proposal, digest)
+        _require_not_outdated(suite, proposal)
         latest = proposal.revisions[-1]
         if not tryout_trials(latest):
             raise ProposalConflictError(
