@@ -211,6 +211,21 @@ Every `grade.json` stores a `grader_hash`: a SHA-256 over the resolved grader sp
 
 Without this, editing a checker script would leave old grades looking current, and a gate could pass on results the current grader never produced.
 
+## A proposed grader is previewed without running anything
+
+A [proposal](reference.md#proposals) says which saved verdicts it would change before anyone accepts it. An agent wrote the text, so working that out runs no command and calls no model.
+
+For each saved trial, a check that is the same in both graders keeps its saved answer. A new or changed check is run when its type only reads the trial's files: `diff_guard`, `trajectory`, `output`, `overlay_guard` and `eval_guard`. The answers are then combined as in a grading.
+
+There is no preview, and the proposal says why, when only a real grading could tell:
+
+- A new or changed check runs a command, calls a judge, or needs the trial's workspace.
+- A check that runs a command was removed or moved. These checks share one workspace, so a build step that is gone can change what the tests after it answer.
+
+Some trials are left out and counted: one whose saved grade is not by the grader as it is now, and one where a judge that was skipped would count. A trial graded by the same grader under another version of sift is compared and counted apart, because sift's own checks can differ between versions. On an eval with 433 graded trials a preview takes under a second.
+
+Accepting a proposal changes the grader's file and no grade. The trials are graded again after that, and only then do the new grader's commands run.
+
 ## Cheap checks run first and can stop the pipeline
 
 A grader is an ordered list of checks. When a check marked `required = true` returns `fail` or `error`, the verdict is settled: nothing after it can change the grade. The remaining checks still run, so every trial has an answer from every check, and their results are saved with `"counted": false`. Judge checks (`decision_model`) are the exception, because each costs a model call: after a required failure they are recorded as `skipped`, and `sift grade --regrade --all-checks` runs them. Put `diff_guard` first and a diff that deletes the tests can no longer pass, whatever the test runner says, and never reaches the judge model.
@@ -381,9 +396,9 @@ Such a trial says nothing about the agent, because no model took part in it. The
 
 To run, grade and report, `sift_eval` uses only the Python 3.11 standard library: `tomllib` for configs, `urllib` for judge calls. Heavy tools stay outside as commands. Test runners, linters and `ael` are invoked by the `test_truth`, `own_tests`, `command` and `ael` checkers. Docker, Incus, Daytona and Nix sit behind small wrapper scripts in `snippets/sandboxes/`.
 
-The package installs four dependencies, and every import of them is guarded. `rich` and `rich-argparse` are for terminal styling: they are used only on a terminal, all of the code that uses them is in `pretty.py`, and an install with `--no-deps` prints plain text. The `pretty` extra from earlier versions is now empty and kept so old install commands still work.
+The package installs five dependencies, and no command that runs, grades or reports needs one of them. `rich` and `rich-argparse` are for terminal styling: they are used only on a terminal, all of the code that uses them is in `pretty.py`, and an install with `--no-deps` prints plain text. The `pretty` extra from earlier versions is now empty and kept so old install commands still work.
 
-`fastapi` and `uvicorn` run `sift serve`, and only it imports them, so no other command loads them or needs them. Without them `sift serve` says what to install and exits 2. FastAPI was chosen over the standard library's `http.server` because typed request and response models give an OpenAPI schema, from which the UI's API types can be generated; [issue 179](https://github.com/NovusEdge/sift-eval/issues/179) has the alternatives that were set aside. Neither package takes its `standard` extra, which would add compiled packages; `pydantic-core`, which FastAPI needs, is the one compiled dependency. FastAPI's OpenTelemetry support is switched off, so an exporter configured in the environment receives nothing about the trials that are read.
+`fastapi` and `uvicorn` run `sift serve`, and only it imports them, so no other command loads them or needs them. Without them `sift serve` says what to install and exits 2. FastAPI was chosen over the standard library's `http.server` because typed request and response models give an OpenAPI schema, from which the UI's API types can be generated; [issue 179](https://github.com/NovusEdge/sift-eval/issues/179) has the alternatives that were set aside. Neither package takes its `standard` extra, which would add compiled packages; `pydantic-core`, which FastAPI needs, is the one compiled dependency. FastAPI's OpenTelemetry support is switched off, so an exporter configured in the environment receives nothing about the trials that are read. `pydantic` is also named as a dependency of its own, because the proposal files are read and checked with its models.
 
 An optional `trajectory` extra installs `atif` with its pydantic models, and needs Python 3.12 or later. With it, a trial run by Claude Code, Codex, pi or opencode also gets `trajectory.atif.jsonl`, an [ATIF 2.0](https://github.com/harbor-framework/atif) file converted from what the program printed. All of the code that uses the package is in `trajectory_file.py`.
 
