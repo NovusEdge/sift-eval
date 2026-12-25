@@ -258,9 +258,12 @@ def main() -> int:
             print(refusal, file=sys.stderr)
             return EX_TEMPFAIL
 
-    # sift stops a runner at the time limit with SIGTERM, which ends Python without the
-    # cleanup below unless it is turned into an exit. Set before the login is copied.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    # sift stops a runner at the time limit with SIGTERM, on Windows with SIGBREAK. Either
+    # ends Python without the cleanup below unless it is turned into an exit. Set before
+    # the login is copied.
+    for name in ("SIGTERM", "SIGBREAK"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: sys.exit(143))
     isolated_home: Path | None = None
     copied_login: bytes | None = None
     try:

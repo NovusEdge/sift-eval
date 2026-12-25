@@ -312,9 +312,11 @@ def main() -> int:
 
     config_dir = None
     if is_isolated:
-        # sift stops a runner at the time limit with SIGTERM, which ends Python without
-        # the cleanup below unless it is turned into an exit.
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+        # sift stops a runner at the time limit with SIGTERM, on Windows with SIGBREAK.
+        # Either ends Python without the cleanup below unless it is turned into an exit.
+        for name in ("SIGTERM", "SIGBREAK"):
+            if hasattr(signal, name):
+                signal.signal(getattr(signal, name), lambda *_: sys.exit(143))
     try:
         if is_isolated:
             config_dir = tempfile.mkdtemp(prefix="sift-claude-")
