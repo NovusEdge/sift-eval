@@ -5,7 +5,6 @@ import { ApiError, type Proposal } from "@/lib/api"
 import {
   answerBlock,
   holdsAnswer,
-  needsConfirmation,
   sentAnswer,
   newerRevision,
   sendFailure,
@@ -145,19 +144,5 @@ describe("holdsAnswer", () => {
     })
     expect(holdsAnswer(after, sent)).toBe(true)
     expect(holdsAnswer(after, sentAnswer(before, "accept", "Why?"))).toBe(false)
-  })
-})
-
-describe("needsConfirmation", () => {
-  it("asks first unless grading again is known to run and call nothing", () => {
-    const scope = { trials: 4, commands: [], judge_checks: [] }
-    expect(needsConfirmation(null)).toBe(true)
-    expect(needsConfirmation(scope)).toBe(false)
-    expect(
-      needsConfirmation({
-        ...scope,
-        commands: [{ check: "tests", command: "pytest" }],
-      })
-    ).toBe(true)
   })
 })

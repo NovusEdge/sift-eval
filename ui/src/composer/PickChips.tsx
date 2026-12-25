@@ -99,21 +99,23 @@ function PickChip({
     <Attachment
       size="xs"
       className={cn(
-        "min-w-0 bg-surface",
+        "min-w-0 flex-nowrap gap-0 rounded-full bg-surface pl-1.5",
         hasGone && "border-dashed border-undecided"
       )}
     >
-      <AttachmentMedia>
+      <AttachmentMedia className="mx-1 aspect-auto w-auto! overflow-visible bg-transparent">
         <ChipIcon chosen={chosen} known={known} />
       </AttachmentMedia>
-      <AttachmentContent className="max-w-72">
+      <AttachmentContent className="flex max-w-96 items-baseline gap-2">
         <AttachmentTitle
           title={title}
           className={cn(hasGone && "text-muted line-through")}
         >
           {title}
         </AttachmentTitle>
-        <AttachmentDescription className={cn(hasGone && "text-undecided")}>
+        <AttachmentDescription
+          className={cn("mt-0 shrink-0", hasGone && "text-undecided")}
+        >
           {shownDetail(chosen, known)}
         </AttachmentDescription>
       </AttachmentContent>

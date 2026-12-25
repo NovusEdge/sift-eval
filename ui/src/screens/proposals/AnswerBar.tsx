@@ -1,14 +1,25 @@
-import type { ComponentProps } from "react"
+import { Check, type LucideIcon, MessageSquare, Send, X } from "lucide-react"
 
-import { Composer, ComposerButton } from "@/composer/Composer"
+import { Composer, ComposerIcon } from "@/composer/Composer"
 import { type Draft, isBlank } from "@/composer/drafts"
 import type { KnownTrials } from "@/composer/picks"
+import { AgentsInBar } from "@/shell/AgentLine"
 
 import type { Answer } from "./answering"
 
 const NEEDS_TEXT: Partial<Record<Answer, string>> = {
-  "send-back": "Write what the agent should change",
-  comment: "Write a comment first",
+  "send-back": "write what the agent should change",
+  comment: "write a comment first",
+}
+
+const LOOKS: Record<
+  Exclude<Answer, "try">,
+  { label: string; icon: LucideIcon }
+> = {
+  reject: { label: "Reject", icon: X },
+  accept: { label: "Accept", icon: Check },
+  comment: { label: "Comment only", icon: MessageSquare },
+  "send-back": { label: "Send back", icon: Send },
 }
 
 /** The bar on a proposal's page. Its main button is Accept while the bar is empty. */
@@ -20,7 +31,6 @@ export function AnswerBar({
   agentName,
   onAnswer,
   blockOf,
-  reason,
 }: {
   draft: Draft
   onChange: (change: Partial<Draft>) => void
@@ -30,32 +40,17 @@ export function AnswerBar({
   agentName: string
   onAnswer: (answer: Answer) => void
   blockOf: (answer: Answer) => string | null
-  /** Why a button is off, where nothing else on the page says it. */
-  reason: string | null
 }) {
   const hasText = draft.text.trim() !== ""
   // Picks alone are the start of an answer too, and Ctrl+Enter must not accept on them.
-  const main: Answer = isBlank(draft) ? "accept" : "send-back"
+  const isEmpty = isBlank(draft)
+  const main = isEmpty ? "accept" : "send-back"
   const whyOff = (answer: Answer) =>
     blockOf(answer) ?? (hasText ? null : (NEEDS_TEXT[answer] ?? null))
-
-  const button = (
-    answer: Answer,
-    label: string,
-    variant: ComponentProps<typeof ComposerButton>["variant"]
-  ) => {
-    const why = whyOff(answer)
-    return (
-      <ComposerButton
-        variant={answer === main ? "default" : variant}
-        disabled={why !== null}
-        aria-description={why ?? undefined}
-        onClick={() => onAnswer(answer)}
-      >
-        {label}
-      </ComposerButton>
-    )
-  }
+  // The main one is last.
+  const shown = isEmpty
+    ? (["reject", "accept"] as const)
+    : (["reject", "accept", "comment", "send-back"] as const)
 
   return (
     <Composer
@@ -63,17 +58,24 @@ export function AnswerBar({
       onChange={onChange}
       known={known}
       label="Your answer to the agent"
-      placeholder={`Answer ${agentName}, or pick a line or an example`}
+      placeholder={`Answer ${agentName}`}
+      askLabel="Put this in your answer"
+      who={<AgentsInBar />}
       isSending={isSending}
-      hint={reason}
       onSubmit={() => {
         if (whyOff(main) === null) onAnswer(main)
       }}
     >
-      {button("reject", "Reject", "ghost")}
-      {button("comment", "Comment only", "ghost")}
-      {button("send-back", "Send back", "outline")}
-      {button("accept", "Accept", "outline")}
+      {shown.map((answer) => (
+        <ComposerIcon
+          key={answer}
+          {...LOOKS[answer]}
+          shortcut={answer === main ? "Ctrl+Enter" : undefined}
+          whyOff={whyOff(answer)}
+          isMain={answer === main}
+          onClick={() => onAnswer(answer)}
+        />
+      ))}
     </Composer>
   )
 }
