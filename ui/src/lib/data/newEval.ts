@@ -61,8 +61,16 @@ export function isFirstRun(
   return trials?.length === 0
 }
 
-/** A path with a space would reach a command as two. */
-export const argument = (path: string) => (/\s/.test(path) ? `"${path}"` : path)
+export const isWindowsPath = (path: string) => /^[a-z]:|\\/i.test(path)
+
+/**
+ * Quoted where a shell could split or expand it. cmd knows no single quotes, so a value
+ * that goes with a Windows path gets double ones.
+ */
+export function argument(value: string, isWindows = isWindowsPath(value)) {
+  if (/^[\p{L}\p{M}\p{N}_\-./\\:]+$/u.test(value)) return value
+  return isWindows ? `"${value}"` : `'${value.replaceAll("'", "'\\''")}'`
+}
 
 /** What a person runs, or hands to an agent, for an eval that has no trials yet. */
 export function firstRunCommands({

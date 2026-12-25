@@ -147,11 +147,13 @@ export function linesUnderDecided(
  * symbol), every space but the plain one, and the backslash, so that a name the agent chose
  * cannot pass for another.
  */
-export function printable(text: string): string {
+export const printable = (text: string) => escaped(text, "")
+
+function escaped(text: string, kept: string): string {
   return text.replace(
     /[\\\p{C}\p{Zl}\p{Zp}\p{Zs}\p{Default_Ignorable_Code_Point}\u2800]/gu,
     (char) => {
-      if (char === " ") return char
+      if (char === " " || kept.includes(char)) return char
       const quoted = JSON.stringify(char).slice(1, -1)
       if (quoted !== char) return quoted
       return char
@@ -161,6 +163,12 @@ export function printable(text: string): string {
     }
   )
 }
+
+/**
+ * Text a person allows to run: lines, tabs and backslashes stay, and what does not show is
+ * escaped, so that it reads as the shell takes it.
+ */
+export const printableCode = (text: string) => escaped(text, "\n\t\\")
 
 /**
  * The decision that settles a line: one the UI could have saved, for every task, the line's

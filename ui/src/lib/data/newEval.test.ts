@@ -63,8 +63,8 @@ it("runs a python eval by its script and quotes a path with a space", () => {
   const entry = { path: "/a b/x", guide_path: null, run_script_path: null }
   expect(firstRunCommands(entry)).toEqual({
     guide: "sift guide",
-    run: 'sift run "/a b/x" -g',
-    report: 'sift report "/a b/x"',
+    run: "sift run '/a b/x' -g",
+    report: "sift report '/a b/x'",
   })
   const python = { ...entry, run_script_path: "C:\\e\\run_eval.py" }
   expect(firstRunCommands(python).run).toBe("python C:\\e\\run_eval.py")
