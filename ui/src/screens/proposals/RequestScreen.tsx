@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils"
 import { AgentSection } from "@/shell/AgentLine"
 import { useAgentsData, useOpenEval } from "@/shell/connectedAgents"
 import { useEvalData } from "@/shell/evalData"
+import { REQUEST_BOX } from "@/shell/presence"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
 import { titleAndRest } from "./cardText"
@@ -201,6 +202,8 @@ function Loaded({
         <div className="flex min-w-0 flex-col gap-4">
           <section
             aria-label="Your message"
+            // What an agent's frame goes round while it works on the request.
+            {...{ [REQUEST_BOX]: request.id }}
             className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-6 text-sm"
           >
             <p className="leading-relaxed wrap-anywhere whitespace-pre-wrap">
