@@ -41,11 +41,11 @@ type NavItem = {
 
 const SCREENS: NavItem[] = [
   { path: "/", label: "Overview", icon: ChartNoAxesColumn },
+  { path: "/dashboards", label: "Dashboards", icon: LayoutDashboard },
   { path: "/failures", label: "Failures", icon: Grid2x2X },
   { path: "/eval", label: "Eval", icon: Workflow },
   { path: "/agents", label: "Agents", icon: Bot },
   { path: "/experiments", label: "Experiments", icon: FlaskConical },
-  { path: "/dashboards", label: "Dashboards", icon: LayoutDashboard },
 ]
 const SETTINGS: NavItem = {
   path: "/settings",
