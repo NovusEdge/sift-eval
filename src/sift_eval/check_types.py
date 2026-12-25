@@ -127,8 +127,9 @@ CHECK_TYPES: dict[str, DescribedType] = {
             "questions": "Tables with key, type (boolean, choice or score) and instructions. A "
             "boolean passes when the model says yes with 0.8 or more. A choice needs criteria, a "
             "table of options, and expected. A score needs criteria, a list of levels.",
-            "state_fields": "What the judge sees, of prompt, output, diff, trace_summary and "
-            'expected. Default ["prompt", "output"], so name diff for a question about code.',
+            "state_fields": "What the judge sees, of intent (the task's part of intent.md), "
+            'prompt, output, diff, trace_summary and expected. Default ["prompt", "output"], so '
+            "name diff for a question about code.",
             "max_state_chars": "Longer text loses its middle. Default 32000.",
             "provider": "vertex, ollama or system_one. Default ollama. A plain chat API does not "
             "work.",

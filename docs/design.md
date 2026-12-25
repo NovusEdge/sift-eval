@@ -251,7 +251,7 @@ Each `git` call after the agent has 10 minutes, so a FIFO left where git reads a
 
 `intent.md` in the eval folder says what a good result is, apart from the prompt, which is what the agent is told, and apart from the grader, which is how sift checks it. You and an agent rewrite it as runs show what was left unsaid, so it is one Markdown file and not a key in each task file. The cost is that a task's prompt and its intent sit in two files and can drift apart. [reference.md](reference.md#intentmd) has the format.
 
-No grade depends on it, so editing it makes no grade stale, and every problem `sift validate` finds in it is a warning. A check that is later given the intent has to put the text in its hash.
+A grade depends on it only where a judge is shown it, with `intent` in the check's `state_fields`. The grader hash then holds the task's part of the text, so editing one task's section leaves the grades of the other tasks current. A judge that asks for the intent of a task without one ends as an error, which `sift validate` reports too. Its other findings in the file are warnings.
 
 Sift gives the file to no runner. As with the hidden tests, that does not close it to an agent without a sandbox:
 
@@ -263,7 +263,7 @@ Only a sandbox that does not mount the eval folder keeps it unread.
 
 ## A grade goes stale when its inputs change
 
-Every `grade.json` stores a `grader_hash`: a SHA-256 over the resolved grader spec, the sift version, the contents of every `exec` checker script it calls, a manifest of the task's overlay files, and the parts of the task file that a check reads: `immutable_paths` for `diff_guard` and `own_tests`, `prompt` and `expected` for `decision_model`, and the whole task for an `exec` checker, which gets it in `SIFT_TASK_JSON`. If any of those change, the stored grade no longer matches and `sift grade` reports it as stale instead of reusing it. `sift gate` counts stale grades against `--allow-stale` (default 0) and fails when there are more.
+Every `grade.json` stores a `grader_hash`: a SHA-256 over the resolved grader spec, the sift version, the contents of every `exec` checker script it calls, a manifest of the task's overlay files, and the parts of the task file that a check reads: `immutable_paths` for `diff_guard` and `own_tests`, `prompt` and `expected` for `decision_model`, with the task's part of `intent.md` if the judge is shown it, and the whole task for an `exec` checker, which gets it in `SIFT_TASK_JSON`. If any of those change, the stored grade no longer matches and `sift grade` reports it as stale instead of reusing it. `sift gate` counts stale grades against `--allow-stale` (default 0) and fails when there are more.
 
 Where the eval lies is not part of the hash, so a moved, copied or cloned eval keeps its grades. A script counts by its content, its file name and its arguments, and a workspace by its folder's name and git ref (`shop-api@main`). A grade made before sift worked this way is stale if its grader has an `exec` check: `sift grade --regrade` replaces it.
 

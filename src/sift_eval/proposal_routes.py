@@ -14,6 +14,7 @@ from sift_eval import api_models as models
 from sift_eval import proposals
 from sift_eval.check_answers import look_at, shown_examples
 from sift_eval.eval_folders import LOAD_ERRORS
+from sift_eval.intent import INTENT_FILE
 from sift_eval.models import GraderSpec, SuiteSpec
 from sift_eval.picks import Pick
 from sift_eval.proposals import FileChange, Proposal, ProposalConflictError, Revision
@@ -26,7 +27,6 @@ from sift_eval.regrading import (
 from sift_eval.saved_trials import read_text_if_exists
 from sift_eval.serve import _ApiError
 from sift_eval.serve_http import _Body, _json_object, _json_reply, _load_eval, _param
-from sift_eval.validate import INTENT_FILE
 
 proposal_router = APIRouter()
 

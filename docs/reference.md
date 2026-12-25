@@ -60,7 +60,7 @@ Special-casing zero does not count as a fix. The tests are not edited.
 
 The exact form of an intent is the outcomes a grader declares and the checks that observe them. Where the two differ, the prose is what you meant and the grader has to change.
 
-`sift init` writes a short one, and never overwrites one that exists. `sift validate` warns about headings that would not reach a task. Nothing else in sift reads the file: no runner is given it and no grade depends on it. [design.md](design.md#an-evals-intent-is-prose-beside-its-checks) says how far it is kept from the agent under test.
+`sift init` writes a short one, and never overwrites one that exists. `sift validate` warns about headings that would not reach a task. A `decision_model` check is shown a task's part of it, the shared text and then the task's section, when its `state_fields` list `intent`. Changing that text then makes the task's grades by that grader stale. No runner is given the file, and no other grade depends on it. [design.md](design.md#an-evals-intent-is-prose-beside-its-checks) says how far it is kept from the agent under test.
 
 ## Task
 

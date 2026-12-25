@@ -17,6 +17,7 @@ import time
 import tomllib
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TypeVar
@@ -28,6 +29,7 @@ from sift_eval.cross_os import (
     is_given_as_path,
     remove_folder,
 )
+from sift_eval.intent import intent_for_task, read_intent
 from sift_eval.models import (
     DEFAULT_IGNORE_GLOBS,
     DEFAULT_MAX_DIFF_BYTES,
@@ -573,6 +575,13 @@ def load_suite(
                         raise ValueError(f"Duplicate task name {spec.name!r} at {path}:{line_no}")
                     tasks[spec.name] = spec
 
+    intent = read_intent(root)
+    if intent:
+        tasks = {
+            name: replace(task, intent=intent_for_task(intent, name))
+            for name, task in tasks.items()
+        }
+
     configs: dict[str, ConfigSpec] = {}
     configs_dir = root / "configs"
     if configs_dir.is_dir():
@@ -1021,7 +1030,14 @@ def _task_fields_the_checks_read(grader: GraderSpec, task: TaskSpec) -> dict[str
         read["prompt"] = task.prompt
         if task.expected:
             read["expected"] = task.expected
+        if any(shows_intent(check) for check in grader.checks):
+            read["intent"] = task.intent
     return read
+
+
+def shows_intent(check: CheckSpec) -> bool:
+    """Whether it is a judge that is shown the task's part of intent.md."""
+    return check.type == "decision_model" and "intent" in check.config.get("state_fields", ())
 
 
 def _exec_command(check: CheckSpec) -> list[str]:
