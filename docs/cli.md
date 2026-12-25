@@ -281,6 +281,8 @@ No tool accepts a proposal, starts a trial, or changes a file of the eval other 
 
 You read and answer proposals on the Proposals screen of `sift serve`. A new request or answer reaches the agent with the result of its next call to any of these tools.
 
+When one call returns the same result 5 times in a row, sift adds a note to the result: repeating the call changes nothing, and each request the agent holds has to be answered or closed. The note comes again at the 15th time, the 25th and so on. The call is still answered. Calls that sift asked the agent to repeat get no note: one with `wait`, and `regrade` or `try_on_examples` while something remains. A held request [records the same](reference.md#requests) for you to see. A call that fails the same way each time is counted there, but gets no note.
+
 Codex asks before each `regrade`, and `codex exec` refuses it, until `~/.codex/config.toml` allows it:
 
 ```toml

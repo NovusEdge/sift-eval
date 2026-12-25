@@ -125,6 +125,11 @@
             ],
             "title": "Agent Id"
           },
+          "calls": {
+            "description": "Calls the holder has made since it took it",
+            "title": "Calls",
+            "type": "integer"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -154,6 +159,18 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "last_call_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the latest of them was",
+            "title": "Last Call At"
           },
           "page": {
             "default": "",
@@ -201,6 +218,17 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "stuck": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StuckCall"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set while the holder repeats a call to no effect"
           },
           "text": {
             "title": "Text",
@@ -4012,6 +4040,41 @@
         "title": "StaleTrial",
         "type": "object"
       },
+      "StuckCall": {
+        "additionalProperties": false,
+        "description": "A call that the holder keeps making and that keeps returning the same.",
+        "properties": {
+          "about": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "About",
+            "type": "object"
+          },
+          "since": {
+            "description": "When the holder was first seen to be stuck",
+            "title": "Since",
+            "type": "string"
+          },
+          "times": {
+            "description": "How many results in a row have been the same",
+            "title": "Times",
+            "type": "integer"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "about",
+          "times",
+          "since"
+        ],
+        "title": "StuckCall",
+        "type": "object"
+      },
       "Summary": {
         "additionalProperties": false,
         "properties": {
@@ -4455,9 +4518,19 @@
             "title": "At",
             "type": "string"
           },
+          "times": {
+            "description": "How many identical calls in a row this stands for, `at` being the latest",
+            "title": "Times",
+            "type": "integer"
+          },
           "tool": {
             "title": "Tool",
             "type": "string"
+          },
+          "unchanged": {
+            "description": "How many of them, up to the latest, returned what the one before returned",
+            "title": "Unchanged",
+            "type": "integer"
           }
         },
         "required": [

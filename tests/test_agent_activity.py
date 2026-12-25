@@ -29,6 +29,33 @@ def test_an_agent_is_listed_while_its_server_runs(tmp_path: Path) -> None:
     assert connected_agents() == []
 
 
+def test_identical_calls_in_a_row_are_one_entry_with_a_true_count(tmp_path: Path) -> None:
+    activity = ActivityFile([tmp_path])
+    activity.connected("codex", "0.179.0")
+
+    def run(digest: str | None) -> None:
+        activity.answered(activity.record("read_trial", {"trial_id": "a"}), digest)
+
+    for _ in range(60):
+        run("same")
+    [agent] = connected_agents()
+    [entry] = agent.calls
+    assert (entry.times, entry.unchanged) == (60, 59)
+
+    run("changed")
+    assert connected_agents()[0].calls[0].unchanged == 0
+    run("changed")
+    assert connected_agents()[0].calls[0].unchanged == 1
+    # A result that is expected to repeat ends the count.
+    run(None)
+    run("changed")
+    assert connected_agents()[0].calls[0].unchanged == 0
+
+    activity.record("list_evals", {})
+    activity.record("read_trial", {"trial_id": "a"})
+    assert [call.times for call in connected_agents()[0].calls] == [64, 1, 1]
+
+
 def test_a_killed_server_is_no_longer_listed_and_its_file_goes_in_time(tmp_path: Path) -> None:
     killed = ActivityFile([tmp_path])
     killed.connected("claude-code", "2.1.355")

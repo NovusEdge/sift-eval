@@ -12,9 +12,10 @@ import threading
 import time
 from collections.abc import Collection, Sequence
 from pathlib import Path
+from typing import Any
 
 from platformdirs import user_cache_path
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from sift_eval.store import atomic_write_json, load_json, utc_now_iso
 
@@ -25,11 +26,27 @@ _KEPT_CALLS = 50
 _LEFT_BEHIND_SECS = 24 * 3600
 
 
+def without_default(schema: dict[str, Any]) -> None:
+    """For a field that the UI's types are to have as optional: with a default in the schema,
+    their generator makes it required."""
+    schema.pop("default", None)
+
+
 class ToolCall(BaseModel):
     at: str
     tool: str
     about: dict[str, str]
     """What the call named, such as the eval and the trial."""
+    times: int = Field(
+        default=1,
+        description="How many identical calls in a row this stands for, `at` being the latest",
+        json_schema_extra=without_default,
+    )
+    unchanged: int = Field(
+        default=0,
+        json_schema_extra=without_default,
+        description="How many of them, up to the latest, returned what the one before returned",
+    )
 
 
 class AgentActivity(BaseModel):
@@ -94,6 +111,8 @@ class ActivityFile:
             started_at=utc_now_iso(),
             paths=[str(path) for path in paths],
         )
+        # Of the result of the last entry's latest answered call.
+        self._digest: str | None = None
 
     @property
     def id(self) -> str:
@@ -112,11 +131,34 @@ class ActivityFile:
         _remove_files_left_behind()
         self.refresh()
 
-    def record(self, tool: str, about: dict[str, str]) -> None:
+    def record(self, tool: str, about: dict[str, str]) -> ToolCall:
+        """Note a call as it starts. `answered` takes what this returns."""
         with self._lock:
-            calls = [*self._activity.calls, ToolCall(at=utc_now_iso(), tool=tool, about=about)]
-            self._activity.calls = calls[-_KEPT_CALLS:]
+            calls = self._activity.calls
+            last = calls[-1] if calls else None
+            if last is not None and (last.tool, last.about) == (tool, about):
+                last.times += 1
+                last.at = utc_now_iso()
+            else:
+                last = ToolCall(at=utc_now_iso(), tool=tool, about=about)
+                self._activity.calls = [*calls, last][-_KEPT_CALLS:]
+                self._digest = None
         self.refresh()
+        return last
+
+    def answered(self, call: ToolCall, digest: str | None) -> ToolCall:
+        """Count whether a call's result is the one before it, and give the call as it is now.
+        `digest` is None for a result that is expected to repeat, which ends the count."""
+        with self._lock:
+            # Another call can have started meanwhile, and the digest is then not this entry's.
+            if not self._activity.calls or self._activity.calls[-1] is not call:
+                return call.model_copy()
+            same = digest is not None and digest == self._digest
+            call.unchanged = call.unchanged + 1 if same else 0
+            self._digest = digest
+            now = call.model_copy()
+        self.refresh()
+        return now
 
     def refresh(self) -> None:
         with self._lock:
