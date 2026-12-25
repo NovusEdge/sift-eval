@@ -9,7 +9,6 @@ import io
 import json
 import os
 import re
-import shlex
 import tomllib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -18,6 +17,7 @@ from typing import Any
 
 from sift_eval import checkers, store
 from sift_eval.adapters.trace_parsers import KNOWN_PARSERS
+from sift_eval.cross_os import command_words, is_given_as_path
 from sift_eval.models import CheckSpec, ConfigSpec, GraderSpec, SuiteSpec, TaskSpec
 from sift_eval.undecided import (
     DecisionsFileError,
@@ -97,8 +97,9 @@ class _Findings:
     row_prefix: str = ""
 
     def add(self, severity: str, path: Path, message: str) -> None:
-        shown = path.relative_to(self.root) if path.is_relative_to(self.root) else path
-        self.problems.append(Problem(severity, str(shown), self.row_prefix + message))
+        inside = path.is_relative_to(self.root)
+        shown = path.relative_to(self.root).as_posix() if inside else str(path)
+        self.problems.append(Problem(severity, shown, self.row_prefix + message))
 
     @contextlib.contextmanager
     def in_row(self, line_no: int | None) -> Iterator[None]:
@@ -297,7 +298,7 @@ def _ref_holds_the_eval(repo: Path, ref: str, eval_dir: Path) -> bool:
         return False
     try:
         listed = _git(
-            ["ls-tree", ref, "--", str(eval_dir.relative_to(top))], cwd=repo, check=False
+            ["ls-tree", ref, "--", eval_dir.relative_to(top).as_posix()], cwd=repo, check=False
         )
     except (ValueError, OSError):
         return False
@@ -363,10 +364,10 @@ def _command_problem(command: str, what: str) -> str | None:
     only a program given as a path is checked.
     """
     try:
-        tokens = shlex.split(command)
+        tokens = command_words(command)
     except ValueError as exc:
         return f"{what} {command!r} is not a command line: {exc}"
-    if not tokens or "/" not in tokens[0]:
+    if not tokens or not is_given_as_path(tokens[0]):
         return None
     return _program_problem(Path(tokens[0]), what)
 

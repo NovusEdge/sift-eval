@@ -3,7 +3,6 @@ from __future__ import annotations
 import fnmatch
 import os
 import secrets
-import shlex
 import shutil
 import stat
 import tempfile
@@ -13,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from sift_eval.cross_os import command_words, remove_folder
 from sift_eval.models import CheckResult, CheckSpec, RunRecord, TaskSpec
 from sift_eval.proc import build_sandbox_argv
 
@@ -98,7 +98,7 @@ def split_command(check: CheckSpec, label: str) -> list[str] | CheckResult:
     if not cmd_str:
         return error_result(check, f"{label} check missing 'cmd'")
     try:
-        raw_cmd = shlex.split(cmd_str)
+        raw_cmd = command_words(cmd_str)
     except ValueError as exc:
         return error_result(check, f"Invalid {label} cmd: {exc}")
     if not raw_cmd:
@@ -156,7 +156,7 @@ def prepared_command(
         # 3.11) or owned by another user id. The folder is then left where it is: an
         # error here would end the grading of every trial after this one.
         try:
-            shutil.rmtree(empty, ignore_errors=True)
+            remove_folder(empty, ignore_errors=True)
         except (OSError, RecursionError):
             pass
 

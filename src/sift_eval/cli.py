@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import errno
 import importlib.resources
 import json
 import os
@@ -1398,6 +1399,20 @@ def _report_failure(command: str, exc: Exception, *, as_json: bool) -> int:
     return 3 if kind == "internal" else 2
 
 
+def _reader_closed_the_pipe(exc: Exception) -> bool:
+    if isinstance(exc, BrokenPipeError):
+        return True
+    if os.name != "nt" or not isinstance(exc, OSError) or exc.errno != errno.EINVAL:
+        return False
+    # Windows reports a closed pipe as an invalid argument, and a bad file name too. What
+    # could not be written is still in the buffer, so only the pipe fails a second time.
+    try:
+        sys.stdout.flush()
+    except OSError:
+        return True
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -1408,17 +1423,17 @@ def main(argv: list[str] | None = None) -> int:
         # closed pipe be handled below instead of at exit.
         sys.stdout.flush()
         return code
-    except BrokenPipeError:
-        # The reader closed the pipe, as `head` does. Python flushes stdout once more at
-        # exit, and that flush must have somewhere to go. 141 is what a shell reports for
-        # a program stopped by a closed pipe.
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-        return 141
     except KeyboardInterrupt as exc:
         signum = exc.signum if isinstance(exc, Stopped) else signal.SIGINT
         print(f"sift {args.command}: stopped by {signal.Signals(signum).name}", file=sys.stderr)
         end_by_signal(signum)
     except Exception as exc:  # noqa: BLE001
+        if _reader_closed_the_pipe(exc):
+            # As `head` does. Python flushes stdout once more at exit, and that flush must
+            # have somewhere to go. 141 is what a shell reports for a program stopped by a
+            # closed pipe.
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+            return 141
         # The one place a failure becomes an exit code. argparse's SystemExit is not an
         # Exception and passes through.
         return _report_failure(args.command, exc, as_json=bool(getattr(args, "json", False)))
