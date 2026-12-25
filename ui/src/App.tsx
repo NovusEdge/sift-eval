@@ -39,6 +39,7 @@ import { Home } from "@/screens/Home"
 import { Overview } from "@/screens/Overview"
 import { ProposalScreen } from "@/screens/proposals/ProposalScreen"
 import { Proposals } from "@/screens/proposals/Proposals"
+import { RequestScreen } from "@/screens/proposals/RequestScreen"
 import { Settings } from "@/screens/Settings"
 import { TrialScreen } from "@/screens/trial/TrialScreen"
 import { AgentsContext } from "@/shell/connectedAgents"
@@ -211,6 +212,8 @@ function Screen({ route, search }: { route: Route; search: string }) {
       return <Proposals />
     case "proposal":
       return <ProposalScreen key={route.id} id={route.id} />
+    case "request":
+      return <RequestScreen key={route.id} id={route.id} />
     case "agents":
       return <Agents />
     case "experiments":

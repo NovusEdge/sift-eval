@@ -28,6 +28,7 @@ export type Route =
   | { screen: (typeof SCREEN_BY_PATH)[ScreenPath] }
   | { screen: "trial"; task: string; configSlug: string; trialId: string }
   | { screen: "proposal"; id: string }
+  | { screen: "request"; id: string }
   | { screen: "not-found" }
 
 const NOT_FOUND: Route = { screen: "not-found" }
@@ -81,9 +82,12 @@ export function matchRoute(pathname: string): Route {
     /^(?:\/failures)?\/trial\/([^/]+)\/([^/]+)\/([^/]+)$/
   )
   const proposal = path.match(/^\/eval\/proposals\/([^/]+)$/)
+  const request = path.match(/^\/eval\/proposals\/requests\/([^/]+)$/)
   try {
     if (proposal)
       return { screen: "proposal", id: decodeURIComponent(proposal[1]) }
+    if (request)
+      return { screen: "request", id: decodeURIComponent(request[1]) }
     if (!trial) return NOT_FOUND
     const [task, configSlug, trialId] = trial.slice(1).map(decodeURIComponent)
     return { screen: "trial", task, configSlug, trialId }
@@ -104,6 +108,10 @@ export function trialPath(
 
 export const proposalPath = (id: string) =>
   `/eval/proposals/${encodeURIComponent(id)}`
+
+/** Under the proposals, and a segment deeper so that no proposal's id can be read as one. */
+export const requestPath = (id: string) =>
+  `/eval/proposals/requests/${encodeURIComponent(id)}`
 
 /** Names the finding whose trials a trial's previous and next walk. */
 const FINDING_PARAM = "finding"

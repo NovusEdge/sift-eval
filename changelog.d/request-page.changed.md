@@ -1,0 +1,1 @@
+- A request on the Proposals board opens a page of its own in place of a dialog, with the agent that has it and that agent's latest calls beside the message. A right click on an open request's card withdraws it.
