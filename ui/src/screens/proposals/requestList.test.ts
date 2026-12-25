@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 
+import type { AgentRequest } from "@/lib/api"
+
 import {
   openRequests,
   openRequestStatus,
@@ -25,9 +27,20 @@ describe("requestOutcome", () => {
   const claude = { id: "1-a", client: "claude-code" }
   const codex = { id: "2-b", client: "codex-mcp-client" }
 
+  const outcomeOf = (of: AgentRequest, agents: (typeof claude)[]) =>
+    requestOutcome(of, agents, now)
+  const takenByClaude = (changes: Partial<AgentRequest> = {}) =>
+    request({
+      state: "taken",
+      agent: "claude-code 2.1.355",
+      agent_id: claude.id,
+      last_call_at: "2026-12-25T10:24:00Z",
+      ...changes,
+    })
+
   it("promises delivery only to an agent that is connected", () => {
-    const basisOf = (...of: Parameters<typeof requestOutcome>) =>
-      requestOutcome(...of)?.basis
+    const basisOf = (...of: Parameters<typeof outcomeOf>) =>
+      outcomeOf(...of)?.basis
     expect(basisOf(request(), [])).toBe("No agent is connected")
     expect(basisOf(request(), [claude])).toBe(
       "Claude Code gets it with its next call"
@@ -45,38 +58,58 @@ describe("requestOutcome", () => {
   })
 
   it("says when the agent that had it has gone", () => {
-    const taken = request({
-      state: "taken",
-      agent: "claude-code 2.1.355",
-      agent_id: claude.id,
-    })
-    expect(requestOutcome(taken, [codex, claude])).toBeNull()
-    expect(requestOutcome(taken, [codex])).toEqual({
+    const taken = takenByClaude()
+    expect(outcomeOf(taken, [codex, claude])).toBeNull()
+    expect(outcomeOf(taken, [codex])).toEqual({
       basis:
         "Claude Code disconnected before it answered. Codex gets it with its next call",
     })
-    expect(requestOutcome(taken, [])).toEqual({
+    expect(outcomeOf(taken, [])).toEqual({
       basis: "Claude Code disconnected before it answered",
     })
   })
 
+  it("says that the agent is stuck while it repeats a call to no effect", () => {
+    const stuck = takenByClaude({
+      stuck: {
+        tool: "read_trial",
+        about: { task: "checkout", config_slug: "gpt" },
+        times: 230,
+        since: "2026-12-25T10:05:00Z",
+      },
+    })
+    expect(outcomeOf(stuck, [claude])).toEqual({
+      basis: "Stuck: read trial checkout · gpt 230 times",
+      isStuck: true,
+    })
+    // sift keeps the record after the agent has gone, when nothing repeats any more.
+    expect(outcomeOf(stuck, [])?.isStuck).toBeUndefined()
+  })
+
+  it("says how long the agent has made no call, from ten minutes on", () => {
+    const quiet = takenByClaude({ last_call_at: "2026-12-25T10:13:00Z" })
+    expect(outcomeOf(quiet, [claude])).toEqual({ basis: "No call for 12 min" })
+    // One that was taken and never called for again counts from when it was given.
+    const neverCalled = takenByClaude({
+      last_call_at: null,
+      delivered_at: "2026-12-25T10:20:00Z",
+    })
+    expect(outcomeOf(neverCalled, [claude])).toBeNull()
+  })
+
   it("does not know of a request from an older sift whether its agent has gone", () => {
     const taken = request({ state: "taken", agent: "claude-code 2.1.355" })
-    expect(requestOutcome(taken, [codex])).toBeNull()
-    expect(requestOutcome(taken, [])).toEqual({
+    expect(outcomeOf(taken, [codex])).toBeNull()
+    expect(outcomeOf(taken, [])).toEqual({
       basis: "Claude Code has it, and no agent is connected now",
     })
   })
 
   it("says in a few words where an open request is", () => {
-    expect(openRequestStatus(request(), [])).toBe("No agent is connected")
-    const taken = request({
-      state: "taken",
-      agent: "claude-code 2.1.355",
-      agent_id: claude.id,
-    })
-    expect(openRequestStatus(taken, [claude])).toBe("With Claude Code")
-    expect(openRequestStatus(taken, [])).toBe(
+    expect(openRequestStatus(request(), [], now)).toBe("No agent is connected")
+    const taken = takenByClaude()
+    expect(openRequestStatus(taken, [claude], now)).toBe("With Claude Code")
+    expect(openRequestStatus(taken, [], now)).toBe(
       "Claude Code disconnected before it answered"
     )
   })
@@ -97,7 +130,7 @@ describe("requestOutcome", () => {
       agent: "claude-code 2.1.355",
       reason: "tests covers this",
     })
-    expect(requestOutcome(declined, [])).toEqual({
+    expect(outcomeOf(declined, [])).toEqual({
       title: "Closed by the agent",
       basis: "“tests covers this”",
     })

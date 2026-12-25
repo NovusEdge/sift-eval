@@ -1,6 +1,13 @@
 import { formatAgo } from "@/components/sift/format"
-import type { AgentRequest, ProposalEntry, ProposalState } from "@/lib/api"
+import type {
+  AgentRequest,
+  ConnectedAgent,
+  ProposalEntry,
+  ProposalState,
+} from "@/lib/api"
 import { agentNames } from "@/lib/data/agentName"
+
+import { hasLostItsAgent } from "./requestList"
 
 export const STATE_LABELS: Record<ProposalState, string> = {
   open: "waiting for you",
@@ -19,10 +26,15 @@ export type BoardCard = { id: string; at: string } & (
   | { kind: "request"; request: AgentRequest }
 )
 
-/** The cards of each step, newest first. An answered request is its proposal's card. */
+/**
+ * The cards of each step, newest first. An answered request is its proposal's card, and one
+ * whose agent has gone waits with those that no agent has taken yet. `agents` are those
+ * that serve the eval now.
+ */
 export function boardColumns(
   entries: readonly ProposalEntry[],
-  requests: readonly AgentRequest[]
+  requests: readonly AgentRequest[],
+  agents: readonly Pick<ConnectedAgent, "id" | "client">[]
 ) {
   const cards: BoardCard[] = [
     ...entries.map((entry) => ({
@@ -38,12 +50,12 @@ export function boardColumns(
       request,
     })),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  const stepOf = (card: BoardCard) => {
+    if (card.kind === "proposal") return card.entry.state
+    return hasLostItsAgent(card.request, agents) ? "asked" : card.request.state
+  }
   const inState = (...states: (ProposalState | AgentRequest["state"])[]) =>
-    cards.filter((card) =>
-      states.includes(
-        card.kind === "proposal" ? card.entry.state : card.request.state
-      )
-    )
+    cards.filter((card) => states.includes(stepOf(card)))
   return {
     asked: inState("asked"),
     withAgent: inState("taken", "sent_back"),

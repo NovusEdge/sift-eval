@@ -26,7 +26,12 @@ import { requestPrompt } from "./commands"
 import { ContinueNotice } from "./ContinueNotice"
 import { Notice } from "./effect/Notice"
 import { BackLink } from "./ProposalScreen"
-import { isOpenRequest, requestMeta, requestOutcome } from "./requestList"
+import {
+  hasLostItsAgent,
+  isOpenRequest,
+  requestMeta,
+  requestOutcome,
+} from "./requestList"
 
 const STATE_LABELS: Record<AgentRequest["state"], string> = {
   asked: "Asked",
@@ -43,9 +48,12 @@ export function RequestScreen({ id }: { id: string }) {
     [],
     "proposals"
   )
-  const request = data?.requests.find((each) => each.id === id)
+  const { agents, areAgentsKnown } = useOpenEval()
+  // What the page says of a taken request follows whether its agent is still connected.
+  const requests = areAgentsKnown ? data?.requests : undefined
+  const request = requests?.find((each) => each.id === id)
 
-  if (data && !request) {
+  if (requests && !request) {
     return (
       <ScreenFrame title="Request" showFilters={false}>
         <div role="alert" className="m-auto max-w-lg text-center wrap-anywhere">
@@ -66,10 +74,18 @@ export function RequestScreen({ id }: { id: string }) {
       showFilters={false}
       error={error}
       data={request ?? null}
-      loading={loading && <Skeleton shape="block" height={180} />}
+      loading={
+        (loading || !areAgentsKnown) && <Skeleton shape="block" height={180} />
+      }
       titleAside={
         request && (
-          <Tag className="font-sans">{STATE_LABELS[request.state]}</Tag>
+          <Tag className="font-sans">
+            {
+              STATE_LABELS[
+                hasLostItsAgent(request, agents) ? "asked" : request.state
+              ]
+            }
+          </Tag>
         )
       }
       back={<BackLink />}
@@ -121,7 +137,7 @@ function Loaded({
   const now = useNow(5_000)
   const [isSending, setSending] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
-  const outcome = requestOutcome(request, agents)
+  const outcome = requestOutcome(request, agents, now)
   const isOpen = isOpenRequest(request)
   const holder =
     request.state === "taken"
@@ -165,7 +181,12 @@ function Loaded({
             />
           ) : (
             outcome && (
-              <p className="border-t border-line pt-4 wrap-anywhere text-muted">
+              <p
+                className={cn(
+                  "border-t border-line pt-4 wrap-anywhere",
+                  outcome.isStuck ? "text-undecided" : "text-muted"
+                )}
+              >
                 {outcome.title && (
                   <span className="font-medium text-text">{outcome.title}</span>
                 )}

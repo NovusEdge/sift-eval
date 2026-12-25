@@ -132,6 +132,55 @@ describe("a comment's resolution", () => {
   })
 })
 
+describe("a comment that an agent was given", () => {
+  const claude = { id: "1-a", client: "claude-code" }
+  const given = said({ delivered_to: claude, agents_said_before: 1 })
+  const shown = (
+    agents: Parameters<typeof threadEntries>[2],
+    thread = [given]
+  ) =>
+    threadEntries(proposal({ thread }), now, agents).find(
+      ({ comment }) => comment
+    )!
+  const withLastCall = (at: string, unchanged = 0) => ({
+    ...claude,
+    calls: [{ tool: "read_proposal", about: {}, at, times: 1, unchanged }],
+  })
+
+  it("says which agent has it, and how long that agent has made no call", () => {
+    expect(shown([withLastCall("2026-12-25T10:09:00Z")]).what).toBe(
+      "commented · 8 min ago · with Claude Code"
+    )
+    expect(shown([withLastCall("2026-12-25T09:58:00Z")]).what).toBe(
+      "commented · 8 min ago · no call for 12 min"
+    )
+  })
+
+  it("says that the agent is stuck from the fifth result that is the same", () => {
+    const at = "2026-12-25T10:09:00Z"
+    expect(shown([withLastCall(at, 3)]).stuck).toBeNull()
+    expect(shown([withLastCall(at, 4)])).toMatchObject({
+      what: "commented · 8 min ago",
+      stuck: "Stuck: read a proposal 5 times",
+    })
+  })
+
+  it("promises it to the next agent once the one that had it has gone", () => {
+    const left =
+      "commented · 8 min ago · Claude Code disconnected before it answered"
+    expect(shown([]).what).toBe(left)
+    const codex = { id: "2-b", client: "codex-mcp-client", calls: [] }
+    expect(shown([codex]).what).toBe(
+      `${left} · the agent gets it with its next call`
+    )
+  })
+
+  it("says nothing of one that an agent wrote after", () => {
+    const reply = said({ author: "agent", text: "Yes, line 23." })
+    expect(shown([], [given, reply]).what).toBe("commented · 8 min ago")
+  })
+})
+
 describe("openComments", () => {
   it("leaves out the resolved, the agent's and answers without words", () => {
     const pick = {

@@ -79,7 +79,11 @@ export function App() {
   return (
     <ThemeProvider theme={settings.theme} mode={settings.mode}>
       <AgentsContext
-        value={{ agents: agents.data ?? [], evals: evals.data?.evals ?? [] }}
+        value={{
+          agents: agents.data ?? [],
+          evals: evals.data?.evals ?? [],
+          isKnown: !agents.loading && !evals.loading,
+        }}
       >
         {evalName === null ? (
           <OutsideEvals evals={evals} />

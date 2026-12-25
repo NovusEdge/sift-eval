@@ -36,7 +36,13 @@ import {
   isClosed,
   listEffect,
 } from "./proposalList"
-import { isOpenRequest, requestMeta, requestOutcome } from "./requestList"
+import {
+  hasLostItsAgent,
+  isOpenRequest,
+  requestMeta,
+  type RequestOutcome,
+  requestOutcome,
+} from "./requestList"
 
 const CLOSED_AT_FIRST = 3
 const PICKS_ON_A_CARD = 3
@@ -58,7 +64,11 @@ export function ProposalBoard({
   agents: readonly ConnectedAgent[]
   onChanged: () => void
 }) {
-  const { asked, withAgent, waiting, closed } = boardColumns(entries, requests)
+  const { asked, withAgent, waiting, closed } = boardColumns(
+    entries,
+    requests,
+    agents
+  )
   const [showsAll, setShowsAll] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const shown = showsAll ? closed : closed.slice(0, CLOSED_AT_FIRST)
@@ -219,11 +229,13 @@ function Column({
   )
 }
 
+const CARD_SHELL =
+  "rounded-lg bg-surface text-sm shadow-xs ring-1 ring-text/6 hover:ring-text/20 dark:bg-raised"
+const CARD_LINK =
+  "flex w-full cursor-pointer flex-col gap-2 p-3 text-left outline-ring focus-visible:outline-2"
+
 const cardClass = (isDone: boolean) =>
-  cn(
-    "flex w-full cursor-pointer flex-col gap-2 rounded-lg bg-surface p-3 text-left text-sm shadow-xs ring-1 ring-text/6 outline-ring hover:ring-text/20 focus-visible:outline-2 dark:bg-raised",
-    isDone && "text-muted"
-  )
+  cn(CARD_SHELL, CARD_LINK, isDone && "text-muted")
 
 function ProposalFace({ entry, now }: { entry: ProposalEntry; now: number }) {
   const effect = listEffect(entry)
@@ -252,7 +264,10 @@ function ProposalFace({ entry, now }: { entry: ProposalEntry; now: number }) {
   )
 }
 
-/** Opens the request's page. A right click or a long press on an open one can withdraw it. */
+/**
+ * Opens the request's page. A right click or a long press on an open one can withdraw it, and
+ * one whose agent is stuck says so under the card, with the button beside it.
+ */
 function RequestCard({
   request,
   agents,
@@ -265,12 +280,38 @@ function RequestCard({
   onWithdraw: (id: string) => void
 }) {
   const isOpen = isOpenRequest(request)
-  const link = { to: requestPath(request.id), className: cardClass(!isOpen) }
-  const face = <RequestFace request={request} agents={agents} now={now} />
-  if (!isOpen) return <Link {...link}>{face}</Link>
-  return (
+  const outcome = requestOutcome(request, agents, now)
+  const to = requestPath(request.id)
+  const face = (
+    <RequestFace
+      request={request}
+      outcome={outcome}
+      isWithAgent={
+        request.state === "taken" && !hasLostItsAgent(request, agents)
+      }
+      now={now}
+    />
+  )
+  if (!isOpen) {
+    return (
+      <Link to={to} className={cardClass(true)}>
+        {face}
+      </Link>
+    )
+  }
+  const isStuck = outcome?.isStuck === true
+  const card = (
     <ContextMenu.Root>
-      <ContextMenu.Trigger render={<Link {...link} />}>
+      <ContextMenu.Trigger
+        render={
+          <Link
+            to={to}
+            className={
+              isStuck ? cn(CARD_LINK, "rounded-t-lg") : cardClass(false)
+            }
+          />
+        }
+      >
         {face}
       </ContextMenu.Trigger>
       <MenuPopup aria-label="Request options">
@@ -280,25 +321,45 @@ function RequestCard({
       </MenuPopup>
     </ContextMenu.Root>
   )
+  if (!isStuck) return card
+  return (
+    // The button cannot be inside the link, so the card is the two of them.
+    <div className={CARD_SHELL}>
+      {card}
+      <p className="flex items-center justify-between gap-2 border-t border-line py-1.5 pr-1.5 pl-3 text-xs">
+        <span className="min-w-0 wrap-anywhere text-undecided">
+          {outcome.basis}
+        </span>
+        <Button
+          variant="ghost"
+          size="xs"
+          onClick={() => onWithdraw(request.id)}
+        >
+          Withdraw
+        </Button>
+      </p>
+    </div>
+  )
 }
 
 function RequestFace({
   request,
-  agents,
+  outcome,
+  isWithAgent,
   now,
 }: {
   request: AgentRequest
-  agents: readonly ConnectedAgent[]
+  outcome: RequestOutcome | null
+  isWithAgent: boolean
   now: number
 }) {
-  const outcome = requestOutcome(request, agents)
   const { title, rest } = titleAndRest(request.text)
   const isOpen = isOpenRequest(request)
   return (
     <Face
       title={title}
       mark={
-        request.state === "taken" &&
+        isWithAgent &&
         request.agent && (
           <AgentFace
             client={request.agent.split(" ")[0]}
@@ -314,7 +375,7 @@ function RequestFace({
         </>
       }
       foot={requestMeta(request, now)}
-      status={isOpen ? outcome?.basis : undefined}
+      status={isOpen && !outcome?.isStuck ? outcome?.basis : undefined}
     />
   )
 }

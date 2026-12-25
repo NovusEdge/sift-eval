@@ -46,12 +46,22 @@ describe("boardColumns", () => {
         request({ id: "taken", state: "taken", delivered_at: later }),
         request({ id: "answered", state: "answered", proposal_id: "open" }),
         request({ id: "declined", state: "declined", ended_at: later }),
-      ]
+      ],
+      []
     )
     expect(ids(columns.asked)).toEqual(["asked"])
     expect(ids(columns.withAgent)).toEqual(["taken", "sent back"])
     expect(ids(columns.waiting)).toEqual(["open"])
     expect(ids(columns.closed)).toEqual(["declined", "accepted"])
+  })
+
+  it("puts a request back under Asked once the agent that took it has gone", () => {
+    const claude = { id: "1-a", client: "claude-code" }
+    const taken = request({ state: "taken", agent_id: claude.id })
+    expect(ids(boardColumns([], [taken], [claude]).withAgent)).toEqual([
+      taken.id,
+    ])
+    expect(ids(boardColumns([], [taken], []).asked)).toEqual([taken.id])
   })
 
   it("puts what was closed last first, however old the proposal is", () => {
@@ -68,6 +78,7 @@ describe("boardColumns", () => {
           updated_at: "2026-12-25T12:00:00Z",
         }),
       ],
+      [],
       []
     )
     expect(ids(closed)).toEqual(["closed last", "newer"])
