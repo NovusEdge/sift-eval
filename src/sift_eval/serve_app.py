@@ -20,6 +20,13 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 # can put its own UI in place of it.
 from sift_eval import api_models as models
 from sift_eval import serve
+from sift_eval.batches import (
+    BatchNameRefusedError,
+    BatchRecordBusyError,
+    BatchRecordUnreadableError,
+    checked_name,
+    save_batch_name,
+)
 from sift_eval.eval_folders import eval_definition, eval_list_entry, find_eval_folders
 from sift_eval.live_routes import live_router
 from sift_eval.metrics import build_report
@@ -70,6 +77,7 @@ from sift_eval.serve_http import (
 from sift_eval.store import (
     _validate_name,
     atomic_write_json,
+    discover_runs,
     read_trace_jsonl,
     trial_grades_lock,
     utc_now_iso,
@@ -544,6 +552,41 @@ def post_decision_removal(request: Request, body: _Body) -> Response:
             "A decision in the hand-edited file is removed there",
         )
     return _json_reply({"removed": True})
+
+
+# Batch names.
+
+
+@eval_router.put(
+    "/batches/{batch_id:segment}/name",
+    response_model=models.BatchName,
+    openapi_extra=models.BATCH_NAME_BODY,
+)
+def put_batch_name(request: Request, body: _Body) -> Response:
+    suite = _load_eval(request)
+    data = _json_object(request, body)
+    batch_id = _param(request, "batch_id")
+    text = data.get("name")
+    # A body without the field is a mistake, not a request to clear the name.
+    if "name" not in data or not isinstance(text, str | None):
+        raise _ApiError(400, "invalid_request", "Field 'name' must be a string or null")
+    try:
+        name = checked_name(text or "")
+    except BatchNameRefusedError as exc:
+        raise _ApiError(400, "invalid_batch_name", str(exc)) from exc
+    try:
+        _validate_name(batch_id, "batch")
+    except ValueError as exc:
+        raise _ApiError(400, "invalid_request", str(exc)) from exc
+    if not discover_runs(suite.runs_dir, suite.name, batch=batch_id)[0]:
+        raise _ApiError(404, "batch_not_found", f"No saved trial is of batch {batch_id!r}")
+    try:
+        save_batch_name(suite.runs_dir / suite.name, batch_id, name)
+    except BatchRecordBusyError as exc:
+        raise _ApiError(409, "batch_busy", str(exc)) from exc
+    except BatchRecordUnreadableError as exc:
+        raise _ApiError(500, "batch_unreadable", str(exc)) from exc
+    return _json_reply({"batch_id": batch_id, "name": name})
 
 
 # One trial.

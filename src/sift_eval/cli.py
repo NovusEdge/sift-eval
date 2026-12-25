@@ -14,6 +14,7 @@ from typing import Any
 
 from sift_eval import __version__, install, pretty
 from sift_eval.agent_runners import AGENTS, add_runner, runner_paths
+from sift_eval.batches import batch_name
 from sift_eval.grader import grade_suite
 from sift_eval.metrics import (
     COMPARE_MODES,
@@ -259,6 +260,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             runs_dir=args.runs_dir,
             on_progress=on_progress,
             experiment=args.experiment,
+            name=args.name,
         )
     # On stderr, as the docs promise for warnings, so --json stays one object on stdout.
     for warning in summary.warnings:
@@ -267,6 +269,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         _print_json(
             {
                 "batch_id": summary.batch_id,
+                "batch_name": summary.batch_name,
                 "warnings": summary.warnings,
                 "experiment": args.experiment,
                 "executed": summary.executed,
@@ -283,7 +286,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
     elif console is not None:
         pretty.print_run_summary(console, summary)
     else:
-        print(" ".join(f"{name}={value}" for name, value in pretty.run_summary_fields(summary)))
+        fields = pretty.run_summary_fields(summary)
+        _print_encodable(" ".join(f"{name}={value}" for name, value in fields) + "\n")
     return 1 if summary.infra_error > 0 else 0
 
 
@@ -394,7 +398,8 @@ def _cmd_report(args: argparse.Namespace) -> int:
         return 0
     console = None if args.md else pretty.console_for(sys.stdout)
     if console is None:
-        print(format_report_text(rep, by_task=args.by_task, markdown=args.md), end="")
+        # A batch's name is any text a person typed.
+        _print_encodable(format_report_text(rep, by_task=args.by_task, markdown=args.md))
         return 0
     pretty.print_report(console, *report_tables(rep, by_task=args.by_task))
     return 0
@@ -542,6 +547,7 @@ def _inspect_payload(trial_dir: Path, run: RunRecord, grader: str | None) -> dic
         print(f"Warning: trace.jsonl has {bad_lines} unreadable line(s); they are left out.", file=sys.stderr)
     return {
         "run": {**run.to_dict(), "agent_id": run.agent_id},
+        "batch_name": batch_name(trial_dir.parents[2], run.batch_id),
         "trace": trace,
         "grades": {name: grade.to_dict() for name, grade in grades.items() if grade is not None},
     }
@@ -608,6 +614,9 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         f"Agent id: {run.agent_id}  batch: {run.batch_id or UNTRACKED}"
         f"  experiment: {run.experiment or UNTRACKED}"
     )
+    # trial_dir is <runs>/<suite>/<task>/<config>/<trial>.
+    if (name := batch_name(trial_dir.parents[2], run.batch_id)) is not None:
+        _print_encodable(f"Batch name: {name}\n")
     print(f"Status: {run.status} (exit={run.exit_code}, timed_out={run.timed_out}, duration={run.duration_ms}ms)")
     if run.error:
         print(f"Error: {run.error}")
@@ -925,6 +934,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--experiment",
         default=None,
         help="A name saved on every trial this call starts; reuse it to group several calls",
+    )
+    p_run.add_argument(
+        "--name",
+        default=None,
+        help="A label for this call's batch, shown in reports and the UI, where it can be changed",
     )
     p_run.add_argument("--json", action="store_true", help="Print counts and each trial's directory as JSON")
     p_run.set_defaults(func=_cmd_run)

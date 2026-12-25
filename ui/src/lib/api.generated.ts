@@ -38,6 +38,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  "/api/evals/{eval_name}/batches/{batch_id}/name": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /** Put Batch Name */
+    put: operations["put_batch_name"]
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   "/api/evals/{eval_name}/decisions": {
     parameters: {
       query?: never
@@ -437,6 +454,13 @@ export interface components {
       trials: number
       /** Version */
       version: string | null
+    }
+    /** BatchName */
+    BatchName: {
+      /** Batch Id */
+      batch_id: string
+      /** Name */
+      name: string | null
     }
     /** BehaviourEvidence */
     BehaviourEvidence: {
@@ -1488,6 +1512,13 @@ export interface components {
     Summary: {
       /** All Passed */
       all_passed: boolean
+      /**
+       * Batch Names
+       * @description By batch id, for the batches that have one
+       */
+      batch_names: {
+        [key: string]: string
+      }
       /** Comparisons */
       comparisons: components["schemas"]["Comparison"][]
       /** Configs */
@@ -1654,6 +1685,8 @@ export interface components {
     }
     /** TrialDetail */
     TrialDetail: {
+      /** Batch Name */
+      batch_name: string | null
       /**
        * Diff
        * @description Empty when no diff was captured
@@ -1697,6 +1730,8 @@ export interface components {
       agent_id: string
       /** Batch Id */
       batch_id: string | null
+      /** Batch Name */
+      batch_name: string | null
       /** Config */
       config: string
       /** Config Slug */
@@ -1915,6 +1950,54 @@ export interface operations {
         }
         content: {
           "application/json": components["schemas"]["EvalList"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  put_batch_name: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+        batch_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description Null or empty clears it */
+          name: string | null
+        }
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["BatchName"]
         }
       }
       /** @description Client Error */
