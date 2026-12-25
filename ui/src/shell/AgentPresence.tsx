@@ -1,6 +1,6 @@
 import { PulsingBorder } from "@paper-design/shaders-react"
 import { useReducedMotion } from "motion/react"
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 
 import { rgb, usePalette } from "@/components/dither-kit/palette"
@@ -57,7 +57,11 @@ export function AgentPresence() {
 }
 
 const SMALL_PX = 240
+/** Between the thing and its frame, so that the line does not touch a name's letters. */
+const ROOM_PX = 4
 const GLOW_PX = 14
+const LINE_PX = 2
+const CORNER_PX = 4
 /** Larger than the thing on every side, for the glow that reaches past the border. */
 const GLOW_BOX = {
   position: "absolute",
@@ -65,6 +69,26 @@ const GLOW_BOX = {
   width: `calc(100% + ${2 * GLOW_PX}px)`,
   height: `calc(100% + ${2 * GLOW_PX}px)`,
 } as const
+
+/**
+ * The shader's sizes are shares of its canvas, and its border is at 60% of the canvas unless
+ * told otherwise. These put the line on the thing's own edge at one width and corner for a
+ * thing of any size.
+ */
+function borderOn({ width, height }: { width: number; height: number }) {
+  const canvas = { width: width + 2 * GLOW_PX, height: height + 2 * GLOW_PX }
+  const shorter = Math.min(canvas.width, canvas.height)
+  return {
+    scale: 1,
+    marginLeft: GLOW_PX / canvas.width,
+    marginRight: GLOW_PX / canvas.width,
+    marginTop: GLOW_PX / canvas.height,
+    marginBottom: GLOW_PX / canvas.height,
+    // The shader takes a quarter of this share of the shorter side as the line's width.
+    thickness: (4 * LINE_PX) / shorter,
+    roundness: Math.min(1, (2 * CORNER_PX) / Math.min(width, height)),
+  }
+}
 
 /** Follows the first thing on the page that the selector finds, and hides while none is. */
 function PresenceFrame({
@@ -80,6 +104,8 @@ function PresenceFrame({
   call: AgentCall
 }) {
   const frame = useRef<HTMLDivElement>(null)
+  // In whole pixels, so that the shader's sizes change only when the thing's size does.
+  const [size, setSize] = useState({ width: 0, height: 0 })
   const { accent } = usePalette()
   const isMotionReduced = useReducedMotion()
 
@@ -94,11 +120,18 @@ function PresenceFrame({
       box.hidden = !rect || rect.width === 0
       box.dataset.bare = part ? "true" : ""
       if (rect) {
-        box.style.transform = `translate(${rect.left}px, ${rect.top}px)`
-        box.style.width = `${rect.width}px`
-        box.style.height = `${rect.height}px`
+        const width = Math.round(rect.width + 2 * ROOM_PX)
+        const height = Math.round(rect.height + 2 * ROOM_PX)
+        box.style.transform = `translate(${rect.left - ROOM_PX}px, ${rect.top - ROOM_PX}px)`
+        box.style.width = `${width}px`
+        box.style.height = `${height}px`
         // On a corner the face would cover the words of something as small as a name.
         box.dataset.small = rect.width < SMALL_PX ? "true" : ""
+        setSize((last) =>
+          last.width === width && last.height === height
+            ? last
+            : { width, height }
+        )
       }
       request = requestAnimationFrame(place)
     }
@@ -118,15 +151,14 @@ function PresenceFrame({
         isNear && "agent-presence"
       )}
     >
-      {!isNear && (
+      {!isNear && size.width > 0 && (
         // A WebGL canvas each, and a browser allows about 16: only the exact thing gets one.
         <PulsingBorder
+          {...borderOn(size)}
           colors={[rgb(accent.fill), rgb(accent.star)]}
           colorBack="#00000000"
           // The library does not read the system's setting itself.
           speed={isMotionReduced ? 0 : 1.2}
-          roundness={0.2}
-          thickness={0.14}
           softness={0.8}
           intensity={0.35}
           bloom={0.45}
