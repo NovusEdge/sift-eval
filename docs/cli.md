@@ -4,7 +4,7 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 
 | Command | Does |
 |---|---|
-| `sift init [dir] [--template coding-agent\|python-agent] [--agent NAME] [--force]` | Scaffold a suite, named after its folder. `--agent claude\|codex\|pi\|opencode`, repeatable, also writes `runners/run-NAME.py` and `configs/NAME.toml`, and makes the first one the default config. Coding-agent template only. Also writes `AGENTS.md`, the text of `sift guide`; an `AGENTS.md` that sift did not write is never overwritten |
+| `sift init [dir] [--template coding-agent\|python-agent] [--agent NAME] [--force]` | Scaffold a suite, named after its folder. `--agent claude\|codex\|pi\|opencode`, repeatable, also writes `runners/run-NAME.py` and `configs/NAME.toml`, and makes the first one the default config. Coding-agent template only. Also writes `AGENTS.md`, the text of `sift guide`; an `AGENTS.md` that sift did not write is never overwritten, and neither is an `intent.md` |
 | `sift runner add NAME <eval-dir> [--force]` | Write the same two files into an existing eval. Exits 2 if either exists and `--force` is not given |
 | `sift runner list` | The bundled runners |
 | `sift run <suite> [-c CONFIG] [-t TASK] [-m MODEL] [-n N] [-j JOBS] [-g [GRADER]] [--experiment NAME] [--json]` | Run trials until each task and config has `N`, optionally grading each one. `--experiment` saves a name on every trial the call starts, and `N` then counts only trials with that name |
@@ -130,10 +130,13 @@ On Windows, uv cannot replace a sift that is running. `sift update` downloads an
 | warning | A decisions file for a grader the eval does not have |
 | warning | A task with an overlay, a config with no sandbox, and a default grader with no `overlay_guard` check |
 | warning | The eval folder lies inside a task's workspace folder, so every copy of the workspace holds the eval's files |
+| warning | A `##` heading in `intent.md` that names no task, with the nearest task name, or two sections for one task |
+| warning | A task's name in `intent.md` under another kind of heading (`#`, `###`, or a line underlined with `=` or `-`), which starts no section for the task |
+| warning | A code block in `intent.md` that is never closed, an `intent.md` that is not UTF-8 text, or one named `Intent.md`, which Linux does not find |
 
 A clean result means the files are consistent, not that the eval measures anything. It does not start the runner, so a config with no `runner` and a script passed as an argument (`python3 ../check.py`) are not looked at. `sift selfcheck` is the next step: it runs the checks on a trial in which the agent did nothing.
 
-Other keys in a task file that sift does not read are kept for the runner and are not reported. What needs the whole eval (the defaults, decisions, the warnings about hidden tests and workspaces) is checked whenever the eval loads. A file that does not load hides those, so fix it and run the command again.
+Other keys in a task file that sift does not read are kept for the runner and are not reported. What needs the whole eval (the defaults, decisions, `intent.md`, the warnings about hidden tests and workspaces) is checked whenever the eval loads. A file that does not load hides those, so fix it and run the command again.
 
 Exit code 0 means no error; warnings do not change it. 1 means at least one error. 2 means the folder has no `eval.toml`.
 
