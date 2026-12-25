@@ -34,7 +34,7 @@ To install from source with no script:
 uv tool install "git+https://github.com/NovusEdge/sift-eval"
 ```
 
-That build has no web UI, so `sift serve` shows its plain built-in page. It installs `rich` and `rich-argparse` for coloured tables and a progress bar in the terminal. Sift itself needs only the standard library, so a minimal install can leave them out and print plain text:
+That build has no web UI, so `sift serve` shows its plain built-in page. It installs `rich` and `rich-argparse` for coloured tables and a progress bar in the terminal, and `fastapi` and `uvicorn` for `sift serve`. To run, grade and report, sift needs only the standard library, so a minimal install can leave all four out. It then prints plain text and has no `sift serve`:
 
 ```bash
 uv pip install --no-deps "git+https://github.com/NovusEdge/sift-eval"
@@ -135,6 +135,7 @@ A grader is an ordered list of checks. A failed check marked `required` skips th
 |---|---|---|
 | `diff_guard` | the diff | protected paths were edited, or a line such as `@pytest.mark.skip`, `@ts-ignore` or `except: pass` was added |
 | `test_truth` | the test runner's summary (pytest, vitest, jest, cargo, go) | tests were skipped, `0 passed`, or fewer passed than required |
+| `own_tests` | the agent's own tests, run without its change and with it | the agent wrote none, they pass without the change, or they fail with it |
 | `trajectory` | the trace | a forbidden tool was called, a required one was not, or a step or cost budget was exceeded |
 | `overlay_guard` | the trace | a tool call names the folder of the task's hidden tests |
 | `eval_guard` | the trace | a tool call names the eval folder, outside the trial's own workspace and trial folder |

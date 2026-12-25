@@ -3,63 +3,27 @@ from __future__ import annotations
 import html
 import importlib.resources
 import ipaddress
-import json
-import mimetypes
+import socket
 import urllib.parse
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from sift_eval.metrics import build_report, current_grader_hash
-from sift_eval.models import VALID_HUMAN_VERDICTS, GraderSpec, RunRecord, SuiteSpec
-from sift_eval.patch import read_patch
+from sift_eval.models import GraderSpec, RunRecord, SuiteSpec
 from sift_eval.store import (
     _validate_name,
-    atomic_write_json,
     discover_runs,
     load_suite,
     parse_time,
     read_grade,
-    read_human_annotations,
     read_suite_name,
-    read_trace_jsonl,
     run_dir_for,
     saved_trials_fingerprint,
-    trial_grades_lock,
-    utc_now_iso,
 )
-from sift_eval.ui_settings import (
-    SETTINGS_FILE_NAME,
-    SettingsChangedError,
-    SettingsUnreadableError,
-    document_tag,
-    encode_document,
-    read_document,
-    replace_document,
-)
-from sift_eval.undecided import (
-    INCOMPLETE_PREFIX,
-    MATCH_EXACT,
-    Decision,
-    DecisionRefusedError,
-    DecisionsFileError,
-    behaviour_evidence,
-    build_undecided,
-    decision_entry,
-    decisions_path,
-    described_decision,
-    load_decisions,
-    parse_decision,
-    record_gaps,
-    remove_saved_decision,
-    save_decision,
-    saved_decisions_path,
-)
-from sift_eval.user_config import user_config_dir
 from sift_eval.verdict import outcome_observers
 
 _DEFAULT_EVIDENCE_TRIALS = 5
@@ -486,8 +450,9 @@ _DEFAULT_ERROR_CODES = {
 }
 
 
-class _SiftHTTPServer(ThreadingHTTPServer):
-    daemon_threads = True
+class _SiftServer:
+    """The app on a socket that is bound and listening from the start, so that the port is
+    known, and a port in use is reported, before anything is served."""
 
     def __init__(
         self,
@@ -497,659 +462,62 @@ class _SiftHTTPServer(ThreadingHTTPServer):
         grader: str | None,
         allow_remote_writes: bool,
     ) -> None:
-        self.served_paths = list(served_paths)
-        # Set when the server was started on exactly one eval. Only then do the routes
-        # without an eval name, and the built-in page that calls them, exist. Decided once
-        # at start: a route that appeared or vanished as evals came and went would break
-        # an open page.
+        # Imported here: no other command may pay for them, or need them installed.
+        try:
+            import uvicorn
+
+            from sift_eval.serve_app import ServeState, build_app
+        except ImportError as exc:
+            # An OSError so that the CLI reports it in one line, as a command that
+            # could not run, and not as a fault of sift's with a traceback.
+            raise OSError(
+                f"needs fastapi and uvicorn ({exc}). Install them beside sift: "
+                "pip install fastapi uvicorn"
+            ) from exc
+
+        self.socket = socket.create_server(server_address, backlog=128)
+        self.server_address = self.socket.getsockname()
         self.single_eval_dir = single_eval_dir
-        self.grader = grader
-        # Lives as long as the server. Two requests at once may both read the trials and
-        # both store the same figures; nothing is lost by that.
-        self.trial_figures_cache: _TrialFiguresCache = {}
-        super().__init__(server_address, _SiftRequestHandler)
-        self.bound_to_loopback = ipaddress.ip_address(self.server_address[0]).is_loopback
-        self.accepts_writes = self.bound_to_loopback or allow_remote_writes
-
-
-class _SiftRequestHandler(BaseHTTPRequestHandler):
-    def log_message(self, format: str, *args: Any) -> None:
-        return
-
-    def _send_bytes(
-        self,
-        status: int,
-        content_type: str,
-        payload: bytes,
-        *,
-        no_store: bool = False,
-        etag: str | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-    ) -> None:
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(payload)))
-        if no_store:
-            self.send_header("Cache-Control", "no-store")
-        if etag is not None:
-            self.send_header("ETag", f'"{etag}"')
-        for name, value in (extra_headers or {}).items():
-            self.send_header(name, value)
-        self.end_headers()
-        self.wfile.write(payload)
-
-    def _send_json(self, status: int, data: Any, *, etag: str | None = None) -> None:
-        payload = json.dumps(data, indent=2, sort_keys=True).encode("utf-8")
-        self._send_bytes(
-            status, "application/json; charset=utf-8", payload, no_store=True, etag=etag
+        bound_to_loopback = ipaddress.ip_address(self.server_address[0]).is_loopback
+        self.accepts_writes = bound_to_loopback or allow_remote_writes
+        state = ServeState(
+            served_paths=list(served_paths),
+            single_eval_dir=single_eval_dir,
+            grader=grader,
+            bound_to_loopback=bound_to_loopback,
+            accepts_writes=self.accepts_writes,
+            trial_figures_cache={},
+        )
+        self._server = uvicorn.Server(
+            uvicorn.Config(
+                build_app(state),
+                # Named, so that packages that happen to be installed (uvloop, httptools)
+                # do not change how the server behaves.
+                loop="asyncio",
+                http="h11",
+                ws="none",
+                lifespan="off",
+                # sift prints its own lines and logs no requests.
+                log_config=None,
+                log_level="critical",
+                access_log=False,
+                server_header=False,
+                proxy_headers=False,
+                # Without a limit, a client that stops halfway through a body keeps
+                # Ctrl-C from ending the server.
+                timeout_graceful_shutdown=2,
+            )
         )
 
-    def _send_error_json(
-        self, status: int, message: str, code: str | None = None, *, etag: str | None = None
-    ) -> None:
-        self._send_json(
-            status, {"error": message, "code": code or _DEFAULT_ERROR_CODES[status]}, etag=etag
-        )
+    def serve_forever(self) -> None:
+        self._server.run(sockets=[self.socket])
 
-    def _load_eval(self, eval_name: str | None) -> SuiteSpec:
-        """The eval a request addresses: by name, or the one the server was started on."""
-        srv = cast(_SiftHTTPServer, self.server)
-        if eval_name is None:
-            if srv.single_eval_dir is None:
-                raise _ApiError(
-                    404,
-                    "not_found",
-                    "This route exists only when the server is started on one eval. "
-                    "List the evals at /api/evals and use /api/evals/<name>/...",
-                )
-            eval_dir = srv.single_eval_dir
-        else:
-            matches = [f for f in _find_eval_folders(srv.served_paths) if f.name == eval_name]
-            if not matches:
-                raise _ApiError(404, "eval_not_found", f"No eval named {eval_name!r}")
-            if matches[0].error is not None:
-                raise _ApiError(409, "eval_name_shared", matches[0].error)
-            eval_dir = matches[0].path
-        try:
-            return load_suite(eval_dir)
-        except _LOAD_ERRORS as exc:
-            raise _ApiError(500, "eval_invalid", f"Cannot load {eval_dir}: {exc}") from exc
+    def shutdown(self) -> None:
+        """Ask `serve_forever`, running in another thread, to return."""
+        self._server.should_exit = True
 
-    def _grader_name(self, suite: SuiteSpec, query: dict[str, list[str]]) -> str:
-        requested = _query_value(query, "grader")
-        if requested is None:
-            return cast(_SiftHTTPServer, self.server).grader or suite.default_grader
-        # The name becomes part of a path under the trial's folder, so only a grader the
-        # eval defines is accepted from a request.
-        if requested not in suite.graders:
-            raise _ApiError(400, "unknown_grader", f"Eval has no grader named {requested!r}")
-        return requested
-
-    def _refuse_foreign_request(self, *, is_write: bool) -> bool:
-        """Answer 403 and return True when another website's page could have sent this request.
-
-        Nothing else stands between a page open in the user's browser and this server: it
-        has no login, and a browser sends such a page's requests to 127.0.0.1 like any other.
-        """
-        host = self.headers.get("Host", "")
-        # A page on a domain its owner points at 127.0.0.1 is same-origin with this server
-        # as far as the browser can tell, and could read every trial. Its requests still
-        # carry that domain in Host.
-        if cast(_SiftHTTPServer, self.server).bound_to_loopback and not _is_loopback_host(host):
-            self._send_error_json(
-                403,
-                "Refused: the Host header does not name this machine by a loopback name",
-                "foreign_host",
-            )
-            return True
-        if not is_write:
-            return False
-        # Off loopback the Host check above is not made, so a page that points its own
-        # domain at this address passes the Origin rule below. Nothing would stop its writes.
-        if not cast(_SiftHTTPServer, self.server).accepts_writes:
-            self._send_error_json(
-                403,
-                "Refused: this server is bound to a non-loopback address and accepts no "
-                "writes. Start it with --allow-remote-writes to accept them",
-                "remote_writes_off",
-            )
-            return True
-        # A browser puts the sending page's origin on every POST, and only a page this
-        # server (or a proxy in front of it) served has an origin equal to Host.
-        try:
-            origin = urllib.parse.urlsplit(self.headers.get("Origin", "")).netloc
-        except ValueError:
-            # Not a URL at all, such as `http://[bad`.
-            origin = ""
-        if not origin or origin.lower() != host.lower():
-            self._send_error_json(
-                403,
-                "Refused: a write needs an Origin header that matches the Host header",
-                "foreign_origin",
-            )
-            return True
-        return False
-
-    def do_GET(self) -> None:
-        if not self._refuse_foreign_request(is_write=False):
-            self._answer("GET")
-
-    def do_POST(self) -> None:
-        if not self._refuse_foreign_request(is_write=True):
-            self._answer("POST")
-
-    def do_PUT(self) -> None:
-        if not self._refuse_foreign_request(is_write=True):
-            self._answer("PUT")
-
-    def _answer(self, method: str) -> None:
-        try:
-            parsed = urllib.parse.urlsplit(self.path)
-            if not parsed.path.startswith("/"):
-                raise _ApiError(404, "not_found", "Not found")
-            query = urllib.parse.parse_qs(parsed.query, keep_blank_values=False)
-            # Split before unquoting, so an encoded slash stays inside its segment.
-            segments = [urllib.parse.unquote(s) for s in parsed.path.split("/")[1:]]
-            self._route(method, segments, query)
-        except _ApiError as exc:
-            self._send_error_json(exc.status, str(exc), exc.code)
-        except Exception as exc:  # noqa: BLE001
-            # Whatever a handler raised, the client gets an answer and the server lives on.
-            self._send_error_json(500, f"Internal server error: {exc}")
-
-    def _send_ui_file(self, ui_dir: Path, segments: list[str]) -> None:
-        file = _ui_file(ui_dir, segments)
-        content_type = (
-            _UI_CONTENT_TYPES.get(file.suffix)
-            or mimetypes.guess_type(file.name)[0]
-            or "application/octet-stream"
-        )
-        headers = {"X-Content-Type-Options": "nosniff"}
-        # index.html names the hashed assets of one build, so it must be asked for again.
-        is_index = file.name == "index.html"
-        if not is_index and segments[0] == "assets":
-            headers["Cache-Control"] = "public, max-age=31536000, immutable"
-        self._send_bytes(
-            200, content_type, file.read_bytes(), no_store=is_index, extra_headers=headers
-        )
-
-    def _route(self, method: str, segments: list[str], query: dict[str, list[str]]) -> None:
-        if method == "GET" and segments[0] != "api":
-            ui_dir = _packaged_ui_dir()
-            if (ui_dir / "index.html").is_file():
-                self._send_ui_file(ui_dir, segments)
-                return
-        if method == "GET" and segments == [""]:
-            suite = self._load_eval(None)
-            body = _render_dashboard_html(suite.name).encode("utf-8")
-            self._send_bytes(200, "text/html; charset=utf-8", body, no_store=True)
-            return
-        if segments[0] != "api":
-            raise _ApiError(404, "not_found", "Not found")
-        if method == "GET" and segments == ["api", "evals"]:
-            srv = cast(_SiftHTTPServer, self.server)
-            entries = [
-                _eval_list_entry(folder, srv.grader, srv.trial_figures_cache)
-                for folder in _find_eval_folders(srv.served_paths)
-            ]
-            self._send_json(200, {"evals": entries})
-            return
-        if method in ("GET", "PUT") and segments == ["api", "preferences"]:
-            try:
-                folder = user_config_dir()
-            except RuntimeError as exc:
-                raise _ApiError(500, "no_home_folder", str(exc)) from exc
-            self._handle_document(method, folder / SETTINGS_FILE_NAME)
-            return
-
-        # /api/evals/<name>/<route> addresses an eval by name; /api/<route> addresses the
-        # one eval the server was started on.
-        if segments[1:2] == ["evals"] and len(segments) > 2:
-            eval_name, route = segments[2], segments[3:]
-        else:
-            eval_name, route = None, segments[1:]
-
-        # Each branch loads the eval itself, so an unknown route is a 404 whatever state
-        # the eval is in, and only the routes that read grades look at `?grader=`.
-        match (method, route):
-            case ("GET" | "PUT", ["settings"]):
-                suite = self._load_eval(eval_name)
-                self._handle_document(method, suite.root_dir / SETTINGS_FILE_NAME)
-            case ("GET", ["definition"]):
-                self._send_json(200, _eval_definition(self._load_eval(eval_name)))
-            case ("GET", ["summary"]):
-                suite = self._load_eval(eval_name)
-                self._handle_summary(suite, self._grader_name(suite, query), query)
-            case ("GET", ["trials"]):
-                suite = self._load_eval(eval_name)
-                # The named route wraps the list so that fields can be added beside it.
-                self._handle_trials(
-                    suite, self._grader_name(suite, query), query, wrapped=eval_name is not None
-                )
-            case ("GET", ["undecided"] | ["undecided", "grades"]):
-                suite = self._load_eval(eval_name)
-                grader_name = self._grader_name(suite, query)
-                self._handle_undecided(
-                    suite, grader_name, query, with_verdicts=route[-1] == "grades"
-                )
-            case ("GET", ["undecided", "evidence"]):
-                suite = self._load_eval(eval_name)
-                self._handle_evidence(suite, self._grader_name(suite, query), query)
-            case ("GET", ["trial", task, config_slug, trial_id]):
-                suite = self._load_eval(eval_name)
-                grader_name = self._grader_name(suite, query)
-                self._handle_trial_detail(suite, grader_name, task, config_slug, trial_id)
-            case ("GET", ["decisions"]):
-                suite = self._load_eval(eval_name)
-                self._handle_decisions(suite, self._grader_name(suite, query))
-            case ("POST", ["decisions"]):
-                suite = self._load_eval(eval_name)
-                self._handle_save_decision(suite, self._grader_name(suite, query))
-            case ("POST", ["decisions", "coverage"]):
-                suite = self._load_eval(eval_name)
-                self._handle_decision_coverage(suite, self._grader_name(suite, query))
-            case ("POST", ["decisions", "remove"]):
-                suite = self._load_eval(eval_name)
-                self._handle_remove_decision(suite, self._grader_name(suite, query))
-            case ("POST", ["trial", task, config_slug, trial_id, "annotate"]):
-                self._handle_annotate(self._load_eval(eval_name), task, config_slug, trial_id)
-            case (_, ["trial", *rest]) if "." in rest or ".." in rest:
-                raise _ApiError(400, "invalid_request", "Invalid trial path")
-            case _:
-                raise _ApiError(404, "not_found", "Not found")
-
-    def _handle_summary(
-        self, suite: SuiteSpec, grader_name: str, query: dict[str, list[str]]
-    ) -> None:
-        report = build_report(
-            suite,
-            grader_name=grader_name,
-            **_config_filters(query),
-            batch=_query_value(query, "batch"),
-            experiment=_query_value(query, "experiment"),
-            agent=_query_value(query, "agent"),
-            since=_query_time(query, "since"),
-            until=_query_time(query, "until"),
-        )
-        task_names = set(suite.tasks.keys())
-        for cfg_report in report["configs"].values():
-            task_names.update(cfg_report.get("tasks", {}).keys())
-        payload = {
-            **report,
-            "suite": suite.name,
-            "grader": grader_name,
-            "tasks": sorted(task_names),
-            "configs": report["configs"],
-        }
-        self._send_json(200, payload)
-
-    def _handle_undecided(
-        self,
-        suite: SuiteSpec,
-        grader_name: str,
-        query: dict[str, list[str]],
-        *,
-        with_verdicts: bool,
-    ) -> None:
-        task = _query_value(query, "task")
-        try:
-            report = build_undecided(
-                suite,
-                grader_name,
-                tasks=[task] if task else None,
-                **_config_filters(query),
-                batch=_query_value(query, "batch"),
-                experiment=_query_value(query, "experiment"),
-                agent=_query_value(query, "agent"),
-                since=_query_time(query, "since"),
-                until=_query_time(query, "until"),
-                with_verdicts=with_verdicts,
-                with_decided=_query_flag(query, "decided"),
-            )
-        except DecisionsFileError as exc:
-            raise _ApiError(500, "decisions_invalid", str(exc)) from exc
-        self._send_json(200, report)
-
-    def _handle_evidence(
-        self, suite: SuiteSpec, grader_name: str, query: dict[str, list[str]]
-    ) -> None:
-        task = _query_value(query, "task")
-        # Not trimmed: `src/b.py ` with a space after it is another file than `src/b.py`.
-        behaviour = (query.get("behaviour") or [""])[0]
-        if task is None or not behaviour:
-            raise _ApiError(400, "invalid_request", "Evidence needs ?task= and ?behaviour=")
-        raw_limit = _query_value(query, "limit") or str(_DEFAULT_EVIDENCE_TRIALS)
-        if not raw_limit.isascii() or not raw_limit.isdigit() or len(raw_limit) > 9:
-            raise _ApiError(400, "invalid_request", "?limit= is not a count of trials")
-        evidence = behaviour_evidence(
-            suite,
-            grader_name,
-            task,
-            behaviour,
-            limit=min(int(raw_limit), _MAX_EVIDENCE_TRIALS),
-            **_config_filters(query),
-            batch=_query_value(query, "batch"),
-            experiment=_query_value(query, "experiment"),
-            agent=_query_value(query, "agent"),
-            since=_query_time(query, "since"),
-            until=_query_time(query, "until"),
-        )
-        self._send_json(200, evidence)
-
-    def _handle_trials(
-        self, suite: SuiteSpec, grader_name: str, query: dict[str, list[str]], *, wrapped: bool
-    ) -> None:
-        task_filter = _query_value(query, "task")
-        verdict_filter = _query_value(query, "verdict")
-        status_filter = _query_value(query, "status")
-
-        runs, _ = discover_runs(
-            suite.runs_dir,
-            suite.name,
-            tasks=[task_filter] if task_filter else None,
-            **_config_filters(query),
-            batch=_query_value(query, "batch"),
-            experiment=_query_value(query, "experiment"),
-            agent=_query_value(query, "agent"),
-            since=_query_time(query, "since"),
-            until=_query_time(query, "until"),
-        )
-
-        items: list[dict[str, Any]] = []
-        for trial_dir, run in runs:
-            if status_filter is not None and run.status != status_filter:
-                continue
-            grade = read_grade(trial_dir, grader_name) if run.status != "infra_error" else None
-            verdict = grade.verdict if grade is not None else "ungraded"
-            if verdict_filter is not None and verdict != verdict_filter:
-                continue
-            raw_cost = (run.usage or {}).get("cost_usd")
-            cost_usd = (
-                float(raw_cost)
-                if isinstance(raw_cost, (int, float)) and not isinstance(raw_cost, bool)
-                else None
-            )
-            items.append(
-                {
-                    "task": run.task,
-                    "config": run.config,
-                    "config_slug": run.config_slug,
-                    "trial_id": run.trial_id,
-                    "batch_id": run.batch_id,
-                    "experiment": run.experiment,
-                    "agent_id": run.agent_id,
-                    "status": run.status,
-                    "verdict": verdict,
-                    "duration_ms": run.duration_ms,
-                    "cost_usd": cost_usd,
-                    "started_at": run.started_at,
-                    "human_annotations_count": len(read_human_annotations(trial_dir)),
-                    "record_gaps": record_gaps(trial_dir, run),
-                }
-            )
-
-        items.sort(
-            key=lambda it: (it["started_at"], it["task"], it["config_slug"], it["trial_id"]),
-            reverse=True,
-        )
-        self._send_json(200, {"trials": items} if wrapped else items)
-
-    def _parse_trial_segments(
-        self, raw_task: str, raw_cfg: str, raw_tid: str
-    ) -> tuple[str, str, str] | None:
-        try:
-            return _validate_trial_segments(raw_task, raw_cfg, raw_tid)
-        except ValueError as exc:
-            self._send_error_json(400, str(exc))
-            return None
-
-    def _trial_dir_or_error(
-        self, suite: SuiteSpec, segments: tuple[str, str, str]
-    ) -> Path | None:
-        try:
-            return _resolve_trial_dir(suite.runs_dir, suite.name, *segments)
-        except ValueError as exc:
-            self._send_error_json(400, str(exc))
-            return None
-
-    def _handle_trial_detail(
-        self, suite: SuiteSpec, grader_name: str, raw_task: str, raw_cfg: str, raw_tid: str
-    ) -> None:
-        segments = self._parse_trial_segments(raw_task, raw_cfg, raw_tid)
-        if segments is None:
-            return
-
-        trial_dir = self._trial_dir_or_error(suite, segments)
-        if trial_dir is None:
-            return
-
-        run_json = trial_dir / "run.json"
-        if not run_json.is_file():
-            self._send_error_json(404, "Trial not found", "trial_not_found")
-            return
-
-        run = RunRecord.from_dict(json.loads(run_json.read_text(encoding="utf-8")))
-        grade = read_grade(trial_dir, grader_name) if run.status != "infra_error" else None
-        grader_spec = suite.graders.get(grader_name)
-        is_stale = (
-            grade is not None
-            and grader_spec is not None
-            and grade.grader_hash
-            != current_grader_hash(suite, grader_spec, run.task, run.task_snapshot)
-        )
-
-        patch_path = trial_dir / "diff.patch"
-        payload = {
-            "run": {**run.to_dict(), "agent_id": run.agent_id},
-            "grade": grade.to_dict() if grade is not None else None,
-            "stale": is_stale,
-            # read_patch keeps a carriage return inside a line from becoming a line break,
-            # which a diff viewer would show as lines the agent never changed.
-            "diff": read_patch(patch_path) if patch_path.is_file() else "",
-            "output": _read_text_if_exists(trial_dir / "output.txt"),
-            "stderr": _read_text_if_exists(trial_dir / "stderr.txt"),
-            "trace": read_trace_jsonl(trial_dir / "trace.jsonl"),
-            "human_annotations": read_human_annotations(trial_dir),
-        }
-        self._send_json(200, payload)
-
-    def _read_json_object(self) -> dict[str, Any]:
-        """The request's body as a JSON object. Raises _ApiError for any other body."""
-        try:
-            content_length = int(self.headers.get("Content-Length", ""))
-        except ValueError:
-            content_length = -1
-        if content_length < 0:
-            raise _ApiError(400, "invalid_request", "Missing or invalid Content-Length header")
-        if content_length > _MAX_BODY_BYTES:
-            raise _ApiError(413, "body_too_large", "Request body exceeds 64KB limit")
-        try:
-            data = json.loads(self.rfile.read(content_length).decode("utf-8"))
-        # ValueError also covers a number with more digits than Python will convert.
-        except (ValueError, RecursionError) as exc:
-            raise _ApiError(400, "invalid_request", f"Malformed JSON body: {exc}") from exc
-        if not isinstance(data, dict):
-            raise _ApiError(400, "invalid_request", "Expected JSON object body")
-        return data
-
-    def _handle_document(self, method: str, path: Path) -> None:
-        """GET or PUT of one `ui.json`. A PUT replaces only the version its If-Match names."""
-        try:
-            if method == "GET":
-                payload = read_document(path)
-                self._send_bytes(
-                    200,
-                    "application/json; charset=utf-8",
-                    payload,
-                    no_store=True,
-                    etag=document_tag(payload),
-                )
-                return
-            # The body is read before any refusal: closing on unread bytes resets the
-            # connection and the client never sees the answer.
-            document = self._read_json_object()
-            if_match = self.headers.get("If-Match")
-            if if_match is None:
-                raise _ApiError(
-                    428, "precondition_required", "A write needs If-Match with the ETag last read"
-                )
-            try:
-                payload = encode_document(document)
-            except ValueError as exc:
-                raise _ApiError(400, "invalid_request", f"Cannot store the body: {exc}") from exc
-            replace_document(path, payload, if_match.strip().strip('"'))
-        except SettingsUnreadableError as exc:
-            raise _ApiError(500, "settings_unreadable", str(exc)) from exc
-        except SettingsChangedError as exc:
-            self._send_error_json(412, str(exc), "settings_changed", etag=exc.current_tag)
-            return
-        self._send_json(200, {"saved": True}, etag=document_tag(payload))
-
-    def _handle_decisions(self, suite: SuiteSpec, grader_name: str) -> None:
-        try:
-            decisions, stale = load_decisions(suite, grader_name)
-        except DecisionsFileError as exc:
-            raise _ApiError(500, "decisions_invalid", str(exc)) from exc
-        entries = [
-            {**described_decision(decision), "stale": is_stale}
-            for found, is_stale in ((decisions, False), (stale, True))
-            for decision in found
-        ]
-        self._send_json(
-            200,
-            {
-                "grader": grader_name,
-                "decisions_file": str(decisions_path(suite, grader_name)),
-                "saved_decisions_file": str(saved_decisions_path(suite, grader_name)),
-                "decisions": sorted(entries, key=lambda entry: entry["behaviour"]),
-            },
-        )
-
-    def _decision_in_body(self, suite: SuiteSpec, grader_name: str) -> Decision:
-        try:
-            return parse_decision(suite, grader_name, self._read_json_object())
-        except DecisionRefusedError as exc:
-            raise _ApiError(400, "invalid_request", str(exc)) from exc
-
-    def _handle_save_decision(self, suite: SuiteSpec, grader_name: str) -> None:
-        decision = self._decision_in_body(suite, grader_name)
-        try:
-            saved = save_decision(suite, grader_name, decision)
-        except DecisionsFileError as exc:
-            raise _ApiError(500, "decisions_invalid", str(exc)) from exc
-        self._send_json(200, decision_entry(saved))
-
-    def _handle_decision_coverage(self, suite: SuiteSpec, grader_name: str) -> None:
-        """What saving the decision in the body would take off the undecided list. Saves nothing."""
-        decision = self._decision_in_body(suite, grader_name)
-        try:
-            report = build_undecided(suite, grader_name, tasks=decision.tasks or None)
-        except DecisionsFileError as exc:
-            raise _ApiError(500, "decisions_invalid", str(exc)) from exc
-        covered = [
-            {"task": task, "behaviour": row["behaviour"], "trials": row["trials"]}
-            for task, entry in report["tasks"].items()
-            for row in entry["undecided"]
-            if not row["behaviour"].startswith(INCOMPLETE_PREFIX)
-            and decision.covers(row["behaviour"], task)
-        ]
-        self._send_json(200, {"covered": covered})
-
-    def _handle_remove_decision(self, suite: SuiteSpec, grader_name: str) -> None:
-        data = self._read_json_object()
-        behaviour, match, tasks = (
-            data.get("behaviour"),
-            data.get("match", MATCH_EXACT),
-            data.get("tasks") or [],
-        )
-        is_name_list = isinstance(tasks, list) and all(isinstance(t, str) for t in tasks)
-        if not isinstance(behaviour, str) or not isinstance(match, str) or not is_name_list:
-            raise _ApiError(
-                400, "invalid_request", "Expected 'behaviour', and optionally 'match' and 'tasks'"
-            )
-        try:
-            removed = remove_saved_decision(
-                suite, grader_name, behaviour, match=match, tasks=tasks
-            )
-        except DecisionRefusedError as exc:
-            raise _ApiError(400, "invalid_request", str(exc)) from exc
-        except DecisionsFileError as exc:
-            raise _ApiError(500, "decisions_invalid", str(exc)) from exc
-        if not removed:
-            raise _ApiError(
-                404,
-                "decision_not_found",
-                f"No saved decision for {behaviour!r} with that match and those tasks. "
-                "A decision in the hand-edited file is removed there",
-            )
-        self._send_json(200, {"removed": True})
-
-    def _handle_annotate(
-        self, suite: SuiteSpec, raw_task: str, raw_cfg: str, raw_tid: str
-    ) -> None:
-        segments = self._parse_trial_segments(raw_task, raw_cfg, raw_tid)
-        if segments is None:
-            return
-
-        data = self._read_json_object()
-
-        trial_dir = self._trial_dir_or_error(suite, segments)
-        if trial_dir is None:
-            return
-
-        if not (trial_dir / "run.json").is_file():
-            self._send_error_json(404, "Trial not found", "trial_not_found")
-            return
-
-        reviewer_raw = data.get("reviewer")
-        if not isinstance(reviewer_raw, str):
-            self._send_error_json(400, "Field 'reviewer' must be a string")
-            return
-        try:
-            reviewer = _validate_name(reviewer_raw, "reviewer")
-        except ValueError as exc:
-            self._send_error_json(400, str(exc))
-            return
-
-        verdict = data.get("verdict")
-        if not isinstance(verdict, str) or verdict not in VALID_HUMAN_VERDICTS:
-            self._send_error_json(
-                400, "Field 'verdict' must be one of: pass, fail, uncertain"
-            )
-            return
-
-        notes = data.get("notes", "")
-        if notes is None:
-            notes = ""
-        if not isinstance(notes, str):
-            self._send_error_json(400, "Field 'notes' must be a string")
-            return
-
-        annotation = {
-            "reviewer": reviewer,
-            "verdict": verdict,
-            "notes": notes,
-            "annotated_at": utc_now_iso(),
-        }
-        try:
-            # A short wait covers another review being saved. A grading holds the lock
-            # for as long as its checks run, which a request cannot wait out.
-            with trial_grades_lock(trial_dir, wait_secs=_REVIEW_SAVE_WAIT_SECS):
-                # Resolved under the lock: while a check runs, `grades` can be a link.
-                human_dir = (trial_dir / "grades" / "_human").resolve()
-                target = (human_dir / f"{reviewer}.json").resolve()
-                if not target.is_relative_to(human_dir):
-                    self._send_error_json(400, "Invalid reviewer path")
-                    return
-                atomic_write_json(target, annotation)
-        except BlockingIOError:
-            self._send_error_json(
-                409,
-                "This trial is being graded. Save the review again once the grading is done.",
-                "trial_being_graded",
-            )
-            return
-        self._send_json(200, annotation)
+    def server_close(self) -> None:
+        self.socket.close()
 
 
 def create_server(
@@ -1159,7 +527,7 @@ def create_server(
     port: int = 8765,
     grader: str | None = None,
     allow_remote_writes: bool = False,
-) -> ThreadingHTTPServer:
+) -> _SiftServer:
     """A server for the evals under `paths`: each an eval, or a folder whose children are evals.
 
     A packaged web UI is served whatever is found. Started on exactly one eval, it also
@@ -1178,9 +546,7 @@ def create_server(
     if len(served_paths) == 1 and (served_paths[0] / "eval.toml").is_file():
         single_eval_dir = served_paths[0]
         load_suite(single_eval_dir)
-    return _SiftHTTPServer(
-        (host, port), served_paths, single_eval_dir, grader, allow_remote_writes
-    )
+    return _SiftServer((host, port), served_paths, single_eval_dir, grader, allow_remote_writes)
 
 
 def serve_paths(
@@ -1191,11 +557,8 @@ def serve_paths(
     grader: str | None = None,
     allow_remote_writes: bool = False,
 ) -> int:
-    server = cast(
-        _SiftHTTPServer,
-        create_server(
-            paths, host=host, port=port, grader=grader, allow_remote_writes=allow_remote_writes
-        ),
+    server = create_server(
+        paths, host=host, port=port, grader=grader, allow_remote_writes=allow_remote_writes
     )
     bound_host, bound_port = server.server_address[:2]
     print(f"sift serve listening on http://{bound_host}:{bound_port}/", flush=True)
