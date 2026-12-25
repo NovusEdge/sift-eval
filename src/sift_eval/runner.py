@@ -26,6 +26,7 @@ from sift_eval.adapters.trace_parsers import (
 )
 from sift_eval.batches import RunProgress, checked_name, save_batch_name
 from sift_eval.cross_os import command_words
+from sift_eval.eval_hashes import hash_eval
 from sift_eval.grader import checks_outside_sandbox_warning, grade_run
 from sift_eval.models import (
     EX_TEMPFAIL,
@@ -1266,6 +1267,7 @@ def run_suite(
         planned=_planned_cells(schedule),
         jobs=max(1, jobs),
         grader=grader.name if grader else None,
+        eval_hashes=hash_eval(suite, selected_tasks) if schedule else {},
     )
     batch = _Batch(batch_id, experiment, progress)
     results: list[tuple[Path, RunRecord]] = []

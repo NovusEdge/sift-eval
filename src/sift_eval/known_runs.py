@@ -15,6 +15,8 @@ from sift_eval.grader import _JUDGE_CHECK_TYPES, grade_trial
 from sift_eval.models import GradeRecord, GraderSpec, RunRecord, SuiteSpec, UnknownNameError
 from sift_eval.runner import run_suite
 from sift_eval.store import (
+    KNOWN_DIR,
+    KNOWN_FILE,
     _load_toml,
     _validate_name,
     atomic_write_text,
@@ -25,8 +27,6 @@ from sift_eval.store import (
 from sift_eval.trajectory_file import TRAJECTORY_FILE
 from sift_eval.workspace import _git
 
-KNOWN_DIR = "known"
-KNOWN_FILE = "known.toml"
 KNOWN_KEYS = frozenset(
     {"why", "verdict", "grader", "suggested", "trial_folder", "checks"}
 )
