@@ -19,12 +19,12 @@ MOST_EXAMPLES = 10
 MOST_PICKS = 10
 
 
-class Saved(BaseModel):
-    # A later version's file is refused, not read in part and written back without the rest.
+class _Saved(BaseModel):
+    # These are parts of a proposal's file, which has the same rule.
     model_config = ConfigDict(extra="forbid")
 
 
-class TrialName(Saved):
+class TrialName(_Saved):
     task: str
     config_slug: str
     trial_id: str
@@ -54,7 +54,7 @@ class Answer(TrialName):
         return self.verdict if self.verdict in ("pass", "fail") and not self.cut_off else None
 
 
-class TaskCount(Saved):
+class TaskCount(_Saved):
     check: str
     task: str
     trials: int = 0
@@ -67,7 +67,7 @@ class TaskCount(Saved):
     passing_failed: int = 0
 
 
-class Evidence(Saved):
+class Evidence(_Saved):
     answers: list[Answer] = []
     """On the examples and the picks."""
     per_task: list[TaskCount] = []
