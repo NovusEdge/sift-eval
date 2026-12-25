@@ -1,10 +1,11 @@
 import { CopyText } from "@/components/sift/CopyText"
-import type { ProposalPreview } from "@/lib/api"
+import type { ProposalPreview, ProposalRevision } from "@/lib/api"
 import { evalIn, usePathname } from "@/lib/route"
 import { useAgentsData } from "@/shell/connectedAgents"
 
 import { regradeCommand } from "../commands"
 
+import { triedChecks } from "./answers"
 import { Notice } from "./Notice"
 import {
   changeSentences,
@@ -16,30 +17,35 @@ import { Section } from "./parts"
 import { taskRows } from "./rows"
 import { TaskChangeTable } from "./TaskChangeTable"
 
-export function ProposalEffect({
-  preview,
-  grader,
-}: {
-  preview: ProposalPreview
+type EffectProps = {
+  revision: ProposalRevision
   /** For the regrade command: as `graderToName` gives it. */
   grader?: string | null
-}) {
+}
+
+export function ProposalEffect(props: EffectProps) {
   return (
     <Section title="What it does to your results">
-      <Effect preview={preview} grader={grader} />
+      <Effect {...props} />
     </Section>
   )
 }
 
-function Effect({
-  preview,
-  grader,
-}: {
-  preview: ProposalPreview
-  grader?: string | null
-}) {
+function Effect({ revision: { preview, evidence }, grader }: EffectProps) {
   if (preview.not_possible) {
-    return (
+    const tried = triedChecks(evidence)
+    return tried.length > 0 ? (
+      <Notice
+        title={`Known for the ${counted(tried[0].trials, "trial")} tried`}
+      >
+        {tried.map(({ check, answers }) => (
+          <p key={check}>
+            {check} answers {answers}.
+          </p>
+        ))}
+        <p>The verdicts of the saved trials show once they are graded again.</p>
+      </Notice>
+    ) : (
       <Notice tone="warn" title="No preview">
         {preview.not_possible}
       </Notice>

@@ -79,9 +79,19 @@ const PROGRAM_MARK_OF: Record<string, string> = {
   gemini: "gemini",
 }
 
-/** The file name, without the extension, of a program's own mark, when there is one. */
-export const programMark = (program: string): string | null =>
-  PROGRAM_MARK_OF[program.toLowerCase()] ?? null
+/** Programs that run any maker's models. Where the model is known, its maker says more. */
+const MARK_WITHOUT_MODEL: Record<string, string> = { opencode: "opencode" }
+
+/** The file name, without the extension, of a program's own mark, when it is shown with one. */
+export function programMark(
+  program: string,
+  model?: string | null
+): string | null {
+  const name = program.toLowerCase()
+  return (
+    PROGRAM_MARK_OF[name] ?? (model ? null : (MARK_WITHOUT_MODEL[name] ?? null))
+  )
+}
 
 /** The services a model is run through that have a mark, by the first part of a model id. */
 export const HOSTS: Record<string, { label: string; mark: string }> = {
