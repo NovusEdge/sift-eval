@@ -2510,6 +2510,215 @@
         "title": "KnownEffect",
         "type": "object"
       },
+      "KnownRunDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "additionalProperties": {
+              "enum": [
+                "pass",
+                "fail"
+              ],
+              "type": "string"
+            },
+            "description": "What single checks have to answer",
+            "title": "Checks",
+            "type": "object"
+          },
+          "diff": {
+            "title": "Diff",
+            "type": "string"
+          },
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of its files, to confirm it with. Null when one cannot be read",
+            "title": "Digest"
+          },
+          "grader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The one grader it is about. Null for any",
+            "title": "Grader"
+          },
+          "has_steps": {
+            "description": "False for a run made from a patch",
+            "title": "Has Steps",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "output": {
+            "title": "Output",
+            "type": "string"
+          },
+          "suggested": {
+            "description": "No person has confirmed it, so it fails nothing yet",
+            "title": "Suggested",
+            "type": "boolean"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pass",
+                  "fail"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the whole trial has to be graded. Null when only checks are named",
+            "title": "Verdict"
+          },
+          "why": {
+            "description": "How the right answer is known",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "name",
+          "why",
+          "verdict",
+          "checks",
+          "grader",
+          "suggested",
+          "has_steps",
+          "digest",
+          "diff",
+          "output"
+        ],
+        "title": "KnownRunDetail",
+        "type": "object"
+      },
+      "KnownRunEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "additionalProperties": {
+              "enum": [
+                "pass",
+                "fail"
+              ],
+              "type": "string"
+            },
+            "description": "What single checks have to answer",
+            "title": "Checks",
+            "type": "object"
+          },
+          "grader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The one grader it is about. Null for any",
+            "title": "Grader"
+          },
+          "has_steps": {
+            "description": "False for a run made from a patch",
+            "title": "Has Steps",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "suggested": {
+            "description": "No person has confirmed it, so it fails nothing yet",
+            "title": "Suggested",
+            "type": "boolean"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pass",
+                  "fail"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the whole trial has to be graded. Null when only checks are named",
+            "title": "Verdict"
+          },
+          "why": {
+            "description": "How the right answer is known",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "name",
+          "why",
+          "verdict",
+          "checks",
+          "grader",
+          "suggested",
+          "has_steps"
+        ],
+        "title": "KnownRunEntry",
+        "type": "object"
+      },
+      "KnownRunList": {
+        "additionalProperties": false,
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/KnownRunEntry"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "unreadable": {
+            "description": "What is wrong with each file that holds no run",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unreadable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs",
+          "unreadable"
+        ],
+        "title": "KnownRunList",
+        "type": "object"
+      },
       "LeadConfig": {
         "additionalProperties": false,
         "properties": {
@@ -6028,6 +6237,202 @@
           }
         },
         "summary": "Get Definition"
+      }
+    },
+    "/api/evals/{eval_name}/known": {
+      "get": {
+        "operationId": "list_known_runs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnownRunList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "List Known Runs"
+      }
+    },
+    "/api/evals/{eval_name}/known/{task}/{name}": {
+      "get": {
+        "operationId": "get_known_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnownRunDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Get Known Run"
+      }
+    },
+    "/api/evals/{eval_name}/known/{task}/{name}/confirm": {
+      "post": {
+        "description": "Makes a run that an agent suggested count.",
+        "operationId": "post_known_run_confirm",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "digest": {
+                    "description": "That of the known run the person read",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "digest"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnownRunDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Post Known Run Confirm"
       }
     },
     "/api/evals/{eval_name}/proposals": {

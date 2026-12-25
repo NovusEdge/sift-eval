@@ -69,6 +69,11 @@ export type DecisionList = Schemas["DecisionList"]
 /** What a decision would take off the undecided list, a row for each task and behaviour. */
 export type DecisionCoverage = Schemas["DecisionCoverage"]
 
+/** A trial whose right answer is known, kept with the eval to test its graders on. */
+export type KnownRunEntry = Schemas["KnownRunEntry"]
+export type KnownRunDetail = Schemas["KnownRunDetail"]
+export type KnownRunList = Schemas["KnownRunList"]
+
 /** What a person asked an agent for, before there is a proposal. */
 export type AgentRequest = Schemas["AgentRequest"]
 export type AgentRequestList = Schemas["AgentRequestList"]
@@ -316,6 +321,29 @@ export async function fetchBatchProgress(
   if (usesFixtures()) return []
   const url = `/api/evals/${encodeURIComponent(evalName)}/batches/progress`
   return (await requestJson<Schemas["BatchProgressList"]>(url)).batches
+}
+
+/** The sample data has none. */
+export async function fetchKnownRuns(): Promise<KnownRunList> {
+  if (usesFixtures()) return { runs: [], unreadable: [] }
+  return requestJson<KnownRunList>(evalRoute("known"))
+}
+
+type KnownRunName = Pick<KnownRunEntry, "task" | "name">
+
+const knownRunRoute = ({ task, name }: KnownRunName) =>
+  evalRoute(`known/${encodeURIComponent(task)}/${encodeURIComponent(name)}`)
+
+export function fetchKnownRun(run: KnownRunName): Promise<KnownRunDetail> {
+  return requestJson<KnownRunDetail>(knownRunRoute(run))
+}
+
+/** `digest` is that of the run on the screen: the server refuses one that changed since. */
+export function confirmKnownRun(
+  run: KnownRunName,
+  digest: string
+): Promise<KnownRunDetail> {
+  return postJson<KnownRunDetail>(`${knownRunRoute(run)}/confirm`, { digest })
 }
 
 /** The sample data has no proposals and no agents. */

@@ -221,7 +221,7 @@ sift known add shop good --trial shop/runs/shop/fix-free-item/haiku/20261224T142
 | `verdict` | What the whole trial has to be graded, `pass` or `fail` |
 | `[checks]` | What single checks have to answer, `pass` or `fail`, by the check's name. Needed when there is no `verdict` |
 | `grader` | The one grader this is about. Without it, the run is graded by whichever grader `sift selfcheck` uses |
-| `suggested` | `true` when an agent added the run with `--suggest`. It is graded and shown, and fails nothing until a person removes the line |
+| `suggested` | `true` when an agent added the run with `--suggest`. It is graded and shown, and fails nothing until a person confirms it: on the Eval screen of `sift serve`, under the task's prompt, or by removing the line |
 | `trial_folder` | Where the trial lay, for `overlay_guard` and `eval_guard`. Written by sift; a run made from a patch has none |
 
 - A [proposal](#proposals) says which known runs it would turn wrong. That is worked out without running a command, so some are not known until you allow a try. A try is offered only when a new or changed check runs a command or calls a model. If the proposal only removes such a check, run `sift selfcheck` after you accept it.

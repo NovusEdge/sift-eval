@@ -1,18 +1,18 @@
 # Eval gaps discussion
 
-Working notes on what sift still needs before a person can trust an eval that an agent helped write. An outside review named these gaps on 2026-12-25, and each was checked against the code. Gaps 4 and 5, most of gap 1 and half of gap 2 are built. The user agreed to the order and to the answers under [Settled](#settled). The details of each design can still change when it is built.
+Working notes on what sift still needs before a person can trust an eval that an agent helped write. An outside review named these gaps on 2026-12-25, and each was checked against the code. Gaps 1, 4, 5 and 7 and half of gap 2 are done. The user agreed to the order and to the answers under [Settled](#settled). The details of each design can still change when it is built.
 
 ## Order
 
 | # | Gap | What we need | Needs first | Status |
 |---|---|---|---|---|
-| 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Built, except two smaller parts |
+| 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Built |
 | 2 | A reviewer and a judge do not see the intent | [Intent where trials are judged](#2-intent-where-trials-are-judged) | | Built for judges, not for reviewers |
 | 3 | An agent can propose only a change to one grader file | [Proposals for hidden tests and tasks](#3-proposals-for-hidden-tests-and-tasks) | 1 | Step a of four is built |
 | 4 | Nothing says when an eval is good enough to stop | [Stop rule](#4-stop-rule) | 1 | Built as a command, not in the UI |
 | 5 | A trial that could reach its hidden tests looks like any other | [Hidden tests without a sandbox](#5-hidden-tests-without-a-sandbox) | | Built, a light wrapper is open |
 | 6 | A judge's probabilities are not checked | [Judge calibration](#6-judge-calibration) | 1, and labels | Waits for data |
-| 7 | `why.md` calls sift one small package | [Wording](#7-wording) | | Proposed |
+| 7 | `why.md` called sift one small package | [Wording](#7-wording) | | Done |
 
 Gaps 1, 2, 5 and 7 can start in any order. Known runs come first because gaps 3, 4 and 6 use them.
 
@@ -27,10 +27,9 @@ A known run is a saved trial whose right answer is already known. Regrading the 
 
 A proposal's examples become known runs when the person accepts it, unless they untick that. They fill in `[checks]` only, because that one check should pass on a trial does not make the whole trial good. An example on which the check does not answer as the agent said is left out.
 
-**Not built.**
+`sift selfcheck` also grades a run that only deletes the tests, for each task that has test files or `immutable_paths`. It makes the run each time and keeps no folder for it, because a folder would have to be made again whenever the workspace changes.
 
-- Sift makes a run that deletes the tests, for each task that has test files or `immutable_paths`.
-- A person confirms a suggested run in the UI. Today they remove a line from its `known.toml`.
+A person confirms a suggested run on the Eval screen, where it stands under its task's prompt with its diff and output. The server takes the confirmation only for the files the person read.
 
 `sift gate` does not run them. It only reads grades, so CI calls `sift selfcheck` beside it.
 
@@ -96,7 +95,7 @@ The number of labels needed is small enough to state. If none of 14 confident an
 
 ## 7. Wording
 
-- `why.md` says sift combines its pieces "in one small package". Running, grading and reporting need only the standard library, while the repository also holds a server, an MCP server and a UI. The sentence should claim the first and mention the second.
+- `why.md` said sift combines its pieces "in one small package", while the repository also holds a server, an MCP server and a UI. It now says that running, grading and reporting need only the standard library, and that the rest needs packages which are installed with sift.
 - The review also said sift does not fit chat, RAG or agents without a workspace. That is the intended scope, and `why.md` already sends prompt and chat evals elsewhere. Nothing to change.
 
 ## Settled
