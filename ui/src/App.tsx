@@ -1,5 +1,4 @@
 import { Agentation } from "agentation"
-import { AnimatePresence } from "motion/react"
 import { useEffect, useEffectEvent } from "react"
 
 import { ThemeProvider } from "@/components/theme-provider"
@@ -32,7 +31,7 @@ import { Failures } from "@/screens/Failures"
 import { Home } from "@/screens/Home"
 import { Overview } from "@/screens/Overview"
 import { Settings } from "@/screens/Settings"
-import { TrialPanel } from "@/screens/TrialPanel"
+import { TrialScreen } from "@/screens/trial/TrialScreen"
 import { EvalDataContext } from "@/shell/evalData"
 import { ScreenErrorBoundary } from "@/shell/ScreenErrorBoundary"
 import { ScreenFrame } from "@/shell/ScreenFrame"
@@ -164,26 +163,16 @@ function Screen({ route, search }: { route: Route; search: string }) {
   switch (route.screen) {
     case "overview":
       return <Overview />
-    // One branch for both, so Failures stays mounted while a trial opens and closes.
     case "failures":
+      return <Failures />
     case "trial":
       return (
-        <>
-          <Failures />
-          <AnimatePresence>
-            {route.screen === "trial" && (
-              // A key built from the trial would replay the slide on previous and next.
-              <TrialPanel
-                key="trial"
-                task={route.task}
-                configSlug={route.configSlug}
-                trialId={route.trialId}
-                // A prop, so the panel keeps it while it slides out.
-                findingId={findingIn(search) ?? undefined}
-              />
-            )}
-          </AnimatePresence>
-        </>
+        <TrialScreen
+          task={route.task}
+          configSlug={route.configSlug}
+          trialId={route.trialId}
+          findingId={findingIn(search) ?? undefined}
+        />
       )
     case "eval":
     case "blind-spots":

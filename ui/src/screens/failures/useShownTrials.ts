@@ -10,7 +10,7 @@ type ShownTrials = ApiState<TrialListItem[]> & {
   ofEveryConfig: TrialListItem[] | null
 }
 
-/** The trials the filters let through. The screen and the panel both walk this list. */
+/** The trials the filters let through. A trial's previous and next walk this list. */
 export function useShownTrials(): ShownTrials {
   const { filters } = useFilters()
   const { from, to, config, ...namedFilters } = filters

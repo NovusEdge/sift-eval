@@ -90,7 +90,7 @@ export function diffState({ run }: Pick<TrialDetail, "run">): DiffState {
   return run.workspace.diff_truncated ? "truncated" : "complete"
 }
 
-/** Why a trial's record is incomplete, in the panel's words; empty when it is whole. */
+/** Why a trial's record is incomplete, in the trial screen's words; empty when it is whole. */
 export function recordWarnings(
   detail: Pick<TrialDetail, "run" | "trace">
 ): string[] {
