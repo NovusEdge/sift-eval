@@ -14,6 +14,7 @@ export function AnswerDialog({
   title,
   description,
   confirm,
+  isReady = true,
   isSending,
   blocked,
   openComments,
@@ -27,6 +28,8 @@ export function AnswerDialog({
   description: ReactNode
   /** The button that gives the answer. */
   confirm: string
+  /** False while something among the children has to be ticked first. */
+  isReady?: boolean
   isSending: boolean
   /** Why it can no longer be given, such as a revision that came while this was open. */
   blocked: string | null
@@ -75,7 +78,11 @@ export function AnswerDialog({
             >
               Cancel
             </Dialog.Close>
-            <Button size="lg" disabled={blocked !== null} onClick={onConfirm}>
+            <Button
+              size="lg"
+              disabled={blocked !== null || !isReady}
+              onClick={onConfirm}
+            >
               {confirm}
             </Button>
           </div>

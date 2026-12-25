@@ -1039,6 +1039,11 @@ export interface components {
       graded_verdicts: {
         [key: string]: number
       }
+      /**
+       * Hidden Tests In Reach
+       * @description Trials of tasks with hidden tests that ran without a sandbox, where the agent could open them
+       */
+      hidden_tests_in_reach: number
       /** Layers */
       layers: {
         [key: string]: {
@@ -1785,7 +1790,7 @@ export interface components {
       revisions: number
       /**
        * Signs
-       * @description How many lines the last revision has in look_at
+       * @description How many lines the last revision has in look_at, and known runs it breaks whose right answer a person confirmed
        */
       signs: number
       /**
@@ -1918,6 +1923,16 @@ export interface components {
       experiment: string | null
       /** Finished At */
       finished_at: string
+      /**
+       * Hidden Tests In Reach
+       * @description The task has hidden tests and the agent ran without a sandbox, so it could open them. Not whether it did
+       */
+      hidden_tests_in_reach: boolean
+      /**
+       * In Sandbox
+       * @description Null on a trial from before it was recorded
+       */
+      in_sandbox: boolean | null
       /** Model */
       model: string | null
       /** Schema Version */
@@ -2078,7 +2093,7 @@ export interface components {
       known: components["schemas"]["KnownEffect"][]
       /**
        * Look At
-       * @description What in the examples, counts and known runs points to a wrong check, a line each
+       * @description What in the examples and counts points to a wrong check, a line each
        */
       look_at: string[]
       preview: components["schemas"]["Preview"]

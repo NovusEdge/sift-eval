@@ -1,0 +1,1 @@
+- A proposal's page in the web UI lists the known runs that the change breaks, in red, apart from those whose right answer nobody has confirmed and those it cannot tell about yet. Accepting a change that breaks one takes a tick beside the runs' names.

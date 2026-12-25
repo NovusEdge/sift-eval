@@ -14,6 +14,7 @@ from sift_eval import api_models as models
 from sift_eval import proposals
 from sift_eval.check_answers import Answer, Example
 from sift_eval.grader import grade_suite
+from sift_eval.known_runs import add_known_run
 from sift_eval.proposals import Proposal
 from sift_eval.regrading import regrade_trials
 from sift_eval.store import atomic_write_json, file_lock, load_suite
@@ -158,6 +159,24 @@ def test_a_person_sees_the_sentence_the_examples_and_what_they_said_of_them(root
         shutil.rmtree(trial)
         [gone] = _get(addr, one)[1]["revisions"][0]["examples"]
         assert (gone["outcome"], gone["reviews"]) == ("right", {})
+
+
+def test_a_known_run_that_breaks_counts_as_a_sign_and_is_told_once(root: Path) -> None:
+    trial = root / "runs" / "orders" / "t1" / "default" / "20261225T100000Z-aaa111"
+    for name, suggested in (("good", False), ("guess", True)):
+        add_known_run(
+            load_suite(root), name, trial, why="read it", verdict="pass", suggested=suggested
+        )
+    proposal = _propose(root)
+    with _running_server(root) as addr:
+        [shown] = _get(addr, f"{BASE}/{proposal.id}")[1]["revisions"]
+        [entry] = _get(addr, BASE)[1]["proposals"]
+    assert [(run["name"], run["effect"], run["suggested"]) for run in shown["known"]] == [
+        ("good", "breaks", False),
+        ("guess", "breaks", True),
+    ]
+    assert "known run" not in " ".join(shown["look_at"])
+    assert entry["signs"] == len(shown["look_at"]) + 1
 
 
 def test_a_person_allows_a_try_and_sees_its_answers_on_that_revision(root: Path) -> None:

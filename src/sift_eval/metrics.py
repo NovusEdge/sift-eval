@@ -188,6 +188,7 @@ def build_report(
         costs: list[float] = []
         passes_with_cost = 0
         read_by_an_earlier_parser = 0
+        hidden_tests_in_reach = 0
         layer_checks: dict[str, dict[str, dict[str, int]]] = {}
         by_task_raw: dict[str, dict[str, int]] = {}
         check_counts: dict[str, dict[str, Any]] = {}
@@ -217,6 +218,7 @@ def build_report(
                 # Also a value of another type, which a hand-written run.json can hold.
                 settings_key = UNTRACKED
             agent_settings[settings_key] = agent_settings.get(settings_key, 0) + 1
+            hidden_tests_in_reach += run.hidden_tests_in_reach
             # A trial sift could not start ran no agent, whatever its record lists.
             if run.agent_env is not None and run.status != "infra_error":
                 names = tuple(run.agent_env)
@@ -415,6 +417,7 @@ def build_report(
             # before the revision was saved. Their counts of calls and turns can
             # differ from a newer trial's for the same output.
             "read_by_an_earlier_parser": read_by_an_earlier_parser,
+            "hidden_tests_in_reach": hidden_tests_in_reach,
             "layers": {
                 layer: {
                     cname: (st["pass"] / st["total"]) if st["total"] else None
@@ -689,6 +692,14 @@ def report_tables(
             f"Note: {total_user_settings} run(s) started the agent with the agent settings of "
             'the home folder it ran in (agent_settings = "isolated" in a config keeps them out)'
         )
+    total_in_reach = sum(
+        c.get("hidden_tests_in_reach", 0) for c in report.get("configs", {}).values()
+    )
+    if total_in_reach > 0:
+        lines.append(
+            f"Note: {total_in_reach} run(s) had no sandbox, so the agent could open the task's "
+            "hidden tests (--json counts them per config)"
+        )
     agent_env_sets = {
         tuple(entry["names"])
         for c in report.get("configs", {}).values()
@@ -824,6 +835,7 @@ def evaluate_gate(
     baseline: dict[str, Any] | str | None = None,
     max_regression: float = 0.05,
     min_regression_trials: int = 3,
+    require_sandbox: bool = False,
 ) -> GateResult:
     configs = report.get("configs", {})
     if config_slug is None:
@@ -870,6 +882,11 @@ def evaluate_gate(
     if ct.get("stale", 0) > allow_stale:
         reasons.append(
             f"{ct.get('stale', 0)} stale grade(s) exceed allow_stale={allow_stale}"
+        )
+    if require_sandbox and cand["hidden_tests_in_reach"]:
+        reasons.append(
+            f"{cand['hidden_tests_in_reach']} trial(s) of tasks with hidden tests ran without "
+            "a sandbox, where the agent could open them (require_sandbox)"
         )
 
     if min_pass_rate is not None:

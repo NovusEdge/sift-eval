@@ -365,6 +365,10 @@ class ConfigReport(_Answer):
     agent_settings: dict[str, int]
     agent_env: list[AgentEnvironment]
     read_by_an_earlier_parser: int
+    hidden_tests_in_reach: int = Field(
+        description="Trials of tasks with hidden tests that ran without a sandbox, where the "
+        "agent could open them"
+    )
     layers: dict[str, dict[str, float | None]]
     checks: dict[str, CheckReport] = Field(
         description="Without a check's results on trials an earlier required check had failed"
@@ -593,6 +597,11 @@ class RunRecord(_Answer):
     task_snapshot: TaskSnapshot = Field(description="Empty on a record saved without one")
     config_snapshot: dict[str, Any]
     warnings: list[str]
+    in_sandbox: bool | None = Field(description="Null on a trial from before it was recorded")
+    hidden_tests_in_reach: bool = Field(
+        description="The task has hidden tests and the agent ran without a sandbox, so it could "
+        "open them. Not whether it did"
+    )
     env_kept_out: list[str]
     agent_env: list[str] | None
     trace_written_by: str | None
@@ -804,7 +813,10 @@ class ProposalEntry(_Answer):
     verdict_changes: int | None = Field(description="Null when no preview was possible")
     pass_to_fail: int = Field(description="Of the verdict changes")
     fail_to_pass: int = Field(description="Of the verdict changes")
-    signs: int = Field(description="How many lines the last revision has in look_at")
+    signs: int = Field(
+        description="How many lines the last revision has in look_at, and known runs it breaks "
+        "whose right answer a person confirmed"
+    )
     answer_text: str | None = Field(
         description="What was written with the answer that gave it its state. Null while it is "
         "open, and when nothing was written"
@@ -853,7 +865,7 @@ class ShownRevision(_Answer):
         "proposal from before there were known runs"
     )
     look_at: list[str] = Field(
-        description="What in the examples, counts and known runs points to a wrong check, a line each"
+        description="What in the examples and counts points to a wrong check, a line each"
     )
 
 

@@ -1,16 +1,16 @@
 # Eval gaps discussion
 
-Working notes on what sift still needs before a person can trust an eval that an agent helped write. An outside review named these gaps on 2026-12-25, and each was checked against the code. Most of gap 1 and half of gap 2 are built. The user agreed to the order and to the answers under [Settled](#settled). The details of each design can still change when it is built.
+Working notes on what sift still needs before a person can trust an eval that an agent helped write. An outside review named these gaps on 2026-12-25, and each was checked against the code. Gap 5, most of gap 1 and half of gap 2 are built. The user agreed to the order and to the answers under [Settled](#settled). The details of each design can still change when it is built.
 
 ## Order
 
 | # | Gap | What we need | Needs first | Status |
 |---|---|---|---|---|
-| 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Built, except the second confirmation and three smaller parts |
+| 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Built, except three smaller parts |
 | 2 | A reviewer and a judge do not see the intent | [Intent where trials are judged](#2-intent-where-trials-are-judged) | | Built for judges, not for reviewers |
 | 3 | An agent can propose only a change to one grader file | [Proposals for hidden tests and tasks](#3-proposals-for-hidden-tests-and-tasks) | 1 | Proposed |
 | 4 | Nothing says when an eval is good enough to stop | [Stop rule](#4-stop-rule) | 1 | Rule settled in [formalism.md](formalism.md#6-refinement-and-the-loop), batches save what it needs, command proposed |
-| 5 | A trial that could reach its hidden tests looks like any other | [Hidden tests without a sandbox](#5-hidden-tests-without-a-sandbox) | | Proposed |
+| 5 | A trial that could reach its hidden tests looks like any other | [Hidden tests without a sandbox](#5-hidden-tests-without-a-sandbox) | | Built, a light wrapper is open |
 | 6 | A judge's probabilities are not checked | [Judge calibration](#6-judge-calibration) | 1, and labels | Waits for data |
 | 7 | `why.md` calls sift one small package | [Wording](#7-wording) | | Proposed |
 
@@ -20,14 +20,13 @@ Gaps 1, 2, 5 and 7 can start in any order. Known runs come first because gaps 3,
 
 A known run is a saved trial whose right answer is already known. Regrading the known runs after a change to a grader shows whether the grader still gets them right.
 
-**Built.** `sift known add` keeps a saved trial or a patch in `known/`. `sift selfcheck` grades the known runs beside its do-nothing trial and names the tasks for which none has to pass, and `sift validate` checks their files. A proposal says which of them it would turn wrong, and a try grades those that only a command or a model can tell about. The format and its limits are in [reference.md](reference.md#known-runs). Two points differ from the first design:
+**Built.** `sift known add` keeps a saved trial or a patch in `known/`. `sift selfcheck` grades the known runs beside its do-nothing trial and names the tasks for which none has to pass, and `sift validate` checks their files. A proposal says which of them it would turn wrong, and a try grades those that only a command or a model can tell about. The proposal's page lists the broken ones in red, and accepting it then takes a tick beside their names. The format and its limits are in [reference.md](reference.md#known-runs). Two points differ from the first design:
 
 - There is no `--judges` option. A known run is graded as `sift grade` would, judges included, because a verdict of `pass` cannot be confirmed without them.
 - A run made from a patch is graded without `trajectory`, `overlay_guard` and `eval_guard`. It has no steps, so the two guards answer `uncertain` on it, and no such run could be graded a pass.
 
 **Not built.**
 
-- On a proposal's page, the known runs it would turn wrong stand in red in a list of their own, and accepting it takes a second confirmation. Today they are lines among the other signs against the change.
 - A proposal's examples become known runs when the person accepts it. They fill in `[checks]` only, because that one check should pass on a trial does not make the whole trial good.
 - Sift makes a run that deletes the tests, for each task that has test files or `immutable_paths`.
 - A person confirms a suggested run in the UI. Today they remove a line from its `known.toml`.
@@ -86,13 +85,9 @@ With 30 trials in the first round, at most 12% of further trials would show some
 
 ## 5. Hidden tests without a sandbox
 
-**Today.** Sift ships Docker, Incus and Daytona wrappers. Without one, the agent runs as the user and can open the overlay folder. `sift run` warns, and `overlay_guard` catches a tool call that names the folder. [design.md](design.md) lists the reads it misses. The warning is gone once the run ends.
+**Today.** Sift ships Docker, Incus and Daytona wrappers. Without one, the agent runs as the user and can open the overlay folder. `sift run` warns, and `overlay_guard` catches a tool call that names the folder. [design.md](design.md#a-workspace-is-rebuilt-from-the-baseline-never-kept) lists the reads it misses.
 
-**Proposed.**
-
-1. A trial records that its hidden tests were within reach: the task has an overlay and the agent ran outside a sandbox.
-2. `sift report` counts such trials beside the pass rate, and the trial screen says so.
-3. `sift gate --require-sandbox` fails on them, for a CI that must not depend on the warning being read.
+**Built.** A trial whose hidden tests were within reach is marked in `sift inspect`, on its page and in the counts of `sift report`, trials from before this included. `sift gate --require-sandbox` fails on them, for a CI that must not depend on a warning being read.
 
 **Open.** A light wrapper that hides only the eval folder would remove the need for an image. Linux, macOS and Windows each need their own mechanism, so the options have to be researched before one is chosen.
 
