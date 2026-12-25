@@ -753,7 +753,9 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
         raise OSError(
             f"needs fastmcp ({exc}). Install it beside sift: pip install fastmcp"
         ) from exc
-    return serve_mcp([Path(path) for path in args.paths] or [Path.cwd()])
+    # Read once: a folder remembered later is served when the client next starts the server.
+    paths, remembered = _served_with_remembered(args)
+    return serve_mcp([*paths, *remembered])
 
 
 def _cmd_folders_list(args: argparse.Namespace) -> int:
@@ -794,7 +796,10 @@ def _served_with_remembered(args: argparse.Namespace) -> tuple[list[Path], list[
         if os.path.isdir(folder):
             there.append(folder)
         else:
-            print(f"sift serve: skipping {folder}: remembered, but not a folder", file=sys.stderr)
+            print(
+                f"sift {args.command}: skipping {folder}: remembered, but not a folder",
+                file=sys.stderr,
+            )
     return paths, there
 
 
@@ -1374,7 +1379,13 @@ def build_parser() -> argparse.ArgumentParser:
         "paths",
         nargs="*",
         metavar="path",
-        help="An eval, or a folder whose children are evals. Default: the current folder.",
+        help="An eval, or a folder whose children are evals. Default: the current folder. "
+        "Remembered folders (sift folders) are served too.",
+    )
+    p_mcp.add_argument(
+        "--no-remembered",
+        action="store_true",
+        help="Serve only the paths given, or else the current folder",
     )
     p_mcp.set_defaults(func=_cmd_mcp)
 

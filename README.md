@@ -89,9 +89,10 @@ runs/<suite>/<task>/<config>/<trial_id>/
 `sift mcp` gives your own coding agent tools to read an eval's results and propose a change to a grader:
 
 ```bash
-claude mcp add sift -- sift mcp /path/to/evals
-codex mcp add sift -- sift mcp /path/to/evals
-opencode mcp add sift -- sift mcp /path/to/evals
+sift folders add /path/to/evals
+claude mcp add --scope user sift -- sift mcp
+codex mcp add sift -- sift mcp
+opencode mcp add sift -- sift mcp
 ```
 
 You read each proposal in `sift serve`: the reason, the diff, and what the new check answers on saved trials. You accept it, reject it, or send it back with a comment. After you accept, the agent regrades the saved trials.
