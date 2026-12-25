@@ -447,6 +447,11 @@ class RunWorkspace(TypedDict, total=False):
     has_diff: bool
     diff_truncated: bool
     diff_capture_failed: bool
+    # The lists are cut at a length; the counts are of everything.
+    ignored_paths: list[str]
+    ignored_paths_count: int
+    uncaptured_paths: list[str]
+    uncaptured_paths_count: int
 
 
 @_open_record
@@ -516,6 +521,7 @@ class HashInputs(TypedDict, total=False):
     sift_version: str
     exec_scripts: dict[str, str]
     overlay_files: dict[str, str]
+    task: Annotated[TaskSnapshot, Field(description="The fields of the task the checks read")]
 
 
 class CheckResult(TypedDict):

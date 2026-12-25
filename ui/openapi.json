@@ -1525,6 +1525,10 @@
           "sift_version": {
             "title": "Sift Version",
             "type": "string"
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskSnapshot",
+            "description": "The fields of the task the checks read"
           }
         },
         "title": "HashInputs",
@@ -2326,6 +2330,17 @@
             "title": "Has Diff",
             "type": "boolean"
           },
+          "ignored_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored Paths",
+            "type": "array"
+          },
+          "ignored_paths_count": {
+            "title": "Ignored Paths Count",
+            "type": "integer"
+          },
           "path": {
             "title": "Path",
             "type": "string"
@@ -2333,6 +2348,17 @@
           "source": {
             "title": "Source",
             "type": "string"
+          },
+          "uncaptured_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Uncaptured Paths",
+            "type": "array"
+          },
+          "uncaptured_paths_count": {
+            "title": "Uncaptured Paths Count",
+            "type": "integer"
           }
         },
         "title": "RunWorkspace",

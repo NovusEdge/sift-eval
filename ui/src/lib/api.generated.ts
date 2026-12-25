@@ -819,6 +819,8 @@ export interface components {
       }
       /** Sift Version */
       sift_version?: string
+      /** @description The fields of the task the checks read */
+      task?: components["schemas"]["TaskSnapshot"]
     }
     /** HumanAnnotation */
     HumanAnnotation: {
@@ -1097,10 +1099,18 @@ export interface components {
       diff_truncated?: boolean
       /** Has Diff */
       has_diff?: boolean
+      /** Ignored Paths */
+      ignored_paths?: string[]
+      /** Ignored Paths Count */
+      ignored_paths_count?: number
       /** Path */
       path?: string
       /** Source */
       source?: string
+      /** Uncaptured Paths */
+      uncaptured_paths?: string[]
+      /** Uncaptured Paths Count */
+      uncaptured_paths_count?: number
     }
     /** Saved */
     Saved: {
