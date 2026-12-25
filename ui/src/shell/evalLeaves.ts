@@ -8,6 +8,7 @@ const LEAF_BY_SCREEN: Partial<Record<Route["screen"], EvalLeaf>> = {
   "blind-spots": "/eval/blind-spots",
   proposals: "/eval/proposals",
   proposal: "/eval/proposals",
+  request: "/eval/proposals",
 }
 
 /** The row under Eval that a screen belongs to, or null on a screen outside Eval. */
