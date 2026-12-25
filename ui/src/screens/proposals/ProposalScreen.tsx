@@ -113,7 +113,7 @@ function Loaded({
   const connected =
     entry && agents.find(({ paths }) => servesEval(paths, entry.path))
   const paths = shown.revision.files.map(({ path }) => path)
-  const grader = graderToName(paths, entry?.grader ?? null)
+  const grader = graderToName(proposal.grader, entry?.grader ?? null)
 
   return (
     <ScreenFrame
@@ -134,7 +134,9 @@ function Loaded({
         evalName={evalName ?? ""}
         agent={connected ? programName(connected.client) : null}
         grader={grader}
-        command={entry ? regradeCommand(entry.path, grader) : null}
+        command={
+          entry && grader !== null ? regradeCommand(entry.path, grader) : null
+        }
       />
     </ScreenFrame>
   )

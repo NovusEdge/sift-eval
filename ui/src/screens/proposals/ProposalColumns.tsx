@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { Copy } from "lucide-react"
 
@@ -16,6 +16,7 @@ import {
 import { AnswerBox } from "./AnswerBox"
 import { continuePrompt } from "./commands"
 import { Asked, Comments, Reason } from "./Discussion"
+import { clearSent, useDraft } from "./drafts"
 import { CheckAnswers } from "./effect/CheckAnswers"
 import { ProposalDiff } from "./effect/ProposalDiff"
 import { ProposalEffect } from "./effect/ProposalEffect"
@@ -45,16 +46,19 @@ export function ProposalColumns({
   /** The connected agent's name, or null when none serves this eval. */
   agent: string | null
   /** The one `sift grade` has to be told, where it has to. */
-  grader?: string
+  grader?: string | null
   command: string | null
 }) {
-  const [text, setText] = useState("")
+  const draft = `${evalName}/${proposal.id}`
+  const [text, setText] = useDraft(draft)
   const [isConfirming, setConfirming] = useState(false)
-  const { send, isSending, failure } = useSend({
-    id: proposal.id,
+  const { send, isSending, failure, savedText, clearFailure } = useSend({
+    proposal,
     apply,
-    onNewRevision: onShowLatest,
   })
+  useEffect(() => {
+    if (savedText !== null) clearSent(draft, savedText)
+  }, [draft, savedText])
   const { state, outdated, regrade_scope: scope } = proposal
   const newer = newerRevision(proposal, revision.digest)
   const blockOf = (answer: Answer) =>
@@ -64,9 +68,7 @@ export function ProposalColumns({
     const sent = answer === "try" ? "" : text
     const wasTaken = await send(answer, revision.digest, sent)
     // Words typed while it was on the way were not sent.
-    if (wasTaken && answer !== "try") {
-      setText((current) => (current === sent ? "" : current))
-    }
+    if (wasTaken && answer !== "try") clearSent(draft, sent)
   }
 
   function answer(chosen: Answer) {
@@ -100,7 +102,11 @@ export function ProposalColumns({
                 action={
                   <Button
                     variant="outline"
-                    onClick={() => onShowLatest(proposal)}
+                    onClick={() => {
+                      // What it said was about the revision that leaves the screen.
+                      clearFailure()
+                      onShowLatest(proposal)
+                    }}
                   >
                     Show it
                   </Button>
@@ -117,7 +123,7 @@ export function ProposalColumns({
                 </p>
               </Notice>
             )}
-            {failure && failure.of !== "try" && (
+            {failure && failure.sent.answer !== "try" && (
               <FailureNotice failure={failure} />
             )}
             {hasBox && (
@@ -157,7 +163,7 @@ export function ProposalColumns({
             onAllow={() => post("try")}
           />
         )}
-        {failure?.of === "try" && <FailureNotice failure={failure} />}
+        {failure?.sent.answer === "try" && <FailureNotice failure={failure} />}
         <ProposalDiff files={revision.files} />
       </div>
 
@@ -200,7 +206,7 @@ function Effect({
   blocked,
   onAllow,
 }: {
-  grader?: string
+  grader?: string | null
   proposal: Proposal
   revision: ProposalRevision
   /** A try and its progress belong to the last revision. */

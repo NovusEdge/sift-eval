@@ -20,7 +20,9 @@ Version one is built except its last part, a check of the whole loop with real a
 | Permission modes with allow, ask and deny lists | Settled |
 | Discussion between person and agent | Settled for now: comments on a thing, and moving to the agent's own program |
 | A chat bar in the UI | Put off |
-| Version one | Split into seven parts, tracked in [#191](https://github.com/NovusEdge/sift-eval/issues/191). Six are built |
+| A bar for writing to the agent about things picked on the page | In discussion: see [Writing to the agent from any screen](#writing-to-the-agent-from-any-screen) |
+| Showing the agent on the thing it reads | In discussion, with the bar |
+| Version one | Split into seven parts, tracked in [#191](https://github.com/NovusEdge/sift-eval/issues/191). All but the last, a full loop with real agents, are built |
 | Where proposals and the connected agent show in the UI | Settled from drawings: see [Version one in the UI](#version-one-in-the-ui) |
 | A special interface for web or computer-use agents | Proposed: none. The user has not answered |
 | How an idle agent hears a message | Open |
@@ -144,6 +146,38 @@ Settled for now:
 - When the discussion happened elsewhere, the agent posts the outcome to the thread, marked as the agent's summary.
 
 Put off: a chat bar. The form discussed was that sift starts the person's own agent program (Claude Code, Codex) with their login and only sift's tools, sends along what is on the screen, and offers a command that reopens the conversation in the terminal. Adding it later changes none of the above.
+
+### Writing to the agent from any screen
+
+Raised on 2026-12-25, after the proposal screens were built: "an agent prompt composer bar at the bottom for comments with agentation-like thing to be able to point and click anywhere on the page to tag that and the data within", perhaps "a ui-wide feature", and "mostly a one way thing to attach comments and whatnot but later perhaps it can be something more".
+
+| A message that | First version | Why |
+|---|---|---|
+| Asks for a change: pick two passing trials on Failures, write "these copy the price rule, they should fail" | Yes | It ends in a proposal, which has its screens |
+| Comments on a proposal: pick a line of the diff or an example | Yes | It joins the proposal's thread |
+| Asks a question: "why does this fail 54 trials?" | Later | The reply needs a place in the UI, and that is the start of a chat |
+
+The user agreed to the first two ("1 and 3 would be best"), and to where a request shows ("yes lgtm"): a first group in the Proposals list, "Asked". Its row carries the person's sentence and the picked things. It waits for the agent, then says that the agent is on it, and the proposal replaces it under "Waiting for you", with the sentence at the top of its page and the picked trials as its first examples. The agent can close a request with a reason, and the person can withdraw it.
+
+The parts come from component libraries, as the user asked, and all use Base UI as the rest of the UI does:
+
+| Part | Component |
+|---|---|
+| The bar | shadcn [Input Group](https://ui.shadcn.com/docs/components/base/input-group), already in the UI |
+| A picked thing | shadcn [Attachment](https://ui.shadcn.com/docs/components/base/attachment) |
+| What a picked thing holds, on hover | shadcn [Hover Card](https://ui.shadcn.com/docs/components/base/hover-card) |
+| Key hints | shadcn [Kbd](https://ui.shadcn.com/docs/components/base/kbd) |
+| The button growing into the bar | Motion [layout animation](https://motion.dev/docs/react-layout-animations), already in the UI |
+
+The picking has no library that fits. Two searches on 2026-12-25 found [pick-dom-element](https://github.com/hmarr/pick-dom-element) (no Escape, no release since 2023) as the closest to hovering and clicking, and [@viselect/react](https://github.com/simonwep/viselect) for dragging a box over many things. Neither saves much over about 50 lines of our own. A drag box, if it is wanted, is the reason to take the second.
+
+The bar is drawn on the canvas page "Open: writing to the agent". Proposed there, not yet agreed:
+
+- A pick attaches the thing's id and values (trial, check, task, diff line), not a selector or a picture. A pick of something sift has no data for attaches its text, the screen and the filters.
+- Picked trials can become the proposal's examples, with the answer the person expects.
+- The bar is folded to a button on most screens, and open on a proposal's page, where it takes the place of the comment box.
+- An agent gets a message with its next call. Until then the bar says that it waits, and offers the text to copy.
+- The bar is built from the UI's own parts. The licence of the `agentation` package restricts competing products, so it is a reference for the picking only.
 
 ## Version one
 

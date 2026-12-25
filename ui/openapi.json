@@ -2358,6 +2358,18 @@
             "title": "Created At",
             "type": "string"
           },
+          "grader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of the grader it changes, as sift grade -g takes it. Null when the grader is gone or does not load",
+            "title": "Grader"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -2434,6 +2446,7 @@
           "created_at",
           "agent",
           "state",
+          "grader",
           "revisions",
           "thread",
           "outdated",
@@ -2605,8 +2618,15 @@
             "type": "array"
           },
           "trials": {
-            "title": "Trials",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trials"
           }
         },
         "required": [

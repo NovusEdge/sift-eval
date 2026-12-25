@@ -1380,6 +1380,11 @@ export interface components {
       agent: string
       /** Created At */
       created_at: string
+      /**
+       * Grader
+       * @description The name of the grader it changes, as sift grade -g takes it. Null when the grader is gone or does not load
+       */
+      grader: string | null
       /** Id */
       id: string
       /**
@@ -1477,7 +1482,7 @@ export interface components {
       /** Judge Checks */
       judge_checks: components["schemas"]["JudgeCheck"][]
       /** Trials */
-      trials: number
+      trials: number | null
     }
     /** Removed */
     Removed: {
