@@ -24,6 +24,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { pickable } from "@/composer/pickable"
+import { countPick, trialsPick } from "@/composer/picks"
 import type { TrialListItem } from "@/lib/api"
 import { distinctAgents } from "@/lib/data/agents"
 import { failuresGrid, type GridCell, runOrder } from "@/lib/data/grid"
@@ -160,6 +162,9 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
                     key={config.slug}
                     scope="col"
                     data-mark-id={headId(config.slug)}
+                    {...pickable(`config:${config.slug}`, () =>
+                      countPick("config", config.slug, config.failed)
+                    )}
                     className="h-36 px-0 align-bottom font-normal"
                   >
                     <ConfigHead
@@ -181,6 +186,9 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
                 <TableRow
                   key={row.task}
                   data-mark-row
+                  {...pickable(`task:${row.task}`, () =>
+                    countPick("task", row.task)
+                  )}
                   className="h-8 border-line hover:bg-transparent"
                 >
                   <TableHead
@@ -195,6 +203,10 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
                       <TableCell
                         key={cell.config}
                         data-mark-id={hasTrials ? cellId(cell) : undefined}
+                        {...(hasTrials &&
+                          pickable(`cell:${row.task}/${cell.config}`, () =>
+                            trialsPick(cell.trials)
+                          ))}
                         className="px-0 py-0 text-center font-mono text-xs"
                       >
                         <Cell

@@ -1,6 +1,8 @@
 import { CircleAlert } from "lucide-react"
 import { Fragment } from "react"
 
+import { pickable } from "@/composer/pickable"
+import { trialKey, trialPick } from "@/composer/picks"
 import type { ProposalExample, ProposalRevision } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
@@ -132,6 +134,12 @@ function Example({
   return (
     <div
       role="row"
+      {...pickable(`example:${example.check}/${trialKey(example)}`, () =>
+        trialPick(
+          example,
+          `${example.check} ${verdict === null ? "was not run" : `answers ${verdictWord(verdict)}`}, ${verdictWord(example.expected)} expected`
+        )
+      )}
       className={cn(EXAMPLE_COLUMNS, "items-center border-t border-line py-3")}
     >
       <div role="cell" className="flex min-w-0 flex-col gap-1 wrap-anywhere">
@@ -195,7 +203,11 @@ function Picks({ revision }: { revision: ProposalRevision }) {
         {evidence.picks.map((pick, index) => (
           <Fragment key={`${pick.task}/${pick.config_slug}/${pick.trial_id}`}>
             {index > 0 && ", "}
-            <TrialLink trial={pick} className="text-text" />
+            <TrialLink
+              trial={pick}
+              picksAs="picked by sift"
+              className="text-text"
+            />
           </Fragment>
         ))}
         .
@@ -211,7 +223,11 @@ function Picks({ revision }: { revision: ProposalRevision }) {
       {picks.map((pick, index) => (
         <Fragment key={`${pick.task}/${pick.config_slug}/${pick.trial_id}`}>
           {index > 0 && ", "}
-          <TrialLink trial={pick} className="text-text" />
+          <TrialLink
+            trial={pick}
+            picksAs={`${check} answers ${verdictWord(pick.verdict)}`}
+            className="text-text"
+          />
           {!verdictForAll &&
             ` ${verdictWord(pick.verdict)}${pick.cut_off ? " (diff cut off)" : ""}`}
         </Fragment>

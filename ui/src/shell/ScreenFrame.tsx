@@ -1,5 +1,7 @@
-import { type ReactNode, useEffect, useRef } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 
+import { ComposerSlot } from "@/composer/Composer"
+import { RequestBar } from "@/composer/RequestBar"
 import { SCREEN_SCROLLER, useReturnToPlace } from "@/lib/returnPlace"
 
 import { AgentLine } from "./AgentLine"
@@ -27,6 +29,7 @@ export function ScreenFrame({
   belowTitle,
   documentTitle = title,
   headingContext,
+  hasOwnBar = false,
   ...states
 }: ScreenStates & {
   title: string
@@ -47,6 +50,8 @@ export function ScreenFrame({
   showFilters?: boolean
   /** The screen's own controls, at the right end of the title's row. */
   actions?: ReactNode
+  /** The screen puts its own `ComposerDock` in place of "Write to the agent". */
+  hasOwnBar?: boolean
 }) {
   useEffect(() => {
     document.title = `${documentTitle} · sift`
@@ -60,14 +65,17 @@ export function ScreenFrame({
     if (takesFocus) heading.current?.focus({ preventScroll: true })
   }, [takesFocus])
 
-  return (
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+
+  const screen = (
     // Without `relative`, absolutely positioned content below the fold, such as sr-only text,
     // is placed against the page and gives it a second scrollbar.
     <section
       ref={scroller}
       {...{ [SCREEN_SCROLLER]: true }}
       aria-label={title}
-      className="relative flex h-svh flex-col overflow-y-auto px-10 pt-7 pb-10"
+      // The bar lies over the end of the screen, so what is under it has to scroll clear.
+      className="relative flex h-svh flex-col overflow-y-auto px-10 pt-7 pb-10 group-has-data-[bar=folded]/screen:pb-19 group-has-data-[bar=open]/screen:pb-60"
     >
       <header className="mb-6 flex flex-col gap-4">
         {back}
@@ -95,6 +103,19 @@ export function ScreenFrame({
       </header>
       <ScreenBody {...states} />
     </section>
+  )
+
+  return (
+    <div className="group/screen relative">
+      <ComposerSlot value={slot}>
+        {screen}
+        <div
+          ref={setSlot}
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-20"
+        />
+        {!hasOwnBar && <RequestBar />}
+      </ComposerSlot>
+    </div>
   )
 }
 

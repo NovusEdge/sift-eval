@@ -307,8 +307,9 @@ List:
 
 A proposal's page, at `/eval/proposals/<id>`, is headed by its title, with the file it changes below. It has two columns from a window of 1280px, and one below that:
 
-- Left, 380px: the sentence of the intent it quotes, the reason, the comments, and the answer: a text box with Accept, Send back, Reject and Comment only. The box stays at the window's bottom while the page scrolls. Send back and Comment only need text.
+- Left, 380px: the sentence of the intent it quotes, the reason and the comments, each with the things picked for it.
 - Right: the effect, one row per task with changed verdicts, each opening to its trials; how the new check answers the agent's examples, with what suggests that the check is wrong; and the diff.
+- The answer is given in the bar at the window's bottom ([Writing to the agent](#writing-to-the-agent)), with Reject, Comment only, Send back and Accept. Send back and Comment only need text. Accept is the main button until something is typed, and Send back is after that. The buttons keep their places. A closed proposal has the bar for a new request in its place.
 - Accept asks first when grading again runs a command or calls a model. The dialog gives the number of trials, every command in full, the models and who starts it. It also asks when sift cannot tell what grading would run. A saved grade that cannot be read leaves only the number unknown, and the page says so.
 - Commands, check names, endpoints and the diff show characters that are not drawn, direction controls included, as `\u` escapes.
 - A check that runs a command or calls a model has no known effect before it runs. The page shows what a try would run and has "Allow the try", which lets the agent grade a few trials without saving a grade.
@@ -382,6 +383,18 @@ What the UI keeps goes into two files that `sift serve` reads and writes, with a
 - The file wins over the browser when it is read. A value the browser holds and the file lacks is added to the file, which is how settings kept before the files existed move into them.
 - A change is saved after a short pause. Where the file changed since it was read, the file's values are kept except those changed in this browser.
 - Where a file cannot be read or written, the UI keeps working from the browser's storage and does not write over the file. The screen's last line says where the settings are kept, and the reason when it is the browser only.
+
+## Writing to the agent
+
+Every screen of an eval has a button at the bottom centre, "Write to the agent". It grows into a bar: a text box, Pick and Send. The screen leaves room under its content, so neither covers the end of it.
+
+- Send saves a request ([Proposals](#proposals)). The bar folds and says for ten seconds who gets it and when, with a link to the board. With no agent connected the bar says that sift keeps the request, and a second button, "Send and copy prompt", also copies a prompt for the person's own agent.
+- Pick turns picking on until Escape or a second click. The thing under the pointer, or under the keyboard's focus, gets a frame with its name, and a click attaches it in place of using it. A second click takes it out. What is attached stays outlined. The sidebar and the bar work as always, so things from several screens can go into one message.
+- What can be picked by its data: a cell of By task (all of its trials), a finding, a check, a task, a config, a trial that a proposal names, and the lines of a proposal's diff, which are also picked by dragging. Anything else attaches its text and the name of the screen. A pick never holds a picture or a selector.
+- Each attached thing is a chip with a verdict mark, its name and its counts. It opens to the list of its trials, where some can be left out, and to "Show it on the page", which goes to the screen and filters it was picked under. After four chips the rest fold into "N more".
+- A trial deleted since it was picked is named in the chip and not sent.
+- Ctrl+Enter, or Cmd+Enter, presses the main button. Enter is a new line. Escape stops picking first, then folds the bar.
+- A message that is not sent stays while the person visits other screens, and the button then says "Continue your message". A reload loses it.
 
 ## Expanded chart
 

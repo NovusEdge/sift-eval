@@ -10,6 +10,13 @@ const VERDICT_WORDS: Partial<Record<string, string>> = {
 export const verdictWord = (verdict: string) =>
   VERDICT_WORDS[verdict] ?? verdict
 
+/** "pass to fail" */
+export const changeWords = ({
+  before,
+  after,
+}: Pick<VerdictChange, "before" | "after">) =>
+  `${verdictWord(before)} to ${verdictWord(after)}`
+
 export const signsTitle = (signs: number) =>
   `${counted(signs, "sign")} that this check is wrong`
 
@@ -57,7 +64,7 @@ export function changeSentences(
     )
     .map(({ before, after, count }) => {
       const move = MOVES[tense][count === 1 ? 0 : 1]
-      return `${counted(count, "trial")} ${move} ${verdictWord(before)} to ${verdictWord(after)}.`
+      return `${counted(count, "trial")} ${move} ${changeWords({ before, after })}.`
     })
 }
 
