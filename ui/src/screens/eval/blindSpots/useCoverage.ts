@@ -13,7 +13,8 @@ export function useCoverage(pattern: string, decisions: ListedDecision[]) {
       pattern && !refusalMessage(pattern)
         ? fetchDecisionCoverage(pattern)
         : null,
-    [pattern, decisions]
+    [pattern, decisions],
+    { refetchOnFocus: true }
   )
   return {
     covered: answer.data ? coveredLines(answer.data.covered) : null,
