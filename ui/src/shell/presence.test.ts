@@ -45,6 +45,15 @@ it("is near both for a call that names a task and a config but no trial", () => 
   })
 })
 
+it("puts a check's reader on the check", () => {
+  const reading = call("read_grader", { eval_name: "shop", grader: "docs" })
+  expect(presenceOf(reading)).toEqual({
+    mark: "check:docs",
+    proposalId: null,
+    near: [],
+  })
+})
+
 it("names the proposal a call is about, and nothing for a call about no thing", () => {
   expect(
     presenceOf(call("read_proposal", { proposal_id: "p1" })).proposalId
