@@ -331,6 +331,50 @@ def test_the_eval_list_gives_each_configs_pass_rate_as_the_trials_stand_now(
         assert pass_rates()["base"]["pooled_pass_rate"] == 0.0
 
 
+def test_the_eval_list_names_the_lead_and_the_task_that_fails_most(tmp_path: Path) -> None:
+    folder = tmp_path / "shop-project" / "evals" / "shop"
+    _make_eval(folder, "shop", [])
+    runs_dir = load_suite(folder).runs_dir
+
+    def seed(config: str, trial_id: str, task: str, verdict: str, batch: str) -> None:
+        _seed_trial(
+            runs_dir, "shop", task, config, config, trial_id, verdict=verdict, batch_id=batch,
+            started_at=f"2026-12-{batch[-1].zfill(2)}T00:00:00Z",
+        )
+
+    # Two graded trials, both passed: too few to lead over a config with more.
+    seed("lucky", "l1", "t1", "pass", "b1")
+    seed("lucky", "l2", "t1", "pass", "b1")
+    seed("steady", "s1", "t1", "pass", "b1")
+    seed("steady", "s2", "hard", "fail", "b1")
+    seed("steady", "s3", "t1", "pass", "b2")
+    seed("steady", "s4", "t1", "pass", "b2")
+
+    with _running_server(tmp_path / "shop-project" / "evals") as addr:
+
+        def entry() -> dict[str, Any]:
+            (listed,) = _get_json(addr, "/api/evals")[1]["evals"]
+            return listed
+
+        listed = entry()
+        assert listed["project"] == "shop-project"
+        lead = listed["lead"]
+        assert (lead["config"], lead["graded"], lead["batch_pass_rates"]) == (
+            "steady", 4, [0.5, 1.0],
+        )
+        assert listed["worst_task"] == {"task": "hard", "failed": 1, "graded": 1}
+        assert listed["tasks_failing_every_time"] == 1
+        assert lead["stale_trials"] == 0
+
+        # A changed grader makes trials stale without touching a trial file.
+        (folder / "graders" / "default.toml").write_text(
+            'name = "default"\n[[checks]]\nname = "c"\ntype = "exec"\nlayer = "outcome"\n'
+            'command = "true"\n',
+            encoding="utf-8",
+        )
+        assert entry()["lead"]["stale_trials"] == 4
+
+
 def test_several_paths_are_served_and_an_eval_reached_twice_is_one_eval(tmp_path: Path) -> None:
     _make_eval(tmp_path / "group" / "inner", "inner", [])
     _make_eval(tmp_path / "alone", "alone", [])
@@ -978,16 +1022,22 @@ def test_a_link_in_the_packaged_ui_is_not_followed_out_of_it(
         assert (status, raw) == (200, (ui / "index.html").read_bytes())
 
 
-def test_a_folder_of_evals_does_not_serve_the_packaged_ui(
+def test_a_folder_of_evals_serves_the_packaged_ui_at_each_address(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _package_ui_at(monkeypatch, _make_ui(tmp_path / "ui"))
+    ui = _make_ui(tmp_path / "ui")
+    _package_ui_at(monkeypatch, ui)
+    index = (ui / "index.html").read_bytes()
     _make_eval(tmp_path / "evals" / "orders", "orders", ["20261221T000001Z-aaa111"])
 
     with _running_server(tmp_path / "evals") as addr:
-        for path in ("/", "/favicon.svg"):
-            status, _, _ = _request(addr, path)
-            assert status == 404, path
+        for path in ("/", "/e/orders", "/e/orders/failures", "/failures"):
+            status, _, raw = _request(addr, path)
+            assert (status, raw) == (200, index), path
+        status, _, raw = _request(addr, "/favicon.svg")
+        assert (status, raw) == (200, b"<svg/>")
+        # The data routes without a name still have no eval to mean.
+        assert _get_json(addr, "/api/summary")[0] == 404
 
 
 def test_index_returns_dashboard_html(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
