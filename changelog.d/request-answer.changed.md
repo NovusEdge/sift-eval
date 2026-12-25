@@ -1,0 +1,1 @@
+- A request that an agent closed with an answer shows that answer as a block of its own on the request's page: the agent's logo and name, when it answered, its text with the paragraphs kept, and each trial id as a link to the trial. It was one grey line in quotation marks.

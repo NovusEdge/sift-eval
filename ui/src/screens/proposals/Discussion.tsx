@@ -42,7 +42,7 @@ export function AgentText({
               part.trial.config_slug,
               part.trial.trial_id
             )}
-            className="font-mono text-xs underline decoration-muted underline-offset-3"
+            className="font-mono text-xs whitespace-nowrap underline decoration-muted underline-offset-3"
           >
             {part.text}
           </Link>
