@@ -40,20 +40,22 @@ export function Pager({
         className
       )}
     >
-      <label className="flex items-center gap-2 text-muted">
-        {sizeLabel}
-        <select
-          value={size}
-          onChange={(event) => resize(Number(event.target.value))}
-          className="h-7 cursor-pointer rounded-sm border border-line bg-surface px-1 text-text outline-ring focus-visible:outline-2"
-        >
-          {sizes.map((each) => (
-            <option key={each} value={each}>
-              {each}
-            </option>
-          ))}
-        </select>
-      </label>
+      {sizes.length > 1 && (
+        <label className="flex items-center gap-2 text-muted">
+          {sizeLabel}
+          <select
+            value={size}
+            onChange={(event) => resize(Number(event.target.value))}
+            className="h-7 cursor-pointer rounded-sm border border-line bg-surface px-1 text-text outline-ring focus-visible:outline-2"
+          >
+            {sizes.map((each) => (
+              <option key={each} value={each}>
+                {each}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <span aria-live="polite">{positionText(start, end, total, unit)}</span>
       <span className="flex gap-2">
         {step("Previous", page - 1)}
