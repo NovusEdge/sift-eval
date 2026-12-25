@@ -255,7 +255,10 @@ def test_an_absolute_path_elsewhere_that_holds_the_folders_path_is_not_the_folde
         "cat {E}/graders/g.toml",
         "cat $ROOT/sub{E}/g.toml",
         "cat ${{ROOT}}/sub{E}/g.toml",
-        "cat {link}{E}/graders/g.toml",
+        pytest.param(
+            "cat {link}{E}/graders/g.toml",
+            marks=pytest.mark.skipif(os.name == "nt", reason="a drive cannot follow a link"),
+        ),
     ],
 )
 def test_a_path_that_reaches_the_folder_from_its_start_is_found(command: str, tmp_path: Path):
