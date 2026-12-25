@@ -257,7 +257,9 @@ def test_a_sleep_of_the_machine_takes_nothing_from_a_connected_session(root: Pat
                 assert beside == []
                 assert [r["yours"] for r in listed["requests"]] == [False, False]
                 assert "Only for one" in (await holder("list_evals"))[1][0]
-            assert held in (await waiting("list_evals"))[1][0]
+            # Both, in either order: ids made in the same second sort at random.
+            beside = (await waiting("list_evals"))[1]
+            assert len(beside) == 2 and held in "".join(beside)
 
     asyncio.run(main())
 
