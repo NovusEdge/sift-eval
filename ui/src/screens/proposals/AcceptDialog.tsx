@@ -1,82 +1,94 @@
-import { Dialog } from "@base-ui/react/dialog"
+import type { ComponentProps } from "react"
 
-import { Button } from "@/components/ui/button"
 import type { ProposalRevision, RegradeScope } from "@/lib/api"
 
+import { AnswerDialog } from "./AnswerDialog"
 import { Notice } from "./effect/Notice"
 import { addedLines, gradedAgain, wrongSigns } from "./regrade"
 import { ScopeTable } from "./ScopeTable"
 
+type Asking = Pick<
+  ComponentProps<typeof AnswerDialog>,
+  "isOpen" | "isSending" | "blocked" | "onCancel" | "onConfirm"
+>
+
 export function AcceptDialog({
-  isOpen,
   revision,
   scope,
   startedBy,
-  isSending,
-  blocked,
-  onCancel,
-  onAccept,
-}: {
-  isOpen: boolean
+  ...asking
+}: Asking & {
   revision: ProposalRevision
   scope: RegradeScope | null
   startedBy: string
-  isSending: boolean
-  /** Why it can no longer be accepted, such as a revision that came while it was open. */
-  blocked: string | null
-  onCancel: () => void
-  onAccept: () => void
 }) {
   const signs = wrongSigns(revision)
+  const hasRegrade = scope?.trials !== 0
   return (
-    <Dialog.Root
-      open={isOpen}
-      onOpenChange={(open) => !open && !isSending && onCancel()}
+    <AnswerDialog
+      {...asking}
+      title="Accept this change?"
+      description={`${addedLines(revision.files)} ${
+        hasRegrade
+          ? "Your saved grades stay as they are until the regrade below runs."
+          : "No saved trial has to be graded again."
+      }`}
+      confirm="Accept"
     >
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim" />
-        <Dialog.Popup className="fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100%-32px)] w-[600px] max-w-[calc(100%-32px)] flex-col gap-4 overflow-y-auto rounded-2xl border border-line bg-surface p-6 text-sm text-text outline-none">
-          <Dialog.Title className="text-xl font-medium">
-            Accept this change?
-          </Dialog.Title>
-          <Dialog.Description className="leading-relaxed wrap-anywhere text-muted">
-            {addedLines(revision.files)} Your saved grades stay as they are
-            until the regrade below runs.
-          </Dialog.Description>
-          {scope ? (
-            <ScopeTable
-              trialsLabel="Trials graded again"
-              trials={gradedAgain(scope.trials)}
-              scope={scope}
-              startedBy={startedBy}
-            />
-          ) : (
-            <Notice tone="warn" title="What grading would run is not known">
-              <p>
-                sift cannot tell what grading would run or call. Check the diff
-                before you accept.
-              </p>
-            </Notice>
-          )}
-          {signs && (
-            <Notice tone="warn" title={signs.title}>
-              <p>{signs.text}</p>
-            </Notice>
-          )}
-          {blocked && blocked !== "Sending" && <p role="alert">{blocked}</p>}
-          <div className="flex justify-end gap-2">
-            <Dialog.Close
-              render={<Button variant="outline" size="lg" />}
-              disabled={isSending}
-            >
-              Cancel
-            </Dialog.Close>
-            <Button size="lg" disabled={blocked !== null} onClick={onAccept}>
-              Accept
-            </Button>
-          </div>
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+      {scope && hasRegrade && (
+        <ScopeTable
+          trialsLabel="Trials graded again"
+          trials={gradedAgain(scope.trials)}
+          scope={scope}
+          startedBy={startedBy}
+        />
+      )}
+      {!scope && (
+        <Notice tone="warn" title="What grading would run is not known">
+          <p>
+            sift cannot tell what grading would run or call. Check the diff
+            before you accept.
+          </p>
+        </Notice>
+      )}
+      {signs && (
+        <Notice tone="warn" title={signs.title}>
+          <p>{signs.text}</p>
+        </Notice>
+      )}
+    </AnswerDialog>
+  )
+}
+
+export function RejectDialog({
+  revision,
+  agentName,
+  message,
+  ...asking
+}: Asking & {
+  revision: ProposalRevision
+  /** Of the agent that proposed it. */
+  agentName: string
+  /** What the person wrote in the bar, which goes with the rejection. */
+  message: string
+}) {
+  const paths = revision.files.map(({ path }) => path)
+  return (
+    <AnswerDialog
+      {...asking}
+      title="Reject this change?"
+      description={`${paths.join(" and ")} ${
+        paths.length === 1 ? "stays as it is" : "stay as they are"
+      }, and the proposal closes for good.${
+        message ? ` ${agentName} gets your message with its next call.` : ""
+      }`}
+      confirm="Reject"
+    >
+      {message && (
+        <blockquote className="max-h-48 overflow-y-auto rounded-xl bg-raised px-3.5 py-3 wrap-anywhere whitespace-pre-wrap">
+          {message}
+        </blockquote>
+      )}
+    </AnswerDialog>
   )
 }

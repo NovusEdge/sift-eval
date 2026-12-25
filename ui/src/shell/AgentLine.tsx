@@ -1,7 +1,9 @@
 import { Popover } from "@base-ui/react/popover"
-import { useState } from "react"
+import { CircleDashed } from "lucide-react"
+import { type ComponentProps, useState } from "react"
 
 import { formatAgo } from "@/components/sift/format"
+import { HoverText } from "@/components/sift/HoverText"
 import type { ConnectedAgent } from "@/lib/api"
 import {
   callSentence,
@@ -10,17 +12,17 @@ import {
   connectedFor,
   foldCalls,
   type FoldedCall,
+  isDoing,
   servesEval,
 } from "@/lib/data/agentCalls"
 import { agentNames, programName } from "@/lib/data/agentName"
 import { Link } from "@/lib/route"
 import { useNow } from "@/lib/useNow"
+import { cn } from "@/lib/utils"
 
-import { AgentMoon } from "./AgentMoon"
+import { AgentFace, AgentFaces } from "./AgentFaces"
 import { useAgentsData, useOpenEval } from "./connectedAgents"
 
-/** An agent is doing its last action for this long. */
-const WORKING_MS = 60_000
 const LINES_SHOWN = 6
 
 /** What the lines and links of a call need to know about the screen. */
@@ -32,10 +34,9 @@ type Here = {
 
 /** The agents that serve the open eval, or every agent on the home. Nothing without one. */
 export function AgentLine({ isCompact }: { isCompact: boolean }) {
-  const { agents, evals } = useAgentsData()
+  const { agents } = useAgentsData()
   const { name: evalName, agents: onOpenEval } = useOpenEval()
   const now = useNow(5_000)
-  const [isOpen, setOpen] = useState(false)
 
   const shown = evalName === null ? agents : onOpenEval
   if (shown.length === 0) return null
@@ -45,27 +46,108 @@ export function AgentLine({ isCompact }: { isCompact: boolean }) {
   const isAlone = shown.length === 1
   const name = isAlone ? programName(first.client) : `${shown.length} agents`
   const status = isAlone ? agentStatus(first, here) : lastActionOf(shown, now)
-  const isWorking = shown.some((agent) => isDoing(agent, now))
+
+  return (
+    <AgentActions
+      agents={shown}
+      here={here}
+      align="end"
+      className="flex h-8 max-w-full min-w-0 items-center gap-2 rounded-lg border border-line bg-raised pr-2.5 pl-1 text-sm"
+    >
+      <AgentFaces agents={shown} now={now} />
+      <span className="font-medium whitespace-nowrap">{name}</span>
+      {!isCompact && (
+        <span className="min-w-0 truncate text-xs text-muted">{status}</span>
+      )}
+    </AgentActions>
+  )
+}
+
+const NO_AGENT = "No agent is connected. sift keeps your message until one is."
+
+/** The agents that serve the open eval, as the prompt bar shows them: without words. */
+export function AgentsInBar() {
+  const { name: evalName, agents } = useOpenEval()
+  const now = useNow(5_000)
+  if (agents.length === 0) {
+    return (
+      <HoverText label={NO_AGENT} side="top">
+        <span
+          role="img"
+          aria-label={NO_AGENT}
+          tabIndex={0}
+          className="rounded-full text-muted outline-ring focus-visible:outline-2"
+        >
+          <CircleDashed aria-hidden strokeWidth={1.25} className="size-6" />
+        </span>
+      </HoverText>
+    )
+  }
+  const names = agents.map(({ client }) => programName(client)).join(", ")
+  return (
+    <HoverText
+      label={
+        agents.length === 1
+          ? `${names} gets your message with its next call`
+          : `${names}. The first to call sift gets your message`
+      }
+      side="top"
+    >
+      <AgentActions
+        agents={agents}
+        here={{ evalName, now }}
+        side="top"
+        align="start"
+        aria-label={`Connected: ${names}`}
+        className="flex rounded-full"
+      >
+        <AgentFaces agents={agents} now={now} />
+      </AgentActions>
+    </HoverText>
+  )
+}
+
+/** A button that opens what the agents have been doing. */
+function AgentActions({
+  agents,
+  here,
+  side,
+  align,
+  className,
+  ...props
+}: ComponentProps<typeof Popover.Trigger> &
+  Pick<ComponentProps<typeof Popover.Positioner>, "side" | "align"> & {
+    agents: readonly ConnectedAgent[]
+    here: Here
+    className: string
+  }) {
+  const { evals } = useAgentsData()
+  const [isOpen, setOpen] = useState(false)
   // One with a single eval needs no `eval_name` in a call to say which it means.
   const servesOneEval = (agent: ConnectedAgent) =>
     evals.filter(({ path }) => servesEval(agent.paths, path)).length === 1
 
   return (
     <Popover.Root open={isOpen} onOpenChange={setOpen}>
-      <Popover.Trigger className="flex h-8 max-w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border border-line bg-raised px-2.5 text-sm outline-ring focus-visible:outline-2">
-        <AgentMoon isWorking={isWorking} />
-        <span className="font-medium whitespace-nowrap">{name}</span>
-        {!isCompact && (
-          <span className="min-w-0 truncate text-xs text-muted">{status}</span>
+      <Popover.Trigger
+        className={cn(
+          "cursor-pointer outline-ring focus-visible:outline-2",
+          className
         )}
-      </Popover.Trigger>
+        {...props}
+      />
       <Popover.Portal>
-        <Popover.Positioner sideOffset={8} align="end" className="z-50">
+        <Popover.Positioner
+          side={side}
+          sideOffset={side === "top" ? 16 : 8}
+          align={align}
+          className="z-50"
+        >
           <Popover.Popup
             aria-label="Connected agents"
             className="flex max-h-(--available-height) w-95 max-w-(--available-width) flex-col divide-y divide-line overflow-y-auto rounded-xl border border-line bg-raised text-sm text-text shadow-lg outline-none"
           >
-            {shown.map((agent) => (
+            {agents.map((agent) => (
               <AgentSection
                 key={agent.id}
                 agent={agent}
@@ -79,11 +161,6 @@ export function AgentLine({ isCompact }: { isCompact: boolean }) {
       </Popover.Portal>
     </Popover.Root>
   )
-}
-
-function isDoing({ calls = [] }: ConnectedAgent, now: number): boolean {
-  const last = calls.at(-1)
-  return last !== undefined && now - Date.parse(last.at) < WORKING_MS
 }
 
 function agentStatus(agent: ConnectedAgent, { evalName, now }: Here): string {
@@ -126,7 +203,7 @@ function AgentSection({
   return (
     <section className="shrink-0">
       <header className="flex items-center gap-3 border-b border-line px-4 py-3">
-        <AgentMoon isWorking={isWorking} />
+        <AgentFace client={agent.client} isWorking={isWorking} />
         <div className="min-w-0">
           <h2 className="font-medium wrap-anywhere">
             {agentNames(`${agent.client} ${agent.client_version}`).full}
