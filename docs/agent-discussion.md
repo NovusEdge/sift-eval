@@ -1,6 +1,6 @@
 # Agent access discussion
 
-Working notes on how an agent uses sift through an MCP server, and how a person follows and steers it. This file tracks where the discussion is and what has been settled, as [ui-discussion.md](ui-discussion.md) does for the UI. The design that comes out of it is in [the agent access spec](superpowers/specs/2026-12-25-agent-access-design.md).
+Working notes on how an agent uses sift through an MCP server, and how a person follows and steers it. This file tracks where the discussion is and what has been settled, as [ui-discussion.md](ui-discussion.md) does for the UI. The work is tracked in [issue 191](https://github.com/NovusEdge/sift-eval/issues/191), one issue for each part.
 
 Nothing described here is built.
 
@@ -9,7 +9,7 @@ Nothing described here is built.
 1. **Actions:** everything an agent should be able to do, before any scoping. *(drafted, not confirmed line by line)*
 2. **Seeing and steering:** what a person sees of a working agent and what they can tell it. *(settled in outline)*
 3. **Permissions:** what an agent may do without asking. *(settled in outline)*
-4. **Version one:** the first slice to build. *(proposed in the spec, waiting for review)*
+4. **Version one:** the first slice to build. *(settled)*
 
 ## Status
 
@@ -142,6 +142,14 @@ Settled for now:
 - When the discussion happened elsewhere, the agent posts the outcome to the thread, marked as the agent's summary.
 
 Put off: a chat bar. The form discussed was that sift starts the person's own agent program (Claude Code, Codex) with their login and only sift's tools, sends along what is on the screen, and offers a command that reopens the conversation in the terminal. Adding it later changes none of the above.
+
+## Version one
+
+An agent reads failing trials and the behaviours no check reads, then proposes a change to a grader. The person sees the reason, the diff and the verdicts it would change, and accepts it, rejects it or sends it back with a comment. After an acceptance the saved trials are regraded. No tool starts a trial or changes the eval by itself, so the permission modes come with a later version.
+
+- **Stack:** FastMCP for `sift mcp`, FastAPI for `sift serve`, pydantic models shared by both, and server-sent events for live updates.
+- **Proposals** are files in the eval folder. Each holds a list of file changes, so that a sentence of `intent.md` and the check that enforces it can later be accepted together.
+- **A trial that loads the server:** `sift mcp` refuses to start in a trial's workspace. Claude Code, Codex, opencode and pi were each tried on 2026-12-25, and all four start a server in the folder the agent works in.
 
 ## Risks
 
