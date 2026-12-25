@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,7 @@ from test_serve import _running_server
 
 from sift_eval import agent_requests, proposals
 from sift_eval import api_models as models
+from sift_eval.agent_activity import connected_agents
 from sift_eval.grader import grade_suite
 from sift_eval.picks import Pick
 from sift_eval.proposals import ProposalConflictError, ProposalRefusedError
@@ -129,6 +131,33 @@ def test_waiting_ends_when_the_person_asks(root: Path) -> None:
             assert f"Asked during {tool}" in str(shown) + str(beside)
 
     _with_agent(root, work, wait_secs=20)
+
+
+def test_sift_wait_ends_when_the_person_writes_to_the_session(root: Path) -> None:
+    async def work(call: Call) -> None:
+        # With nothing waiting, sift names the command that ends when the person writes.
+        listed, _ = await call("read_requests")
+        [agent] = await asyncio.to_thread(connected_agents)
+        assert f"wait --session {agent.id}" in listed["when_idle"]
+
+        waiting = await asyncio.create_subprocess_exec(
+            *(sys.executable, "-m", "sift_eval.cli", "wait", "--session", agent.id),
+            *("--no-remembered", str(root)),
+            stdout=asyncio.subprocess.PIPE,
+        )
+        await asyncio.sleep(2.5)
+        assert waiting.returncode is None
+
+        _ask(root, text="Asked while the agent is idle")
+        said, _ = await asyncio.wait_for(waiting.communicate(), 20)
+        assert waiting.returncode == 0
+        assert "The person wrote to you on orders" in said.decode()
+        # The command hands nothing over: the request comes with the agent's next call.
+        assert _only(root).state == "asked"
+        listed, _ = await call("read_requests")
+        assert "when_idle" not in listed
+
+    _with_agent(root, work)
 
 
 def test_a_withdrawn_request_is_not_given_out_or_answered(root: Path) -> None:

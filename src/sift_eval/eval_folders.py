@@ -149,6 +149,20 @@ def find_eval_folders(served_paths: Sequence[Path]) -> list[EvalFolder]:
     return sorted(found, key=lambda entry: (entry.name or "", str(entry.path)))
 
 
+def evals_with_folder(served_paths: Sequence[Path], *names: str) -> list[SuiteSpec]:
+    """The evals under the served paths that have one of these folders, such as `requests`.
+    One that does not load is left out: what is asked of the others still has to be found."""
+    found = []
+    for folder in find_eval_folders(served_paths):
+        if not any((folder.path / name).is_dir() for name in names):
+            continue
+        try:
+            found.append(load_eval(folder.path))
+        except (EvalInvalidError, OSError):
+            continue
+    return found
+
+
 def _project_name(folder: Path) -> str:
     """The folder an eval belongs to: the one that holds it, or holds its `evals` folder."""
     holder = folder.parent
