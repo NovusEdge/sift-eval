@@ -226,7 +226,8 @@ codex mcp add sift -- sift mcp /path/to/evals
 | `list_trials` | Saved trials by task, config, verdict, status or batch, newest first, in pages |
 | `read_trial` | One trial's record and check results. The diff, trace, output and check logs come in parts |
 | `list_unchecked` | Behaviours no check or decision covers. With a behaviour named, the trials that show it |
-| `propose_change` | A new [proposal](reference.md#proposals), or a new revision of one, with the verdicts it would change |
+| `list_check_types` | What each check type looks at, its settings, and whether a proposal with one comes with a preview |
+| `propose_change` | A new [proposal](reference.md#proposals), or a new revision of one. It can carry the person's `sentence` and up to 10 `examples`: trials with the answer each should get. The reply says which examples the check gets wrong, how many trials of each task it fails, and the verdicts that would change |
 | `read_proposal` | Its state, preview and comments. With `wait`, returns when the person answers |
 | `reply_to_proposal` | Adds a comment, or withdraws the proposal |
 | `regrade` | Grades the saved trials again with an accepted grader, and reports the verdicts that changed |

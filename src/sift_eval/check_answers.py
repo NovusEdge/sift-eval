@@ -4,6 +4,7 @@ the trials of every task, and on a few that sift picks itself."""
 from __future__ import annotations
 
 import time
+from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from typing import Literal
 
@@ -13,10 +14,12 @@ from sift_eval.models import CheckResult, GraderSpec, RunRecord, SuiteSpec
 from sift_eval.proposal_preview import Preview, answer_unsaved, changed_checks, why_not_run
 from sift_eval.regrading import saved_grades
 from sift_eval.saved_trials import TrialAddressError, TrialNotFoundError, find_trial_dir
-from sift_eval.store import load_json
+from sift_eval.store import load_json, read_human_annotations
 
 MOST_EXAMPLES = 10
 MOST_PICKS = 10
+
+Outcome = Literal["right", "wrong", "not_known"]
 
 
 class _Saved(BaseModel):
@@ -68,6 +71,8 @@ class TaskCount(_Saved):
 
 
 class Evidence(_Saved):
+    new_checks: list[str] = []
+    """Of the checks the change touches, those the grader does not have yet."""
     answers: list[Answer] = []
     """On the examples and the picks."""
     per_task: list[TaskCount] = []
@@ -79,15 +84,104 @@ class Evidence(_Saved):
     """Trials left out of `per_task` because the time was over."""
 
 
-def outcome(
-    example: Example, answers: Iterable[Answer]
-) -> Literal["right", "wrong", "not_known"]:
+class ShownExample(Example):
+    """An example with what became of it, as a person and an agent are shown it."""
+
+    dropped: bool
+    outcome: Outcome
+    verdict: str | None
+    """What the check answered, or None when it was not run on this trial."""
+    notes: str
+    reviews: dict[str, str]
+    """What people said of the whole trial, by reviewer. Read when it is shown."""
+
+
+def _answer_to(example: Example, answers: Iterable[Answer]) -> Answer | None:
     for answer in answers:
         if (answer.key, answer.check) == (example.key, example.check):
-            if answer.clear_verdict is None:
-                return "not_known"
-            return "right" if answer.verdict == example.expected else "wrong"
-    return "not_known"
+            return answer
+    return None
+
+
+def outcome(example: Example, answers: Iterable[Answer]) -> Outcome:
+    answer = _answer_to(example, answers)
+    if answer is None or answer.clear_verdict is None:
+        return "not_known"
+    return "right" if answer.verdict == example.expected else "wrong"
+
+
+def _reviews(suite: SuiteSpec, trial: TrialName) -> dict[str, str]:
+    try:
+        trial_dir = find_trial_dir(suite, *trial.key)
+    except (TrialAddressError, TrialNotFoundError):
+        return {}
+    return {
+        reviewer: str(review.get("verdict"))
+        for reviewer, review in read_human_annotations(trial_dir).items()
+    }
+
+
+def shown_examples(
+    suite: SuiteSpec,
+    examples: Sequence[Example],
+    dropped: Sequence[Example],
+    answers: Sequence[Answer],
+) -> list[ShownExample]:
+    shown = []
+    for example, is_dropped in [*((e, False) for e in examples), *((e, True) for e in dropped)]:
+        answer = _answer_to(example, answers)
+        shown.append(
+            ShownExample(
+                **example.model_dump(),
+                dropped=is_dropped,
+                outcome=outcome(example, answers),
+                verdict=answer.verdict if answer else None,
+                notes=answer.notes if answer else "",
+                reviews=_reviews(suite, example),
+            )
+        )
+    return shown
+
+
+def look_at(evidence: Evidence, examples: Iterable[ShownExample]) -> list[str]:
+    """What in these answers points to a check that does not do what it is for."""
+    lines = []
+    by_check: dict[str, list[TaskCount]] = defaultdict(list)
+    for count in evidence.per_task:
+        by_check[count.check].append(count)
+    for name, counts in by_check.items():
+        trials = sum(count.trials for count in counts)
+        passing = sum(count.passing for count in counts)
+        if all(count.no_answer == count.trials for count in counts):
+            lines.append(
+                f"The check {name!r} tells nothing on any of the {trials} saved trials: it gave "
+                "neither pass nor fail, or their diffs were cut off."
+            )
+        elif name in evidence.new_checks and passing and not any(c.passing_failed for c in counts):
+            lines.append(
+                f"The check {name!r} fails none of the trials that pass today ({passing}), so "
+                "it changes no verdict."
+            )
+        lines += [
+            f"The check {name!r} fails every trial of {count.task} that passes today "
+            f"({count.passing_failed} of {count.passing})."
+            for count in counts
+            if count.passing and count.passing_failed == count.passing
+        ]
+    for example in examples:
+        trial = "/".join(example.key)
+        if example.outcome == "wrong":
+            lines.append(
+                f"The check {example.check!r} answers {example.verdict} on {trial}, where "
+                f"{example.expected} is expected."
+            )
+        for reviewer, verdict in example.reviews.items():
+            if verdict in ("pass", "fail") and verdict != example.expected:
+                lines.append(
+                    f"{reviewer} reviewed {trial} as {verdict}, and {example.expected} is "
+                    f"expected of {example.check!r} there."
+                )
+    return lines
 
 
 def answer_from(trial: TrialName, result: CheckResult) -> Answer:
@@ -118,7 +212,10 @@ def gather_evidence(
     """
     found = Evidence()
     to_run = []
+    old_names = {check.name for check in old.checks}
     for check in changed_checks(old, new):
+        if check.name not in old_names:
+            found.new_checks.append(check.name)
         reason = why_not_run(check)
         if reason:
             found.not_run[check.name] = reason

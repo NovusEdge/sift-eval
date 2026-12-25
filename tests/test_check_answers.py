@@ -7,7 +7,14 @@ from pathlib import Path
 import pytest
 from small_eval import GRADER, make_eval, save_trial
 
-from sift_eval.check_answers import Answer, Evidence, Example, gather_evidence, outcome
+from sift_eval.check_answers import (
+    Answer,
+    Evidence,
+    Example,
+    gather_evidence,
+    look_at,
+    outcome,
+)
 from sift_eval.grader import grade_suite
 from sift_eval.models import SuiteSpec
 from sift_eval.proposal_preview import preview_change
@@ -114,6 +121,31 @@ def test_a_trial_that_tells_nothing_about_a_check_is_no_fail_of_it(
     _write_grader(root, f'{GRADER}\n[[checks]]\nname = "new"\n{check}')
     [count] = _evidence(root, old, []).per_task
     assert (count.trials, count.fails, count.no_answer) == (1, 0, 1)
+
+
+@pytest.mark.parametrize(
+    ("grader", "said"),
+    [
+        (GRADER + DONE, ["fails every trial of t1 that passes today (1 of 1)"]),
+        (f'{GRADER}\n[[checks]]\nname = "new"\ntype = "output"\ncontains = "o"\n', ["fails none"]),
+        (f'{GRADER}\n[[checks]]\nname = "new"\ntype = "trajectory"\nmax_turns = 5\n', ["tells"]),
+        # Loosened, so that it fails nothing is what it is for.
+        (GRADER.replace('contains = "ok"', 'contains = "o"'), []),
+    ],
+    ids=["too_strict", "never_fails", "never_tells", "loosened"],
+)
+def test_numbers_that_point_to_a_wrong_check_are_said(
+    tmp_path: Path, grader: str, said: list[str]
+) -> None:
+    root = make_eval(tmp_path / "orders")
+    save_trial(root, OLD_TRIAL, output="ok")
+    save_trial(root, NEW_TRIAL, output="neither")
+    old = load_suite(root)
+    grade_suite(old)
+    _write_grader(root, grader)
+    lines = look_at(_evidence(root, old, []), [])
+    assert len(lines) == len(said)
+    assert all(part in line for part, line in zip(said, lines))
 
 
 @pytest.mark.parametrize(
