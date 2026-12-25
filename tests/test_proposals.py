@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from small_eval import GRADER, make_eval, save_trial
 
-from sift_eval import proposals
+from sift_eval import agent_requests, proposals
 from sift_eval.check_answers import Answer, Example, look_at, outcome, shown_examples
 from sift_eval.grader import grade_suite
 from sift_eval.proposals import (
@@ -18,6 +18,7 @@ from sift_eval.proposals import (
     ProposalConflictError,
     ProposalNotFoundError,
     ProposalRefusedError,
+    Resolves,
 )
 from sift_eval.regrading import regrade_progress, regrade_trials
 from sift_eval.store import atomic_write_json, load_json, load_suite, read_grade
@@ -71,14 +72,14 @@ def test_a_change_is_sent_back_revised_accepted_and_regraded(root: Path) -> None
     proposals.send_back(suite, first.id, "Too strict", digest=first.revisions[0].digest)
     # Handed over once: a second agent does not act on it again.
     delivered = proposals.take_undelivered(suite)
-    assert [(i, e.event, e.text) for i, e in delivered] == [(first.id, "sent_back", "Too strict")]
+    assert [(i, e.event, e.text) for i, _, e in delivered] == [(first.id, "sent_back", "Too strict")]
     assert proposals.take_undelivered(suite) == []
 
     second = _propose(root, LAXER, proposal_id=first.id)
     assert (second.id, second.state, len(second.revisions)) == (first.id, "open", 2)
     assert _accept(root, second).state == "accepted"
     assert _grader_file(root).read_text(encoding="utf-8") == LAXER
-    assert [entry.event for _, entry in proposals.take_undelivered(suite)] == ["accepted"]
+    assert [entry.event for _, _, entry in proposals.take_undelivered(suite)] == ["accepted"]
 
     started = proposals.start_regrade(load_suite(root), first.id)
     assert started.verdicts_before == {"t1/default/20261225T100000Z-aaa111": "pass"}
@@ -428,8 +429,8 @@ def test_an_answer_that_could_not_be_marked_comes_with_a_later_call(
 
     with monkeypatch.context() as patched:
         patched.setattr(proposals, "atomic_write_json", fails_for_one)
-        assert [i for i, _ in proposals.take_undelivered(suite)] == [ids[0]]
-    assert [i for i, _ in proposals.take_undelivered(suite)] == [ids[1]]
+        assert [i for i, _, _ in proposals.take_undelivered(suite)] == [ids[0]]
+    assert [i for i, _, _ in proposals.take_undelivered(suite)] == [ids[1]]
 
 
 def test_a_proposal_saved_before_there_were_titles_still_loads(root: Path) -> None:
@@ -515,3 +516,152 @@ def test_three_processes_lose_nothing_of_each_other(root: Path) -> None:
             work.result(timeout=60)
     after = proposals.read_proposal(load_suite(root), proposal.id)
     assert (len(after.thread), len(after.revisions)) == (10, 11)
+
+
+def _resolves(comment: int, note: str = "Done") -> list[Resolves]:
+    return [Resolves(comment=comment, note=note)]
+
+
+def _commented(root: Path, *texts: str) -> Proposal:
+    proposal = _propose(root)
+    for text in texts:
+        proposal = proposals.add_comment(load_suite(root), proposal.id, text)
+    return proposal
+
+
+def test_a_comment_saved_before_there_was_resolving_can_be_resolved(root: Path) -> None:
+    proposal = _commented(root, "Why?")
+    [entry] = load_json(root / "proposals" / f"{proposal.id}.json")["thread"]
+    del entry["resolved"], entry["reopened_at"]
+    _edit_file(root, proposal, thread=[entry])
+    after = proposals.resolve_comment(load_suite(root), proposal.id, 1)
+    assert after.thread[0].resolved is not None and after.thread[0].resolved.agent is None
+
+
+def test_a_revision_and_a_reply_resolve_the_comments_they_deal_with(root: Path) -> None:
+    proposal = _commented(root, "One", "Two", "Three")
+    revised = _propose(root, LAXER, proposal_id=proposal.id, resolves=_resolves(2, "Looser"))
+    replied = proposals.add_comment(
+        load_suite(root), proposal.id, "No need", agent="codex 1", resolves=_resolves(1)
+    )
+    by_revision = revised.thread[1].resolved
+    assert by_revision is not None
+    assert (by_revision.revision, by_revision.note, by_revision.agent) == (2, "Looser", "codex 1")
+    by_reply = replied.thread[0].resolved
+    assert by_reply is not None and (by_reply.revision, by_reply.agent) == (None, "codex 1")
+    assert replied.thread[2].resolved is None
+    assert replied.state == "open"
+
+
+def test_a_reopened_comment_is_handed_to_the_agent_again(root: Path) -> None:
+    proposal = _commented(root, "Why?")
+    suite = load_suite(root)
+    assert len(proposals.take_undelivered(suite)) == 1
+    proposals.resolve_comment(suite, proposal.id, 1)
+    with pytest.raises(ProposalConflictError):
+        proposals.resolve_comment(suite, proposal.id, 1)
+    proposals.reopen_comment(suite, proposal.id, 1)
+    with pytest.raises(ProposalConflictError):
+        proposals.reopen_comment(suite, proposal.id, 1)
+    [(proposal_id, number, entry)] = proposals.take_undelivered(suite)
+    assert (proposal_id, number, entry.text, entry.resolved) == (proposal.id, 1, "Why?", None)
+    assert entry.reopened_at is not None
+
+
+def test_a_comment_resolved_before_an_agent_had_it_is_not_handed_over(root: Path) -> None:
+    proposal = _commented(root, "Never mind")
+    suite = load_suite(root)
+    proposals.send_back(suite, proposal.id, "Say why", digest=proposal.revisions[0].digest)
+    proposals.resolve_comment(suite, proposal.id, 1)
+    after = proposals.resolve_comment(suite, proposal.id, 2)
+    assert after.state == "sent_back"
+    # The state still is "sent back", which the agent has to hear of.
+    assert [number for _, number, _ in proposals.take_undelivered(suite)] == [2]
+
+
+def test_an_agent_cannot_resolve_a_reopened_comment_it_was_not_given_again(root: Path) -> None:
+    proposal = _commented(root, "Why?")
+    suite = load_suite(root)
+    proposals.take_undelivered(suite)
+    proposals.resolve_comment(suite, proposal.id, 1)
+    proposals.reopen_comment(suite, proposal.id, 1)
+    after = proposals.add_comment(
+        suite, proposal.id, "As I said", agent="codex 1", resolves=_resolves(1)
+    )
+    assert after.thread[0].resolved is None
+    assert [number for _, number, _ in proposals.take_undelivered(suite)] == [1]
+    after = proposals.add_comment(
+        suite, proposal.id, "Now I see", agent="codex 1", resolves=_resolves(1)
+    )
+    assert after.thread[0].resolved is not None
+
+
+def test_a_send_back_reopened_by_mistake_is_not_handed_over_twice(root: Path) -> None:
+    proposal = _propose(root)
+    suite = load_suite(root)
+    proposals.send_back(suite, proposal.id, "Say why", digest=proposal.revisions[0].digest)
+    assert len(proposals.take_undelivered(suite)) == 1
+    _propose(root, LAXER, proposal_id=proposal.id, resolves=_resolves(1))
+    proposals.reopen_comment(suite, proposal.id, 1)
+    proposals.resolve_comment(suite, proposal.id, 1)
+    assert proposals.take_undelivered(suite) == []
+
+
+def test_a_comment_on_a_closed_proposal_stays_as_it_is(root: Path) -> None:
+    proposal = _commented(root, "One", "Two")
+    suite = load_suite(root)
+    proposals.resolve_comment(suite, proposal.id, 1)
+    proposals.reject(suite, proposal.id, digest=proposal.revisions[0].digest)
+    with pytest.raises(ProposalConflictError):
+        proposals.reopen_comment(suite, proposal.id, 1)
+    with pytest.raises(ProposalConflictError):
+        proposals.resolve_comment(suite, proposal.id, 2)
+
+
+@pytest.mark.parametrize("number", [0, 2, 9])
+def test_a_number_that_names_no_comment_changes_nothing(root: Path, number: int) -> None:
+    proposal = _commented(root, "Why?")
+    suite = load_suite(root)
+    # The second entry is the agent's.
+    proposals.add_comment(suite, proposal.id, "Because", agent="codex 1")
+    before = proposals.read_proposal(suite, proposal.id)
+    both = [*_resolves(1), *_resolves(number)]
+    for refused in (
+        lambda: proposals.resolve_comment(suite, proposal.id, number),
+        lambda: proposals.reopen_comment(suite, proposal.id, number),
+        lambda: proposals.add_comment(suite, proposal.id, "x", agent="codex 1", resolves=both),
+        lambda: _propose(root, LAXER, proposal_id=proposal.id, resolves=both),
+        lambda: _propose(root, LAXER, resolves=_resolves(1)),
+    ):
+        with pytest.raises(ProposalRefusedError):
+            refused()
+    assert proposals.list_proposals(suite)[0] == [before]
+
+
+def test_a_comment_the_person_resolved_meanwhile_stays_as_they_left_it(root: Path) -> None:
+    proposal = _commented(root, "Why?")
+    proposals.resolve_comment(load_suite(root), proposal.id, 1)
+    revised = _propose(root, LAXER, proposal_id=proposal.id, resolves=_resolves(1))
+    resolved = revised.thread[0].resolved
+    assert resolved is not None and (resolved.agent, resolved.note) == (None, "")
+    assert len(revised.revisions) == 2
+
+
+def test_an_answer_to_a_request_can_resolve_a_comment(root: Path) -> None:
+    proposal = _commented(root, "Why?")
+    suite = load_suite(root)
+    asked = agent_requests.ask(suite, "Be stricter")
+    revised = agent_requests.propose_for(
+        suite,
+        asked.id,
+        agent="codex 1",
+        proposal_id=proposal.id,
+        resolves=_resolves(1),
+        grader="default",
+        base_sha256=proposals.grader_sha256(_grader_file(root).read_bytes()),
+        new_text=LAXER,
+        title="t",
+        reason="r",
+    )
+    resolved = revised.thread[0].resolved
+    assert resolved is not None and resolved.revision == 2

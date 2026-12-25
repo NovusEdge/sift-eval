@@ -1,0 +1,1 @@
+- On Windows, an agent can use `git add` and `git commit` in its workspace. They ended with `fatal: cannot use nul as an exclude file`, because of a setting that sift made there.

@@ -19,11 +19,13 @@ import {
 } from "./answering"
 import { continuePrompt } from "./commands"
 import { ContinueNotice } from "./ContinueNotice"
-import { Asked, Comments, Reason } from "./Discussion"
+import { Comments } from "./Comments"
+import { Asked, Reason } from "./Discussion"
 import { CheckAnswers } from "./effect/CheckAnswers"
 import { ProposalDiff } from "./effect/ProposalDiff"
 import { ProposalEffect } from "./effect/ProposalEffect"
 import { Notice } from "./effect/Notice"
+import { awaitsAgent, openComments } from "./page"
 import { isClosed } from "./proposalList"
 import { Regrade } from "./Regrade"
 import { TryStep } from "./TryStep"
@@ -91,6 +93,7 @@ export function ProposalColumns({
     isOpen: asking === closing,
     isSending,
     blocked: blockOf(closing),
+    openComments: openComments(proposal),
     onCancel: () => setAsking(null),
     onConfirm: async () => {
       await post(closing)
@@ -100,9 +103,7 @@ export function ProposalColumns({
   const agentName = agentNames(proposal.agent).program
 
   const startedBy = agent && `${agent}, when it next calls sift`
-  const hasUndelivered = proposal.thread.some(
-    (entry) => entry.author === "person" && !entry.delivered_at
-  )
+  const hasUndelivered = proposal.thread.some(awaitsAgent)
   // A draft stays on the screen even when the proposal was closed under it.
   const hasBar =
     !isClosed(state) || !isBlank(draft) || failure !== null || newer !== null
@@ -112,7 +113,7 @@ export function ProposalColumns({
       <div className="flex min-w-0 flex-col gap-8">
         <Asked revision={revision} />
         <Reason revision={revision} />
-        <Comments proposal={proposal} />
+        <Comments proposal={proposal} apply={apply} />
         {!agent && hasUndelivered && state !== "accepted" && (
           <ContinueNotice
             what="your comment"

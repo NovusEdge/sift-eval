@@ -209,7 +209,7 @@ A proposal is a change to a grader that an agent wrote and you answer. Each is o
 | `id`, `created_at`, `agent` | The id starts with the time. `agent` is the name and version the agent's program gave |
 | `state` | `open`, `sent_back`, `accepted`, `rejected` or `withdrawn` |
 | `revisions` | What the agent sent, oldest first. Each has a `title` of at most 80 characters, a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change. It can have the user's `sentence`, the `examples` the agent named, the `dropped_examples` that only earlier revisions named, and the `evidence`: what each new or changed check answers on saved trials ([fields](api.md#proposals)). A proposal written before sift had these four, or the title, still loads |
-| `thread` | The comments and answers of both sides, and the [request](#requests) that a revision answers. Each has the time an agent was given it, and the `picks` that came with it |
+| `thread` | The comments and answers of both sides, and the [request](#requests) that a revision answers. Each has the time an agent was given it, and the `picks` that came with it. A comment that was dealt with has `resolved`: when, by whom, in which revision and how |
 | `acceptance` | Set only while an acceptance replaces the grader: when it started and the comment given with it |
 | `tryout` | The last permission to try a revision: the revision's `digest`, `allowed_at`, and the `answers` of the checks so far |
 | `verdicts_before` | After an acceptance, the verdicts from before the saved trials were graded again |

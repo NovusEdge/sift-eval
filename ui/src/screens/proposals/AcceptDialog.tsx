@@ -9,7 +9,7 @@ import { ScopeTable } from "./ScopeTable"
 
 type Asking = Pick<
   ComponentProps<typeof AnswerDialog>,
-  "isOpen" | "isSending" | "blocked" | "onCancel" | "onConfirm"
+  "isOpen" | "isSending" | "blocked" | "openComments" | "onCancel" | "onConfirm"
 >
 
 export function AcceptDialog({

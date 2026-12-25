@@ -500,3 +500,113 @@ def test_the_person_can_see_what_a_connected_agent_did(root: Path) -> None:
 
     _with_agent(root, work)
     assert connected_agents() == []
+
+
+def test_an_agent_is_told_the_number_of_a_comment_and_resolves_it(root: Path) -> None:
+    suite = load_suite(root)
+
+    async def work(call: Call) -> None:
+        proposed, _ = await call("propose_change", new_text=STRICTER, **CHANGE)
+        proposal_id = proposed["proposal_id"]
+        proposals.add_comment(suite, proposal_id, "Which trial?")
+        proposals.add_comment(suite, proposal_id, "Say why")
+        shown, beside = await call("read_proposal", proposal_id=proposal_id, wait=True)
+        assert shown["open_comments"] == [1, 2]
+        assert [e["comment"] for e in shown["thread"]] == [1, 2]
+        assert "comment 1" in beside[0] and "comment 2" in beside[1]
+
+        replied, _ = await call(
+            "reply_to_proposal",
+            proposal_id=proposal_id,
+            text="The second",
+            resolves=[{"comment": 1, "note": "Named it"}],
+        )
+        assert replied["open_comments"] == [2]
+        assert "comment" not in replied["thread"][2]
+        revised, _ = await call(
+            "propose_change",
+            new_text=STRICTER + "# why\n",
+            proposal_id=proposal_id,
+            resolves=[{"comment": 2, "note": "Says why now"}],
+            **CHANGE,
+        )
+        assert revised["open_comments"] == []
+        assert revised["thread"][1]["resolved"]["revision"] == 2
+
+        refused, _ = await call(
+            "reply_to_proposal",
+            proposal_id=proposal_id,
+            text="Never mind",
+            withdraw=True,
+            resolves=[{"comment": 1, "note": "n"}],
+        )
+        assert isinstance(refused, str)
+        assert proposals.read_proposal(suite, proposal_id).state == "open"
+
+        # The person does not think it was dealt with.
+        proposals.reopen_comment(suite, proposal_id, 1)
+        waited, beside = await call("read_proposal", proposal_id=proposal_id, wait=True)
+        assert waited["answered"] and waited["open_comments"] == [1]
+        assert "reopened" in beside[0] and "Which trial?" in beside[0]
+
+    _with_agent(root, work)
+
+
+def _send_back(root: Path, proposal_id: str) -> None:
+    suite = load_suite(root)
+    digest = proposals.read_proposal(suite, proposal_id).revisions[-1].digest
+    proposals.send_back(suite, proposal_id, "Say why", digest=digest)
+
+
+def test_a_send_back_marked_before_it_was_read_still_reads_as_one(root: Path) -> None:
+    suite = load_suite(root)
+
+    async def work(call: Call) -> None:
+        proposed, _ = await call("propose_change", new_text=STRICTER, **CHANGE)
+        proposal_id = proposed["proposal_id"]
+        _send_back(root, proposal_id)
+        proposals.resolve_comment(suite, proposal_id, 1)
+        proposals.reopen_comment(suite, proposal_id, 1)
+        _, [message] = await call("read_proposal", proposal_id=proposal_id, wait=True)
+        assert "sent back" in message and "reopened" not in message
+        assert f"proposal_id={proposal_id}" in message
+
+    _with_agent(root, work)
+
+
+def test_a_comment_reopened_after_the_reply_keeps_it_the_agents_turn(root: Path) -> None:
+    async def work(call: Call) -> None:
+        proposed, _ = await call("propose_change", new_text=STRICTER, **CHANGE)
+        proposal_id = proposed["proposal_id"]
+        _send_back(root, proposal_id)
+        await call("read_proposal", proposal_id=proposal_id, wait=True)
+        resolves = [{"comment": 1, "note": "Answered"}]
+        reply = {"proposal_id": proposal_id, "text": "Because", "resolves": resolves}
+        await call("reply_to_proposal", **reply)
+        proposals.reopen_comment(load_suite(root), proposal_id, 1)
+        # Any call hands the message over, which must not end the agent's turn.
+        await call("list_check_types")
+        waited, _ = await call("read_proposal", proposal_id=proposal_id, wait=True)
+        assert waited["answered"]
+
+    _with_agent(root, work)
+
+
+@pytest.mark.parametrize("state", ["open", "sent_back"])
+def test_a_comment_resolved_unread_does_not_end_a_wait(root: Path, state: str) -> None:
+    suite = load_suite(root)
+
+    async def work(call: Call) -> None:
+        proposed, _ = await call("propose_change", new_text=STRICTER, **CHANGE)
+        proposal_id = proposed["proposal_id"]
+        if state == "sent_back":
+            read = proposals.read_proposal(suite, proposal_id).revisions[-1]
+            proposals.send_back(suite, proposal_id, "Which trial?", digest=read.digest)
+            await call("reply_to_proposal", proposal_id=proposal_id, text="The second")
+        proposals.add_comment(suite, proposal_id, "Never mind")
+        number = len(proposals.read_proposal(suite, proposal_id).thread)
+        proposals.resolve_comment(suite, proposal_id, number)
+        waited, beside = await call("read_proposal", proposal_id=proposal_id, wait=True)
+        assert (waited["answered"], beside) == (False, [])
+
+    _with_agent(root, work, wait_secs=0.5)

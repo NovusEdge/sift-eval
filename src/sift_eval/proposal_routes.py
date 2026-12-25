@@ -230,6 +230,29 @@ def post_proposal_comment(request: Request, body: _Body) -> Response:
     return _shown(suite, proposals.add_comment(suite, proposal_id, text, picks=picks))
 
 
+_COMMENT = _PROPOSAL + "/comments/{comment:segment}"
+
+
+def _marked(request: Request, mark: Callable[..., Proposal]) -> Response:
+    suite = _load_eval(request)
+    number = _param(request, "comment")
+    # int() also takes signs, spaces and underscores, and refuses very long numbers.
+    if not (number.isascii() and number.isdigit() and len(number) < 10):
+        raise _ApiError(400, "invalid_request", "A comment is named by a whole number")
+    return _shown(suite, mark(suite, _param(request, "proposal_id"), int(number)))
+
+
+@proposal_router.post(_COMMENT + "/resolve", response_model=models.ProposalDetail)
+def post_comment_resolve(request: Request) -> Response:
+    return _marked(request, proposals.resolve_comment)
+
+
+@proposal_router.post(_COMMENT + "/reopen", response_model=models.ProposalDetail)
+def post_comment_reopen(request: Request) -> Response:
+    """The agent is given the comment again."""
+    return _marked(request, proposals.reopen_comment)
+
+
 @proposal_router.post(
     _PROPOSAL + "/send-back",
     response_model=models.ProposalDetail,

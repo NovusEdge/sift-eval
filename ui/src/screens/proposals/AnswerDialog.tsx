@@ -3,6 +3,11 @@ import type { ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 
+import { Notice } from "./effect/Notice"
+import { counted } from "./effect/outcomes"
+
+const COMMENTS_SHOWN = 3
+
 /** Asks before an answer that closes the proposal. */
 export function AnswerDialog({
   isOpen,
@@ -11,6 +16,7 @@ export function AnswerDialog({
   confirm,
   isSending,
   blocked,
+  openComments,
   onCancel,
   onConfirm,
   children,
@@ -24,6 +30,8 @@ export function AnswerDialog({
   isSending: boolean
   /** Why it can no longer be given, such as a revision that came while this was open. */
   blocked: string | null
+  /** What they say. The answer leaves them open. */
+  openComments: readonly string[]
   onCancel: () => void
   onConfirm: () => void
   /** What to look at before. */
@@ -42,6 +50,23 @@ export function AnswerDialog({
             {description}
           </Dialog.Description>
           {children}
+          {openComments.length > 0 && (
+            <Notice
+              tone="warn"
+              title={`${counted(openComments.length, "comment")} ${
+                openComments.length === 1 ? "is" : "are"
+              } still open`}
+            >
+              {openComments.slice(0, COMMENTS_SHOWN).map((text, index) => (
+                <p key={index} className="line-clamp-2">
+                  “{text}”
+                </p>
+              ))}
+              {openComments.length > COMMENTS_SHOWN && (
+                <p>and {openComments.length - COMMENTS_SHOWN} more</p>
+              )}
+            </Notice>
+          )}
           {blocked && blocked !== "Sending" && <p role="alert">{blocked}</p>}
           <div className="flex justify-end gap-2">
             <Dialog.Close
