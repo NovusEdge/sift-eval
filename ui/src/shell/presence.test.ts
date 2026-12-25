@@ -8,6 +8,8 @@ const call = (tool: string, about: AgentCall["about"]): AgentCall => ({
   at: "2026-12-25T17:10:44Z",
   tool,
   about,
+  times: 1,
+  unchanged: 0,
 })
 
 it("puts a trial's reader on the trial, and near its task and config", () => {

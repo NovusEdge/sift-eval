@@ -591,8 +591,9 @@ export interface components {
       /**
        * Calls
        * @description Calls the holder has made since it took it
+       * @default 0
        */
-      calls?: number
+      calls: number
       /** Created At */
       created_at: string
       /** Delivered At */
@@ -2304,15 +2305,17 @@ export interface components {
       /**
        * Times
        * @description How many identical calls in a row this stands for, `at` being the latest
+       * @default 1
        */
-      times?: number
+      times: number
       /** Tool */
       tool: string
       /**
        * Unchanged
        * @description How many of them, up to the latest, returned what the one before returned
+       * @default 0
        */
-      unchanged?: number
+      unchanged: number
     }
     /** ToolCallEvent */
     ToolCallEvent: {

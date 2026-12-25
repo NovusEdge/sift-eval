@@ -13,7 +13,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from sift_eval import proposals
-from sift_eval.agent_activity import ToolCall, has_left, without_default
+from sift_eval.agent_activity import ToolCall, has_left
 from sift_eval.models import SuiteSpec
 from sift_eval.picks import Pick
 from sift_eval.proposals import (
@@ -72,11 +72,7 @@ class AgentRequest(_WithId):
     reason: str = ""
     """Why the agent declined."""
     proposal_id: str | None = None
-    calls: int = Field(
-        default=0,
-        description="Calls the holder has made since it took it",
-        json_schema_extra=without_default,
-    )
+    calls: int = Field(default=0, description="Calls the holder has made since it took it")
     last_call_at: str | None = Field(default=None, description="When the latest of them was")
     stuck: StuckCall | None = Field(
         default=None, description="Set while the holder repeats a call to no effect"

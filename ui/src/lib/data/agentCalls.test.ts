@@ -14,7 +14,7 @@ const call = (
   tool: string,
   about: Record<string, string> = {},
   at = "2026-12-25T10:00:00Z"
-): AgentCall => ({ at, tool, about })
+): AgentCall => ({ at, tool, about, times: 1, unchanged: 0 })
 
 const trial = { task: "split-routes", config_slug: "haiku", trial_id: "t1" }
 

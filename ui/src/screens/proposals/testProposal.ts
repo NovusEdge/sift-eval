@@ -59,5 +59,6 @@ export const request = (changes: Partial<AgentRequest> = {}): AgentRequest => ({
   picks: [],
   state: "asked",
   reason: "",
+  calls: 0,
   ...changes,
 })
