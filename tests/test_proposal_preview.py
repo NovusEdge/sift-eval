@@ -9,8 +9,9 @@ from hypothesis import strategies as st
 from small_eval import GRADER, make_eval, save_trial
 
 from sift_eval.grader import grade_suite
+from sift_eval.models import GraderSpec, SuiteSpec
 from sift_eval.proposal_preview import preview_change
-from sift_eval.regrading import saved_grades
+from sift_eval.regrading import VerdictChange, saved_grades
 from sift_eval.store import atomic_write_json, compute_grader_hash, load_json, load_suite
 
 CHECKS = {
@@ -32,20 +33,42 @@ TOUCHES_TESTS = (
 )
 
 
-def _grader(checks: list[tuple[str, bool, bool]]) -> str:
+OUTCOMES = ["", 'kind = "forbidden"', 'kind = "watched"', "unobserved = true"]
+
+
+def _grader(checks: list[tuple[str, bool, bool, str]]) -> str:
     text = 'name = "default"\n'
-    for name, required, revised in checks:
+    for name, required, revised, _ in checks:
         settings_text = REVISED.get(name, CHECKS[name]) if revised else CHECKS[name]
         text += f'\n[[checks]]\nname = "{name}"\n{settings_text}\n'
         text += f"required = {str(required).lower()}\n"
+    for name, _, _, outcome in checks:
+        if outcome:
+            text += f"\n[outcomes.{name}]\n{outcome}\n"
     return text
 
 
 def _graders(*, revised: bool) -> st.SearchStrategy[str]:
     check = st.tuples(
-        st.sampled_from(sorted(CHECKS)), st.booleans(), st.booleans() if revised else st.just(False)
+        st.sampled_from(sorted(CHECKS)),
+        st.booleans(),
+        st.booleans() if revised else st.just(False),
+        st.sampled_from(OUTCOMES),
     )
-    return st.lists(check, min_size=1, unique_by=lambda c: c[0]).map(_grader)
+    checks = st.lists(check, min_size=1, unique_by=lambda c: c[0])
+    # sift loads no grader without a wanted outcome.
+    return checks.filter(lambda cs: any("kind" not in c[3] for c in cs)).map(_grader)
+
+
+def _verdicts(suite: SuiteSpec, grader: GraderSpec) -> dict[str, tuple[str, str]]:
+    return {
+        saved.key: (saved.grade.verdict, saved.grade.graded_verdict["verdict"])
+        for saved in saved_grades(suite, grader)
+    }
+
+
+def _changed(changes: list[VerdictChange]) -> dict[str, tuple[str, str]]:
+    return {f"{c.task}/{c.config_slug}/{c.trial_id}": (c.before, c.after) for c in changes}
 
 
 TRIALS = st.lists(
@@ -62,10 +85,10 @@ TRIALS = st.lists(
 )
 
 
-FAILS_FIRST = [("says_done", True, False), ("builds", False, False)]
+FAILS_FIRST = [("says_done", True, False, ""), ("builds", False, False, "")]
 
 
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=100, deadline=None)
 # A required check now fails before one that answers "error", which then no longer counts.
 @example(
     old=_grader(list(reversed(FAILS_FIRST))),
@@ -90,27 +113,26 @@ def test_a_preview_gives_the_verdicts_a_regrade_gives(old: str, new: str, trials
         before = load_suite(root)
         grade_suite(before)
         old_grader = before.graders["default"]
-        verdicts_before = {s.key: s.grade.verdict for s in saved_grades(before, old_grader)}
+        verdicts_before = _verdicts(before, old_grader)
 
         (root / "graders" / "default.toml").write_text(new, encoding="utf-8")
         after = load_suite(root)
         new_grader = after.graders["default"]
         preview = preview_change(after, old_grader, new_grader, give_up_after=30)
-        assert {s.key: s.grade.verdict for s in saved_grades(after, old_grader)} == verdicts_before
+        assert _verdicts(after, old_grader) == verdicts_before
 
         if preview.not_possible:
             assert ("builds" in old) or ("builds" in new)
             return
         grade_suite(after, regrade=True)
-        regraded = {s.key: s.grade.verdict for s in saved_grades(after, new_grader)}
+        regraded = _verdicts(after, new_grader)
         assert preview.compared == len(trials)
-        assert {
-            f"{c.task}/{c.config_slug}/{c.trial_id}": (c.before, c.after) for c in preview.changes
-        } == {
-            key: (verdicts_before[key], verdict)
-            for key, verdict in regraded.items()
-            if verdict != verdicts_before[key]
-        }
+        for which, changes in enumerate((preview.changes, preview.graded_changes)):
+            assert _changed(changes) == {
+                key: (verdicts_before[key][which], verdicts[which])
+                for key, verdicts in regraded.items()
+                if verdicts[which] != verdicts_before[key][which]
+            }
 
 
 BUILD = '\n[[checks]]\nname = "build"\ntype = "command"\ncmd = "make"\n'

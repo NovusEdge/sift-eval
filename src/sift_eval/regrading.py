@@ -122,14 +122,16 @@ def regrade_scope(suite: SuiteSpec, grader: GraderSpec) -> RegradeScope:
 
 # ponytail: one trial at a time. `jobs`, as `sift grade` has, if regrading takes too long.
 def regrade_trials(
-    suite: SuiteSpec, grader_name: str, should_stop: Callable[[], bool] = lambda: False
+    suite: SuiteSpec, grader: GraderSpec, should_stop: Callable[[], bool] = lambda: False
 ) -> int:
     """Grade the trials whose grade is stale, and return how many this call graded.
+
+    `grader` is graded with as given, also when its file has changed since: the checks of
+    an accepted proposal can run commands, and those of a later edit were not accepted.
 
     A trial that has its new grade is current, so a call after one that was stopped
     takes up the rest.
     """
-    grader = suite.graders[grader_name]
     stale = [saved for saved in saved_grades(suite, grader) if not saved.is_current]
     graded = 0
     for saved in stale:
@@ -143,12 +145,12 @@ def regrade_trials(
 
 
 def regrade_progress(
-    suite: SuiteSpec, grader_name: str, verdicts_before: Mapping[str, str]
+    suite: SuiteSpec, grader: GraderSpec, verdicts_before: Mapping[str, str]
 ) -> RegradeProgress:
     """How far a regrade is, read from the saved grades, so any process can tell."""
     covered = [
         saved
-        for saved in saved_grades(suite, suite.graders[grader_name])
+        for saved in saved_grades(suite, grader)
         if saved.key in verdicts_before
     ]
     return RegradeProgress(

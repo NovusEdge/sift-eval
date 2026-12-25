@@ -209,9 +209,11 @@ A proposal is a change to a grader that an agent wrote and a person answers. Eac
 | `state` | `open`, `sent_back`, `accepted`, `rejected` or `withdrawn` |
 | `revisions` | What the agent sent, oldest first. Each has a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change |
 | `thread` | The comments and answers of both sides, each with the time an agent was given it |
-| `accept_started_at` | Set only while an acceptance replaces the grader |
+| `acceptance` | Set only while an acceptance replaces the grader: when it started and the comment given with it |
 | `verdicts_before` | After an acceptance, the verdicts from before the saved trials were graded again |
 
-A person can accept an open proposal, send it back with a comment, or reject it. After it was sent back it waits for a new revision. The agent can withdraw it until it is answered. Accepting names the revision that was read, and is refused when there is a newer one or when the grader's file changed since the proposal was written.
+A person can accept an open proposal, send it back with a comment, or reject it. After it was sent back it waits for a new revision. The agent can withdraw it until it is answered. Each of the three answers carries a digest of the revision that was read, and is refused when there is a newer revision or the proposal's file was edited. Accepting is also refused when the grader's file changed since the proposal was written.
+
+The old and new text are kept with `\n` line endings, and line endings do not count as a change. An accepted grader keeps the line endings its file had.
 
 `proposals/` belongs in git with the eval. The lock that keeps two sift processes from writing at once is `.proposals.lock` in the runs folder, and does not.

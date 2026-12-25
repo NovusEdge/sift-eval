@@ -418,7 +418,8 @@ def _check_raw_check_types(raw: dict[str, Any], path: Path, found: _Findings) ->
         # An exec script or a registered checker reads its own options, under any type.
         if isinstance(entry, dict) and entry.get("type") == "diff_guard":
             label = entry.get("name") or entry.get("type")
-            lists = {"immutable_paths": list, "required_paths": list}
+            keys = ("immutable_paths", "required_paths", "extra_patterns", "allow_patterns")
+            lists = dict.fromkeys(keys, list)
             found.wrong_types(entry, lists, path, of=f"check {label!r}: ")
 
 
@@ -430,7 +431,7 @@ def _check_checks(grader: GraderSpec, path: Path, found: _Findings) -> None:
             _check_command_and_options(check, path, found)
             continue
         # Registered by the caller's code in this process; its options are its own.
-        if check.type in checkers._REGISTRY:
+        if is_known_check_type(check.type):
             continue
         close = difflib.get_close_matches(check.type, list(store._DEFAULT_LAYERS), n=1)
         hint = f" (did you mean {close[0]!r}?)" if close else ""
@@ -439,6 +440,10 @@ def _check_checks(grader: GraderSpec, path: Path, found: _Findings) -> None:
             path,
             f"check {check.name!r} has type {check.type!r}, which sift does not have{hint}",
         )
+
+
+def is_known_check_type(check_type: str) -> bool:
+    return check_type in store._DEFAULT_LAYERS or check_type in checkers._REGISTRY
 
 
 def _check_command_and_options(check: CheckSpec, path: Path, found: _Findings) -> None:
@@ -464,10 +469,19 @@ def _check_command_and_options(check: CheckSpec, path: Path, found: _Findings) -
     # regular expressions.
     if check.type == "exec":
         return
+    if check.type == "output":
+        for key in ("contains", "not_contains"):
+            if not isinstance(check.config.get(key, ""), (str, list)):
+                found.add(ERROR, path, f"{named}: {key!r} must be a string or a list of strings")
     for key, value in check.config.items():
+        patterns: list[Any] = []
         if key.endswith("regex"):
+            patterns = [value]
+        elif check.type == "diff_guard" and key in ("extra_patterns", "allow_patterns"):
+            patterns = value if isinstance(value, list) else []
+        for pattern in patterns:
             try:
-                re.compile(str(value))
+                re.compile(str(pattern))
             except (re.error, OverflowError, RecursionError) as exc:
                 found.add(ERROR, path, f"{named}: {key!r} does not compile: {exc}")
 

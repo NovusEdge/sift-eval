@@ -13,10 +13,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from sift_eval.models import GraderSpec, SuiteSpec
-from sift_eval.proposal_preview import Preview, preview_change
+from sift_eval.proposal_preview import CheckFailedToRunError, Preview, preview_change
 from sift_eval.regrading import saved_grades
 from sift_eval.store import (
     _validate_name,
@@ -25,6 +25,7 @@ from sift_eval.store import (
     compute_grader_hash,
     file_lock,
     make_trial_id,
+    retry_while_in_use,
     utc_now_iso,
 )
 from sift_eval.validate import ERROR, grader_from_text
@@ -65,16 +66,24 @@ class FileChange(_Saved):
     """What the file held when the change was written. Kept so that the diff of an accepted
     proposal can still be shown."""
     new_text: str
+    """Both texts have "\\n" line endings, whatever the file has: git can give the same
+    file other ones on the machine where the proposal is answered."""
 
 
 class Revision(_Saved):
     created_at: str
     agent: str
     reason: str
-    files: list[FileChange]
-    """Exactly one, a grader, for now. A list so that files that belong together, such as
-    a line of intent.md and the check that enforces it, can later be answered as one."""
+    files: list[FileChange] = Field(min_length=1, max_length=1)
+    """One, a grader, for now. A list so that files that belong together, such as a line
+    of intent.md and the check that enforces it, can later be answered as one."""
     preview: Preview
+
+    @property
+    def digest(self) -> str:
+        """Names all a person read before an answer. A number would not: the agent can
+        edit the file, and the revision would keep its number."""
+        return hashlib.sha256(self.model_dump_json().encode("utf-8")).hexdigest()
 
 
 class ThreadEntry(_Saved):
@@ -87,15 +96,20 @@ class ThreadEntry(_Saved):
     """When an agent was given it. Stays empty on an agent's own entry."""
 
 
+class Acceptance(_Saved):
+    started_at: str
+    text: str
+
+
 class Proposal(_Saved):
     schema_version: Literal[1] = 1
     id: str
     created_at: str
     agent: str
     state: State = "open"
-    revisions: list[Revision]
+    revisions: list[Revision] = Field(min_length=1)
     thread: list[ThreadEntry] = []
-    accept_started_at: str | None = None
+    acceptance: Acceptance | None = None
     """Set while an acceptance replaces files. Without it, a grader that an agent edited to
     match its own proposal would look like one a person accepted."""
     verdicts_before: dict[str, str] | None = None
@@ -116,7 +130,7 @@ def _file_of(suite: SuiteSpec, proposal_id: str) -> Path:
 
 def _read(path: Path) -> Proposal:
     try:
-        return Proposal.model_validate(json.loads(path.read_bytes()))
+        proposal = Proposal.model_validate(json.loads(retry_while_in_use(path.read_bytes)))
     except FileNotFoundError:
         raise ProposalNotFoundError(f"No proposal {path.stem!r}") from None
     except ValidationError as exc:
@@ -125,6 +139,10 @@ def _read(path: Path) -> Proposal:
         raise ProposalUnreadableError(f"{path}: {where}: {first['msg']}") from exc
     except (OSError, ValueError, RecursionError) as exc:
         raise ProposalUnreadableError(f"{path}: {exc}") from exc
+    if proposal.id != path.stem:
+        # A copied file. An answer to it would be written over the proposal it names.
+        raise ProposalUnreadableError(f"{path}: it holds the proposal {proposal.id!r}")
+    return proposal
 
 
 def _write(suite: SuiteSpec, proposal: Proposal) -> None:
@@ -167,11 +185,25 @@ def _shown_path(suite: SuiteSpec, path: Path) -> str:
     return path.relative_to(suite.root_dir).as_posix()
 
 
+def _with_lf(text: str) -> str:
+    return text.replace("\r\n", "\n")
+
+
 def _holds(suite: SuiteSpec, change: FileChange, text: str) -> bool:
     try:
-        return _grader_path(suite, change).read_bytes() == text.encode("utf-8")
-    except (OSError, ProposalConflictError):
+        held = retry_while_in_use(_grader_path(suite, change).read_bytes)
+        return _with_lf(held.decode("utf-8")) == _with_lf(text)
+    except (OSError, UnicodeDecodeError, ProposalConflictError):
         return False
+
+
+def _replace_text(path: Path, text: str) -> None:
+    """Put `text` in the file, with the line endings the file has."""
+    first_line = path.read_bytes().partition(b"\n")[0]
+    if first_line.endswith(b"\r"):
+        text = text.replace("\n", "\r\n")
+    # resolve: a grader shared by a link is changed, not replaced by a copy.
+    atomic_write_bytes(path.resolve(), text.encode("utf-8"))
 
 
 def outdated_files(suite: SuiteSpec, proposal: Proposal) -> list[str]:
@@ -185,16 +217,16 @@ def outdated_files(suite: SuiteSpec, proposal: Proposal) -> list[str]:
 
 def _settle_acceptance(suite: SuiteSpec, proposal: Proposal) -> None:
     """Record or undo an acceptance whose process stopped in the middle."""
-    if proposal.accept_started_at is None:
+    if proposal.acceptance is None:
         return
     if all(_holds(suite, change, change.new_text) for change in proposal.revisions[-1].files):
-        _record_answer(proposal, "accepted", "accepted", "")
-    proposal.accept_started_at = None
+        _record_answer(proposal, "accepted", "accepted", proposal.acceptance.text)
+    proposal.acceptance = None
 
 
 def read_proposal(suite: SuiteSpec, proposal_id: str) -> Proposal:
     proposal = _read(_file_of(suite, proposal_id))
-    if proposal.accept_started_at is None:
+    if proposal.acceptance is None:
         return proposal
     # Another process may be accepting it at this moment. The lock waits for that.
     with _changing(suite, proposal_id) as settled:
@@ -268,15 +300,13 @@ def _written_change(
             f"{_shown_path(suite, path)} is not the text with this base_sha256. Read it again, "
             "and write the change against what it holds now."
         )
-    base_text = base.decode("utf-8")
-    if "\r\n" in base_text and "\r\n" not in new_text:
-        new_text = new_text.replace("\n", "\r\n")
+    base_text, new_text = _with_lf(base.decode("utf-8")), _with_lf(new_text)
     if new_text == base_text:
         raise ProposalRefusedError("The new text changes nothing")
-    old = _loaded(base_text, path, grader_name)
     new = _loaded(new_text, path, grader_name)
     change = FileChange(path=_shown_path(suite, path), base_text=base_text, new_text=new_text)
-    return change, old, new
+    # The grader as it is gets no such check: the change can be the repair of a broken one.
+    return change, saved, new
 
 
 def propose_change(
@@ -296,13 +326,13 @@ def propose_change(
     if proposal_id is not None:
         # Before the preview, which can take its whole time.
         _require_revisable(read_proposal(suite, proposal_id), change)
+    try:
+        preview = preview_change(suite, old, new, give_up_after=preview_secs)
+    except CheckFailedToRunError as exc:
+        raise ProposalRefusedError(f"The new text is not a working grader: {exc}") from exc
     now = utc_now_iso()
     revision = Revision(
-        created_at=now,
-        agent=agent,
-        reason=reason,
-        files=[change],
-        preview=preview_change(suite, old, new, give_up_after=preview_secs),
+        created_at=now, agent=agent, reason=reason, files=[change], preview=preview
     )
     if proposal_id is None:
         proposal = Proposal(id=make_trial_id(), created_at=now, agent=agent, revisions=[revision])
@@ -319,6 +349,14 @@ def propose_change(
 def _require_state(proposal: Proposal, *states: State) -> None:
     if proposal.state not in states:
         raise ProposalConflictError(f"The proposal is already {proposal.state.replace('_', ' ')}")
+
+
+def _require_as_read(proposal: Proposal, digest: str) -> None:
+    if proposal.revisions[-1].digest != digest:
+        raise ProposalConflictError(
+            "The proposal is not what was read: it has a newer revision, or its file was "
+            "edited. Read it again."
+        )
 
 
 def _require_revisable(proposal: Proposal, change: FileChange) -> None:
@@ -359,32 +397,31 @@ def withdraw(suite: SuiteSpec, proposal_id: str, text: str, *, agent: str) -> Pr
     return proposal
 
 
-def send_back(suite: SuiteSpec, proposal_id: str, text: str) -> Proposal:
+def send_back(suite: SuiteSpec, proposal_id: str, text: str, *, digest: str) -> Proposal:
+    """`digest`, here and in the other answers, is that of the revision the person read."""
     text = _checked_text(text, "comment")
     with _changing(suite, proposal_id) as proposal:
         _require_state(proposal, "open")
+        _require_as_read(proposal, digest)
         _record_answer(proposal, "sent_back", "sent_back", text)
     return proposal
 
 
-def reject(suite: SuiteSpec, proposal_id: str, text: str = "") -> Proposal:
+def reject(suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: str) -> Proposal:
     text = _checked_text(text, "comment", required=False)
     with _changing(suite, proposal_id) as proposal:
         _require_state(proposal, "open", "sent_back")
+        _require_as_read(proposal, digest)
         _record_answer(proposal, "rejected", "rejected", text)
     return proposal
 
 
-def accept(suite: SuiteSpec, proposal_id: str, *, revision: int, text: str = "") -> Proposal:
-    """Put the new text in place. `revision` counts from 1 and is the one the person read."""
+def accept(suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: str) -> Proposal:
+    """Put the new text in place."""
     text = _checked_text(text, "comment", required=False)
     with _changing(suite, proposal_id) as proposal:
         _require_state(proposal, "open")
-        if revision != len(proposal.revisions):
-            raise ProposalConflictError(
-                f"This is revision {revision}, and there is a newer revision "
-                f"{len(proposal.revisions)}. Read that one first."
-            )
+        _require_as_read(proposal, digest)
         changes = proposal.revisions[-1].files
         targets = [(_grader_path(suite, change), change) for change in changes]
         # Every file, before the first is written.
@@ -396,28 +433,46 @@ def accept(suite: SuiteSpec, proposal_id: str, *, revision: int, text: str = "")
             )
         proposed_grader(suite, proposal)
 
-        proposal.accept_started_at = utc_now_iso()
+        proposal.acceptance = Acceptance(started_at=utc_now_iso(), text=text)
         _write(suite, proposal)
-        for path, change in targets:
-            # resolve: a grader shared by a link is changed, not replaced by a copy.
-            atomic_write_bytes(path.resolve(), change.new_text.encode("utf-8"))
-        proposal.accept_started_at = None
+        try:
+            for path, change in targets:
+                _replace_text(path, change.new_text)
+        except OSError:
+            # Left there, it would turn a later edit by the agent into an accepted one.
+            proposal.acceptance = None
+            _write(suite, proposal)
+            raise
+        proposal.acceptance = None
         _record_answer(proposal, "accepted", "accepted", text)
     return proposal
 
 
 def take_undelivered(suite: SuiteSpec) -> list[tuple[str, ThreadEntry]]:
-    """What the person said that no agent has been given yet. It counts as given now."""
+    """What the person said that no agent has been given yet. It counts as given now.
+
+    What cannot be marked as given is left for a later call, so that an error for one
+    proposal does not lose the answers already marked in others.
+    """
 
     def waiting(proposal: Proposal) -> list[ThreadEntry]:
         return [e for e in proposal.thread if e.author == "person" and e.delivered_at is None]
 
     taken: list[tuple[str, ThreadEntry]] = []
     for proposal_id in [p.id for p in reversed(list_proposals(suite)[0]) if waiting(p)]:
-        with _changing(suite, proposal_id) as proposal:
-            for entry in waiting(proposal):
-                entry.delivered_at = utc_now_iso()
-                taken.append((proposal_id, entry))
+        try:
+            with _changing(suite, proposal_id) as proposal:
+                entries = waiting(proposal)
+                for entry in entries:
+                    entry.delivered_at = utc_now_iso()
+        except (
+            OSError,
+            ProposalConflictError,
+            ProposalNotFoundError,
+            ProposalUnreadableError,
+        ):
+            continue
+        taken.extend((proposal_id, entry) for entry in entries)
     return taken
 
 

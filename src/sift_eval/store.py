@@ -15,11 +15,11 @@ import sys
 import tempfile
 import time
 import tomllib
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from sift_eval import __version__
 from sift_eval.models import (
@@ -38,6 +38,8 @@ from sift_eval.models import (
     TaskSpec,
 )
 from sift_eval.verdict import STOPPED_NORMALLY
+
+_T = TypeVar("_T")
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\Z")
 _DEFAULT_LAYERS: dict[str, str] = {
@@ -570,6 +572,22 @@ def atomic_write_text(path: Path, payload: str) -> None:
     atomic_write_bytes(path, payload.encode("utf-8"))
 
 
+def retry_while_in_use(action: Callable[[], _T], *, wait_secs: float = 2.0) -> _T:
+    """Do `action`, again for a while when Windows refuses it.
+
+    Windows does not replace a file that another process has open, and does not open one
+    that is being replaced. Both last as long as a small file takes to read.
+    """
+    give_up_at = time.monotonic() + wait_secs
+    while True:
+        try:
+            return action()
+        except PermissionError:
+            if os.name != "nt" or time.monotonic() >= give_up_at:
+                raise
+            time.sleep(0.01)
+
+
 def atomic_write_bytes(path: Path, payload: bytes) -> None:
     """Replace `path` in one step. A file that was there keeps its permissions."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -582,7 +600,7 @@ def atomic_write_bytes(path: Path, payload: bytes) -> None:
             os.fsync(f.fileno())
         if path.is_file():
             shutil.copymode(path, tmp_path)
-        os.replace(tmp_path, path)
+        retry_while_in_use(lambda: os.replace(tmp_path, path))
     except Exception:
         tmp_path.unlink(missing_ok=True)
         raise
@@ -869,10 +887,27 @@ def _open_lock_file(path: Path) -> int:
 
 
 def read_grade(run_dir: Path, grader_name: str) -> GradeRecord | None:
-    grade_json = run_dir / "grades" / grader_name / "grade.json"
-    if not grade_json.is_file():
-        return None
-    return GradeRecord.from_dict(load_json(grade_json))
+    grades_root = run_dir / "grades"
+    grade_json = grades_root / grader_name / "grade.json"
+    # A new grade takes two renames to put in place, and between them the old one is
+    # under this name and there is none under its own. A grading that was killed there
+    # leaves it so, which is why the wait has an end.
+    set_aside_prefix = f".{grader_name}.old-"
+    give_up_at = time.monotonic() + 0.1
+    may_be_in_between = True
+    while True:
+        if grade_json.is_file():
+            try:
+                return GradeRecord.from_dict(load_json(grade_json))
+            except FileNotFoundError:
+                pass
+        if not may_be_in_between or time.monotonic() >= give_up_at:
+            return None
+        may_be_in_between = any(
+            path.name.startswith(set_aside_prefix) for path in grades_root.glob(".*")
+        )
+        if may_be_in_between:
+            time.sleep(0.001)
 
 
 def read_human_annotations(run_dir: Path) -> dict[str, dict[str, Any]]:

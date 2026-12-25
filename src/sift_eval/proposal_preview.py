@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -11,10 +12,16 @@ from sift_eval.checkers import CheckContext, run_builtin_check
 from sift_eval.grader import (
     _CHECK_TYPES_THAT_RUN_NO_COMMAND,
     _JUDGE_CHECK_TYPES,
-    _combine_grade_verdict,
+    combine_results,
+    skipped_judge_result,
 )
 from sift_eval.models import CheckResult, CheckSpec, GraderSpec, SuiteSpec, TaskSpec
 from sift_eval.regrading import SavedGrade, VerdictChange, saved_grades
+from sift_eval.validate import is_known_check_type
+
+
+class CheckFailedToRunError(Exception):
+    """A changed check stops with an exception on a saved trial, as a grading would."""
 
 
 class Preview(BaseModel):
@@ -24,6 +31,8 @@ class Preview(BaseModel):
     """Why there is no preview. Everything else is then empty."""
     compared: int = 0
     changes: list[VerdictChange] = []
+    graded_changes: list[VerdictChange] = []
+    """The same for the graded verdict, which `[outcomes]` can change on its own."""
     by_another_sift: int = 0
     """How many of the compared trials were graded by another version of sift. Its checks
     can differ, so for these a regrade can also change what the proposal does not touch."""
@@ -48,6 +57,8 @@ def _checks_with_a_command(grader: GraderSpec) -> list[str]:
         _what_decides_the_answer(check)
         for check in grader.checks
         if check.type not in _CHECK_TYPES_THAT_RUN_NO_COMMAND
+        # A misspelled type is an error at every grading and runs nothing.
+        and is_known_check_type(check.type)
     ]
 
 
@@ -70,10 +81,11 @@ def _why_not_possible(checks_to_run: list[CheckSpec], old: GraderSpec, new: Grad
     return None
 
 
-def _new_verdict(
+def _new_verdicts(
     suite: SuiteSpec, saved: SavedGrade, new: GraderSpec, to_run: set[str]
-) -> str | None:
-    """The verdict `new` gives this trial, or None when it needs an answer nobody has."""
+) -> tuple[str, str] | None:
+    """The verdict and the graded verdict `new` gives this trial, or None when they need
+    an answer nobody has."""
     saved_results = {result.name: result for result in saved.grade.checks}
     task = suite.tasks.get(saved.run.task) or TaskSpec.from_snapshot(
         saved.run.task, saved.run.task_snapshot
@@ -83,25 +95,36 @@ def _new_verdict(
     for check in new.checks:
         if check.name in to_run:
             # These types write no log, so nothing is made in the artifacts folder.
-            result = run_builtin_check(
-                check,
-                CheckContext(
-                    run_dir=saved.run_dir,
-                    run=saved.run,
-                    task=task,
-                    grade_artifacts_dir=saved.run_dir / "grades" / new.name / "artifacts",
-                    suite_dir=suite.root_dir,
-                ),
+            context = CheckContext(
+                run_dir=saved.run_dir,
+                run=saved.run,
+                task=task,
+                grade_artifacts_dir=saved.run_dir / "grades" / new.name / "artifacts",
+                suite_dir=suite.root_dir,
             )
+            try:
+                result = run_builtin_check(check, context)
+            except Exception as exc:
+                raise CheckFailedToRunError(
+                    f"check {check.name!r} stops on trial {saved.key} with "
+                    f"{type(exc).__name__}: {exc}"
+                ) from exc
+        elif required_failed and check.type in _JUDGE_CHECK_TYPES:
+            result = skipped_judge_result(check)
         else:
             result = saved_results.get(check.name)
-            if result is None or (result.verdict == "skipped" and not required_failed):
+            if result is None or result.verdict == "skipped":
                 return None
         result.counted = not required_failed
         results.append(result)
         if check.required and result.verdict in ("fail", "error"):
             required_failed = True
-    return _combine_grade_verdict(saved.run.status, results)[0]
+    verdict, _, graded = combine_results(saved.run, new, results)
+    return verdict, _graded(graded)
+
+
+def _graded(verdict: dict[str, Any] | None) -> str:
+    return str((verdict or {}).get("verdict", "unknown"))
 
 
 def preview_change(
@@ -127,11 +150,15 @@ def preview_change(
             preview.not_reached += 1
         elif not saved.is_same_grader:
             preview.stale += 1
-        elif (verdict := _new_verdict(suite, saved, new, to_run)) is None:
+        elif (verdicts := _new_verdicts(suite, saved, new, to_run)) is None:
             preview.needs_skipped_check += 1
         else:
             preview.compared += 1
             preview.by_another_sift += not saved.is_current
+            verdict, graded = verdicts
+            graded_before = _graded(saved.grade.graded_verdict)
             if verdict != saved.grade.verdict:
                 preview.changes.append(saved.changed_to(saved.grade.verdict, verdict))
+            if graded != graded_before:
+                preview.graded_changes.append(saved.changed_to(graded_before, graded))
     return preview

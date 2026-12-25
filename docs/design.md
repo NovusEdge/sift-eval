@@ -215,14 +215,14 @@ Without this, editing a checker script would leave old grades looking current, a
 
 A [proposal](reference.md#proposals) says which saved verdicts it would change before anyone accepts it. An agent wrote the text, so working that out runs no command and calls no model.
 
-For each saved trial, a check that is the same in both graders keeps its saved answer. A new or changed check is run when its type only reads the trial's files: `diff_guard`, `trajectory`, `output`, `overlay_guard` and `eval_guard`. The answers are then combined as in a grading.
+For each saved trial, a check that is the same in both graders keeps its saved answer. A new or changed check is run when its type only reads the trial's files: `diff_guard`, `trajectory`, `output`, `overlay_guard` and `eval_guard`. The answers are then combined as in a grading, into the verdict and the graded verdict, which a change to `[outcomes]` can move alone. A check that stops with an exception on a saved trial makes the proposal refused.
 
 There is no preview, and the proposal says why, when only a real grading could tell:
 
 - A new or changed check runs a command, calls a judge, or needs the trial's workspace.
 - A check that runs a command was removed or moved. These checks share one workspace, so a build step that is gone can change what the tests after it answer.
 
-Some trials are left out and counted: one whose saved grade is not by the grader as it is now, and one where a judge that was skipped would count. A trial graded by the same grader under another version of sift is compared and counted apart, because sift's own checks can differ between versions. On an eval with 433 graded trials a preview takes under a second.
+Some trials are left out and counted: one whose saved grade is not by the grader as it is now, and one where a judge that was skipped would count. A trial graded by the same grader under another version of sift is compared and counted apart, because sift's own checks can differ between versions. On an eval with 433 graded trials a preview takes under a second. It starts no trial after its time limit, but it cannot stop a regular expression that is already running.
 
 Accepting a proposal changes the grader's file and no grade. The trials are graded again after that, and only then do the new grader's commands run.
 

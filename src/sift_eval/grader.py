@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from sift_eval.checkers import (
     CheckContext,
@@ -463,6 +464,32 @@ def _combine_grade_verdict(run_status: str, checks: list[CheckResult]) -> tuple[
     return "pass", []
 
 
+def combine_results(
+    run: RunRecord, grader: GraderSpec, results: list[CheckResult]
+) -> tuple[str, list[str], dict[str, Any] | None]:
+    """The verdict, the checks that ended in an error, and the graded verdict."""
+    verdict, checker_errors = _combine_grade_verdict(run.status, results)
+    graded = graded_verdict(
+        run.status,
+        results,
+        exit_code=run.exit_code,
+        timed_out=run.timed_out,
+        outcome_of=grader.outcome_of(),
+        outcomes=grader.declared_outcomes(),
+    )
+    return verdict, checker_errors, graded
+
+
+def skipped_judge_result(check: CheckSpec) -> CheckResult:
+    return CheckResult(
+        name=check.name,
+        type=check.type,
+        layer=check.layer,
+        verdict="skipped",
+        notes="judge call skipped after required check failure; --all-checks runs it",
+    )
+
+
 def _unstage_artifact_paths(
     results: list[CheckResult], staging_dir: Path, grade_dir: Path
 ) -> None:
@@ -587,16 +614,7 @@ def _grade_locked_trial(
         try:
             for chk in grader.checks:
                 if required_failed and chk.type in _JUDGE_CHECK_TYPES and not all_checks:
-                    record(
-                        chk,
-                        CheckResult(
-                            name=chk.name,
-                            type=chk.type,
-                            layer=chk.layer,
-                            verdict="skipped",
-                            notes="judge call skipped after required check failure; --all-checks runs it",
-                        ),
-                    )
+                    record(chk, skipped_judge_result(chk))
                     continue
 
                 ws_for_check: Path | None = None
@@ -703,7 +721,7 @@ def _grade_locked_trial(
                 shutil.rmtree(materialized_ws, ignore_errors=True)
 
         _unstage_artifact_paths(results, staging_dir, grade_dir)
-        verdict, checker_errors = _combine_grade_verdict(run.status, results)
+        verdict, checker_errors, graded = combine_results(run, grader, results)
         grade = GradeRecord(
             schema_version=SCHEMA_VERSION,
             grader=grader.name,
@@ -714,14 +732,7 @@ def _grade_locked_trial(
             run_status=run.status,
             checks=results,
             checker_errors=checker_errors,
-            graded_verdict=graded_verdict(
-                run.status,
-                results,
-                exit_code=run.exit_code,
-                timed_out=run.timed_out,
-                outcome_of=grader.outcome_of(),
-                outcomes=grader.declared_outcomes(),
-            ),
+            graded_verdict=graded,
         )
         # Not into the staging folder, whose path the commands were given: one swapped it
         # for a link to the reviews folder, and sift's grade.json was read there as the

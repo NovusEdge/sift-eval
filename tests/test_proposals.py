@@ -18,10 +18,11 @@ from sift_eval.proposals import (
     ProposalRefusedError,
 )
 from sift_eval.regrading import regrade_progress, regrade_trials
-from sift_eval.store import atomic_write_json, load_json, load_suite
+from sift_eval.store import atomic_write_json, load_json, load_suite, read_grade
 
 STRICTER = GRADER + '\n[[checks]]\nname = "says_done"\ntype = "output"\ncontains = "done"\n'
 LAXER = GRADER.replace('contains = "ok"', 'contains = "o"')
+RUNS_A_COMMAND = GRADER + '\n[[checks]]\nname = "mine"\ntype = "command"\ncmd = "true"\n'
 
 
 @pytest.fixture
@@ -39,13 +40,19 @@ def _propose(root: Path, new_text: str = STRICTER, **changed: Any) -> Proposal:
     return proposals.propose_change(load_suite(root), new_text=new_text, **{**wanted, **changed})
 
 
+def _accept(root: Path, proposal: Proposal, text: str = "") -> Proposal:
+    """The person accepts what `proposal` held when they read it."""
+    digest = proposal.revisions[-1].digest
+    return proposals.accept(load_suite(root), proposal.id, text, digest=digest)
+
+
 def _edit_file(root: Path, proposal: Proposal, **changed: Any) -> None:
     path = root / "proposals" / f"{proposal.id}.json"
     atomic_write_json(path, {**load_json(path), **changed})
 
 
 def test_a_change_is_sent_back_revised_accepted_and_regraded(root: Path) -> None:
-    save_trial(root, "20261225T100000Z-aaa111", output="ok")
+    trial = save_trial(root, "20261225T100000Z-aaa111", output="ok")
     suite = load_suite(root)
     grade_suite(suite)
 
@@ -53,7 +60,7 @@ def test_a_change_is_sent_back_revised_accepted_and_regraded(root: Path) -> None
     assert [c.after for c in first.revisions[0].preview.changes] == ["fail"]
     assert _grader_file(root).read_text(encoding="utf-8") == GRADER
 
-    proposals.send_back(suite, first.id, "Too strict")
+    proposals.send_back(suite, first.id, "Too strict", digest=first.revisions[0].digest)
     # Handed over once: a second agent does not act on it again.
     delivered = proposals.take_undelivered(suite)
     assert [(i, e.event, e.text) for i, e in delivered] == [(first.id, "sent_back", "Too strict")]
@@ -61,25 +68,44 @@ def test_a_change_is_sent_back_revised_accepted_and_regraded(root: Path) -> None
 
     second = _propose(root, LAXER, proposal_id=first.id)
     assert (second.id, second.state, len(second.revisions)) == (first.id, "open", 2)
-    accepted = proposals.accept(suite, first.id, revision=2)
-    assert accepted.state == "accepted"
+    assert _accept(root, second).state == "accepted"
     assert _grader_file(root).read_text(encoding="utf-8") == LAXER
     assert [entry.event for _, entry in proposals.take_undelivered(suite)] == ["accepted"]
 
-    suite = load_suite(root)
-    started = proposals.start_regrade(suite, first.id)
+    started = proposals.start_regrade(load_suite(root), first.id)
     assert started.verdicts_before == {"t1/default/20261225T100000Z-aaa111": "pass"}
-    assert regrade_trials(suite, "default") == 1
-    assert regrade_progress(suite, "default", started.verdicts_before).remaining == 0
+    # An agent edits the file after that. Its command was accepted by nobody.
+    _grader_file(root).write_text(RUNS_A_COMMAND, encoding="utf-8")
+    suite = load_suite(root)
+    accepted = proposals.proposed_grader(suite, started)
+    assert regrade_trials(suite, accepted) == 1
+    assert [check.name for check in read_grade(trial, "default").checks] == ["says_ok"]
+    assert regrade_progress(suite, accepted, started.verdicts_before).remaining == 0
+    with pytest.raises(ProposalConflictError, match="changed after"):
+        proposals.start_regrade(suite, first.id)
+
     # Asked for again after the regrade, the first verdicts are still the ones from before.
-    assert proposals.start_regrade(suite, first.id).verdicts_before == started.verdicts_before
+    _grader_file(root).write_text(LAXER, encoding="utf-8")
+    again = proposals.start_regrade(load_suite(root), first.id)
+    assert again.verdicts_before == started.verdicts_before
 
 
-def test_only_the_revision_the_person_read_is_accepted(root: Path) -> None:
-    proposal = _propose(root)
-    _propose(root, LAXER, proposal_id=proposal.id)
-    with pytest.raises(ProposalConflictError, match="revision"):
-        proposals.accept(load_suite(root), proposal.id, revision=1)
+@pytest.mark.parametrize("since", ["a_newer_revision", "the_text_was_edited"])
+def test_an_answer_counts_only_for_what_the_person_read(root: Path, since: str) -> None:
+    read = _propose(root)
+    if since == "a_newer_revision":
+        _propose(root, LAXER, proposal_id=read.id)
+    else:
+        revision = read.revisions[0].model_dump()
+        revision["files"][0]["new_text"] = RUNS_A_COMMAND
+        _edit_file(root, read, revisions=[revision])
+    suite = load_suite(root)
+    digest = read.revisions[0].digest
+    for answer in (proposals.accept, proposals.send_back, proposals.reject):
+        with pytest.raises(ProposalConflictError, match="Read it again"):
+            answer(suite, read.id, "About what I read", digest=digest)
+    after = proposals.read_proposal(suite, read.id)
+    assert (after.state, after.thread) == ("open", [])
     assert _grader_file(root).read_text(encoding="utf-8") == GRADER
 
 
@@ -87,10 +113,9 @@ def test_accepting_never_overwrites_a_grader_edited_since(root: Path) -> None:
     proposal = _propose(root)
     edited = GRADER + "# a note of mine\n"
     _grader_file(root).write_text(edited, encoding="utf-8")
-    suite = load_suite(root)
-    assert proposals.outdated_files(suite, proposal) == ["graders/default.toml"]
+    assert proposals.outdated_files(load_suite(root), proposal) == ["graders/default.toml"]
     with pytest.raises(ProposalConflictError, match="changed"):
-        proposals.accept(suite, proposal.id, revision=1)
+        _accept(root, proposal)
     assert _grader_file(root).read_text(encoding="utf-8") == edited
 
 
@@ -108,20 +133,43 @@ def test_an_acceptance_that_stopped_halfway_is_settled_when_read(
     root: Path, on_disk: str, started: bool, state: str
 ) -> None:
     proposal = _propose(root)
-    _edit_file(root, proposal, accept_started_at="2026-12-25T10:00:00Z" if started else None)
+    acceptance = {"started_at": "2026-12-25T10:00:00Z", "text": "Cover timeouts next"}
+    _edit_file(root, proposal, acceptance=acceptance if started else None)
     _grader_file(root).write_text(on_disk, encoding="utf-8")
     suite = load_suite(root)
-    assert proposals.read_proposal(suite, proposal.id).state == state
+    settled = proposals.read_proposal(suite, proposal.id)
+    assert settled.state == state
+    said = ["Cover timeouts next"] if state == "accepted" else []
+    assert [entry.text for entry in settled.thread] == said
     assert [p.state for p in proposals.list_proposals(suite)[0]] == [state]
     assert proposals.add_comment(suite, proposal.id, "Next?", agent="codex 1").state == state
+
+
+def test_an_agent_cannot_finish_an_acceptance_that_failed(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proposal = _propose(root)
+
+    def disk_is_full(path: Path, payload: bytes) -> None:
+        raise OSError("No space left on device")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(proposals, "atomic_write_bytes", disk_is_full)
+        with pytest.raises(OSError, match="No space"):
+            _accept(root, proposal)
+    _grader_file(root).write_text(STRICTER, encoding="utf-8")
+    assert proposals.read_proposal(load_suite(root), proposal.id).state == "open"
 
 
 @pytest.mark.parametrize(
     ("changed", "said"),
     [
         ({"new_text": GRADER}, "changes nothing"),
+        ({"new_text": GRADER.replace("\n", "\r\n")}, "changes nothing"),
         ({"new_text": GRADER.replace('"default"', '"other"')}, "name"),
         ({"new_text": GRADER.replace('"output"', '"outputs"')}, "did you mean 'output'"),
+        ({"new_text": GRADER.replace('"ok"', "5")}, "'contains'"),
+        ({"new_text": GRADER + "json_subset = 2026-12-25\n"}, "cannot save"),
         ({"new_text": "[[checks]\n"}, "TOML"),
         ({"new_text": 'name = "default"\n'}, "no checks"),
         ({"reason": "  "}, "reason"),
@@ -136,6 +184,31 @@ def test_a_change_no_one_could_accept_is_refused(
     assert proposals.list_proposals(load_suite(root)) == ([], [])
 
 
+def test_a_check_that_breaks_on_a_saved_trial_is_refused_by_name(root: Path) -> None:
+    save_trial(root, "20261225T100000Z-aaa111", trace=[])
+    grade_suite(load_suite(root))
+    broken = GRADER + '\n[[checks]]\nname = "tools"\ntype = "trajectory"\nforbidden_tools = 5\n'
+    with pytest.raises(ProposalRefusedError, match="'tools'"):
+        _propose(root, broken)
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        GRADER.replace('contains = "ok"', 'regex = "("'),
+        GRADER.replace('"output"', '"outputs"'),
+        'name = "default"\n',
+    ],
+    ids=["bad_regex", "misspelled_type", "no_checks"],
+)
+def test_an_agent_can_propose_the_repair_of_a_broken_grader(root: Path, broken: str) -> None:
+    save_trial(root, "20261225T100000Z-aaa111")
+    _grader_file(root).write_text(broken, encoding="utf-8")
+    proposal = _propose(root, GRADER)
+    assert proposal.revisions[0].preview.not_possible is None
+    assert _accept(root, proposal).state == "accepted"
+
+
 def test_a_change_to_a_grader_the_agent_has_not_reread_is_refused(root: Path) -> None:
     with pytest.raises(ProposalConflictError, match="Read it again"):
         _propose(root, base_sha256=proposals.grader_sha256(b"an older text"))
@@ -148,25 +221,41 @@ def test_accepting_writes_only_to_a_grader_of_the_eval(root: Path, path: str) ->
     revision["files"][0]["path"] = path
     _edit_file(root, proposal, revisions=[revision])
     eval_toml = (root / "eval.toml").read_text(encoding="utf-8")
+    edited = proposals.read_proposal(load_suite(root), proposal.id)
     with pytest.raises(ProposalConflictError, match="not a grader"):
-        proposals.accept(load_suite(root), proposal.id, revision=1)
+        _accept(root, edited)
     assert (root / "eval.toml").read_text(encoding="utf-8") == eval_toml
     assert not (root.parent.parent / "evil.toml").exists()
 
 
-def test_a_grader_keeps_its_windows_line_endings(root: Path) -> None:
+@pytest.mark.parametrize("sent", ["\n", "\r\n"], ids=["agent_lf", "agent_crlf"])
+@pytest.mark.parametrize("on_disk", ["\n", "\r\n"], ids=["file_lf", "file_crlf"])
+def test_a_grader_keeps_its_line_endings(root: Path, on_disk: str, sent: str) -> None:
+    _grader_file(root).write_bytes(GRADER.replace("\n", on_disk).encode())
+    proposal = _propose(root, STRICTER.replace("\n", sent))
+    change = proposal.revisions[0].files[0]
+    assert (change.base_text, change.new_text) == (GRADER, STRICTER)
+    _accept(root, proposal)
+    assert _grader_file(root).read_bytes() == STRICTER.replace("\n", on_disk).encode()
+
+
+def test_a_proposal_can_be_answered_on_a_machine_with_other_line_endings(root: Path) -> None:
+    proposal = _propose(root)
+    # As git checks the file out on Windows.
     _grader_file(root).write_bytes(GRADER.replace("\n", "\r\n").encode())
-    proposal = _propose(root, STRICTER)
-    proposals.accept(load_suite(root), proposal.id, revision=1)
+    assert proposals.outdated_files(load_suite(root), proposal) == []
+    _accept(root, proposal)
     assert _grader_file(root).read_bytes() == STRICTER.replace("\n", "\r\n").encode()
+    _grader_file(root).write_bytes(STRICTER.encode())
+    assert proposals.start_regrade(load_suite(root), proposal.id).verdicts_before == {}
 
 
 def test_an_answered_proposal_takes_comments_and_no_second_answer(root: Path) -> None:
     proposal = _propose(root)
     suite = load_suite(root)
-    proposals.reject(suite, proposal.id, "Not a fault")
+    proposals.reject(suite, proposal.id, "Not a fault", digest=proposal.revisions[0].digest)
     with pytest.raises(ProposalConflictError, match="rejected"):
-        proposals.accept(suite, proposal.id, revision=1)
+        _accept(root, proposal)
     with pytest.raises(ProposalConflictError, match="rejected"):
         _propose(root, LAXER, proposal_id=proposal.id)
     after = proposals.add_comment(suite, proposal.id, "Understood", agent="codex 1")
@@ -176,45 +265,95 @@ def test_an_answered_proposal_takes_comments_and_no_second_answer(root: Path) ->
     ]
 
 
+def test_an_answer_that_could_not_be_marked_comes_with_a_later_call(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = [_propose(root).id, _propose(root, LAXER).id]
+    suite = load_suite(root)
+    for proposal_id in ids:
+        proposals.add_comment(suite, proposal_id, f"about {proposal_id}")
+
+    def fails_for_one(path: Path, data: dict[str, Any]) -> None:
+        if path.stem == ids[1]:
+            raise OSError("No space left on device")
+        atomic_write_json(path, data)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(proposals, "atomic_write_json", fails_for_one)
+        assert [i for i, _ in proposals.take_undelivered(suite)] == [ids[0]]
+    assert [i for i, _ in proposals.take_undelivered(suite)] == [ids[1]]
+
+
 def test_a_file_that_cannot_be_read_hides_no_other_proposal(root: Path) -> None:
     proposal = _propose(root)
-    (root / "proposals" / "conflicted.json").write_text("<<<<<<< HEAD\n", encoding="utf-8")
+    folder = root / "proposals"
+    saved = load_json(folder / f"{proposal.id}.json")
+    revision = saved["revisions"][0]
+    started = {"started_at": "2026-12-25T10:00:00Z", "text": ""}
+    (folder / "conflicted.json").write_text("<<<<<<< HEAD\n", encoding="utf-8")
+    broken = {
+        # An answer to this one would be written over the proposal it is a copy of.
+        "copied": saved,
+        "no_revision": {**saved, "id": "no_revision", "revisions": []},
+        "no_file": {
+            **saved,
+            "id": "no_file",
+            "revisions": [{**revision, "files": []}],
+            "acceptance": started,
+        },
+    }
+    for name, content in broken.items():
+        atomic_write_json(folder / f"{name}.json", content)
     suite = load_suite(root)
     found, unreadable = proposals.list_proposals(suite)
     assert [p.id for p in found] == [proposal.id]
-    assert len(unreadable) == 1 and "conflicted.json" in unreadable[0]
+    for name in ("conflicted", *broken):
+        assert sum(f"{name}.json" in message for message in unreadable) == 1
     for missing in ("nope", "../eval", ""):
         with pytest.raises(ProposalNotFoundError):
             proposals.read_proposal(suite, missing)
 
 
-def _wait_for_the_other(root: Path, me: str) -> None:
-    # Without it, one process is done before the other has started.
+def _wait_for_the_others(root: Path, me: str) -> None:
+    # Without it, one process is done before the others have started.
     (root / f"ready-{me}").touch()
     give_up_at = time.monotonic() + 30
-    while len(list(root.glob("ready-*"))) < 2 and time.monotonic() < give_up_at:
+    while len(list(root.glob("ready-*"))) < 3 and time.monotonic() < give_up_at:
         time.sleep(0.001)
 
 
 def _comment_ten_times(root: Path, proposal_id: str) -> None:
-    _wait_for_the_other(root, "comments")
+    _wait_for_the_others(root, "comments")
     for number in range(10):
         proposals.add_comment(load_suite(root), proposal_id, f"comment {number}")
 
 
 def _revise_ten_times(root: Path, proposal_id: str) -> None:
-    _wait_for_the_other(root, "revisions")
+    _wait_for_the_others(root, "revisions")
     for number in range(10):
         _propose(root, f"{STRICTER}# {number}\n", proposal_id=proposal_id)
 
 
-def test_two_processes_lose_nothing_of_each_other(root: Path) -> None:
+def _read_until_all_is_written(root: Path, proposal_id: str) -> None:
+    # As the page does. On Windows, a file that is open for reading cannot be replaced.
+    _wait_for_the_others(root, "reader")
+    suite = load_suite(root)
+    give_up_at = time.monotonic() + 30
+    while time.monotonic() < give_up_at:
+        (proposal,), unreadable = proposals.list_proposals(suite)
+        assert unreadable == []
+        if (len(proposal.thread), len(proposal.revisions)) == (10, 11):
+            return
+
+
+def test_three_processes_lose_nothing_of_each_other(root: Path) -> None:
     proposal = _propose(root)
     # spawn: what Windows and macOS do, and the test process has threads.
-    with ProcessPoolExecutor(2, mp_context=multiprocessing.get_context("spawn")) as pool:
+    with ProcessPoolExecutor(3, mp_context=multiprocessing.get_context("spawn")) as pool:
         for work in [
             pool.submit(_comment_ten_times, root, proposal.id),
             pool.submit(_revise_ten_times, root, proposal.id),
+            pool.submit(_read_until_all_is_written, root, proposal.id),
         ]:
             work.result(timeout=60)
     after = proposals.read_proposal(load_suite(root), proposal.id)
