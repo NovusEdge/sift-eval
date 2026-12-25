@@ -165,14 +165,15 @@ function Loaded({
   request: AgentRequest
   onChanged: () => void
 }) {
-  const { name: evalName, agents } = useOpenEval()
+  const { name: evalName, agents, started } = useOpenEval()
   const { evals } = useAgentsData()
   const now = useNow(5_000)
   const [isSending, setSending] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
-  const outcome = requestOutcome(request, agents, now)
+  const outcome = requestOutcome(request, agents, now, started)
   const isOpen = isOpenRequest(request)
-  const hasNoAgent = isOpen && agents.length === 0
+  // With an agent that sift starts, there is nothing for the person to connect or prompt.
+  const hasNoAgent = isOpen && agents.length === 0 && !started
   const holder =
     request.state === "taken"
       ? agents.find(({ id }) => id === request.agent_id)

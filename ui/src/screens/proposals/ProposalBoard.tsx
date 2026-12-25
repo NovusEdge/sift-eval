@@ -24,6 +24,7 @@ import { Link, proposalPath, requestPath } from "@/lib/route"
 import { useNow } from "@/lib/useNow"
 import { cn } from "@/lib/utils"
 import { AgentFace } from "@/shell/AgentFaces"
+import { useOpenEval } from "@/shell/connectedAgents"
 
 import { titleAndRest } from "./cardText"
 import { Notice } from "./effect/Notice"
@@ -280,7 +281,8 @@ function RequestCard({
   onWithdraw: (id: string) => void
 }) {
   const isOpen = isOpenRequest(request)
-  const outcome = requestOutcome(request, agents, now)
+  const { started } = useOpenEval()
+  const outcome = requestOutcome(request, agents, now, started)
   const to = requestPath(request.id)
   const face = (
     <RequestFace

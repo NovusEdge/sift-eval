@@ -14,6 +14,7 @@ from pathlib import Path
 from sift_eval import agent_requests, proposals
 from sift_eval.agent_activity import connected_agents
 from sift_eval.eval_folders import evals_with_folder
+from sift_eval.models import SuiteSpec
 
 _POLL_SECS = 1.0
 # A session's file can look old for a moment after the machine slept. Longer than this
@@ -25,25 +26,28 @@ class SessionGoneError(RuntimeError):
     """The session that waits has ended, so there is nobody to wake."""
 
 
-def evals_with_something(paths: Sequence[Path], session_id: str | None) -> list[str]:
-    """The names of the evals that hold what the session's next call would be given: a
-    request, or what the person said about a proposal. With no session, what any agent's
-    would."""
+def waiting(suite: SuiteSpec, session_id: str | None) -> set[str]:
+    """What the session's next call would be given, each by a name of its own: a request,
+    or what the person said about a proposal. With no session, what any agent's would."""
     connected = proposals.connected_ids(session_id)
-    names = []
-    for suite in evals_with_folder(paths, "proposals", "requests"):
-        try:
-            has_request = agent_requests.has_new(suite, session_id)
-            has_answer = any(
-                proposals.would_be_given(proposal, session_id, connected)
-                for proposal in proposals.list_proposals(suite)[0]
-            )
-        except OSError:
-            # A file that is being written. The next look reads it whole.
-            continue
-        if has_request or has_answer:
-            names.append(suite.name)
-    return names
+    try:
+        found = set(agent_requests.new_ids(suite, session_id))
+        for proposal in proposals.list_proposals(suite)[0]:
+            for number, _ in proposals.would_be_given(proposal, session_id, connected):
+                found.add(f"{proposal.id}#{number}")
+    except OSError:
+        # A file that is being written. The next look reads it whole.
+        return set()
+    return found
+
+
+def evals_with_something(paths: Sequence[Path], session_id: str | None) -> list[str]:
+    """The names of the evals that hold something for the session."""
+    return [
+        suite.name
+        for suite in evals_with_folder(paths, "proposals", "requests")
+        if waiting(suite, session_id)
+    ]
 
 
 def _is_connected(session_id: str) -> bool:

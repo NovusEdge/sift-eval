@@ -392,9 +392,13 @@ export function withdrawRequest(id: string): Promise<AgentRequest> {
   return postJson<AgentRequest>(evalRoute(route), {})
 }
 
-export async function fetchConnectedAgents(): Promise<ConnectedAgent[]> {
-  if (usesFixtures()) return []
-  return (await requestJson<Schemas["AgentList"]>("/api/agents")).agents
+export type AgentList = Schemas["AgentList"]
+/** The agent that sift starts itself when nobody takes a message. */
+export type StartedAgent = NonNullable<AgentList["started"]>
+
+export async function fetchAgentList(): Promise<AgentList> {
+  if (usesFixtures()) return { agents: [], started: null }
+  return requestJson<AgentList>("/api/agents")
 }
 
 /** An empty `name` clears the batch's name. */

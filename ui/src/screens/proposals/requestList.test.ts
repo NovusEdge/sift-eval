@@ -80,6 +80,23 @@ describe("requestOutcome", () => {
     )
   })
 
+  it("says what sift does about it where the person chose an agent for sift to start", () => {
+    const opencode = { program: "opencode", isRunning: false, failure: null }
+    const basisOf = (started: typeof opencode | { failure: string }) =>
+      requestOutcome(request(), [], now, { ...opencode, ...started })?.basis
+    expect(basisOf(opencode)).toBe("sift starts opencode for it")
+    expect(basisOf({ ...opencode, isRunning: true })).toBe(
+      "sift started opencode for it"
+    )
+    // sift starts no second turn for it, so the person has to know why the first gave none.
+    const failure = "opencode ended with exit code 3: no key for the model"
+    expect(basisOf({ failure })).toBe(failure)
+    // A connected agent comes first: sift leaves a message to it for a while.
+    expect(requestOutcome(request(), [claude], now, opencode)?.basis).toBe(
+      "Claude Code gets it with its next call"
+    )
+  })
+
   it("says that sift took it back, and promises it to no agent that lost it", () => {
     const takenBack = request({ taken_back_from: [claude] })
     const lost = "Taken back from Claude Code, which kept repeating one call."

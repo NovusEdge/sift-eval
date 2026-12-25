@@ -1,12 +1,14 @@
 import { createContext, useContext } from "react"
 
-import type { ConnectedAgent, EvalEntry } from "@/lib/api"
+import type { ConnectedAgent, EvalEntry, StartedAgent } from "@/lib/api"
 import { servesEval } from "@/lib/data/agentCalls"
 import { evalIn, usePathname } from "@/lib/route"
 
 export type AgentsData = {
   /** Every agent that works through `sift mcp` on a served eval, the last to act first. */
   agents: readonly ConnectedAgent[]
+  /** Null where the person chose none, so that a message waits for an agent they connect. */
+  started: StartedAgent | null
   evals: readonly EvalEntry[]
   /** False until the server has answered for both, when an empty list says nothing yet. */
   isKnown: boolean
@@ -15,6 +17,7 @@ export type AgentsData = {
 /** Above every screen, the home included. */
 export const AgentsContext = createContext<AgentsData>({
   agents: [],
+  started: null,
   evals: [],
   isKnown: true,
 })
@@ -44,6 +47,29 @@ export function recipientOf<Agent extends { id: string }>(
   )
 }
 
+/** The agent that sift starts itself, as it stands on one eval. */
+export type StartedHere = {
+  program: string
+  isRunning: boolean
+  /** Why its last turn left a message without an answer. sift starts no second one for it. */
+  failure: string | null
+}
+
+export function startedOn(
+  started: StartedAgent | null,
+  evalPath: string | undefined
+): StartedHere | null {
+  if (!started || evalPath === undefined) return null
+  const turn = started.turns.find(({ eval_path }) =>
+    servesEval([eval_path], evalPath)
+  )
+  return {
+    program: started.program,
+    isRunning: turn?.running ?? false,
+    failure: turn?.failure ?? null,
+  }
+}
+
 /**
  * The eval on the screen and the agents that serve it. `name` is null on the home. While
  * `areAgentsKnown` is false, no agents does not mean that the one that had something has gone.
@@ -52,15 +78,17 @@ export function useOpenEval(): {
   name: string | null
   entry: EvalEntry | undefined
   agents: readonly ConnectedAgent[]
+  started: StartedHere | null
   areAgentsKnown: boolean
 } {
-  const { agents, evals, isKnown } = useAgentsData()
+  const { agents, started, evals, isKnown } = useAgentsData()
   const name = evalIn(usePathname())
   const entry = evals.find((listed) => listed.name === name)
   return {
     name,
     entry,
     areAgentsKnown: isKnown,
+    started: startedOn(started, entry?.path),
     agents: entry
       ? agents.filter(({ paths }) => servesEval(paths, entry.path))
       : [],

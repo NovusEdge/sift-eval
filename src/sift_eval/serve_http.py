@@ -11,7 +11,7 @@ import urllib.parse
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import Depends, Request, Response
 from starlette.convertors import Convertor, register_url_convertor
@@ -27,6 +27,9 @@ from sift_eval.eval_folders import (
 from sift_eval.models import SuiteSpec
 from sift_eval.remembered_folders import same_folder
 from sift_eval.serve import _DEFAULT_ERROR_CODES, _MAX_BODY_BYTES, _ApiError, _query_value
+
+if TYPE_CHECKING:
+    from sift_eval.agent_starter import Starter
 
 
 class ServedFolders:
@@ -63,6 +66,8 @@ class ServeState:
     # Lives as long as the server. Handlers run in several threads: each reads or stores
     # one whole entry, so two may work out the same figures, and nothing is lost by that.
     trial_figures_cache: TrialFiguresCache
+    # None where the server takes no writes: an agent's answer is one.
+    starter: Starter | None = None
 
     @property
     def served_paths(self) -> tuple[Path, ...]:
