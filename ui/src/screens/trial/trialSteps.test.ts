@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { TraceEvent, TrialDetail } from "@/lib/api"
 
-import { trialSteps } from "./trialSteps"
+import { formatStepDuration, trialSteps } from "./trialSteps"
 
 const call = (
   id: string,
@@ -34,6 +34,22 @@ function detailOf(
 
 const diffOf = (path: string) =>
   `diff --git a/${path} b/${path}\n@@ -1 +1 @@\n-a\n+b\n`
+
+describe("formatStepDuration", () => {
+  it("shows a decimal from 1s to under 10s, and never 10.0s", () => {
+    const times = [28, 999, 1000, 1700, 9949, 9950, 10_000, 64_000]
+    expect(times.map(formatStepDuration)).toEqual([
+      "28ms",
+      "999ms",
+      "1.0s",
+      "1.7s",
+      "9.9s",
+      "10s",
+      "10s",
+      "1m 4s",
+    ])
+  })
+})
 
 describe("trialSteps", () => {
   it("joins a call with its result, and leaves one without a result unsettled", () => {

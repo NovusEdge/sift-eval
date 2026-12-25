@@ -2,7 +2,7 @@ import type { TrialDetail } from "@/lib/api"
 import { pairSteps } from "@/lib/data/steps"
 import { type DiffLine, diffLines } from "@/screens/failures/diffLines"
 import { overlayCalls } from "@/screens/failures/overlayCalls"
-import { callText } from "@/screens/failures/trialText"
+import { callText, formatDuration } from "@/screens/failures/trialText"
 
 export type FileDiff = {
   path: string
@@ -233,6 +233,17 @@ export function trialSteps(
     }
   }
   return { steps, turns }
+}
+
+/**
+ * As `formatDuration`, with one decimal from 1s to under 10s, where most steps fall and whole
+ * seconds would make them read alike.
+ */
+export function formatStepDuration(ms: number): string {
+  // From 9,950 one decimal would round to "10.0s".
+  return ms >= 1000 && ms < 9950
+    ? `${(ms / 1000).toFixed(1)}s`
+    : formatDuration(ms)
 }
 
 /** The step that made each file what the diff shows: the last one to change it. */

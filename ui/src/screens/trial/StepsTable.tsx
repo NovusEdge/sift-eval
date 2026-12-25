@@ -14,7 +14,12 @@ import { firstPart, formatDuration } from "@/screens/failures/trialText"
 
 import { CappedText } from "./CappedText"
 import { Counts, DiffFile } from "./DiffFile"
-import { lastChanges, type TrialStep, type Turn } from "./trialSteps"
+import {
+  formatStepDuration,
+  lastChanges,
+  type TrialStep,
+  type Turn,
+} from "./trialSteps"
 
 // Chevron, turn, tool, target, status, and time when the trace has one. Each row is its own
 // grid, so the tool column takes its width from the longest name, and the open part starts
@@ -211,7 +216,7 @@ const Row = memo(function Row({
         <Status status={step.status} exitCode={step.exitCode} />
         {isTimed && (
           <span className="text-right text-muted">
-            {step.ms !== null && formatDuration(step.ms)}
+            {step.ms !== null && formatStepDuration(step.ms)}
           </span>
         )}
       </Line>
