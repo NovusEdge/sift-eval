@@ -40,6 +40,8 @@ _FOLDER = "requests"
 _MAX_PAGE_CHARS = 2_000
 # This many identical results in a row from one call, and its agent counts as stuck.
 STUCK_AFTER = 5
+# This many, and the request it holds is taken back from it.
+TAKEN_BACK_AFTER = 20
 
 RequestState = Literal["asked", "taken", "answered", "declined", "withdrawn"]
 
@@ -77,6 +79,11 @@ class AgentRequest(_WithId):
     stuck: StuckCall | None = Field(
         default=None, description="Set while the holder repeats a call to no effect"
     )
+    taken_back_from: list[AgentSession] = Field(
+        default=[],
+        description="The sessions it was taken back from, for repeating a call to no effect. "
+        "None of them is given it again",
+    )
 
     @property
     def is_open(self) -> bool:
@@ -90,7 +97,8 @@ def _file_of(suite: SuiteSpec, request_id: str) -> Path:
 def _write(suite: SuiteSpec, request: AgentRequest) -> None:
     # An older sift refuses a file with a field it does not know, so these are left out
     # until they say something.
-    unset = {name for name in ("calls", "last_call_at", "stuck") if not getattr(request, name)}
+    later_fields = ("calls", "last_call_at", "stuck", "taken_back_from")
+    unset = {name for name in later_fields if not getattr(request, name)}
     atomic_write_json(_file_of(suite, request.id), request.model_dump(exclude=unset))
 
 
@@ -129,6 +137,8 @@ def is_yours(request: AgentRequest, session_id: str | None, connected: Collectio
 
 def _is_free_for(request: AgentRequest, session_id: str | None) -> bool:
     """Whether the next call of this session is given it."""
+    if any(session.id == session_id for session in request.taken_back_from):
+        return False
     connected = connected_ids(session_id)
     if request.state == "taken":
         # Without a session id, as in an old file, nobody can tell whether the holder left.
@@ -229,20 +239,35 @@ def held_ids(suite: SuiteSpec, agent_id: str) -> list[str]:
     return [request.id for request in open_requests(suite) if request.agent_id == agent_id]
 
 
-def count_call(suite: SuiteSpec, request_id: str, agent_id: str, call: ToolCall) -> AgentRequest:
+def _take_back(request: AgentRequest, session: AgentSession) -> None:
+    """Free it for another session. This one can still answer it, and is not given it again."""
+    request.state = "asked"
+    request.agent, request.agent_id = None, None
+    request.calls, request.last_call_at, request.stuck = 0, None, None
+    request.taken_back_from.append(session)
+    # Addressed to the one that gave it nothing, it would wait for that one for good.
+    if request.to is not None and request.to.id == session.id:
+        request.to = None
+
+
+def count_call(
+    suite: SuiteSpec, request_id: str, session: AgentSession, call: ToolCall
+) -> AgentRequest:
     """Count a call on a request that its agent held when it made it."""
     with _changing(suite, request_id) as request:
         # Taken over by another session during the call.
-        if request.agent_id != agent_id:
+        if request.agent_id != session.id:
             return request
         request.calls += 1
         request.last_call_at = call.at
         times = call.unchanged + 1
-        if times < STUCK_AFTER:
-            request.stuck = None
-        else:
+        if times >= TAKEN_BACK_AFTER:
+            _take_back(request, session)
+        elif times >= STUCK_AFTER:
             since = request.stuck.since if request.stuck else call.at
             request.stuck = StuckCall(tool=call.tool, about=call.about, times=times, since=since)
+        else:
+            request.stuck = None
     return request
 
 

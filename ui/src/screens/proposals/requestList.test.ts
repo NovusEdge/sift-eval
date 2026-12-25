@@ -57,6 +57,20 @@ describe("requestOutcome", () => {
     )
   })
 
+  it("says that sift took it back, and promises it to no agent that lost it", () => {
+    const takenBack = request({ taken_back_from: [claude] })
+    const lost = "Taken back from Claude Code, which kept repeating one call."
+    expect(outcomeOf(takenBack, [claude, codex])).toEqual({
+      basis: `${lost} Codex gets it with its next call`,
+    })
+    expect(outcomeOf(takenBack, [claude])).toEqual({
+      basis: `${lost} No other agent is connected`,
+    })
+    expect(outcomeOf(takenBack, [])).toEqual({
+      basis: `${lost} No agent is connected`,
+    })
+  })
+
   it("says when the agent that had it has gone", () => {
     const taken = takenByClaude()
     expect(outcomeOf(taken, [codex, claude])).toBeNull()

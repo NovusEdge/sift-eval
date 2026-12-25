@@ -141,22 +141,27 @@ def test_a_withdrawn_request_is_not_given_out_or_answered(root: Path) -> None:
     assert proposals.list_proposals(suite)[0] == []
 
 
-def test_a_held_request_shows_an_agent_that_repeats_one_call(root: Path) -> None:
+def test_an_agent_that_repeats_one_call_is_not_given_the_same_result_again(root: Path) -> None:
     request_id = _ask(root)
 
     async def work(call: Call) -> None:
-        async def notes() -> list[str]:
-            return (await call("read_trial", **TRIAL))[1]
+        async def read() -> dict[str, Any]:
+            shown, beside = await call("read_trial", **TRIAL)
+            assert beside == []
+            return shown
 
         # The call that takes it is not one made while holding it.
         await call("list_evals")
         assert _only(root).calls == 0
 
-        said = [await notes() for _ in range(4)]
-        assert said == [[], [], [], []]
+        in_full = [await read() for _ in range(4)]
+        assert all("left_out" not in shown for shown in in_full)
         assert (_only(root).calls, _only(root).stuck) == (4, None)
-        [note] = await notes()
-        assert request_id in note and "propose_change" in note and "close_request" in note
+
+        fifth = await read()
+        assert list(fifth) == ["left_out"]
+        for word in (request_id, "propose_change", "close_request"):
+            assert word in fifth["left_out"]
         first = _only(root).stuck
         assert first is not None
         assert (first.tool, first.about["trial_id"], first.times) == (
@@ -164,17 +169,45 @@ def test_a_held_request_shows_an_agent_that_repeats_one_call(root: Path) -> None
             TRIAL["trial_id"],
             5,
         )
-
-        said = [await notes() for _ in range(10)]
-        assert [len(beside) for beside in said] == [0] * 9 + [1]
+        assert list(await read()) == ["left_out"]
         stuck = _only(root).stuck
         assert stuck is not None
-        assert (stuck.times, stuck.since, _only(root).calls) == (15, first.since, 15)
+        assert (stuck.times, stuck.since, _only(root).calls) == (6, first.since, 6)
 
+        # Another call ends it, and the same call is then answered in full again.
         await call("list_check_types")
-        assert (_only(root).stuck, _only(root).calls) == (None, 16)
+        assert (_only(root).stuck, _only(root).calls) == (None, 7)
+        assert "left_out" not in await read()
 
     _with_agent(root, work)
+
+
+def test_a_request_is_taken_back_from_an_agent_that_goes_on_repeating_a_call(root: Path) -> None:
+    request_id = _ask(root)
+
+    async def work(call: Call) -> None:
+        await call("list_evals")
+        for _ in range(19):
+            await call("read_trial", **TRIAL)
+        assert _only(root).state == "taken"
+
+        twentieth, _ = await call("read_trial", **TRIAL)
+        assert f"taken request {request_id} back" in twentieth["left_out"]
+        freed = _only(root)
+        assert (freed.state, freed.agent_id, freed.stuck) == ("asked", None, None)
+
+        # It is not given it again, with whatever call.
+        assert (await call("list_evals"))[1] == []
+        assert _only(root).state == "asked"
+
+    _with_agent(root, work)
+
+    async def another(call: Call) -> None:
+        _, [message] = await call("list_evals")
+        assert request_id in message
+        assert _only(root).state == "taken"
+
+    _with_agent(root, another)
 
 
 def test_calls_that_are_meant_to_be_repeated_are_not_a_stuck_agent(root: Path) -> None:

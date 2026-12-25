@@ -41,12 +41,15 @@ export function requestOutcome(
   now: number
 ): RequestOutcome | null {
   switch (request.state) {
-    case "asked":
+    case "asked": {
+      const next = whoIsNext(request, agents)
+      const lostBy = request.taken_back_from.at(-1)
+      if (!lostBy) return { basis: next }
+      const program = programName(lostBy.client)
       return {
-        basis: agents.length
-          ? whoIsNext(request, agents)
-          : "No agent is connected",
+        basis: `Taken back from ${program}, which kept repeating one call. ${next}`,
       }
+    }
     case "taken": {
       const { program } = agentNames(request.agent ?? "")
       if (!request.agent_id) {
@@ -95,8 +98,18 @@ export function openRequestStatus(
   return waiting ?? `With ${agentNames(request.agent ?? "").program}`
 }
 
-function whoIsNext({ to }: AgentRequest, agents: readonly Agent[]): string {
-  const next = recipientOf(agents, to?.id ?? null)
+/** Who is given a request that no agent has, or why nobody is. */
+function whoIsNext(
+  { to, taken_back_from: lostBy }: AgentRequest,
+  agents: readonly Agent[]
+): string {
+  if (agents.length === 0) return "No agent is connected"
+  // sift does not give it again to one that it took it back from.
+  const others = agents.filter(
+    ({ id }) => !lostBy.some((session) => session.id === id)
+  )
+  if (others.length === 0) return "No other agent is connected"
+  const next = recipientOf(others, to?.id ?? null)
   return next
     ? `${programName(next.client)} gets it with its next call`
     : "The first agent to call sift gets it"

@@ -60,5 +60,6 @@ export const request = (changes: Partial<AgentRequest> = {}): AgentRequest => ({
   state: "asked",
   reason: "",
   calls: 0,
+  taken_back_from: [],
   ...changes,
 })
