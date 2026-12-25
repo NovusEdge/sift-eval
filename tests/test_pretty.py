@@ -123,7 +123,8 @@ def test_styled_run_summary_is_the_plain_line_unwrapped():
     pretty.print_run_summary(console, summary)
 
     assert _printed(console) == (
-        "executed=3 ok=2 agent_error=1 infra_error=0 graded=3 batch=20261224T000000Z-ab12\n"
+        "executed=3 ok=2 agent_error=1 infra_error=0 graded=3 batch=20261224T000000Z-ab12 "
+        'name="before the fix"\n'
     )
 
 
