@@ -286,7 +286,7 @@ claude mcp add sift -- sift mcp --no-remembered /path/to/evals
 | `read_eval` | Tasks, configs, intent, proposals, and each grader's checks and file text |
 | `read_report` | Rates, counts, failed checks and tasks passed per config, or one config in full |
 | `list_trials` | Saved trials by task, config, verdict, status or batch, newest first, in pages |
-| `read_trial` | One trial's record and check results. The diff, trace, output and check logs come in parts |
+| `read_trial` | One trial's record and check results. The prompt its agent was given, the diff, trace, output and check logs come in parts. The prompt is the one saved with the trial, which the eval's task can differ from by now |
 | `list_unchecked` | Behaviours no check or decision covers. With a behaviour named, the trials that show it |
 | `list_check_types` | What each check type looks at, its settings, and whether a proposal with one comes with a preview |
 | `read_requests` | The user's [requests](reference.md#requests) that nobody has answered. `yours` is false for one that another connected agent holds or was chosen for, which this agent cannot answer. With `wait`, returns when a new one comes for this agent |

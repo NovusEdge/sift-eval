@@ -166,5 +166,12 @@ def trial_diff(trial_dir: Path) -> str:
     return read_patch(patch) if patch.is_file() else ""
 
 
+def trial_prompt(trial_dir: Path) -> str:
+    """What the trial's agent was asked, as saved with the trial. The eval's task can have
+    been changed or removed since."""
+    run = RunRecord.from_dict(load_json(trial_dir / "run.json"))
+    return str(run.task_snapshot.get("prompt") or "")
+
+
 def read_text_if_exists(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
