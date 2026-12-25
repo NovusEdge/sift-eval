@@ -4,6 +4,12 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- The web UI opens on a home with a card for each eval when `sift serve` was started on several, and the eval's name in the sidebar switches between them. Each screen's address starts with `/e/<name>`; an older address goes to the eval when one is served. `GET /api/evals` gained `project`, `lead`, `worst_task` and `tasks_failing_every_time`. See [api.md](docs/api.md#web-ui).
+
+### Changed
+- `sift serve` serves the packaged web UI when started on a folder of evals or on several paths, not only on one eval.
+
 ## [0.2.0] - 2026-12-25
 
 The version is part of each grade's hash, so grades saved by an earlier version show as stale. Run `sift grade <suite> --regrade`. Version 0.1.3 was never tagged; its changes are in this release too.

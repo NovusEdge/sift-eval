@@ -49,7 +49,7 @@ export function EvalCard({ entry }: { entry: EvalEntry }) {
 }
 
 const EMPTY =
-  "flex min-h-0 flex-1 flex-col justify-center gap-3 rounded-sm border border-dashed border-line px-4"
+  "flex min-h-0 flex-1 flex-col justify-center-safe gap-3 rounded-sm border border-dashed border-line px-4 py-3"
 
 function CardBody({ entry }: { entry: EvalEntry }) {
   if (entry.error) {
@@ -124,6 +124,8 @@ function Lead({ entry }: { entry: EvalEntry }) {
           <Sparkline
             data={lead.batch_pass_rates}
             color="accent"
+            // A pass rate's whole scale, so that two cards compare.
+            yMax={1}
             className="h-full w-full"
           />
         </div>

@@ -105,7 +105,8 @@ export function EvalSwitcher({
                 key={item.path}
                 value={item}
                 disabled={!isServed(item)}
-                className="gap-3 px-2.5 py-2"
+                // The right padding stays clear for the current eval's check mark.
+                className="gap-3 py-2 pl-2.5"
               >
                 <Option entry={item} />
               </ComboboxItem>
