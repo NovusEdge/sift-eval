@@ -26,6 +26,7 @@ export type ExperimentGroup = {
 export type BatchRow = {
   /** `UNTRACKED` for the trials that have no batch. */
   id: string
+  name?: string
   startedAt: string
   /** Every trial, graded or not. */
   trials: number
@@ -82,7 +83,7 @@ function untrackedLast<T>(items: T[], nameOf: (item: T) => string): T[] {
 }
 
 function batchRow(
-  { id, startedAt, trials }: Batch,
+  { id, name, startedAt, trials }: Batch,
   baselineBatches: readonly Batch[],
   summary: ShakyTrials,
   threshold: number
@@ -94,6 +95,7 @@ function batchRow(
     trials.filter((trial) => trial.verdict === verdict).length
   return {
     id,
+    name,
     startedAt,
     trials: trials.length,
     passRate,

@@ -24,6 +24,7 @@ from sift_eval.adapters.trace_parsers import (
     reported_setup,
     resolve_parser,
 )
+from sift_eval.batches import checked_name, save_batch_name
 from sift_eval.grader import checks_outside_sandbox_warning, grade_run
 from sift_eval.models import (
     EX_TEMPFAIL,
@@ -75,6 +76,7 @@ class RunSummary:
     graded: int
     runs: list[tuple[Path, RunRecord]]
     batch_id: str | None = None
+    batch_name: str | None = None
     # What the person should know about the whole call, as opposed to one trial.
     warnings: list[str] = field(default_factory=list)
 
@@ -1145,17 +1147,21 @@ def run_suite(
     target: Callable[[dict[str, Any], TrialContext], Any] | None = None,
     on_progress: Callable[[int, int, RunRecord | None], None] | None = None,
     experiment: str | None = None,
+    name: str | None = None,
 ) -> RunSummary:
     """Run every scheduled trial and return a summary.
 
     Every trial started by one call gets the same ``batch_id``, and ``experiment``
-    when one is given: a name for the work that can span several calls.
+    when one is given: a name for the work that can span several calls. ``name`` is a
+    label for this call's batch alone, which can be changed later.
 
     ``on_progress(done, total, record)`` is called once before the first trial,
     with ``done`` 0 and ``record`` None, and once after each trial finishes.
     """
     if config is not None and configs is not None:
         raise ValueError("Pass either 'config' or 'configs', not both")
+    # Before anything is loaded or run: a refused name must not cost a trial.
+    batch_label = checked_name(name or "")
     suite = load_suite(
         Path(suite_dir),
         runs_dir_override=Path(runs_dir) if runs_dir is not None else None,
@@ -1200,6 +1206,11 @@ def run_suite(
     # A batch id has the same shape as a trial id: a UTC timestamp and a random suffix.
     batch = _Batch(batch_id=make_trial_id(), experiment=(experiment or "").strip() or None)
     schedule = _build_schedule(suite, selected_tasks, pairs, n=n, experiment=batch.experiment)
+    if not schedule:
+        # No trial will carry this batch's id, so there is nothing to name.
+        batch_label = None
+    elif batch_label is not None:
+        save_batch_name(suite.runs_dir / suite.name, batch.batch_id, batch_label)
     results: list[tuple[Path, RunRecord]] = []
     graded_count = 0
     finished = 0
@@ -1280,6 +1291,7 @@ def run_suite(
         graded=graded_count,
         runs=results,
         batch_id=batch.batch_id,
+        batch_name=batch_label,
         warnings=[
             warning
             for warning in [

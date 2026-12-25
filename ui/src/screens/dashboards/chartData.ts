@@ -1,6 +1,6 @@
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import type { ScatterDot } from "@/components/sift/charts/ScatterDots"
-import { batchLabel, formatDay } from "@/components/sift/format"
+import { batchLabel, formatDay, shorten } from "@/components/sift/format"
 import type { Summary, TrialListItem } from "@/lib/api"
 import { distinctAgents } from "@/lib/data/agents"
 import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
@@ -56,12 +56,14 @@ export function groupTrials(
 ): TrialGroup[] {
   if (grouping === "batch") {
     return withUniqueLabels(
-      groupByBatch(trials).map(({ id, startedAt, trials: own }) => ({
+      groupByBatch(trials).map(({ id, name, startedAt, trials: own }) => ({
         key: id,
         label:
           id === UNTRACKED
             ? UNTRACKED
-            : `${formatDay(startedAt)}, ${batchLabel(id)}`,
+            : name
+              ? `${shorten(name, 24)}, ${formatDay(startedAt)}`
+              : `${formatDay(startedAt)}, ${batchLabel(id)}`,
         trials: own,
       }))
     )
@@ -136,7 +138,8 @@ export function measureSeries(
           configs[config] = { rate: value, trials: countBehind(own, measure) }
         }
       }
-      return { batchId: batch.id, startedAt: batch.startedAt, configs }
+      const { id: batchId, name, startedAt } = batch
+      return { batchId, name, startedAt, configs }
     })
     .filter(hasValue)
 }

@@ -33,6 +33,16 @@ export function answerAfterChange<T>(
   return { ...previous, data: change(previous.data) }
 }
 
+const writeListeners = new Set<() => void>()
+
+/**
+ * Has every mounted request ask again, keeping what it holds. For a write that shows on many
+ * screens, each with requests of its own.
+ */
+export function refetchEverything(): void {
+  writeListeners.forEach((askAgain) => askAgain())
+}
+
 /**
  * Runs the fetcher on mount and whenever `deps` change. They are compared as JSON, so an
  * object built during render, such as the filters, is a fine dependency.
@@ -67,6 +77,12 @@ export function useApi<T>(
     window.addEventListener("focus", askAgain)
     return () => window.removeEventListener("focus", askAgain)
   }, [refetchOnFocus])
+
+  useEffect(() => {
+    const askAgain = () => setTimesAskedAgain((times) => times + 1)
+    writeListeners.add(askAgain)
+    return () => void writeListeners.delete(askAgain)
+  }, [])
 
   useEffect(() => {
     const request = ++latestRequest.current

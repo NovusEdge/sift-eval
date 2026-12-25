@@ -1,4 +1,4 @@
-import { UNTRACKED } from "@/lib/data/batches"
+import { type Batch, UNTRACKED } from "@/lib/data/batches"
 
 export const formatPercent = (rate: number) => `${Math.round(rate * 100)}%`
 
@@ -41,8 +41,22 @@ export function formatAgo(isoTime: string, now: number): string {
 export const shortBatchId = (batchId: string) =>
   batchId.slice(batchId.lastIndexOf("-") + 1)
 
-export const batchLabel = (batchId: string) =>
-  batchId === UNTRACKED ? UNTRACKED : `batch ${shortBatchId(batchId)}`
+/** The name the batch was given, else its short id. */
+export const batchLabel = (batchId: string, name?: string | null) =>
+  batchId === UNTRACKED ? UNTRACKED : (name ?? `batch ${shortBatchId(batchId)}`)
+
+export const shorten = (text: string, most: number) =>
+  text.length <= most ? text : `${text.slice(0, Math.max(most - 1, 1))}…`
+
+/** A batch in the picker. A search matches the whole label, so a name is found by itself. */
+export function batchOption({ id, startedAt, name }: Batch) {
+  const stamp = `${formatDayTime(startedAt)} · ${shortBatchId(id)}`
+  return {
+    value: id,
+    label: name ? `${name} · ${stamp}` : stamp,
+    batch: { name, stamp },
+  }
+}
 
 /** For trials whose grading ended in an error. */
 export const gradingErrors = (count: number) =>

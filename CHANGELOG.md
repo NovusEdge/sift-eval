@@ -1,10 +1,11 @@
 # Changelog
 
-All notable changes to `sift-eval` (`sift`) are documented in this file.
+All notable changes to `sift-eval` (`sift`) are documented in this file. A new entry goes in a file of its own in [changelog.d](changelog.d/README.md) and is moved here at the next release.
 
 ## [Unreleased]
 
 ### Added
+- A batch can have a name: `sift run --name NAME`, or a rename in the web UI's batch picker and on the trial screen. Reports, `sift inspect`, the routes of `sift serve` and the UI show it beside the batch id. See [docs/design.md](docs/design.md#batch-names).
 - The web UI creates an eval: "New eval" on the home of a `sift serve` started on a folder of evals, through `POST /api/evals`, which writes what `sift init` writes and never over an existing folder. An eval with no trials opens on the steps to write tasks, run and read results. `GET /api/evals` gained `new_eval_folders`, and each eval `guide_path` and `run_script_path`. A server on a folder now opens on the home also when it holds one eval or none. See [docs/api.md](docs/api.md#creating-an-eval).
 - On the trial screen the counter between previous and next opens a list of the trials they go through, to jump to one. Each item of the server's trial list has `reason`, why it did not pass. See [docs/api.md](docs/api.md).
 - `sift mcp [path ...]` gives a coding agent tools over the Model Context Protocol: it reads reports, trials and unchecked behaviours, and proposes a change to a grader with the verdicts it would change. Only a person can accept a proposal. `fastmcp` and `platformdirs` are now installed with sift. See [docs/cli.md](docs/cli.md#connecting-an-agent).

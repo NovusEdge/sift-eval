@@ -7,6 +7,7 @@ it returns None, so piped output, --json and --md never pass through here.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections import Counter
 from contextlib import contextmanager
@@ -125,7 +126,11 @@ def print_gate(console: Console, *, passed: bool, config_slug: str, reasons: lis
 def run_summary_fields(summary: Any) -> list[tuple[str, Any]]:
     """The fields of the line `sift run` ends on, for its plain and its styled form alike."""
     counts = ("executed", "ok", "agent_error", "infra_error", "graded")
-    return [*((name, getattr(summary, name)) for name in counts), ("batch", summary.batch_id)]
+    fields = [*((name, getattr(summary, name)) for name in counts), ("batch", summary.batch_id)]
+    if summary.batch_name is not None:
+        # Quoted, since a name can hold spaces and `=`.
+        fields.append(("name", json.dumps(summary.batch_name, ensure_ascii=False)))
+    return fields
 
 
 def print_run_summary(console: Console, summary: Any) -> None:

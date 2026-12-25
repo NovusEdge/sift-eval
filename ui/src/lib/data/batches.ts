@@ -7,6 +7,8 @@ export const UNTRACKED = "untracked"
 
 export type Batch = {
   id: string
+  /** Absent for a batch that was given none. */
+  name?: string
   /** When its first trial started. */
   startedAt: string
   trials: TrialListItem[]
@@ -17,6 +19,7 @@ export function groupByBatch(trials: readonly TrialListItem[]): Batch[] {
   return [...groupBy(trials, (trial) => trial.batch_id ?? UNTRACKED)]
     .map(([id, own]) => ({
       id,
+      name: own[0].batch_name ?? undefined,
       startedAt: own.map((trial) => trial.started_at).sort()[0],
       trials: own,
     }))
