@@ -5,10 +5,32 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NoReturn, TypeVar
+
+_T = TypeVar("_T")
+
+# On Windows, Ctrl-C does not end a wait that has no time limit, so every wait has one.
+_LOOK_UP_SECS = 0.25
+# `uv run` passes on a signal that the terminal or a supervisor also sent to sift itself.
+_SAME_REQUEST_SECS = 1.0
+
+_running: set[subprocess.Popen[bytes]] = set()
+_worker = threading.local()
+
+
+class Stopped(KeyboardInterrupt):
+    """A signal asked sift to stop. Handled wherever Ctrl-C is."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(signum)
+        self.signum = signum
 
 
 @dataclass(frozen=True)
@@ -41,10 +63,12 @@ def build_sandbox_argv(
     ]
 
 
-def _kill_process_group(proc: subprocess.Popen[bytes], sig: int) -> None:
+def _kill_process_group(proc: subprocess.Popen[bytes], *, force: bool = False) -> None:
+    """Ask the group to end, or with `force` end it without asking."""
     if os.name == "nt":
-        _kill_windows_tree(proc, graceful=sig == signal.SIGTERM)
+        _kill_windows_tree(proc, graceful=not force)
         return
+    sig = signal.SIGKILL if force else signal.SIGTERM
     try:
         os.killpg(proc.pid, sig)
     except ProcessLookupError:
@@ -75,6 +99,142 @@ def _kill_windows_tree(proc: subprocess.Popen[bytes], *, graceful: bool) -> None
     )
 
 
+def _group_is_running(proc: subprocess.Popen[bytes]) -> bool:
+    if proc.poll() is None:
+        return True
+    if os.name != "posix":
+        return False
+    try:
+        os.killpg(proc.pid, 0)
+    # macOS answers PermissionError for a group with only ended processes left in it.
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
+
+
+def _end_process(proc: subprocess.Popen[bytes], grace_secs: float) -> None:
+    """SIGTERM, then SIGKILL for what is left of the process group after the grace time.
+
+    The group and not only `proc`: a runner that ends at once can leave an agent behind
+    that takes no notice of SIGTERM.
+    """
+    deadline = time.monotonic() + grace_secs
+    _kill_process_group(proc)
+    try:
+        proc.wait(timeout=grace_secs)
+    except subprocess.TimeoutExpired:
+        pass
+    while _group_is_running(proc) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    if _group_is_running(proc):
+        _kill_process_group(proc, force=True)
+        try:
+            proc.wait(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def _wait(proc: subprocess.Popen[bytes], timeout_secs: float) -> None:
+    deadline = time.monotonic() + timeout_secs
+    while True:
+        _check_not_stopped()
+        left = deadline - time.monotonic()
+        try:
+            proc.wait(timeout=max(0.0, min(left, _LOOK_UP_SECS)))
+        except subprocess.TimeoutExpired:
+            if left <= _LOOK_UP_SECS:
+                raise
+        else:
+            return
+
+
+def _check_not_stopped() -> None:
+    stop: threading.Event | None = getattr(_worker, "stop", None)
+    if stop is not None and stop.is_set():
+        raise KeyboardInterrupt
+
+
+@contextmanager
+def worker_pool(jobs: int) -> Iterator[ThreadPoolExecutor]:
+    """A thread pool that Ctrl-C stops: no queued call starts, and `run_process` in a
+    call that is running ends its process and raises KeyboardInterrupt there.
+
+    Python raises KeyboardInterrupt in the main thread only. A plain pool then waits
+    for every queued call to run. Any other exception still does that here.
+    """
+    stop = threading.Event()
+
+    def join_pool() -> None:
+        _worker.stop = stop
+
+    with ThreadPoolExecutor(max_workers=jobs, initializer=join_pool) as pool:
+        try:
+            yield pool
+        except KeyboardInterrupt:
+            stop.set()
+            pool.shutdown(cancel_futures=True)
+            raise
+
+
+def as_they_end(futures: Iterable[Future[_T]]) -> Iterator[Future[_T]]:
+    """`as_completed`, except that Ctrl-C ends the wait on Windows too."""
+    pending = set(futures)
+    while pending:
+        done, pending = wait(pending, timeout=_LOOK_UP_SECS, return_when=FIRST_COMPLETED)
+        yield from done
+
+
+@contextmanager
+def stopped_by_signals() -> Iterator[None]:
+    """Raise `Stopped` for the first signal that asks sift to end.
+
+    A command runs in a session of its own, so neither the terminal nor whoever ends sift
+    reaches it. Without this, an agent goes on working, and costing, after sift is gone.
+    A second signal kills the commands at once and ends sift.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    asked_at: float | None = None
+
+    def on_signal(signum: int, _frame: object) -> None:
+        nonlocal asked_at
+        if asked_at is None:
+            asked_at = time.monotonic()
+            raise Stopped(signum)
+        if time.monotonic() - asked_at < _SAME_REQUEST_SECS:
+            return
+        for proc in list(_running):
+            _kill_process_group(proc, force=True)
+        end_by_signal(signum)
+
+    before = {}
+    for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
+        sig = getattr(signal, name, None)
+        # Ignored by whoever started sift, as `nohup` does with SIGHUP: it stays so.
+        if sig is not None and signal.getsignal(sig) != signal.SIG_IGN:
+            before[sig] = signal.signal(sig, on_signal)
+    try:
+        yield
+    finally:
+        for sig, handler in before.items():
+            signal.signal(sig, handler if handler is not None else signal.SIG_DFL)
+
+
+def end_by_signal(signum: int) -> NoReturn:
+    """End as the signal itself would have. A shell stops its script only for a command
+    that Ctrl-C ended, and not for one that exited with 130."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (OSError, ValueError):
+            pass
+    if os.name == "posix":
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)
+    os._exit(128 + signum)
+
+
 def _normalize_argv(argv: Sequence[str]) -> list[str]:
     cmd = list(argv)
     if os.name == "nt" and cmd and cmd[0].lower().endswith(".py"):
@@ -90,7 +250,7 @@ def run_process(
     timeout_secs: float = 300.0,
     grace_secs: float = 5.0,
 ) -> ProcResult:
-    """Run argv in a new session; on timeout send SIGTERM -> grace -> SIGKILL to process group."""
+    """Run argv in a new session; on timeout or Ctrl-C end its whole process group."""
     started = time.monotonic()
     stdout_f = tempfile.TemporaryFile(mode="w+b")
     stderr_f = tempfile.TemporaryFile(mode="w+b")
@@ -107,6 +267,7 @@ def run_process(
         child_env = dict(os.environ if env is None else env)
         child_env["PWD"] = os.path.abspath(cwd)
         child_env.pop("OLDPWD", None)
+        _check_not_stopped()
         proc = subprocess.Popen(
             _normalize_argv(argv),
             cwd=str(cwd),
@@ -118,21 +279,20 @@ def run_process(
         )
         timed_out = False
         try:
-            proc.wait(timeout=timeout_secs)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            _kill_process_group(proc, signal.SIGTERM)
+            _running.add(proc)
             try:
-                proc.wait(timeout=grace_secs)
+                _wait(proc, timeout_secs)
             except subprocess.TimeoutExpired:
-                _kill_process_group(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
-                try:
-                    proc.wait(timeout=5.0)
-                except subprocess.TimeoutExpired:
-                    pass
-        else:
-            if os.name == "posix":
-                _kill_process_group(proc, signal.SIGTERM)
+                timed_out = True
+                _end_process(proc, grace_secs)
+            else:
+                if os.name == "posix":
+                    _kill_process_group(proc)
+        except KeyboardInterrupt:
+            _end_process(proc, grace_secs)
+            raise
+        finally:
+            _running.discard(proc)
 
         stdout_f.seek(0)
         stderr_f.seek(0)
