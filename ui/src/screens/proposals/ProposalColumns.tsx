@@ -1,9 +1,16 @@
 import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { ComposerDock } from "@/composer/Composer"
+import { clearSent, NO_DRAFT, useDraft } from "@/composer/drafts"
+import { picksToSend } from "@/composer/picks"
+import { RequestBar } from "@/composer/RequestBar"
+import { useKnownTrials } from "@/composer/useKnownTrials"
 import type { Proposal, ProposalRevision } from "@/lib/api"
+import { agentNames } from "@/lib/data/agentName"
 
 import { AcceptDialog } from "./AcceptDialog"
+import { AnswerBar } from "./AnswerBar"
 import {
   type Answer,
   answerBlock,
@@ -11,11 +18,9 @@ import {
   needsConfirmation,
   newerRevision,
 } from "./answering"
-import { AnswerBox } from "./AnswerBox"
 import { continuePrompt } from "./commands"
 import { ContinueNotice } from "./ContinueNotice"
 import { Asked, Comments, Reason } from "./Discussion"
-import { clearSent, useDraft } from "./drafts"
 import { CheckAnswers } from "./effect/CheckAnswers"
 import { ProposalDiff } from "./effect/ProposalDiff"
 import { ProposalEffect } from "./effect/ProposalEffect"
@@ -48,26 +53,30 @@ export function ProposalColumns({
   grader?: string | null
   command: string | null
 }) {
-  const draft = `${evalName}/${proposal.id}`
-  const [text, setText] = useDraft(draft)
+  const draftKey = `${evalName}/${proposal.id}`
+  const [draft, setDraft] = useDraft(draftKey)
+  const known = useKnownTrials()
   const [isConfirming, setConfirming] = useState(false)
-  const { send, isSending, failure, savedText, clearFailure } = useSend({
+  const { send, isSending, failure, savedDraft, clearFailure } = useSend({
     proposal,
     apply,
   })
   useEffect(() => {
-    if (savedText !== null) clearSent(draft, savedText)
-  }, [draft, savedText])
+    if (savedDraft !== null) clearSent(draftKey, savedDraft)
+  }, [draftKey, savedDraft])
   const { state, outdated, regrade_scope: scope } = proposal
   const newer = newerRevision(proposal, revision.digest)
   const blockOf = (answer: Answer) =>
     answerBlock(answer, { state, outdated, newer, isSending })
 
   async function post(answer: Answer) {
-    const sent = answer === "try" ? "" : text
-    const wasTaken = await send(answer, revision.digest, sent)
-    // Words typed while it was on the way were not sent.
-    if (wasTaken && answer !== "try") clearSent(draft, sent)
+    const wasTaken = await send(revision.digest, {
+      answer,
+      // A try is no answer, so what is in the bar stays there.
+      draft: answer === "try" ? NO_DRAFT : draft,
+      picks: answer === "try" ? [] : picksToSend(draft.picks, known),
+    })
+    if (wasTaken && answer !== "try") clearSent(draftKey, draft)
   }
 
   function answer(chosen: Answer) {
@@ -80,7 +89,8 @@ export function ProposalColumns({
     (entry) => entry.author === "person" && !entry.delivered_at
   )
   // Typed words stay on the screen even when the proposal was closed under them.
-  const hasBox = !isClosed(state) || text !== ""
+  const hasBar =
+    !isClosed(state) || draft.text !== "" || failure !== null || newer !== null
 
   return (
     <div className="grid grid-cols-1 items-start gap-12 text-sm xl:grid-cols-[380px_minmax(0,1fr)]">
@@ -94,9 +104,11 @@ export function ProposalColumns({
             prompt={continuePrompt(proposal.id, evalName)}
           />
         )}
-        {(hasBox || failure || newer !== null) && (
-          // The scroll container's bottom padding would leave text showing under the box.
-          <div className="sticky -bottom-10 flex flex-col gap-3 bg-surface py-3">
+      </div>
+
+      {hasBar ? (
+        <ComposerDock isOpen>
+          <div className="flex flex-col gap-2 *:rounded-lg *:bg-surface">
             {newer !== null && (
               <Notice
                 tone="warn"
@@ -128,22 +140,24 @@ export function ProposalColumns({
             {failure && failure.sent.answer !== "try" && (
               <FailureNotice failure={failure} />
             )}
-            {hasBox && (
-              <AnswerBox
-                text={text}
-                onTextChange={setText}
-                onAnswer={answer}
-                blockOf={blockOf}
-                reason={
-                  state === "sent_back" && newer === null
-                    ? blockOf("accept")
-                    : null
-                }
-              />
-            )}
+            <AnswerBar
+              draft={draft}
+              onChange={setDraft}
+              known={known}
+              agentName={agentNames(proposal.agent).program}
+              onAnswer={answer}
+              blockOf={blockOf}
+              reason={
+                state === "sent_back" && newer === null
+                  ? blockOf("accept")
+                  : null
+              }
+            />
           </div>
-        )}
-      </div>
+        </ComposerDock>
+      ) : (
+        <RequestBar />
+      )}
 
       <div className="flex min-w-0 flex-col gap-8">
         {state === "accepted" ? (
@@ -166,7 +180,10 @@ export function ProposalColumns({
           />
         )}
         {failure?.sent.answer === "try" && <FailureNotice failure={failure} />}
-        <ProposalDiff files={revision.files} />
+        <ProposalDiff
+          files={revision.files}
+          revision={proposal.revisions.indexOf(revision) + 1}
+        />
       </div>
 
       <AcceptDialog

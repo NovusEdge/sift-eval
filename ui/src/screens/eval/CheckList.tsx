@@ -2,6 +2,8 @@ import { Skeleton } from "@/components/fabricui/skeleton"
 import { gradingErrors } from "@/components/sift/format"
 import { Tag } from "@/components/sift/Tag"
 import { VerdictMark } from "@/components/sift/VerdictMark"
+import { pickable } from "@/composer/pickable"
+import { countPick } from "@/composer/picks"
 import { cn } from "@/lib/utils"
 
 import {
@@ -76,6 +78,9 @@ export function CheckList({
             </p>
           )}
           <div
+            {...pickable(`check:${check.name}`, () =>
+              countPick("check", check.name, check.results?.failed)
+            )}
             className={cn(
               "relative grid min-h-16 grid-cols-[24px_1fr_auto] items-center gap-x-3 py-2",
               JOINED,

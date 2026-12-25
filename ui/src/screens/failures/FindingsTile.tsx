@@ -4,6 +4,8 @@ import { SplitLine } from "@/components/sift/SplitLine"
 import { Tile } from "@/components/sift/Tile"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import { Button } from "@/components/ui/button"
+import { pickable } from "@/composer/pickable"
+import { findingPick } from "@/composer/picks"
 import type { Summary, TrialListItem, TrialVerdict } from "@/lib/api"
 import { type Finding, findFindings, findingsNote } from "@/lib/data/findings"
 import { useFilters } from "@/lib/filters"
@@ -124,7 +126,12 @@ function FindingRow({ finding }: { finding: Finding }) {
   }
 
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-3 border-b border-line py-4 @min-[880px]:grid-cols-[minmax(0,5fr)_minmax(0,6fr)_minmax(0,2fr)_9rem]">
+    <li
+      {...pickable(`finding:${id}`, () =>
+        findingPick(statement, finding.trials)
+      )}
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-3 border-b border-line py-4 @min-[880px]:grid-cols-[minmax(0,5fr)_minmax(0,6fr)_minmax(0,2fr)_9rem]"
+    >
       <div className="col-span-2 min-w-0 @min-[880px]:col-span-1">
         <h3 className="text-base break-words">{statement}</h3>
         {detail && (

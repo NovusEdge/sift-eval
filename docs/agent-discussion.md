@@ -179,7 +179,7 @@ The bar is drawn on the canvas page "Open: writing to the agent". Agreed on 2026
 - On a proposal, Accept is the main button until something is typed, and then Send back is: typed text usually asks for a change, and an accept can start commands. The buttons keep their places.
 - There is no drag box over many things. Several are picked in a row, and only lines of a diff are picked by dragging.
 
-Agreed when the user approved building it ("go for it"), in two parts: requests first, then the bar and the picking.
+Agreed when the user approved building it ("go for it"), in two parts: requests first, then the bar and the picking. Both are built, and [ui-spec.md](ui-spec.md#writing-to-the-agent) says how they work.
 
 - A pick attaches the thing's id and values (trial, check, task, diff line), not a selector or a picture. A pick of something sift has no data for attaches its text, the screen and the filters.
 - Picked trials can become the proposal's examples, with the answer the person expects.

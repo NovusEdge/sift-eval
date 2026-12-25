@@ -1,4 +1,6 @@
 import { BarAcross } from "@/components/dither-kit/bar-across"
+import { pickable } from "@/composer/pickable"
+import { countPick } from "@/composer/picks"
 import { checkShare } from "@/lib/data/checkCounts"
 
 import { formatPercent, gradingErrors } from "../format"
@@ -63,7 +65,13 @@ export function CheckList({
           const sentence = `${name}: ${spoken.join(", ")}`
 
           return (
-            <li key={name} title={sentence}>
+            <li
+              key={name}
+              title={sentence}
+              {...pickable(`check:${name}`, () =>
+                countPick("check", name, failed)
+              )}
+            >
               <span className="sr-only">{sentence}</span>
               <span aria-hidden style={columns} className={`${ROW} py-3`}>
                 <span className="truncate">{name}</span>

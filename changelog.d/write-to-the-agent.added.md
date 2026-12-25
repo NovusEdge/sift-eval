@@ -1,0 +1,1 @@
+- "Write to the agent" on every screen of an eval: write what should change, and pick the trials, findings, checks, tasks, configs or diff lines it is about by clicking them on the page. The same bar answers a proposal, in place of the text box beside it. See [docs/ui-spec.md](docs/ui-spec.md#writing-to-the-agent).

@@ -26,6 +26,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { pickable } from "@/composer/pickable"
+import { countPick } from "@/composer/picks"
 import type { Summary, TrialListItem } from "@/lib/api"
 import { type Agent, distinctAgents } from "@/lib/data/agents"
 import {
@@ -313,6 +315,7 @@ function OpeningRow({
   return (
     <TableRow
       data-config={config}
+      {...pickable(`config:${config}`, () => countPick("config", config))}
       onClick={openFromRow}
       className="group h-11 cursor-pointer border-line hover:bg-raised"
     >
