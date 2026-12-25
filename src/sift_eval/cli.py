@@ -35,6 +35,7 @@ from sift_eval.metrics import (
 from sift_eval.models import RunRecord, SuiteSpec, UnknownNameError
 from sift_eval.pairwise import compare_configs, format_pairwise_text
 from sift_eval.proc import Stopped, end_by_signal, stopped_by_signals
+from sift_eval.ready import build_ready, format_ready_text
 from sift_eval.remembered_folders import (
     checked_folder,
     forget,
@@ -420,7 +421,20 @@ def _cmd_report(args: argparse.Namespace) -> int:
         else:
             _print_encodable(format_undecided_text(undecided))
         return 0
-    rep = _build_suite_report(args, _load_suite_arg(args), compare=args.compare, **filters)
+    if args.ready:
+        if args.md or args.by_task or args.batch or args.experiment or args.agent:
+            raise ValueError("--ready goes by each config's newest batch; it takes -t, -c and -g")
+        suite = _load_suite_arg(args)
+        grader = args.grader or suite.default_grader
+        if grader not in suite.graders:
+            raise UnknownNameError(f"Unknown grader {grader!r} in suite {suite.name!r}")
+        ready = build_ready(suite, grader, tasks=args.task, configs=args.config)
+        if args.json:
+            _print_json(ready)
+        else:
+            _print_encodable(format_ready_text(ready))
+        return 0
+    rep =_build_suite_report(args, _load_suite_arg(args), compare=args.compare, **filters)
     if args.json:
         print(json.dumps(rep, indent=2, sort_keys=True))
         return 0
@@ -1280,10 +1294,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="List tools called and files changed that decisions/<grader>.toml does not cover",
     )
+    rep_view.add_argument(
+        "--ready",
+        action="store_true",
+        help="Say, for each task and config, whether the eval is good enough to stop changing "
+        "it, and otherwise what is missing. Runs no check",
+    )
     p_rep.add_argument(
         "--json",
         action="store_true",
-        help="Print the whole report as JSON on stdout, or the --undecided list with that flag",
+        help="Print the whole report as JSON on stdout, or what --undecided or --ready says",
     )
     p_rep.add_argument("--md", action="store_true", help="Print the tables as Markdown")
     p_rep.add_argument("--runs-dir", default=None, help=runs_dir_help)

@@ -381,13 +381,25 @@ A fresh batch $D'$ is run after the last change to the spec. The loop stops when
 
 Verdicts here use confirmed observers only (part 7). If the batch does not end the loop, it joins the frozen trials. Its undecided lines are decided. If it failed on $?$ verdicts or on a run in $W$, a check is added or changed through part 7. The trials are regraded and a new batch is run. A round costs $n$ agent runs and no reading of single trials.
 
-Each round is another chance to stop by luck, so round $j$ uses $0.05 / (j(j+1))$ in place of 0.05. These shares add up to 0.05 over any number of rounds, so no round limit is needed and starting over gains nothing. After stopping in round $j$, this holds at 95% confidence for the next trial $r$:
+Each round is another chance to stop by luck, so round $j$ uses $0.05 / (j(j+1))$ in place of 0.05. These shares add up to 0.05 over any number of rounds, so no round limit is needed. Let $p_j$ be the chance that a further trial shows something the $\Gamma$ of round $j$ does not decide. Stopping in round $j$ claims that $p_j \le u_j$, where
 
 ```math
-P(\beta(r) \not\subseteq \mathrm{dom}\,\Gamma) \le 1 - \left(\frac{0.05}{j(j+1)}\right)^{1/n}
+u_j = 1 - \left(\frac{0.05}{j(j+1)}\right)^{1/n}
 ```
 
-For 30 trials this is 12% after one round, 15% after two and 17% after three. For 100 trials it is 4%, 5% and 5%.
+For 30 trials $u_j$ is 12% in round one, 15% in round two and 17% in round three. For 100 trials it is 4%, 5% and 5%.
+
+$\Gamma$ is fixed before the batch runs, so "shows something undecided" is one event named beforehand, however many different behaviours it covers. If $p_j > u_j$, a batch of $n$ independent trials shows nothing undecided with a chance below $0.05 / (j(j+1))$. Summed over the rounds, a loop ever stops on a false claim with a chance of at most 5%, whatever you change between rounds.
+
+That 5% is about the whole loop, before it starts. It is not the chance that the claim is false once a loop has stopped. An agent that shows something undecided in 20% of its trials passes a batch of 30 about once in 800, and each time it does, the claim is false. The 5% also needs three things:
+
+- The trials are independent and come from the agent as it will be used.
+- Every fresh batch of at least $n$ trials counts as a round, also one that nobody looked at. Starting the count over would use the same 5% twice.
+- $n$ is chosen before the batch, and the batch is not cut short because of what it shows.
+
+It holds for each task and agent apart. Over many of them, about one loop in 20 may stop on a false claim.
+
+A run added to $W$ needs no new batch, though $W$ is part of the spec. It changes neither $\Gamma$ nor any trial's answer, and the rule checks it by itself.
 
 ```mermaid
 flowchart LR
@@ -404,7 +416,7 @@ flowchart LR
 
 **Convergence is not guaranteed.** An agent with many rare behaviours shows a new line in most batches (part 4). A wider pattern in $\Gamma$ decides more behaviours at once, and a constraint from part 5 leaves the agent fewer of them. If you change your mind about a behaviour, its entry in $\Gamma$ is changed and the trials are regraded.
 
-**Where sift differs today.** `sift grade --regrade` regrades saved trials under a changed grader. `sift report --undecided` prints the undecided list for tools called and files changed, with $\Gamma$ kept in `decisions/<grader>.toml`. It does not list how a run stopped, because sift fails every timeout and agent error without a check. It checks that a check $\Gamma$ names exists, not that you confirmed it (part 7, rule 5). `sift selfcheck` grades a no-op and the runs in `known/`, which are $W$, but nothing requires a known-good run there. The stop rule is not built. `sift serve` saves your review of a trial and `sift report --disagreements` compares the reviews with the grades. The loop here uses neither.
+**Where sift differs today.** `sift grade --regrade` regrades saved trials under a changed grader. `sift report --undecided` prints the undecided list for tools called and files changed, with $\Gamma$ kept in `decisions/<grader>.toml`. It does not list how a run stopped, because sift fails every timeout and agent error without a check. It checks that a check $\Gamma$ names exists, not that you confirmed it (part 7, rule 5). `sift selfcheck` grades a no-op and the runs in `known/`, which are $W$, and `sift report --ready` applies the stop rule, with a known-good run required. It takes every check, confirmed or not, where the rule takes confirmed observers only. `sift serve` saves your review of a trial and `sift report --disagreements` compares the reviews with the grades. The loop here uses neither.
 
 ## 7. The trusted checker
 

@@ -95,7 +95,7 @@ A name is at most 80 characters on one line, trimmed, without control or invisib
 | `started` | By trial id, the `task`, `config` slug and `started_at` of each trial that has started |
 | `eval` | What the eval was before the first trial, as hashes for the tasks the call runs: under `graders`, per grader and task, one of its `checks` with all they read and one of the `decisions` for that task; under `known_runs`, one per known run; and the `sift_version`, which is in none of the hashes. A hash is `null` when a file could not be read. Records written by an older sift lack the key |
 
-`eval` is there so that a batch can be told from one that ran before the eval was last changed. A grade cannot tell that, because its hash is of the grader it was last graded with. Nothing reads the key yet.
+`eval` is there so that a batch can be told from one that ran before the eval was last changed. A grade cannot tell that, because its hash is of the grader it was last graded with. [`sift report --ready`](cli.md#telling-when-an-eval-is-ready) reads it.
 
 The record does not count finished trials: a started trial is finished when its `run.json` exists. A record that cannot be written does not stop the run, which says so in its warnings.
 

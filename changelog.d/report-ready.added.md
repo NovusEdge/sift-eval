@@ -1,0 +1,1 @@
+- `sift report --ready` says for each task and config whether the eval is good enough to stop changing it, or what is missing: a fresh batch of enough trials, decisions on what the agents did, current grades and right answers on the known runs. `[ready]` in `eval.toml` sets how many trials. See [docs/cli.md](docs/cli.md#telling-when-an-eval-is-ready).
