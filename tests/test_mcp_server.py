@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from fastmcp import Client
+from mcp.types import Implementation
 from small_eval import GRADER, accept_change, make_eval, save_trial
 
 from sift_eval import proposals
@@ -22,6 +23,17 @@ SLOW = (
     '\n[[checks]]\nname = "slow"\ntype = "command"\nneeds_workspace = false\n'
     "cmd = '''python -c \"import time; time.sleep(0.4)\"'''\n"
 )
+# Port 9 answers nobody, so a judge that is asked by mistake ends in an error at once.
+JUDGED = (
+    '\n[[checks]]\nname = "judge"\ntype = "decision_model"\nprovider = "system_one"\n'
+    'endpoint = "http://127.0.0.1:9/"\nmodel = "m"\napi_key_env = "ORDERS_JUDGE_KEY"\n'
+    '[[checks.questions]]\nkey = "done"\ntype = "boolean"\ntext = "Done?"\nexpected = true\n'
+)
+CHANGE = {
+    "grader": "default",
+    "base_sha256": proposals.grader_sha256(GRADER.encode()),
+    "reason": "r",
+}
 TRIAL = {"task": "t1", "config_slug": "default", "trial_id": "20261225T100000Z-aaa111"}
 
 Call = Callable[..., Awaitable[tuple[Any, list[str]]]]
@@ -127,6 +139,77 @@ def test_waiting_for_an_answer_ends_when_the_person_answers(root: Path) -> None:
         assert again["answered"] is False
 
     _with_agent(root, work, wait_secs=1)
+
+
+def test_after_a_reply_waiting_goes_on_until_the_person_says_more(root: Path) -> None:
+    suite = load_suite(root)
+
+    async def work(call: Call) -> None:
+        proposed, _ = await call("propose_change", new_text=STRICTER, **CHANGE)
+        proposal_id = proposed["proposal_id"]
+        read = proposals.read_proposal(suite, proposal_id).revisions[-1]
+        proposals.send_back(suite, proposal_id, "Which trial shows it?", digest=read.digest)
+        sent_back, _ = await call("read_proposal", proposal_id=proposal_id, wait=True)
+        assert (sent_back["state"], sent_back["answered"]) == ("sent_back", True)
+
+        await call("reply_to_proposal", proposal_id=proposal_id, text="The second one")
+        silence, _ = await call("read_proposal", proposal_id=proposal_id, wait=True)
+        assert (silence["state"], silence["answered"]) == ("sent_back", False)
+
+    _with_agent(root, work, wait_secs=0.5)
+
+
+def test_a_comment_reaches_the_agent_that_made_the_proposal(root: Path) -> None:
+    suite = load_suite(root)
+
+    async def main() -> None:
+        def connected(name: str) -> Client:
+            server = create_mcp_server([root], wait_secs=5)
+            return Client(server, client_info=Implementation(name=name, version="1"))
+
+        async with connected("codex") as other:
+            async with connected("claude-code") as maker:
+                made = await maker.call_tool("propose_change", {"new_text": STRICTER, **CHANGE})
+                proposal_id = json.loads(made.content[0].text)["proposal_id"]
+                await asyncio.to_thread(proposals.add_comment, suite, proposal_id, "Why?")
+                assert len((await other.call_tool("list_evals")).content) == 1
+                assert "Why?" in (await maker.call_tool("list_evals")).content[1].text
+                await asyncio.to_thread(proposals.add_comment, suite, proposal_id, "Still there?")
+            # The one that made it is gone, so another agent can take it up.
+            assert "Still there?" in (await other.call_tool("list_evals")).content[1].text
+
+    asyncio.run(main())
+
+
+def test_an_agent_sees_what_its_new_text_removes(root: Path) -> None:
+    async def work(call: Call) -> None:
+        proposed, _ = await call(
+            "propose_change", new_text=GRADER.replace('"ok"', '"fine"'), **CHANGE
+        )
+        for shown in (
+            proposed,
+            (await call("read_proposal", proposal_id=proposed["proposal_id"]))[0],
+        ):
+            lines = shown["diffs"]["graders/default.toml"].splitlines()
+            assert '-contains = "ok"' in lines and '+contains = "fine"' in lines
+
+    _with_agent(root, work)
+
+
+def test_a_regrade_without_the_judges_key_keeps_the_saved_grades(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ORDERS_JUDGE_KEY", raising=False)
+    proposal_id = accept_change(root, GRADER + JUDGED)
+    grade_file = root / "runs/orders/t1/default" / TRIAL["trial_id"] / "grades/default/grade.json"
+    before = grade_file.read_bytes()
+
+    async def work(call: Call) -> None:
+        refused, _ = await call("regrade", proposal_id=proposal_id)
+        assert "ORDERS_JUDGE_KEY" in refused
+
+    _with_agent(root, work)
+    assert grade_file.read_bytes() == before
 
 
 def test_a_long_regrade_goes_on_between_calls(tmp_path: Path) -> None:

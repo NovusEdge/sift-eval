@@ -241,6 +241,8 @@ Codex asks before each `regrade`, and `codex exec` refuses it, until `~/.codex/c
 approval_mode = "approve"
 ```
 
+Some clients start a server with only a few of your environment variables. `regrade` refuses to start when a `decision_model` check names a variable the server lacks. It cannot tell for a `command` check, so give the server what your checks need: `claude mcp add` and `codex mcp add` both take `--env NAME=value`.
+
 An agent under test must not have these tools, because it could read the graders and earlier trials. `sift mcp` exits 2 when it is started inside a trial's workspace or saved folder, and `sift run` warns about a trial whose agent had a server named `sift` or called one of the tools. Neither stops an agent that starts the server from another folder.
 
 ## What `sift gate` checks

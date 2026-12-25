@@ -8,6 +8,7 @@ beside a result, would then never be read.
 from __future__ import annotations
 
 import asyncio
+import difflib
 import json
 import threading
 from collections import Counter
@@ -17,13 +18,15 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
+import fastmcp
 from fastmcp import Context, FastMCP
 from fastmcp.server.middleware import Middleware, MiddlewareContext
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import Field
 
 from sift_eval import __version__, proposals
-from sift_eval.agent_activity import REFRESH_SECS, ActivityFile
+from sift_eval.agent_activity import REFRESH_SECS, ActivityFile, connected_agents
+from sift_eval.checkers.decision_model import missing_variables
 from sift_eval.eval_folders import (
     EvalInvalidError,
     TrialFiguresCache,
@@ -36,7 +39,7 @@ from sift_eval.eval_folders import (
 )
 from sift_eval.metrics import build_report
 from sift_eval.models import GraderSpec, SuiteSpec
-from sift_eval.proposals import Proposal, ThreadEntry
+from sift_eval.proposals import FileChange, Proposal, ThreadEntry
 from sift_eval.regrading import VerdictChange, regrade_progress, regrade_trials
 from sift_eval.saved_trials import (
     find_trial_dir,
@@ -45,7 +48,7 @@ from sift_eval.saved_trials import (
     trial_diff,
     trial_record,
 )
-from sift_eval.store import parse_time
+from sift_eval.store import is_trial_id, parse_time
 from sift_eval.undecided import behaviour_evidence, build_undecided
 from sift_eval.validate import INTENT_FILE
 
@@ -111,6 +114,19 @@ def _shown_changes(changes: Sequence[VerdictChange]) -> dict[str, Any]:
     }
 
 
+def _diff(change: FileChange) -> str:
+    before, after = change.base_text.splitlines(), change.new_text.splitlines()
+    return "\n".join(difflib.unified_diff(before, after, change.path, change.path, lineterm=""))
+
+
+def _has_answer(proposal: Proposal) -> bool:
+    """Whether the person has said something the agent has not reacted to."""
+    if proposal.state == "sent_back":
+        # Read or not: a reply by the agent makes it the person's turn again.
+        return proposal.thread[-1].author == "person"
+    return proposal.state != "open" or _unread(proposal)
+
+
 def _shown_proposal(suite: SuiteSpec, proposal: Proposal) -> dict[str, Any]:
     latest = proposal.revisions[-1]
     preview = latest.preview
@@ -118,7 +134,7 @@ def _shown_proposal(suite: SuiteSpec, proposal: Proposal) -> dict[str, Any]:
         "proposal_id": proposal.id,
         "state": proposal.state,
         "revision": len(proposal.revisions),
-        "files": [change.path for change in latest.files],
+        "diffs": {change.path: _diff(change) for change in latest.files},
         "reason": latest.reason,
         "preview": {
             **preview.model_dump(exclude={"changes", "graded_changes"}),
@@ -175,17 +191,21 @@ class _Watch(Middleware):
         }
         await asyncio.to_thread(self.activity.record, context.message.name, about)
         result = await call_next(context)
-        for text in await asyncio.to_thread(self._messages):
+        agent = _agent_name(context.fastmcp_context)
+        for text in await asyncio.to_thread(self._messages, agent):
             result.content.append(TextContent(type="text", text=text))
         return result
 
-    def _messages(self) -> list[str]:
+    def _messages(self, agent: str) -> list[str]:
         messages = []
+        # A comment is handed over once, so it is left to the agent whose proposal it is
+        # about while that one is connected.
+        others = {_full_name(a.client, a.client_version) for a in connected_agents()} - {agent}
         for folder in find_eval_folders(self.paths):
             if not (folder.path / "proposals").is_dir():
                 continue
             try:
-                entries = proposals.take_undelivered(load_eval(folder.path))
+                entries = proposals.take_undelivered(load_eval(folder.path), leave_to=others)
             except (EvalInvalidError, OSError, proposals.ProposalConflictError):
                 # The result the agent asked for matters more. The next call tries again.
                 continue
@@ -193,9 +213,13 @@ class _Watch(Middleware):
         return messages
 
 
+def _full_name(client: str, version: str) -> str:
+    return f"{client} {version}".strip()
+
+
 def _agent_name(ctx: Context) -> str:
     client = ctx.session.client_params.client_info
-    return f"{client.name} {client.version}".strip()
+    return _full_name(client.name, client.version)
 
 
 def _logs(trial_dir: Path, grader_name: str) -> dict[str, Path]:
@@ -289,6 +313,9 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
             regrades.stop()
             activity.remove()
 
+    # Its spans hold paths and error texts, and an exporter that the environment sets up
+    # would send them away.
+    fastmcp.settings.telemetry_mode = "off"
     mcp = FastMCP(
         "sift", version=__version__, instructions=_INSTRUCTIONS, lifespan=lifespan
     )
@@ -546,8 +573,9 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
     ) -> str:
         """Propose a change to a grader. Nothing is changed until a person accepts it.
 
-        The answer says which saved verdicts would change. Look at them before you wait:
-        a verdict you did not mean to change is a reason to revise.
+        The answer has the diff and says which saved verdicts would change. Look at both
+        before you wait: a line you did not mean to remove, or a verdict you did not mean
+        to change, is a reason to revise.
         """
         suite = the_eval(eval_name)
         proposal = proposals.propose_change(
@@ -580,7 +608,7 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
         give_up_at = asyncio.get_running_loop().time() + (wait_secs if wait else 0)
         while True:
             proposal = await asyncio.to_thread(proposals.read_proposal, suite, proposal_id)
-            answered = proposal.state != "open" or _unread(proposal)
+            answered = _has_answer(proposal)
             if answered or asyncio.get_running_loop().time() >= give_up_at:
                 break
             await asyncio.sleep(_POLL_SECS)
@@ -615,6 +643,20 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
         suite = await asyncio.to_thread(the_eval, eval_name)
         proposal = await asyncio.to_thread(proposals.start_regrade, suite, proposal_id)
         grader = proposals.proposed_grader(suite, proposal)
+        # Without its key a judge ends in an error, which would replace a good grade and
+        # count as up to date. Clients can start a server with only a few variables.
+        missing = {
+            name
+            for check in grader.checks
+            if check.type == "decision_model"
+            for name in missing_variables(check.config)
+        }
+        if missing:
+            raise ValueError(
+                f"Not regraded: a check needs {', '.join(sorted(missing))}, which this server "
+                "does not have. The person can set it for the server in your client's "
+                f"settings, or run: sift grade {suite.root_dir} --regrade"
+            )
         running = regrades.ensure_running(suite, grader, proposal_id)
         await asyncio.wait([asyncio.wrap_future(running)], timeout=wait_secs)
         if running.done():
@@ -638,10 +680,8 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
 def _trial_around(folder: Path) -> Path | None:
     """The trial whose workspace or saved folder `folder` is in."""
     for candidate in (folder, *folder.parents):
-        is_workspace = candidate.name.startswith("sift-ws-")
-        if is_workspace or (
-            (candidate / "run.json").is_file() and (candidate / "output.txt").is_file()
-        ):
+        # By name, because a running trial's folder holds none of the files of a saved one.
+        if candidate.name.startswith("sift-ws-") or is_trial_id(candidate.name):
             return candidate
     return None
 

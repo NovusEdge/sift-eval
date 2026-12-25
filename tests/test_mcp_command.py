@@ -16,7 +16,7 @@ from sift_eval.grader import grade_suite
 from sift_eval.mcp_server import create_mcp_server
 from sift_eval.models import RunRecord
 from sift_eval.runner import SIFT_TOOL_NAMES, sift_tools_warning
-from sift_eval.store import load_json, load_suite
+from sift_eval.store import load_json, load_suite, make_trial_id
 
 READS_STDIN = (
     '\n[[checks]]\nname = "greedy"\ntype = "command"\nneeds_workspace = false\n'
@@ -49,12 +49,11 @@ def test_a_real_server_regrades_with_a_command_that_reads_its_input(tmp_path: Pa
     assert grade["verdict"] == "pass"
 
 
-@pytest.mark.parametrize("folder", ["sift-ws-abc123/src", "trial/grades"])
+# An agent whose task has no workspace works in the trial's folder, where sift saves nothing
+# but `artifacts/` before the agent has ended.
+@pytest.mark.parametrize("folder", ["sift-ws-abc123/src", f"{make_trial_id()}/artifacts"])
 def test_no_server_starts_inside_a_trial(tmp_path: Path, folder: str) -> None:
     root = make_eval(tmp_path / "orders")
-    (tmp_path / "trial").mkdir()
-    (tmp_path / "trial" / "run.json").write_text("{}", encoding="utf-8")
-    (tmp_path / "trial" / "output.txt").write_text("", encoding="utf-8")
     inside = tmp_path / folder
     inside.mkdir(parents=True)
     done = subprocess.run(
