@@ -18,6 +18,7 @@
     "@base-ui/react": "^1.10.0",
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
+    "@paper-design/shaders-react": "0.0.84",
     "@tailwindcss/vite": "^4",
     "@xyflow/react": "^13.1.0",
     "class-variance-authority": "^0.7.1",

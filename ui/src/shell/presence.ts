@@ -1,6 +1,12 @@
 import { trialKey } from "@/composer/picks"
 import type { AgentCall } from "@/lib/api"
 
+/**
+ * An attribute of the part of a tagged thing that an agent's frame goes round, where the
+ * whole thing has no box to speak of. The frame then carries no face.
+ */
+export const PRESENCE_BOX = "data-presence-box"
+
 /** Where on a page a call is at work, as the tags `pickable` puts on the page's things. */
 export type Presence = {
   /** The tag of the thing the call names, or null when it names none or more than one. */

@@ -41,6 +41,7 @@ import { useFilters } from "@/lib/filters"
 import { navigate, trialPath, useSearch } from "@/lib/route"
 import { cn } from "@/lib/utils"
 import { useEvalData } from "@/shell/evalData"
+import { PRESENCE_BOX } from "@/shell/presence"
 import { useRuns } from "@/shell/runs"
 
 import {
@@ -393,22 +394,28 @@ function ConfigHead({
         <span className="absolute bottom-12 left-1/2 z-10 origin-bottom-left -rotate-[62deg] leading-none whitespace-nowrap group-hover:text-accent group-focus-visible:text-accent">
           {label}
         </span>
-        <AgentLogo
-          program={program}
-          model={model}
-          fallback={
-            <span className="inline-flex size-4 items-center justify-center rounded-sm border border-line text-muted">
-              {maker?.[0] ?? "?"}
-            </span>
-          }
-        />
-        <span id={failedId} className="min-h-4 text-fail">
-          {failed > 0 && (
-            <>
-              {failed}
-              <span className="sr-only"> failed</span>
-            </>
-          )}
+        {/* What an agent's frame goes round: the slanted name reaches out of any box. */}
+        <span
+          {...{ [PRESENCE_BOX]: true }}
+          className="flex flex-col items-center gap-1 px-1"
+        >
+          <AgentLogo
+            program={program}
+            model={model}
+            fallback={
+              <span className="inline-flex size-4 items-center justify-center rounded-sm border border-line text-muted">
+                {maker?.[0] ?? "?"}
+              </span>
+            }
+          />
+          <span id={failedId} className="min-h-4 text-fail">
+            {failed > 0 && (
+              <>
+                {failed}
+                <span className="sr-only"> failed</span>
+              </>
+            )}
+          </span>
         </span>
       </Tooltip.Trigger>
       <Tooltip.Portal>

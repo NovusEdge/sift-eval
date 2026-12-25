@@ -1,6 +1,9 @@
+import { PulsingBorder } from "@paper-design/shaders-react"
+import { useReducedMotion } from "motion/react"
 import { useEffect, useRef } from "react"
 import { createPortal } from "react-dom"
 
+import { rgb, usePalette } from "@/components/dither-kit/palette"
 import { markSelector } from "@/composer/pickable"
 import type { AgentCall, ConnectedAgent } from "@/lib/api"
 import { callSentence, isDoing, servesEval } from "@/lib/data/agentCalls"
@@ -11,7 +14,7 @@ import { cn } from "@/lib/utils"
 
 import { AgentFace } from "./AgentFaces"
 import { useAgentsData, useOpenEval } from "./connectedAgents"
-import { presenceOf } from "./presence"
+import { PRESENCE_BOX, presenceOf } from "./presence"
 
 /**
  * Where the agents on the open eval are at work: a frame with the agent's face on the thing
@@ -54,6 +57,14 @@ export function AgentPresence() {
 }
 
 const SMALL_PX = 240
+const GLOW_PX = 14
+/** Larger than the thing on every side, for the glow that reaches past the border. */
+const GLOW_BOX = {
+  position: "absolute",
+  inset: -GLOW_PX,
+  width: `calc(100% + ${2 * GLOW_PX}px)`,
+  height: `calc(100% + ${2 * GLOW_PX}px)`,
+} as const
 
 /** Follows the first thing on the page that the selector finds, and hides while none is. */
 function PresenceFrame({
@@ -69,14 +80,19 @@ function PresenceFrame({
   call: AgentCall
 }) {
   const frame = useRef<HTMLDivElement>(null)
+  const { accent } = usePalette()
+  const isMotionReduced = useReducedMotion()
 
   // The thing can come and go with a filter, a page of a table or another screen.
   useEffect(() => {
     let request = 0
     function place() {
       const box = frame.current!
-      const rect = document.querySelector(selector)?.getBoundingClientRect()
+      const thing = document.querySelector(selector)
+      const part = thing?.querySelector(`[${PRESENCE_BOX}]`)
+      const rect = (part ?? thing)?.getBoundingClientRect()
       box.hidden = !rect || rect.width === 0
+      box.dataset.bare = part ? "true" : ""
       if (rect) {
         box.style.transform = `translate(${rect.left}px, ${rect.top}px)`
         box.style.width = `${rect.width}px`
@@ -96,17 +112,41 @@ function PresenceFrame({
       ref={frame}
       hidden
       data-near={isNear || undefined}
-      // The moving border and the glow are `.agent-presence` in index.css.
-      className="agent-presence group pointer-events-none fixed top-0 left-0 z-30 rounded-sm"
+      // The quiet frame's moving border is `.agent-presence` in index.css.
+      className={cn(
+        "group pointer-events-none fixed top-0 left-0 z-30 rounded-sm",
+        isNear && "agent-presence"
+      )}
     >
+      {!isNear && (
+        // A WebGL canvas each, and a browser allows about 16: only the exact thing gets one.
+        <PulsingBorder
+          colors={[rgb(accent.fill), rgb(accent.star)]}
+          colorBack="#00000000"
+          // The library does not read the system's setting itself.
+          speed={isMotionReduced ? 0 : 1.2}
+          roundness={0.2}
+          thickness={0.14}
+          softness={0.8}
+          intensity={0.35}
+          bloom={0.45}
+          spots={3}
+          spotSize={0.45}
+          pulse={0.35}
+          smoke={0.3}
+          smokeSize={0.5}
+          style={GLOW_BOX}
+        />
+      )}
       <span
         role="img"
         aria-label={doing}
         title={doing}
         className={cn(
-          "pointer-events-auto absolute -top-3 -right-3 flex rounded-full bg-surface ring-2 ring-accent",
-          "group-data-[small=true]:top-1/2 group-data-[small=true]:right-auto group-data-[small=true]:left-full group-data-[small=true]:ml-2 group-data-[small=true]:-translate-y-1/2",
-          isNear && "scale-75 ring-1 ring-accent/60"
+          // The ring that spins round the face is `.agent-presence-face` in index.css.
+          "agent-presence-face pointer-events-auto absolute -top-3 -right-3 flex rounded-full bg-surface group-data-[bare=true]:hidden",
+          "group-data-[small=true]:top-1/2 group-data-[small=true]:right-auto group-data-[small=true]:left-full group-data-[small=true]:ml-2.5 group-data-[small=true]:-translate-y-1/2",
+          isNear && "scale-75"
         )}
       >
         <AgentFace client={agent.client} isWorking />
