@@ -18,7 +18,7 @@ from typing import Any
 from sift_eval import __version__, connect, install, pretty
 from sift_eval.agent_runners import AGENTS, add_runner, runner_paths
 from sift_eval.batches import batch_name
-from sift_eval.eval_folders import GUIDE_FILE, find_eval_folders
+from sift_eval.eval_folders import GUIDE_FILE, find_eval_folders, served_folders
 from sift_eval.grader import grade_suite
 from sift_eval.intent import INTENT_FILE
 from sift_eval.known_runs import ANSWERS, add_known_patch, add_known_run
@@ -816,6 +816,23 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
     return serve_mcp([*paths, *remembered])
 
 
+def _cmd_wait(args: argparse.Namespace) -> int:
+    # Imported here, as in _cmd_mcp: only an install with sift's dependencies has them.
+    from sift_eval import agent_wait
+
+    paths, remembered = _served_with_remembered(args)
+    try:
+        names = agent_wait.wait(served_folders([*paths, *remembered]), args.session)
+    except agent_wait.SessionGoneError as exc:
+        print(f"sift wait: {exc}", file=sys.stderr)
+        return 1
+    _print_encodable(
+        f"The person wrote to you on {', '.join(names)}. It comes with the result of your "
+        "next call to sift: call read_requests.\n"
+    )
+    return 0
+
+
 def _cmd_connect(args: argparse.Namespace) -> int:
     known = ", ".join(connect.PROGRAMS)
     # Not as argparse `choices`: before Python 3.12 those refuse the empty list of no program.
@@ -1523,6 +1540,29 @@ def build_parser() -> argparse.ArgumentParser:
         help="Serve only the paths given, or else the current folder",
     )
     p_mcp.set_defaults(func=_cmd_mcp)
+
+    p_wait = sub.add_parser(
+        "wait",
+        help="Return when a person has written to an agent. For an agent that a command can wake",
+    )
+    p_wait.add_argument(
+        "paths",
+        nargs="*",
+        metavar="path",
+        help="As for sift mcp: an eval, or a folder whose children are evals",
+    )
+    p_wait.add_argument(
+        "--no-remembered",
+        action="store_true",
+        help="Look only in the paths given, or else the current folder",
+    )
+    p_wait.add_argument(
+        "--session",
+        metavar="ID",
+        help="The sift mcp session to wait for, as its read_requests names it. "
+        "Default: what any agent would be given",
+    )
+    p_wait.set_defaults(func=_cmd_wait)
 
     p_connect = sub.add_parser(
         "connect",

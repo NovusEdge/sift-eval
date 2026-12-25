@@ -21,6 +21,7 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift serve [path ...] [--no-remembered] [--host HOST] [--port PORT] [-g GRADER] [--allow-remote-writes]` | Local web UI and JSON API for diffs, traces and human review. A path is an eval or a folder of evals, and the [remembered folders](#remembered-folders) are served beside them; [api.md](api.md) lists the routes. Needs `fastapi`, `uvicorn` and `platformdirs`, which are installed with sift; an install with `--no-deps` exits 2 and names them |
 | `sift folders [--json]`, `sift folders add PATH`, `sift folders remove PATH` | List, add to and take from the [remembered folders](#remembered-folders) |
 | `sift mcp [path ...] [--no-remembered]` | [Give an agent sift's tools](#connecting-an-agent), over the Model Context Protocol on stdin and stdout. A path is an eval or a folder of evals. The [remembered folders](#remembered-folders) are served too, read when the server starts, and the current folder by the same rule as for `sift serve`. Needs `fastmcp`, which is installed with sift; an install with `--no-deps` exits 2 and names it |
+| `sift wait [path ...] [--session ID] [--no-remembered]` | [Return when you have written to an agent](#an-agent-that-has-nothing-to-do): block until a request or a comment waits for the `sift mcp` session `ID`, print one line and exit 0. For an agent that a finished background command wakes. Exits 1 when that session has ended |
 | `sift connect [program ...] [--evals PATH]` | [Register `sift mcp`](#connecting-an-agent) with Claude Code, Codex and opencode for every project, through each program's own command, and remember the current folder's evals. A program is `claude`, `codex` or `opencode`; with none it is each one on `PATH`. Exits 1 when a program refused |
 | `sift update [--check] [--from SOURCE] [--json]` | [Update the installed sift](#the-installed-sift) to the published build of `main`. No eval is touched |
 | `sift info [--json]` | Show how the [installed sift](#the-installed-sift) was installed |
@@ -292,7 +293,7 @@ claude mcp add sift -- sift mcp --no-remembered /path/to/evals
 | `read_trial` | One trial's record and check results. The prompt its agent was given, the diff, trace, output and check logs come in parts. The prompt is the one saved with the trial, which the eval's task can differ from by now |
 | `list_unchecked` | Behaviours no check or decision covers. With a behaviour named, the trials that show it |
 | `list_check_types` | What each check type looks at, its settings, and whether a proposal with one comes with a preview |
-| `read_requests` | The user's [requests](reference.md#requests) that nobody has answered. `yours` is false for one that another connected agent holds or was chosen for, which this agent cannot answer. With `wait`, returns when a new one comes for this agent |
+| `read_requests` | The user's [requests](reference.md#requests) that nobody has answered. `yours` is false for one that another connected agent holds or was chosen for, which this agent cannot answer. With `wait`, returns when a new one comes for this agent. With none for this agent, `when_idle` gives the [`sift wait` command](#an-agent-that-has-nothing-to-do) that ends when the user writes |
 | `close_request` | Ends a request that needs no change, with a reason for the user |
 | `propose_change` | A new [proposal](reference.md#proposals), or a new revision of one. It needs a short `title` and a `reason`. With `request_id`, it answers a request. It can carry the user's `sentence` and up to 10 `examples`: trials with the answer each should get. A revision names the user's comments it deals with under `resolves`, each with a line on how. The reply says which examples the check gets wrong, how many trials of each task it fails, and the verdicts that would change |
 | `read_proposal` | Its state, preview and comments, with the numbers of the comments that are still open. `yours` is false for a comment that is for another connected agent, which this agent cannot resolve. With `wait`, returns when the user answers |
@@ -303,6 +304,22 @@ claude mcp add sift -- sift mcp --no-remembered /path/to/evals
 No tool accepts a proposal, starts a trial, or changes a file of the eval other than those in `proposals/` and `requests/`. A grader's checks can run commands. `regrade` runs those of an accepted grader, and `try_on_examples` those of a proposal that the user allowed to be tried.
 
 You read and answer proposals on the Threads screen of `sift serve`. A new request or answer reaches the agent with the result of its next call to any of these tools.
+
+### An agent that has nothing to do
+
+sift gives an agent what you wrote with the result of a call, and cannot start a call. An agent that has answered everything and ended its turn makes none, so your next message waits until you prompt the agent, and the page says so: "Claude Code gets it with its next call, and has made none for 18 min".
+
+`sift wait` closes that gap for an agent that a finished command can wake, as Claude Code is by one it started in the background:
+
+```bash
+sift wait --session ID --no-remembered /path/to/evals
+```
+
+It blocks until something waits for that session, a request or what you said about a proposal, prints one line and exits 0. It hands nothing over: the message still comes with the agent's next call. When `read_requests` finds nothing for the agent, its answer gives this command under `when_idle` with the session's id and folders filled in, and tells the agent to run it in the background and end its turn. No model turn runs while you write nothing. The command exits 1 once that session has been gone for 90 seconds. Without `--session` it ends on what any agent would be given.
+
+An agent without such a tool calls `read_requests` with `wait`, which holds the call open for up to 45 seconds at a time.
+
+### An agent that repeats a call
 
 An agent that repeats one call pays for reading the same result each time, so sift stops giving it:
 

@@ -33,10 +33,14 @@ def installed_programs() -> list[str]:
     return [program for program in PROGRAMS if shutil.which(program)]
 
 
+def sift_command() -> str:
+    """sift by its full path: a client starts its servers and commands with a PATH of its
+    own, which need not hold the folder sift is installed in."""
+    return shutil.which("sift") or sys.argv[0]
+
+
 def _server_command() -> list[str]:
-    # By its full path: a client starts its servers with a PATH of its own, which need not
-    # hold the folder sift is installed in.
-    return [shutil.which("sift") or sys.argv[0], "mcp"]
+    return [sift_command(), "mcp"]
 
 
 def _run(command: list[str]) -> subprocess.CompletedProcess[str]:
