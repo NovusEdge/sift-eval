@@ -1,0 +1,143 @@
+"""What a proposed check answers on saved trials, without saving any grade."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from small_eval import GRADER, make_eval, save_trial
+
+from sift_eval.check_answers import Answer, Evidence, Example, gather_evidence, outcome
+from sift_eval.grader import grade_suite
+from sift_eval.models import SuiteSpec
+from sift_eval.proposal_preview import preview_change
+from sift_eval.store import atomic_write_json, load_json, load_suite
+
+DONE = '\n[[checks]]\nname = "says_done"\ntype = "output"\ncontains = "done"\n'
+COMMAND = '\n[[checks]]\nname = "mine"\ntype = "command"\ncmd = "false"\n'
+OLD_TRIAL, NEW_TRIAL = "20261225T100000Z-aaa111", "20261225T110000Z-bbb222"
+
+
+def _example(trial_id: str, expected: str, check: str = "says_done") -> Example:
+    return Example(
+        task="t1",
+        config_slug="default",
+        trial_id=trial_id,
+        check=check,
+        expected=expected,
+        why="w",
+    )
+
+
+def _write_grader(root: Path, text: str) -> None:
+    (root / "graders" / "default.toml").write_text(text, encoding="utf-8")
+
+
+def _evidence(
+    root: Path, old: SuiteSpec, examples: list[Example], give_up_after: float = 30
+) -> Evidence:
+    before, new = old.graders["default"], load_suite(root).graders["default"]
+    preview = preview_change(old, before, new, give_up_after=30)
+    return gather_evidence(old, before, new, examples, preview, give_up_after=give_up_after)
+
+
+def test_a_check_is_counted_per_task_and_asked_about_each_example(tmp_path: Path) -> None:
+    root = make_eval(tmp_path / "orders")
+    save_trial(root, OLD_TRIAL, output="ok done")
+    save_trial(root, NEW_TRIAL, output="ok")
+    old = load_suite(root)
+    grade_suite(old)
+    _write_grader(root, GRADER + DONE)
+
+    examples = [_example(OLD_TRIAL, "pass"), _example(NEW_TRIAL, "pass")]
+    found = _evidence(root, old, examples)
+    assert [outcome(e, found.answers) for e in examples] == ["right", "wrong"]
+    [count] = found.per_task
+    assert (count.check, count.task, count.trials, count.fails) == ("says_done", "t1", 2, 1)
+    assert (count.passing, count.passing_failed) == (2, 1)
+    # The trial whose verdict turns, which the person is shown whoever named it.
+    assert [pick.trial_id for pick in found.picks] == [NEW_TRIAL]
+
+
+def test_a_check_with_a_command_is_not_run_and_names_trials_to_try(tmp_path: Path) -> None:
+    root = make_eval(tmp_path / "orders")
+    save_trial(root, OLD_TRIAL)
+    save_trial(root, NEW_TRIAL)
+    old = load_suite(root)
+    grade_suite(old)
+    _write_grader(root, GRADER + COMMAND)
+
+    example = _example(NEW_TRIAL, "fail", check="mine")
+    found = _evidence(root, old, [example])
+    assert (found.answers, found.per_task) == ([], [])
+    assert list(found.not_run) == ["mine"]
+    assert outcome(example, found.answers) == "not_known"
+    # The newest passing trial of the task that the agent did not name.
+    assert [pick.trial_id for pick in found.picks] == [OLD_TRIAL]
+
+
+def test_an_example_gets_an_answer_with_a_stale_grade_and_no_time_left(tmp_path: Path) -> None:
+    root = make_eval(tmp_path / "orders")
+    save_trial(root, OLD_TRIAL, output="ok")
+    grade_suite(load_suite(root))
+    # The grade is now by another grader than the one the change is made to.
+    changed = GRADER.replace('contains = "ok"', 'contains = "o"')
+    _write_grader(root, changed)
+    old = load_suite(root)
+    _write_grader(root, changed + DONE)
+
+    example = _example(OLD_TRIAL, "fail")
+    assert outcome(example, _evidence(root, old, [example]).answers) == "right"
+    out_of_time = _evidence(root, old, [example], give_up_after=0)
+    assert outcome(example, out_of_time.answers) == "right"
+    assert (out_of_time.per_task, out_of_time.not_reached) == ([], 1)
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        # The trial has no trace, so this one ends in an error.
+        'type = "trajectory"\nmax_turns = 5\n',
+        # Its diff is not whole, for which this one fails whatever it looks for.
+        'type = "diff_guard"\nanti_cheat = true\n',
+    ],
+    ids=["error", "cut_off_diff"],
+)
+def test_a_trial_that_tells_nothing_about_a_check_is_no_fail_of_it(
+    tmp_path: Path, check: str
+) -> None:
+    root = make_eval(tmp_path / "orders")
+    run_file = save_trial(root, OLD_TRIAL, diff="diff --git a/a b/a\n") / "run.json"
+    atomic_write_json(run_file, {**load_json(run_file), "workspace": {"diff_truncated": True}})
+    old = load_suite(root)
+    grade_suite(old)
+    _write_grader(root, f'{GRADER}\n[[checks]]\nname = "new"\n{check}')
+    [count] = _evidence(root, old, []).per_task
+    assert (count.trials, count.fails, count.no_answer) == (1, 0, 1)
+
+
+@pytest.mark.parametrize(
+    ("verdict", "cut_off", "expected", "result"),
+    [
+        ("fail", False, "fail", "right"),
+        ("pass", False, "fail", "wrong"),
+        ("fail", False, "pass", "wrong"),
+        ("error", False, "pass", "not_known"),
+        ("skipped", False, "fail", "not_known"),
+        ("uncertain", False, "pass", "not_known"),
+        ("fail", True, "fail", "not_known"),
+    ],
+)
+def test_only_a_clear_answer_is_right_or_wrong(
+    verdict: str, cut_off: bool, expected: str, result: str
+) -> None:
+    answer = Answer(
+        task="t1",
+        config_slug="default",
+        trial_id=OLD_TRIAL,
+        check="says_done",
+        verdict=verdict,
+        notes="",
+        cut_off=cut_off,
+    )
+    assert outcome(_example(OLD_TRIAL, expected), [answer]) == result
