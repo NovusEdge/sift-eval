@@ -69,13 +69,13 @@ class _Unsaved:
 
 
 def _without_grading(
-    unsaved: _Unsaved, old: GraderSpec, new: GraderSpec
+    unsaved: _Unsaved, old: GraderSpec, new: GraderSpec, intent_changed: bool
 ) -> tuple[list[str], list[str]]:
     """What the change turns wrong for sure, and what only a grading can tell."""
     known = unsaved.known
     before = {check.name: check for check in old.checks}
     after = {check.name: check for check in new.checks}
-    changed = {check.name for check in changed_checks(old, new)}
+    changed = {check.name for check in changed_checks(old, new, intent_changed=intent_changed)}
     # Checks with a command share a workspace, so one can answer differently once another
     # is gone or comes before it. One added after the rest changes no answer of theirs.
     commands = checks_with_a_command(old)
@@ -121,7 +121,7 @@ def _without_grading(
 
 
 def effects_on_known_runs(
-    suite: SuiteSpec, old: GraderSpec, new: GraderSpec
+    suite: SuiteSpec, old: GraderSpec, new: GraderSpec, *, intent_changed: bool = False
 ) -> list[KnownEffect]:
     """What replacing `old` with `new` does to each known run. Runs no command and asks no
     model, so some are not known."""
@@ -139,6 +139,7 @@ def effects_on_known_runs(
             _Unsaved(suite, known, run, new.name),
             without_checks_of_steps(known, old),
             without_checks_of_steps(known, new),
+            intent_changed,
         )
         found.append(
             KnownEffect(
@@ -163,13 +164,15 @@ def _unreadable(path: Path, exc: Exception) -> KnownEffect:
     )
 
 
-def effect_by_grading(suite: SuiteSpec, new: GraderSpec, asked: KnownEffect) -> KnownEffect:
-    """The same for one known run, from grading a copy of it. The grader of the eval that has
-    the name of `new` is the one it would replace."""
+def effect_by_grading(
+    suite: SuiteSpec, proposed: SuiteSpec, new: GraderSpec, asked: KnownEffect
+) -> KnownEffect:
+    """The same for one known run, from grading a copy of it. The grader of `suite` that has
+    the name of `new` is the one it would replace. `proposed` is the eval after the change."""
     try:
         path = suite.root_dir / KNOWN_DIR / asked.task / asked.name / KNOWN_FILE
         known = parse_known_run(_load_toml(path), path)
-        wrong = wrong_answers(known, grade_a_copy(suite, new, known))
+        wrong = wrong_answers(known, grade_a_copy(proposed, new, known))
         if wrong:
             already = wrong_answers(known, grade_a_copy(suite, suite.graders[new.name], known))
             wrong = {what: says for what, says in wrong.items() if what not in already}

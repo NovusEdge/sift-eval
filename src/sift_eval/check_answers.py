@@ -245,6 +245,7 @@ def gather_evidence(
     preview: Preview,
     *,
     give_up_after: float,
+    intent_changed: bool = False,
 ) -> Evidence:
     """Run the checks that differ between `old` and `new`, where that needs no command.
 
@@ -254,7 +255,7 @@ def gather_evidence(
     found = Evidence()
     to_run = []
     old_names = {check.name for check in old.checks}
-    for check in changed_checks(old, new):
+    for check in changed_checks(old, new, intent_changed=intent_changed):
         if check.name not in old_names:
             found.new_checks.append(check.name)
         reason = why_not_run(check)
