@@ -19,7 +19,7 @@ AGENT_CALL = "toolu_01KxbKLqUAkygGFSvczanisr"
 
 def _records(run_dir: Path, kind: str) -> list[dict]:
     # Not splitlines: it also breaks on U+2028, which the file may hold inside a string.
-    lines = filter(None, (run_dir / TRAJECTORY_FILE).read_text().split("\n"))
+    lines = filter(None, (run_dir / TRAJECTORY_FILE).read_text(encoding="utf-8").split("\n"))
     return [record for record in map(json.loads, lines) if record["type"] == kind]
 
 
@@ -147,7 +147,7 @@ def test_an_opencode_run_cut_off_inside_a_step_keeps_that_steps_parts(tmp_path: 
 def test_the_configs_effort_is_recorded_as_requested_when_the_program_prints_none(
     tmp_path: Path, program: str
 ):
-    output = (FIXTURES / f"{program}_stream.jsonl").read_text()
+    output = (FIXTURES / f"{program}_stream.jsonl").read_text(encoding="utf-8")
 
     warnings = _record(tmp_path, program, output, requested_effort="high")
 
@@ -161,7 +161,7 @@ def test_the_configs_model_stands_in_for_codex_only(tmp_path: Path):
     for program in ("codex", "claude"):
         run_dir = tmp_path / program
         run_dir.mkdir()
-        output = (FIXTURES / f"{program}_stream.jsonl").read_text()
+        output = (FIXTURES / f"{program}_stream.jsonl").read_text(encoding="utf-8")
         _record(run_dir, program, output, requested_model="asked-for-model")
 
     codex_model = _records(tmp_path / "codex", "trajectory")[0]["trajectory"]["agent"]["model"]
@@ -282,7 +282,7 @@ def test_a_subagent_with_no_step_does_not_cost_the_other_trajectories(tmp_path: 
 
 
 def test_a_tool_result_holding_a_line_separator_character_is_kept(tmp_path: Path):
-    text = (FIXTURES / "claude_stream.jsonl").read_text()
+    text = (FIXTURES / "claude_stream.jsonl").read_text(encoding="utf-8")
     # U+2028 is legal unescaped inside a JSON string, and str.splitlines breaks on it.
     with_separator = text.replace('"1\\thello\\n2\\t"', '"1\\thello\u2028more\\n2\\t"', 1)
     assert with_separator != text
@@ -336,14 +336,14 @@ def _suite_with_a_claude_runner(tmp_path: Path, runner_extra: str = "") -> Path:
         "pathlib.Path(os.environ['SIFT_RUN_DIR'], 'agent.json').write_text(\n"
         "    json.dumps({'program': 'claude', 'version': '2.1.355'}))\n"
         f"{runner_extra}"
-        f"sys.stdout.write(pathlib.Path({str(FIXTURES / 'claude_stream.jsonl')!r}).read_text())\n"
+        f"sys.stdout.buffer.write(pathlib.Path({str(FIXTURES / 'claude_stream.jsonl')!r}).read_bytes())\n"
     )
     runner.chmod(runner.stat().st_mode | stat.S_IEXEC)
     (suite / "eval.toml").write_text(
         'name = "demo"\ndefault_config = "default"\ndefault_grader = "default"\n'
     )
     (suite / "tasks" / "t1.toml").write_text(
-        f'name = "t1"\nprompt = "p1"\nworkspace = "{workspace}"\n'
+        f'name = "t1"\nprompt = "p1"\nworkspace = "{workspace.as_posix()}"\n'
     )
     (suite / "configs" / "default.toml").write_text('name = "default"\nrunner = "../run.py"\n')
     (suite / "graders" / "default.toml").write_text(
@@ -382,6 +382,7 @@ def test_a_trial_run_by_a_known_program_gets_a_trajectory_file(tmp_path: Path):
     }
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no FIFO")
 def test_a_trial_whose_diff_cannot_be_captured_is_not_recorded_as_completed(
     tmp_path: Path, monkeypatch
 ):

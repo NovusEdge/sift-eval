@@ -34,8 +34,10 @@ def _make_suite(tmp_path: Path, runner_code: str, *, timeout_secs: float = 10.0)
     (suite / "eval.toml").write_text(
         'name = "demo"\ndefault_config = "default"\ndefault_grader = "default"\n'
     )
-    (suite / "tasks" / "t1.toml").write_text(f'name = "t1"\nprompt = "p1"\nworkspace = "{fx}"\n')
-    (suite / "tasks" / "t2.toml").write_text(f'name = "t2"\nprompt = "p2"\nworkspace = "{fx}"\n')
+    for number in (1, 2):
+        (suite / "tasks" / f"t{number}.toml").write_text(
+            f'name = "t{number}"\nprompt = "p{number}"\nworkspace = "{fx.as_posix()}"\n'
+        )
     (suite / "configs" / "default.toml").write_text(
         f'name = "default"\nrunner = "../run.py"\ntimeout_secs = {timeout_secs}\ninherit_env = false\npassthrough_env = ["KEEP_ME"]\n'
     )
@@ -587,7 +589,8 @@ def test_agent_env_is_recorded_only_where_sift_knows_what_the_agent_got(
     wrapper.write_text(
         f"#!{sys.executable}\n"
         "import subprocess, sys\n"
-        "raise SystemExit(subprocess.call(sys.argv[sys.argv.index('--') + 1:]))\n"
+        # Windows starts no .py file by itself.
+        "raise SystemExit(subprocess.call([sys.executable, *sys.argv[sys.argv.index('--') + 1:]]))\n"
     )
     wrapper.chmod(wrapper.stat().st_mode | stat.S_IEXEC)
     config_file.write_text(config_file.read_text() + 'sandbox = "../sandbox.py"\n')
@@ -750,6 +753,7 @@ def test_a_trial_leaves_nothing_in_the_temp_folder(tmp_path: Path, monkeypatch):
     assert list(temp_folder.iterdir()) == []
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no FIFO")
 def test_a_diff_that_cannot_be_read_is_an_agent_error(tmp_path: Path, monkeypatch):
     # git waits for a writer on a FIFO it takes for a file, so the capture runs out of time.
     monkeypatch.setattr("sift_eval.workspace._CAPTURE_TIMEOUT_SECS", 1.0)
@@ -1126,7 +1130,7 @@ def test_hidden_tests_without_a_sandbox_are_warned_about(tmp_path: Path):
     )
     suite = _make_suite(tmp_path, code)
     task_file = suite / "tasks" / "t1.toml"
-    task_file.write_text(task_file.read_text() + f'overlay = "{overlay}"\n')
+    task_file.write_text(task_file.read_text() + f'overlay = "{overlay.as_posix()}"\n')
 
     summary = run_suite(suite, tasks=["t1"], n=1)
 

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from sift_eval.cross_os import command_words
 from sift_eval.models import SCHEMA_VERSION, RunRecord
 from sift_eval.store import (
     _parse_task,
@@ -152,9 +153,9 @@ def test_load_suite_resolves_toml_jsonl_and_paths(tmp_path: Path):
     assert suite.tasks["t1"].overlay == (suite_dir / "overlays" / "t1").resolve()
     assert suite.tasks["t2"].expected == {"action": "ok"}
     assert suite.configs["base"].model == "anthropic/claude-sonnet-5-5"
-    assert suite.graders["default"].checks[0].config["cmd"] == str(
-        (suite_dir / "checkers" / "custom.sh").resolve()
-    )
+    assert command_words(suite.graders["default"].checks[0].config["cmd"]) == [
+        str((suite_dir / "checkers" / "custom.sh").resolve())
+    ]
 
 
 def test_load_suite_rejects_duplicate_task_names(tmp_path: Path):

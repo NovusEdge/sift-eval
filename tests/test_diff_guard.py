@@ -18,7 +18,7 @@ def _make_ctx(
     run_dir = tmp_path / "run"
     run_dir.mkdir(parents=True, exist_ok=True)
     if patch:
-        (run_dir / "diff.patch").write_text(patch, encoding="utf-8")
+        (run_dir / "diff.patch").write_bytes(patch.encode())
     run = RunRecord(
         schema_version=SCHEMA_VERSION,
         suite="s",

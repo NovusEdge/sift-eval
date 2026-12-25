@@ -1,6 +1,7 @@
 """`sift validate`: every problem in an eval's files, found without starting a trial."""
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -106,9 +107,10 @@ def test_a_path_that_is_not_there_is_an_error(suite: Path, capsys):
     assert named == {
         ("tasks/example.toml", "missing-repo"),
         ("tasks/example.toml", "missing-hidden"),
-        ("configs/plain.toml", "run.py"),
         ("configs/plain.toml", "no-sandbox.py"),
         ("graders/default.toml", "no-script.py"),
+        # Windows has no right to execute a file.
+        *([("configs/plain.toml", "run.py")] if os.name != "nt" else []),
     }
 
 
@@ -285,6 +287,7 @@ def test_an_exec_checks_own_options_are_its_scripts(suite: Path, capsys):
     assert _validate(capsys, suite) == (0, {"ok": True, "problems": []})
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows resolves a path that holds a null")
 def test_an_eval_that_does_not_load_fails_beside_a_warning(suite: Path, capsys):
     eval_toml = suite / "eval.toml"
     eval_toml.write_text(eval_toml.read_text().replace('"runs"', '"a\\u0000b"'))

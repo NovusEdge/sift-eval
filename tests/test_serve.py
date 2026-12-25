@@ -136,7 +136,7 @@ def _seed_trial(
     atomic_write_json(trial_dir / "run.json", run.to_dict())
     (trial_dir / "output.txt").write_text(output_text, encoding="utf-8")
     if diff_text:
-        (trial_dir / "diff.patch").write_text(diff_text, encoding="utf-8")
+        (trial_dir / "diff.patch").write_bytes(diff_text.encode())
     if stderr_text:
         (trial_dir / "stderr.txt").write_text(stderr_text, encoding="utf-8")
     if trace_events is not None:

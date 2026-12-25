@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from sift_eval.cli import main
+from sift_eval.cross_os import command_words
 from sift_eval.store import load_suite
 
 RUNNER_SOURCES = Path(__file__).resolve().parent.parent / "snippets" / "runners"
@@ -24,7 +25,7 @@ def test_init_with_agents_writes_runnable_copies_and_loadable_configs(tmp_path: 
         assert not runner.is_symlink()
         assert runner.read_bytes() == (RUNNER_SOURCES / runner.name).read_bytes()
         assert os.access(runner, os.X_OK)
-        assert suite.configs[agent].runner == str(runner.resolve())
+        assert command_words(suite.configs[agent].runner) == [str(runner.resolve())]
     # selfcheck starts no agent; 1 is its answer for the scaffold's example task.
     assert main(["selfcheck", str(suite_dir)]) == 1
 
