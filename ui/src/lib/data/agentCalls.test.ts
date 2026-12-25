@@ -7,6 +7,7 @@ import {
   callTarget,
   connectedFor,
   foldCalls,
+  quietWords,
   servesEval,
 } from "./agentCalls"
 
@@ -113,6 +114,16 @@ describe("foldCalls", () => {
     ])
   })
 
+  it("counts every call that sift folded into an entry", () => {
+    const calls = [
+      { ...call("read_eval"), times: 3 },
+      // A task is not in the line of this action, so the two read as one.
+      { ...call("read_eval", { task: "split-routes" }), times: 229 },
+      call("read_report"),
+    ]
+    expect(foldCalls(calls).map(({ times }) => times)).toEqual([1, 232])
+  })
+
   it("keeps the same action on two evals apart", () => {
     const calls = [
       call("read_eval", { eval_name: "shop" }),
@@ -134,6 +145,18 @@ describe("servesEval", () => {
   it("does not take a folder that only shares the start of its name", () => {
     expect(servesEval(["/a/eval"], "/a/evals/shop")).toBe(false)
     expect(servesEval(["/a/evals/shop/tasks"], "/a/evals/shop")).toBe(false)
+  })
+})
+
+describe("quietWords", () => {
+  const now = Date.parse("2026-12-25T12:00:00Z")
+  it.each([
+    ["2026-12-25T11:50:30Z", null],
+    ["2026-12-25T11:48:00Z", "No call for 12 min"],
+    ["2026-12-25T09:00:00Z", "No call for 3 h"],
+    ["2026-12-23T12:00:00Z", "No call since Dec 23"],
+  ])("%s", (lastCallAt, words) => {
+    expect(quietWords(lastCallAt, now)).toBe(words)
   })
 })
 

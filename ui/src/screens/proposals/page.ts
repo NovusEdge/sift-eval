@@ -1,6 +1,17 @@
 import { formatAgo } from "@/components/sift/format"
-import type { PagePick, Proposal, ProposalRevision } from "@/lib/api"
-import { agentNames } from "@/lib/data/agentName"
+import type {
+  ConnectedAgent,
+  PagePick,
+  Proposal,
+  ProposalRevision,
+} from "@/lib/api"
+import {
+  lowerFirst,
+  quietWords,
+  repeatedCall,
+  stuckWords,
+} from "@/lib/data/agentCalls"
+import { agentNames, programName } from "@/lib/data/agentName"
 
 import { isClosed, STATE_LABELS } from "./proposalList"
 
@@ -22,6 +33,8 @@ export type ShownEntry = {
   /** Null for the person. */
   agent: string | null
   what: string
+  /** Set while the agent that was given it repeats a call that changes nothing. */
+  stuck: string | null
   text: string
   picks: PagePick[]
   /** Set where the person said something that can be dealt with. */
@@ -70,15 +83,64 @@ function shownComment(
   return { number, resolution: { agent, what, note } }
 }
 
-/** The thread with each revision's arrival in it, which the server keeps apart. */
-export function threadEntries(
-  { revisions, thread }: Pick<Proposal, "revisions" | "thread">,
+const NEXT_CALL = "the agent gets it with its next call"
+
+type Agent = Pick<ConnectedAgent, "id" | "calls">
+
+/**
+ * Where a comment is that an agent was given and that nothing was written after: with that
+ * agent, or what keeps the agent from it. As `_left_unanswered` in proposals.py has it, the
+ * comment goes to the next agent once that one has gone.
+ */
+function givenComment(
+  proposal: Pick<Proposal, "state" | "revisions" | "thread">,
+  entry: ThreadEntry,
+  agents: readonly Agent[],
   now: number
+): { words: string[]; stuck: string | null } {
+  const nothing = { words: [], stuck: null }
+  const { delivered_to: givenTo, delivered_at: givenAt } = entry
+  if (isClosed(proposal.state) || !isComment(entry) || entry.resolved) {
+    return nothing
+  }
+  const agentsSaid =
+    proposal.revisions.length +
+    proposal.thread.filter(({ author }) => author === "agent").length
+  if (!givenTo || !givenAt || entry.agents_said_before !== agentsSaid) {
+    return nothing
+  }
+  const program = programName(givenTo.client)
+  const holder = agents.find(({ id }) => id === givenTo.id)
+  if (!holder) {
+    const left = `${program} disconnected before it answered`
+    return { words: agents.length ? [left, NEXT_CALL] : [left], stuck: null }
+  }
+  const repeated = repeatedCall(holder)
+  if (repeated) {
+    return { words: [], stuck: stuckWords(repeated.call, repeated.times) }
+  }
+  const quiet = quietWords(holder.calls.at(-1)?.at ?? givenAt, now)
+  return {
+    words: [quiet ? lowerFirst(quiet) : `with ${program}`],
+    stuck: null,
+  }
+}
+
+/**
+ * The thread with each revision's arrival in it, which the server keeps apart. `agents` are
+ * those that serve the eval now.
+ */
+export function threadEntries(
+  proposal: Pick<Proposal, "state" | "revisions" | "thread">,
+  now: number,
+  agents: readonly Agent[] = []
 ): ShownEntry[] {
+  const { revisions, thread } = proposal
   const sent = revisions.map((revision, index) => ({
     at: revision.created_at,
     agent: revision.agent,
     what: `sent revision ${index + 1} · ${formatAgo(revision.created_at, now)}`,
+    stuck: null,
     text: "",
     picks: [],
     comment: null,
@@ -86,11 +148,13 @@ export function threadEntries(
   const said = thread.map((entry, index) => {
     const words = [EVENT_WORDS[entry.event], formatAgo(entry.at, now)]
     if (entry.reopened_at && !entry.resolved) words.push("you reopened it")
-    if (awaitsAgent(entry)) words.push("the agent gets it with its next call")
+    if (awaitsAgent(entry)) words.push(NEXT_CALL)
+    const given = givenComment(proposal, entry, agents, now)
     return {
       at: entry.at,
       agent: entry.author === "person" ? null : (entry.agent ?? ""),
-      what: words.join(" · "),
+      what: [...words, ...given.words].join(" · "),
+      stuck: given.stuck,
       text: entry.text,
       picks: entry.picks,
       comment: shownComment(entry, index + 1, now),

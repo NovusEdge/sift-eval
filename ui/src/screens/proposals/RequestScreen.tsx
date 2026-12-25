@@ -26,7 +26,12 @@ import { requestPrompt } from "./commands"
 import { ContinueNotice } from "./ContinueNotice"
 import { Notice } from "./effect/Notice"
 import { BackLink } from "./ProposalScreen"
-import { isOpenRequest, requestMeta, requestOutcome } from "./requestList"
+import {
+  hasLostItsAgent,
+  isOpenRequest,
+  requestMeta,
+  requestOutcome,
+} from "./requestList"
 
 const STATE_LABELS: Record<AgentRequest["state"], string> = {
   asked: "Asked",
@@ -43,6 +48,7 @@ export function RequestScreen({ id }: { id: string }) {
     [],
     "proposals"
   )
+  const { agents } = useOpenEval()
   const request = data?.requests.find((each) => each.id === id)
 
   if (data && !request) {
@@ -69,7 +75,13 @@ export function RequestScreen({ id }: { id: string }) {
       loading={loading && <Skeleton shape="block" height={180} />}
       titleAside={
         request && (
-          <Tag className="font-sans">{STATE_LABELS[request.state]}</Tag>
+          <Tag className="font-sans">
+            {
+              STATE_LABELS[
+                hasLostItsAgent(request, agents) ? "asked" : request.state
+              ]
+            }
+          </Tag>
         )
       }
       back={<BackLink />}
@@ -121,7 +133,7 @@ function Loaded({
   const now = useNow(5_000)
   const [isSending, setSending] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
-  const outcome = requestOutcome(request, agents)
+  const outcome = requestOutcome(request, agents, now)
   const isOpen = isOpenRequest(request)
   const holder =
     request.state === "taken"
@@ -165,7 +177,12 @@ function Loaded({
             />
           ) : (
             outcome && (
-              <p className="border-t border-line pt-4 wrap-anywhere text-muted">
+              <p
+                className={cn(
+                  "border-t border-line pt-4 wrap-anywhere",
+                  outcome.isStuck ? "text-undecided" : "text-muted"
+                )}
+              >
                 {outcome.title && (
                   <span className="font-medium text-text">{outcome.title}</span>
                 )}

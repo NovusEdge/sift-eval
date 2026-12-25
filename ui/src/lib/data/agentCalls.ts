@@ -1,11 +1,14 @@
-import { formatDay } from "@/components/sift/format"
+import { formatAgo, formatDay } from "@/components/sift/format"
 import type { AgentCall, ConnectedAgent } from "@/lib/api"
 import { proposalPath, trialPath } from "@/lib/route"
 
 export type Tense = "present" | "past"
 
+/** What says which call it was. */
+type NamedCall = Pick<AgentCall, "tool" | "about">
+
 /** `about` holds only what the call named, so any key can be missing. */
-function words({ tool, about }: AgentCall): [string, string, string?] {
+function words({ tool, about }: NamedCall): [string, string, string?] {
   const { task, config_slug: config, proposal_id: proposalId } = about
   const trial = [task, config].filter(Boolean).join(" · ")
   switch (tool) {
@@ -56,14 +59,14 @@ function words({ tool, about }: AgentCall): [string, string, string?] {
 
 /** The action as a verb and what it acts on, which a page can link. */
 export function callWords(
-  call: AgentCall,
+  call: NamedCall,
   tense: Tense
 ): { lead: string; subject: string } {
   const [present, past, subject = ""] = words(call)
   return { lead: tense === "present" ? present : past, subject }
 }
 
-export function callSentence(call: AgentCall, tense: Tense): string {
+export function callSentence(call: NamedCall, tense: Tense): string {
   const { lead, subject } = callWords(call, tense)
   return subject ? `${lead} ${subject}` : lead
 }
@@ -79,7 +82,11 @@ export function callTarget({ tool, about }: AgentCall): string | null {
 
 export type FoldedCall = { call: AgentCall; times: number }
 
-/** Newest first, with repeats in a row as one line at the time of the last one. */
+/**
+ * Newest first, with repeats in a row as one line at the time of the last one. sift keeps one
+ * entry for identical calls in a row and counts them in `times`, so a line's count is their
+ * sum; entries that differ only in what a line does not show are folded here.
+ */
 export function foldCalls(calls: readonly AgentCall[]): FoldedCall[] {
   const lines: FoldedCall[] = []
   let previousKey = ""
@@ -89,11 +96,44 @@ export function foldCalls(calls: readonly AgentCall[]): FoldedCall[] {
       callTarget(call),
       call.about.eval_name,
     ])
-    if (key === previousKey) lines[lines.length - 1].times += 1
-    else lines.push({ call, times: 1 })
+    const times = call.times ?? 1
+    if (key === previousKey) lines[lines.length - 1].times += times
+    else lines.push({ call, times })
     previousKey = key
   }
   return lines
+}
+
+/** As `STUCK_AFTER` in agent_requests.py has it. */
+const STUCK_AFTER = 5
+
+/** The call that an agent keeps making and that keeps returning the same, if it is its latest. */
+export function repeatedCall({
+  calls = [],
+}: Pick<ConnectedAgent, "calls">): { call: AgentCall; times: number } | null {
+  const call = calls.at(-1)
+  const times = (call?.unchanged ?? 0) + 1
+  return call && times >= STUCK_AFTER ? { call, times } : null
+}
+
+export const lowerFirst = (words: string) =>
+  words.charAt(0).toLowerCase() + words.slice(1)
+
+/** "Stuck: read trial checkout · gpt 230 times", of a call that changed nothing each time. */
+export const stuckWords = (call: NamedCall, times: number) =>
+  `Stuck: ${lowerFirst(callSentence(call, "past"))} ${times} times`
+
+/** An agent that has not called sift for this long is not at work on what it holds. */
+const QUIET_MS = 10 * 60_000
+
+/** "No call for 12 min", once the agent's latest call is that old. Null before. */
+export function quietWords(lastCallAt: string, now: number): string | null {
+  if (now - Date.parse(lastCallAt) < QUIET_MS) return null
+  const ago = formatAgo(lastCallAt, now)
+  // A day old and it is a date.
+  return ago.endsWith(" ago")
+    ? `No call for ${ago.slice(0, -" ago".length)}`
+    : `No call since ${ago}`
 }
 
 /** Served paths are the server's, so either separator can be in them. */
