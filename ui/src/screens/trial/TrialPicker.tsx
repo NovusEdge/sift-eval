@@ -13,17 +13,20 @@ import {
 import type { TrialListItem } from "@/lib/api"
 import { formatCost } from "@/lib/data/cost"
 import { cn } from "@/lib/utils"
-import { type PickerRow, pickerRows } from "@/screens/failures/trialPosition"
+import {
+  drawnRows,
+  MOST_ROWS,
+  type PickerRow,
+  pickerRows,
+} from "@/screens/failures/trialPosition"
 import { formatDuration } from "@/screens/failures/trialText"
 
 /** Above this many trials the search field shows before anything is typed. */
 const LONG_SET = 10
 
-/** The most rows drawn: 450 took 0.6s to open. A search still looks through the whole set. */
-const MOST_ROWS = 200
-
+// In a narrow window task and reason give way first: configs often differ only at the end.
 const COLUMNS =
-  "grid grid-cols-[18px_130px_minmax(0,1fr)_128px_52px_56px] items-center gap-x-3"
+  "grid grid-cols-[18px_minmax(0,130px)_minmax(180px,1fr)_minmax(0,128px)_52px_56px] items-center gap-x-3"
 
 /** The counter between previous and next, which opens the set they go through. */
 export function TrialPicker({
@@ -41,16 +44,29 @@ export function TrialPicker({
 }) {
   const rows = useMemo(() => pickerRows(trials, set), [trials, set])
   const [query, setQuery] = useState("")
+  const current = rows[step - 1] ?? null
+  const { drawn, isCut } = useMemo(
+    () => drawnRows(rows, query, current?.trial.trial_id),
+    [rows, query, current]
+  )
+  // Nothing to pick among.
+  if (set.length < 2) {
+    return (
+      <span aria-hidden title={meaning} className="px-3 py-1.5">
+        <span className="text-text">{step}</span>
+        {` / ${set.length}`}
+      </span>
+    )
+  }
   return (
     <Combobox
       items={rows}
-      value={rows[step - 1] ?? null}
+      filteredItems={drawn}
+      value={current}
       onValueChange={(row: PickerRow | null) => row && onPick(row.trial)}
       inputValue={query}
       onInputValueChange={setQuery}
       onOpenChange={(open) => open && setQuery("")}
-      filter={matches}
-      limit={MOST_ROWS}
       isItemEqualToValue={(a: PickerRow, b: PickerRow) =>
         a.trial.trial_id === b.trial.trial_id
       }
@@ -73,6 +89,8 @@ export function TrialPicker({
         align="end"
         className="w-[760px] min-w-0"
         aria-label="Trials"
+        // The content area, so that the list never covers the sidebar.
+        collisionBoundary={document.querySelector("main") ?? undefined}
       >
         {/* Stays in the document when hidden: the list's keys are read from it. */}
         <label
@@ -108,20 +126,13 @@ export function TrialPicker({
         <ComboboxList className="max-h-[min(540px,calc(var(--available-height)---spacing(28)))]">
           {(row: PickerRow) => <Row key={row.trial.trial_id} row={row} />}
         </ComboboxList>
-        <CapNote size={set.length} />
+        {isCut && (
+          <p className="border-t border-line px-4 py-2 font-mono text-xs text-muted">
+            first {MOST_ROWS} · search to narrow
+          </p>
+        )}
       </ComboboxContent>
     </Combobox>
-  )
-}
-
-/** Says that the list is cut short, while the set and the search leave more than is drawn. */
-function CapNote({ size }: { size: number }) {
-  const drawn = ComboboxPrimitive.useFilteredItems().length
-  if (size <= MOST_ROWS || drawn < MOST_ROWS) return null
-  return (
-    <p className="border-t border-line px-4 py-2 font-mono text-xs text-muted">
-      first {MOST_ROWS} · search to narrow
-    </p>
   )
 }
 
@@ -168,13 +179,4 @@ function Row({ row }: { row: PickerRow }) {
       </span>
     </ComboboxItem>
   )
-}
-
-/** Every word typed must be in the task or the config. */
-function matches({ trial }: PickerRow, query: string): boolean {
-  const text = `${trial.task} ${trial.config_slug}`.toLowerCase()
-  return query
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => text.includes(word))
 }

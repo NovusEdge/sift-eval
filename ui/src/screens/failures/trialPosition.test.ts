@@ -2,7 +2,12 @@ import { expect, it } from "vitest"
 
 import { testTrial } from "@/lib/data/testTrial"
 
-import { pickerRows, trialPosition } from "./trialPosition"
+import {
+  drawnRows,
+  MOST_ROWS,
+  pickerRows,
+  trialPosition,
+} from "./trialPosition"
 
 const careful = testTrial({
   task: "worst",
@@ -57,6 +62,25 @@ it("uses the cell for a trial the finding does not hold", () => {
 
 it("has no position for a trial the filters left out", () => {
   expect(trialPosition(trials, "elsewhere")).toBeNull()
+})
+
+const long = Array.from({ length: MOST_ROWS + 50 }, (_, index) => ({
+  trial: testTrial({ reason: index === MOST_ROWS + 40 ? "docs" : "tests" }),
+  repeat: null,
+}))
+
+it("keeps the current trial in a list cut at the cap", () => {
+  const current = long[MOST_ROWS + 20]
+  const { drawn, isCut } = drawnRows(long, "", current.trial.trial_id)
+  expect(drawn).toEqual([...long.slice(0, MOST_ROWS), current])
+  expect(isCut).toBe(true)
+})
+
+it("searches the reason, past the cap too", () => {
+  expect(drawnRows(long, "DOCS task-a", undefined)).toEqual({
+    drawn: [long[MOST_ROWS + 40]],
+    isCut: false,
+  })
 })
 
 it("numbers a repeat only where the set has several of its cell", () => {

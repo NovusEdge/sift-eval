@@ -66,6 +66,30 @@ export function pickerRows(
   }))
 }
 
+/** The most rows the picker draws: 450 took 0.6s to open. */
+export const MOST_ROWS = 200
+
+/**
+ * The rows the picker draws for what is typed: those with every word in their task, config or
+ * reason, cut at `MOST_ROWS` but never losing the current trial.
+ */
+export function drawnRows(
+  rows: readonly PickerRow[],
+  query: string,
+  currentId: string | undefined
+): { drawn: PickerRow[]; isCut: boolean } {
+  const words = query.toLowerCase().split(/\s+/)
+  const matching = rows.filter(({ trial }) => {
+    const text =
+      `${trial.task} ${trial.config_slug} ${trial.reason ?? ""}`.toLowerCase()
+    return words.every((word) => text.includes(word))
+  })
+  const drawn = matching.filter(
+    (row, index) => index < MOST_ROWS || row.trial.trial_id === currentId
+  )
+  return { drawn, isCut: drawn.length < matching.length }
+}
+
 /** The trials of each task and config, each in the order they ran. */
 function cellsOf(trials: readonly TrialListItem[]): TrialListItem[][] {
   return failuresGrid(trials).rows.flatMap((row) =>
