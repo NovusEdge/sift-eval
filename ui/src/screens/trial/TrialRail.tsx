@@ -194,18 +194,18 @@ function Facts({ run }: { run: RunRecord }) {
       <Fact name="Agent" detail={run.agent_id}>
         <span className="flex flex-wrap items-center gap-2">
           <ProgramName program={run.agent?.program ?? null} model={model} />
-          {run.agent?.version ?? "?"}
+          {/* Without a program, "not recorded" already stands for both. */}
+          {run.agent?.version ?? (run.agent?.program ? "?" : null)}
         </span>
       </Fact>
       <Fact name="Model">{model ? <ModelName model={model} /> : "?"}</Fact>
       <Fact name="Experiment">{run.experiment ?? UNTRACKED}</Fact>
       {/* The id in full, as `sift report --batch` takes it. */}
-      <Fact name="Batch" detail={run.batch_id ?? undefined}>
-        {batchStart
-          ? formatDayTime(batchStart)
-          : run.batch_id
-            ? "?"
-            : UNTRACKED}
+      <Fact
+        name="Batch"
+        detail={batchStart ? (run.batch_id ?? undefined) : undefined}
+      >
+        {batchStart ? formatDayTime(batchStart) : (run.batch_id ?? UNTRACKED)}
       </Fact>
     </dl>
   )

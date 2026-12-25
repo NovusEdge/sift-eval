@@ -18,7 +18,7 @@ import { lastChanges, type TrialStep, type Turn } from "./trialSteps"
 // Chevron, turn, tool, target, status. Each row is its own grid, so the tool column takes
 // its width from the longest name, and the open part starts under the target.
 const COLUMNS =
-  "grid grid-cols-[14px_36px_var(--tool)_minmax(0,1fr)_64px] items-center gap-x-3"
+  "grid grid-cols-[14px_36px_var(--tool)_minmax(0,1fr)_68px] items-center gap-x-3"
 const UNDER_TARGET = "pl-[calc(86px+var(--tool))]"
 // One character of the mono face at this size.
 const CHARACTER_PX = 7.2
@@ -35,6 +35,7 @@ const PREVIEW_LINES = 3
 const PREVIEW_CHARACTERS = 300
 
 /** The steps of a trial as a table whose rows open in place. */
+// ponytail: every row is drawn; 3,000 take a few seconds. Window them if traces get there.
 export function StepsTable({ turns }: { turns: Turn[] }) {
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set())
   const steps = turns.flatMap((turn) => turn.steps)
@@ -184,7 +185,11 @@ const Row = memo(function Row({
           <span ref={measure} className="truncate">
             {closedLine}
           </span>
-          {step.files.length === 1 && <Counts file={step.files[0]} />}
+          {/* The counts are of the run's diff, so they show where the diff does. */}
+          {step.files.length === 1 &&
+            lastChange.get(step.files[0].path) === step.n && (
+              <Counts file={step.files[0]} />
+            )}
           {isFlagged && (
             <span className="ml-auto rounded-sm bg-fail px-1.5 text-surface">
               {step.flaggedBy}

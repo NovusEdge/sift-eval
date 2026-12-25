@@ -11,7 +11,7 @@ type State = { error: Error | null; address: string }
 
 /**
  * Keeps an error thrown while a screen draws inside `<main>`, so the sidebar still works.
- * It is not reset by a key on the address, which would mount Failures again for each trial.
+ * It is not reset by a key on the address, which would mount the trial screen again for each trial.
  */
 export class ScreenErrorBoundary extends Component<Props, State> {
   state: State = { error: null, address: this.props.address }

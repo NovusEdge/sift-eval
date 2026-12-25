@@ -71,7 +71,9 @@ export function ScreenFrame({
             <h1
               ref={heading}
               tabIndex={takesFocus ? -1 : undefined}
-              className="rounded-sm text-2xl font-medium wrap-anywhere outline-ring focus-visible:outline-2"
+              // No ring: the heading is no control, and a screen opened by its address
+              // would show one around its title.
+              className="text-2xl font-medium wrap-anywhere outline-none"
             >
               {takesFocus && <span className="sr-only">{headingContext} </span>}
               {title}
