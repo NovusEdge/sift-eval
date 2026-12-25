@@ -8,17 +8,21 @@ import {
   useState,
 } from "react"
 
+import { formatDayTime } from "@/components/sift/format"
 import { cn } from "@/lib/utils"
-import { firstPart } from "@/screens/failures/trialText"
+import { firstPart, formatDuration } from "@/screens/failures/trialText"
 
 import { CappedText } from "./CappedText"
 import { Counts, DiffFile } from "./DiffFile"
 import { lastChanges, type TrialStep, type Turn } from "./trialSteps"
 
-// Chevron, turn, tool, target, status. Each row is its own grid, so the tool column takes
-// its width from the longest name, and the open part starts under the target.
+// Chevron, turn, tool, target, status, and time when the trace has one. Each row is its own
+// grid, so the tool column takes its width from the longest name, and the open part starts
+// under the target.
 const COLUMNS =
   "grid grid-cols-[14px_36px_var(--tool)_minmax(0,1fr)_68px] items-center gap-x-3"
+const TIMED_COLUMNS =
+  "grid-cols-[14px_36px_var(--tool)_minmax(0,1fr)_68px_52px]"
 const UNDER_TARGET = "pl-[calc(86px+var(--tool))]"
 // One character of the mono face at this size.
 const CHARACTER_PX = 7.2
@@ -40,6 +44,8 @@ export function StepsTable({ turns }: { turns: Turn[] }) {
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set())
   const steps = turns.flatMap((turn) => turn.steps)
   const lastChange = lastChanges(steps)
+  // Codex and Claude Code record no durations, and a column of blanks would say nothing.
+  const isTimed = steps.some((step) => step.ms !== null)
   const widestTool = Math.min(
     WIDEST_TOOL,
     Math.max(5, ...steps.map((step) => step.tool.length))
@@ -78,6 +84,7 @@ export function StepsTable({ turns }: { turns: Turn[] }) {
         aria-hidden
         className={cn(
           COLUMNS,
+          isTimed && TIMED_COLUMNS,
           "sticky top-0 z-10 border-b border-line bg-surface py-1.5 text-muted"
         )}
       >
@@ -86,6 +93,7 @@ export function StepsTable({ turns }: { turns: Turn[] }) {
         <span>Tool</span>
         <span>Target</span>
         <span>Status</span>
+        {isTimed && <span className="text-right">Time</span>}
       </div>
       {turns.map(({ turn, said, steps }, index) => (
         <Fragment key={index}>
@@ -108,6 +116,7 @@ export function StepsTable({ turns }: { turns: Turn[] }) {
               step={step}
               turn={at === 0 ? turn : null}
               lastChange={lastChange}
+              isTimed={isTimed}
               isOpen={open.has(step.n)}
               onToggle={toggle}
             />
@@ -122,12 +131,14 @@ const Row = memo(function Row({
   step,
   turn,
   lastChange,
+  isTimed,
   isOpen,
   onToggle,
 }: {
   step: TrialStep
   turn: number | null
   lastChange: Map<string, number>
+  isTimed: boolean
   isOpen: boolean
   onToggle: (n: number) => void
 }) {
@@ -169,6 +180,7 @@ const Row = memo(function Row({
         })}
         className={cn(
           COLUMNS,
+          isTimed && TIMED_COLUMNS,
           "min-h-7 w-full text-left outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2",
           canOpen && "cursor-pointer",
           isFlagged && "text-fail"
@@ -196,7 +208,12 @@ const Row = memo(function Row({
             </span>
           )}
         </span>
-        <Status status={step.status} />
+        <Status status={step.status} exitCode={step.exitCode} />
+        {isTimed && (
+          <span className="text-right text-muted">
+            {step.ms !== null && formatDuration(step.ms)}
+          </span>
+        )}
       </Line>
       {isOpen && canOpen && (
         <div
@@ -205,6 +222,15 @@ const Row = memo(function Row({
             UNDER_TARGET
           )}
         >
+          {step.at !== null && step.sinceStartMs !== null && (
+            <time
+              dateTime={step.at}
+              title={formatDayTime(step.at, { hasSeconds: true })}
+              className="self-start text-muted"
+            >
+              +{formatDuration(step.sinceStartMs)}
+            </time>
+          )}
           {step.files.length === 0 && step.target && (
             <CappedText
               text={step.target}
@@ -229,8 +255,23 @@ const Row = memo(function Row({
   )
 })
 
-function Status({ status }: { status: TrialStep["status"] }) {
+function Status({
+  status,
+  exitCode,
+}: {
+  status: TrialStep["status"]
+  exitCode: number | null
+}) {
   if (status === null) return <span />
+  if (exitCode !== null && exitCode !== 0) {
+    // opencode calls a command that exits non-zero completed, so the colour stays the
+    // program's own verdict.
+    return (
+      <span className={status === "failed" ? "text-fail" : "text-muted"}>
+        exit {exitCode}
+      </span>
+    )
+  }
   if (status === "ok") {
     return (
       <span className="flex">

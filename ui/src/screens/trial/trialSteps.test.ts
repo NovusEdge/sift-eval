@@ -50,6 +50,31 @@ describe("trialSteps", () => {
     ])
   })
 
+  it("carries a step's duration, exit code and time, each only where recorded", () => {
+    const recorded = (event: TraceEvent, facts: object) =>
+      ({ ...event, ...facts }) as TraceEvent
+    const at = (second: string) => `2026-12-25T10:00:${second}Z`
+    const { steps } = trialSteps(
+      detailOf([
+        recorded(
+          { type: "message", role: "assistant", content: "", turn: 1 },
+          { at: at("00.000") }
+        ),
+        recorded(call("1", "bash"), { at: at("01.500") }),
+        recorded(result("1", ""), { ms: 28, exit_code: 0 }),
+        call("2", "bash"),
+        recorded(result("2", ""), { at: at("05.000"), exit_code: 1 }),
+        call("3", "bash"),
+        result("3", ""),
+      ])
+    )
+    expect(steps.map((s) => [s.ms, s.exitCode, s.sinceStartMs])).toEqual([
+      [28, 0, 1500],
+      [null, 1, 5000],
+      [null, null, null],
+    ])
+  })
+
   it("leaves out Codex's empty exec wrappers, and keeps an exec that says something", () => {
     const { steps } = trialSteps(
       detailOf([

@@ -19,6 +19,12 @@ export type TrialStep = {
   target: string
   /** Null when the trace holds no result for the call. */
   status: "ok" | "failed" | null
+  /** Each null where the trace does not say. */
+  exitCode: number | null
+  ms: number | null
+  at: string | null
+  /** From the trial's first event to `at`. */
+  sinceStartMs: number | null
   output: string
   /** The files of the run's diff that this call changed. */
   files: FileDiff[]
@@ -153,6 +159,10 @@ export function trialSteps(
   const args: Record<string, unknown>[] = []
   const turns: Turn[] = []
   let call = 0
+  const start = trace.reduce((earliest, event) => {
+    const time = event.type === "usage" ? NaN : Date.parse(event.at ?? "")
+    return time < earliest ? time : earliest
+  }, Infinity)
 
   function turnFor(turn: number): Turn {
     const last = turns.at(-1)
@@ -184,12 +194,17 @@ export function trialSteps(
         )
       : []
     const output = result ? unwrapped(textOf(result.output)) : ""
+    const at = event.at ?? result?.at ?? null
     const step: TrialStep = {
       n: steps.length + 1,
       turn: event.turn,
       tool: made.name,
       target: withinWorkspace(targetOf(made.args), workspace),
       status: result ? (failed ? "failed" : "ok") : null,
+      exitCode: result?.exit_code ?? null,
+      ms: result?.ms ?? null,
+      at,
+      sinceStartMs: at === null ? null : Date.parse(at) - start,
       // A change that worked only says so, which its status and its diff show.
       output: files.length > 0 && !failed ? "" : output,
       files,
