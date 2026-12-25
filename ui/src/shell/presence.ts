@@ -13,7 +13,7 @@ export type Presence = {
   mark: string | null
   /** The proposal it names, whose card and page have no tag. */
   proposalId: string | null
-  /** The tags of what the thing belongs to: a trial's task and config. */
+  /** The tags of what the thing belongs to: a trial's task and config, and a check it names. */
   near: string[]
 }
 
@@ -47,11 +47,13 @@ export function agentColors(
 
 /** `about` holds only what the call named, so any key can be missing. */
 export function presenceOf({ about }: AgentCall): Presence {
-  const { task, config_slug, trial_id, proposal_id } = about
+  const { task, config_slug, trial_id, proposal_id, grader } = about
   const proposalId = proposal_id ?? null
   const owners = [
     task && `task:${task}`,
     config_slug && `config:${config_slug}`,
+    // A call names a check by its grader.
+    grader && `check:${grader}`,
   ].filter((mark) => mark !== undefined && mark !== "")
   if (task && config_slug && trial_id) {
     const mark = `trial:${trialKey({ task, config_slug, trial_id })}`
