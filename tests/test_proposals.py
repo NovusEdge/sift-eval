@@ -152,6 +152,18 @@ def test_accepting_never_overwrites_a_grader_edited_since(root: Path) -> None:
     assert _grader_file(root).read_text(encoding="utf-8") == edited
 
 
+def test_no_try_is_allowed_of_a_change_no_one_can_accept_any_more(root: Path) -> None:
+    save_trial(root, "20261225T100000Z-aaa111")
+    grade_suite(load_suite(root))
+    proposal = _propose(root, RUNS_A_COMMAND)
+    _grader_file(root).write_text(GRADER + "# a note of mine\n", encoding="utf-8")
+    with pytest.raises(ProposalConflictError, match="changed"):
+        proposals.allow_tryout(
+            load_suite(root), proposal.id, digest=proposal.revisions[0].digest
+        )
+    assert proposals.read_proposal(load_suite(root), proposal.id).tryout is None
+
+
 @pytest.mark.parametrize(
     ("on_disk", "started", "state"),
     [
@@ -272,7 +284,7 @@ def test_renaming_a_check_does_not_hide_where_it_was_wrong(root: Path) -> None:
     [_, second] = _propose(root, renamed, proposal_id=first.id).revisions
     assert second.dropped_examples == [awkward]
     shown = shown_examples(load_suite(root), [], [awkward], second.evidence.answers)
-    [line] = [said for said in look_at(second.evidence, shown) if awkward.trial_id in said]
+    [line] = [said for said in look_at(second.evidence, shown, []) if awkward.trial_id in said]
     assert "says_done" in line
 
     # Named again for the check that took its place, it is not left out.

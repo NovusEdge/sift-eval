@@ -12,7 +12,7 @@ https://github.com/NovusEdge/sift-eval/releases/download/rolling/latest.json
 
 ## Tagged releases
 
-1. Set the version in `pyproject.toml` and `src/sift_eval/__init__.py`, and merge that.
+1. Set the version in `pyproject.toml` and `src/sift_eval/__init__.py`, move the entries of `changelog.d/` into `CHANGELOG.md` with `python3 scripts/collect_changelog.py X.Y.Z`, and merge that.
 2. Tag the commit `vX.Y.Z` and push the tag. The workflow fails if the tag and `pyproject.toml` differ, and otherwise publishes the wheel on the release of that tag.
 3. Upload the same wheel to Tangled by hand:
 

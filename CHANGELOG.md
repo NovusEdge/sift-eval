@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to `sift-eval` (`sift`) are documented in this file.
+All notable changes to `sift-eval` (`sift`) are documented in this file. A new entry goes in a file of its own in [changelog.d](changelog.d/README.md) and is moved here at the next release.
 
 ## [Unreleased]
 

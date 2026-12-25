@@ -61,7 +61,8 @@ def guard_folder(
     else:
         # With no workspace a runner is started in the trial folder. A Python target
         # runs where its caller does, and its config usually names no runner.
-        ran_in = (trial_folder or ctx.run_dir) if ctx.run.config_snapshot.get("runner") else None
+        trial_folder = trial_folder or ctx.copied_from or ctx.run_dir
+        ran_in = trial_folder if ctx.run.config_snapshot.get("runner") else None
     calls = calls_naming_folder(
         events, folder, Path(str(ran_in)) if ran_in else None, own_folders=own_folders
     )
