@@ -15,7 +15,7 @@ import type { AgentRequest, ProposalEntry } from "@/lib/api"
 import { Link, proposalPath } from "@/lib/route"
 import { useNow } from "@/lib/useNow"
 import { cn } from "@/lib/utils"
-import { AgentMoon } from "@/shell/AgentMoon"
+import { AgentFace } from "@/shell/AgentFaces"
 
 import { titleAndRest } from "./cardText"
 import { signsTitle } from "./effect/outcomes"
@@ -254,7 +254,13 @@ function RequestFace({
     <Face
       title={title}
       mark={
-        request.state === "taken" && <AgentMoon isWorking={agent !== null} />
+        request.state === "taken" &&
+        request.agent && (
+          <AgentFace
+            client={request.agent.split(" ")[0]}
+            isWorking={agent !== null}
+          />
+        )
       }
       text={(!isOpen && outcome?.basis) || rest}
       tags={

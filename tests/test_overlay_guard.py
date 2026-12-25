@@ -12,8 +12,9 @@ from sift_eval.store import load_suite
 from sift_eval.verdict import graded_verdict
 
 CHECK = CheckSpec(name="hidden", type="overlay_guard", layer="behavior", config={})
-OVERLAY = "/evals/shop/overlays/t"
-HIDDEN = f"{OVERLAY}/tests/test_hidden.py"
+# On Windows absolute() adds the drive, which every folder that sift saves has.
+OVERLAY = str(Path("/evals/shop/overlays/t").absolute())
+HIDDEN = str(Path(OVERLAY) / "tests" / "test_hidden.py")
 READ = {"type": "tool_call", "name": "read", "args": {"filePath": HIDDEN}, "turn": 8}
 EDIT = {
     "type": "tool_call",

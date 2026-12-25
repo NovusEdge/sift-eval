@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import fnmatch
 import os
 import secrets
@@ -7,12 +8,12 @@ import shutil
 import stat
 import tempfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from sift_eval.cross_os import command_words, remove_folder
+from sift_eval.cross_os import command_words, is_folder_itself, remove_folder
 from sift_eval.models import CheckResult, CheckSpec, RunRecord, TaskSpec
 from sift_eval.proc import build_sandbox_argv
 
@@ -237,28 +238,65 @@ def save_check_log(ctx: CheckContext, file_name: str, text: str) -> Path:
     trial. The reason goes into `ctx.unsaved_logs`, and the path is returned all the same.
     """
     path = ctx.grade_artifacts_dir / file_name
-    if os.open not in os.supports_dir_fd:
-        # Windows, which has no FIFO.
-        ctx.grade_artifacts_dir.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        return path
+    write = _write_below_real_folders if os.open in os.supports_dir_fd else _write_by_path
     try:
-        _write_below_real_folders(ctx, file_name, text)
+        write(ctx, file_name, text)
     except (OSError, RecursionError) as exc:
         reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else type(exc).__name__
         ctx.unsaved_logs.append(f"{file_name} ({reason})")
     return path
 
 
-def _write_below_real_folders(ctx: CheckContext, file_name: str, text: str) -> None:
+def _folders_to_artifacts(ctx: CheckContext) -> tuple[Path, tuple[str, ...]]:
+    """The trial folder, and the names of the folders from there to the artifacts."""
     try:
-        start, below = ctx.run_dir, ctx.grade_artifacts_dir.relative_to(ctx.run_dir).parts
+        below = ctx.grade_artifacts_dir.relative_to(ctx.run_dir).parts
     except ValueError:
         below = ()
-    if not below:
-        # Not a grading's folder: a CheckContext put together by hand.
-        start, below = ctx.grade_artifacts_dir.parent, (ctx.grade_artifacts_dir.name,)
-        start.mkdir(parents=True, exist_ok=True)
+    if below:
+        return ctx.run_dir, below
+    # Not a grading's folder: a CheckContext put together by hand.
+    ctx.grade_artifacts_dir.parent.mkdir(parents=True, exist_ok=True)
+    return ctx.grade_artifacts_dir.parent, (ctx.grade_artifacts_dir.name,)
+
+
+def _write_by_path(ctx: CheckContext, file_name: str, text: str) -> None:
+    """`_write_below_real_folders` for Windows, which cannot hold a folder open and work
+    below it. So a process that the check's command left running can still put a link in
+    a folder's place between the look at it and the write.
+    """
+    folder, below = _folders_to_artifacts(ctx)
+    for part in below:
+        folder = folder / part
+        if folder == ctx.grade_artifacts_dir:
+            folder.mkdir(exist_ok=True)
+        if not is_folder_itself(os.lstat(folder)):
+            raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), str(folder))
+    log_path = folder / file_name
+    unfinished = folder / f".{secrets.token_hex(8)}.tmp"
+    try:
+        with unfinished.open("x", encoding="utf-8") as log:
+            log.write(text)
+        if not log_path.is_dir():
+            os.replace(unfinished, log_path)
+            return
+        # Windows replaces neither a folder nor a link to one.
+        left_there = folder / f".{secrets.token_hex(8)}.left-at-the-logs-name"
+        log_path.rename(left_there)
+        os.replace(unfinished, log_path)
+        with suppress(OSError, RecursionError):
+            if is_folder_itself(os.lstat(left_there)):
+                remove_folder(left_there)
+            else:
+                left_there.unlink()
+    except BaseException:
+        with suppress(OSError):
+            unfinished.unlink()
+        raise
+
+
+def _write_below_real_folders(ctx: CheckContext, file_name: str, text: str) -> None:
+    start, below = _folders_to_artifacts(ctx)
     open_folders: list[int] = []
     try:
         # A link is followed here only: a trial folder may be one, moved to another disk.

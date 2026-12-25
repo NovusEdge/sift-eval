@@ -41,9 +41,13 @@ export const pageOf = (node: EventTarget | null): Element | null =>
 
 export function targetAt(element: Element): Target | null {
   const page = pageOf(element)
-  if (!page) return null
-  const marked = element.closest(`[${MARK}]`)
-  return (marked && markedTarget([marked])) ?? textTarget(element, page)
+  return page && (thingAt(element) ?? textTarget(element, page))
+}
+
+/** A thing the page has data for, which bare text is not. */
+export function thingAt(element: Element): Target | null {
+  const marked = pageOf(element) && element.closest(`[${MARK}]`)
+  return marked ? markedTarget([marked]) : null
 }
 
 /** The things from one element to another in the same range, or null where they share none. */

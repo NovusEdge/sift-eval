@@ -1,0 +1,1 @@
+- On Windows, a check's log is no longer written through a link or a junction that the check's command left at the log's name or at a folder on the way to it. sift wrote over the file the link led to. A folder left at the log's name ended the grading with an error, and is now replaced.

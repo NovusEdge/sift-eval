@@ -18,6 +18,14 @@ export const AgentsContext = createContext<AgentsData>({
 
 export const useAgentsData = () => useContext(AgentsContext)
 
+const MOST_FACES = 3
+
+/** Which agents a small stack draws, and how many are only counted. */
+export function facesOf<Agent>(agents: readonly Agent[]) {
+  const shown = agents.length > MOST_FACES ? MOST_FACES - 1 : agents.length
+  return { faces: agents.slice(0, shown), more: agents.length - shown }
+}
+
 /** The eval on the screen and the agents that serve it. `name` is null on the home. */
 export function useOpenEval(): {
   name: string | null

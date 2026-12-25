@@ -9,13 +9,12 @@ import { useKnownTrials } from "@/composer/useKnownTrials"
 import type { Proposal, ProposalRevision } from "@/lib/api"
 import { agentNames } from "@/lib/data/agentName"
 
-import { AcceptDialog } from "./AcceptDialog"
+import { AcceptDialog, RejectDialog } from "./AcceptDialog"
 import { AnswerBar } from "./AnswerBar"
 import {
   type Answer,
   answerBlock,
   type Failure,
-  needsConfirmation,
   newerRevision,
 } from "./answering"
 import { continuePrompt } from "./commands"
@@ -30,6 +29,9 @@ import { Regrade } from "./Regrade"
 import { TryStep } from "./TryStep"
 import { useSend } from "./useSend"
 import { WorkProgress } from "./WorkProgress"
+
+/** An answer that ends the proposal, so the page asks before it sends one. */
+type Closing = "accept" | "reject"
 
 export function ProposalColumns({
   proposal,
@@ -56,7 +58,7 @@ export function ProposalColumns({
   const draftKey = `${evalName}/${proposal.id}`
   const [draft, setDraft] = useDraft(draftKey)
   const known = useKnownTrials()
-  const [isConfirming, setConfirming] = useState(false)
+  const [asking, setAsking] = useState<Closing | null>(null)
   const { send, isSending, failure, savedDraft, clearFailure } = useSend({
     name: draftKey,
     proposal,
@@ -81,9 +83,21 @@ export function ProposalColumns({
   }
 
   function answer(chosen: Answer) {
-    if (chosen === "accept" && needsConfirmation(scope)) setConfirming(true)
+    if (chosen === "accept" || chosen === "reject") setAsking(chosen)
     else post(chosen)
   }
+
+  const dialogOf = (closing: Closing) => ({
+    isOpen: asking === closing,
+    isSending,
+    blocked: blockOf(closing),
+    onCancel: () => setAsking(null),
+    onConfirm: async () => {
+      await post(closing)
+      setAsking(null)
+    },
+  })
+  const agentName = agentNames(proposal.agent).program
 
   const startedBy = agent && `${agent}, when it next calls sift`
   const hasUndelivered = proposal.thread.some(
@@ -108,8 +122,8 @@ export function ProposalColumns({
       </div>
 
       {hasBar ? (
-        <ComposerDock isOpen>
-          <div className="flex flex-col gap-2 *:rounded-xl *:bg-surface">
+        <ComposerDock>
+          <div className="pointer-events-auto flex w-full flex-col gap-2 *:rounded-xl *:bg-surface empty:hidden">
             {newer !== null && (
               <Notice
                 tone="warn"
@@ -141,21 +155,16 @@ export function ProposalColumns({
             {failure && failure.sent.answer !== "try" && (
               <FailureNotice failure={failure} />
             )}
-            <AnswerBar
-              draft={draft}
-              onChange={setDraft}
-              known={known}
-              isSending={isSending}
-              agentName={agentNames(proposal.agent).program}
-              onAnswer={answer}
-              blockOf={blockOf}
-              reason={
-                state === "sent_back" && newer === null
-                  ? blockOf("accept")
-                  : null
-              }
-            />
           </div>
+          <AnswerBar
+            draft={draft}
+            onChange={setDraft}
+            known={known}
+            isSending={isSending}
+            agentName={agentName}
+            onAnswer={answer}
+            blockOf={blockOf}
+          />
         </ComposerDock>
       ) : (
         <RequestBar />
@@ -189,17 +198,16 @@ export function ProposalColumns({
       </div>
 
       <AcceptDialog
-        isOpen={isConfirming}
+        {...dialogOf("accept")}
         revision={revision}
         scope={scope}
         startedBy={startedBy ?? "You, with sift grade --regrade"}
-        isSending={isSending}
-        blocked={blockOf("accept")}
-        onCancel={() => setConfirming(false)}
-        onAccept={async () => {
-          await post("accept")
-          setConfirming(false)
-        }}
+      />
+      <RejectDialog
+        {...dialogOf("reject")}
+        revision={revision}
+        agentName={agentName}
+        message={draft.text.trim()}
       />
     </div>
   )

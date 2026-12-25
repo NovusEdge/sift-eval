@@ -1,5 +1,5 @@
 import { formatDay } from "@/components/sift/format"
-import type { AgentCall } from "@/lib/api"
+import type { AgentCall, ConnectedAgent } from "@/lib/api"
 import { proposalPath, trialPath } from "@/lib/route"
 
 export type Tense = "present" | "past"
@@ -109,6 +109,17 @@ export function servesEval(
       evalFolder.startsWith(`${folder}\\`)
     )
   })
+}
+
+/** An agent is doing its last action for this long. */
+const WORKING_MS = 60_000
+
+export function isDoing(
+  { calls = [] }: Pick<ConnectedAgent, "calls">,
+  now: number
+): boolean {
+  const last = calls.at(-1)
+  return last !== undefined && now - Date.parse(last.at) < WORKING_MS
 }
 
 export function connectedFor(startedAt: string, now: number): string {
