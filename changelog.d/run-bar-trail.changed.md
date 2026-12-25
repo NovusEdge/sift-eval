@@ -1,0 +1,1 @@
+- The run bar's dithered edge for trials in flight is at least 32px wide, so it fades out where it was a short block.
