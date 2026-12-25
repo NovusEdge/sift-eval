@@ -2,7 +2,7 @@
 
 Working notes on how an agent uses sift through an MCP server, and how a person follows and steers it. This file tracks where the discussion is and what has been settled, as [ui-discussion.md](ui-discussion.md) does for the UI. The work is tracked in [issue 191](https://github.com/NovusEdge/sift-eval/issues/191), one issue for each part.
 
-Nothing described here is built.
+Version one is built except its last part, a check of the whole loop with real agents ([#197](https://github.com/NovusEdge/sift-eval/issues/197)). The rest of this file is not built.
 
 ## Order
 
@@ -20,7 +20,8 @@ Nothing described here is built.
 | Permission modes with allow, ask and deny lists | Settled |
 | Discussion between person and agent | Settled for now: comments on a thing, and moving to the agent's own program |
 | A chat bar in the UI | Put off |
-| Version one | Designed and split into seven parts, tracked in [#191](https://github.com/NovusEdge/sift-eval/issues/191). Nothing is built |
+| Version one | Split into seven parts, tracked in [#191](https://github.com/NovusEdge/sift-eval/issues/191). Six are built |
+| Where proposals and the connected agent show in the UI | Settled from drawings: see [Version one in the UI](#version-one-in-the-ui) |
 | A special interface for web or computer-use agents | Proposed: none. The user has not answered |
 | How an idle agent hears a message | Open |
 
@@ -151,6 +152,17 @@ An agent reads failing trials and the behaviours no check reads, then proposes a
 - **Stack:** FastMCP for `sift mcp`, FastAPI for `sift serve`, pydantic models shared by both, and server-sent events for live updates.
 - **Proposals** are files in the eval folder. Each holds a list of file changes, so that a sentence of `intent.md` and the check that enforces it can later be accepted together.
 - **A trial that loads the server:** `sift mcp` refuses to start in a trial's workspace. Claude Code, Codex, opencode and pi were each tried on 2026-12-25, and all four start a server in the folder the agent works in.
+
+### Version one in the UI
+
+On 2026-12-25 the user picked from three drawings of each part, "1B, 2B (but i think we need to rethink the tab format, I think a sidebar tree would be much better for the tabs), 3C", and approved the finished drawings the same day. [ui-spec.md](ui-spec.md) says what was built.
+
+| Part | Picked | Not picked |
+|---|---|---|
+| The connected agent | A line at the right end of every screen's title row, which opens the agent's actions | A row at the bottom of the sidebar; a mark on the thing the agent works on |
+| Where proposals are | A third view of Eval. The views are rows under Eval in the sidebar, in place of tabs | A screen of their own in the sidebar; a panel that opens over any screen |
+| The rows on other screens | Folded, with the number of waiting proposals on the Eval row ("fold") | Always open |
+| A proposal's page | Two columns: the reason, the comments and the answer at the left, the effect and the diff at the right | The effect first, then the rest below it; the diff first |
 
 ### Tried with real agents
 

@@ -29,6 +29,10 @@ import { type ApiState, useApi } from "@/lib/useApi"
 import { Agents } from "@/screens/Agents"
 import { Dashboards } from "@/screens/Dashboards"
 import { Eval } from "@/screens/Eval"
+import {
+  UndecidedContext,
+  useUndecidedReport,
+} from "@/screens/eval/blindSpots/useUndecidedReport"
 import { Experiments } from "@/screens/Experiments"
 import { Failures } from "@/screens/Failures"
 import { Home } from "@/screens/Home"
@@ -39,6 +43,7 @@ import { Settings } from "@/screens/Settings"
 import { TrialScreen } from "@/screens/trial/TrialScreen"
 import { AgentsContext } from "@/shell/connectedAgents"
 import { EvalDataContext } from "@/shell/evalData"
+import { evalLeafOf } from "@/shell/evalLeaves"
 import { ScreenErrorBoundary } from "@/shell/ScreenErrorBoundary"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 import { Sidebar } from "@/shell/Sidebar"
@@ -117,6 +122,10 @@ function EvalApp({ evalName, evals }: { evalName: string; evals: Evals }) {
   })
   useSettingsFiles(summary.data?.suite)
   const entry = evals.data?.evals.find((listed) => listed.name === evalName)
+  const undecided = useUndecidedReport(
+    evalName,
+    evalLeafOf(route.screen) !== null
+  )
 
   const isUnknown =
     !summary.data &&
@@ -126,15 +135,17 @@ function EvalApp({ evalName, evals }: { evalName: string; evals: Evals }) {
 
   return (
     <EvalDataContext value={{ summary, trials, entry }}>
-      <div className="flex">
-        <Sidebar list={evals.data ?? undefined} />
-        {/* The sidebar stays through a switch, so the switcher keeps focus. */}
-        <main key={evalName} className="min-w-0 flex-1">
-          <ScreenErrorBoundary address={location.pathname + search}>
-            <Screen route={route} search={search} />
-          </ScreenErrorBoundary>
-        </main>
-      </div>
+      <UndecidedContext value={undecided}>
+        <div className="flex">
+          <Sidebar list={evals.data ?? undefined} />
+          {/* The sidebar stays through a switch, so the switcher keeps focus. */}
+          <main key={evalName} className="min-w-0 flex-1">
+            <ScreenErrorBoundary address={location.pathname + search}>
+              <Screen route={route} search={search} />
+            </ScreenErrorBoundary>
+          </main>
+        </div>
+      </UndecidedContext>
     </EvalDataContext>
   )
 }

@@ -29,22 +29,28 @@ function openOrClose() {
   }
 }
 
+/** Calls `onChange` for each change of this kind until the function it returns is called. */
+export function subscribeToChanges(
+  kind: ChangeKind,
+  onChange: () => void
+): () => void {
+  const listener = { kind, onChange }
+  listeners.add(listener)
+  openOrClose()
+  document.addEventListener("visibilitychange", openOrClose)
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size === 0) {
+      document.removeEventListener("visibilitychange", openOrClose)
+    }
+    openOrClose()
+  }
+}
+
 /** Runs `onChange` when the server says that something of this kind changed. */
 export function useOnChange(kind: ChangeKind, onChange: () => void) {
   const change = useEffectEvent(onChange)
-  useEffect(() => {
-    const listener = { kind, onChange: () => change() }
-    listeners.add(listener)
-    openOrClose()
-    document.addEventListener("visibilitychange", openOrClose)
-    return () => {
-      listeners.delete(listener)
-      if (listeners.size === 0) {
-        document.removeEventListener("visibilitychange", openOrClose)
-      }
-      openOrClose()
-    }
-  }, [kind])
+  useEffect(() => subscribeToChanges(kind, () => change()), [kind])
 }
 
 /** `useApi` that also asks again when the server says that something of this kind changed. */

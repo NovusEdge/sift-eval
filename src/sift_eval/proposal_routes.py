@@ -32,8 +32,12 @@ _PROPOSAL = "/{proposal_id:segment}"
 
 
 def _whole_file_diff(change: FileChange) -> str:
-    # Split at "\n" only, so that a change of the last line's end shows.
-    old, new = change.base_text.split("\n"), change.new_text.split("\n")
+    old_text, new_text = change.base_text, change.new_text
+    # The end of the last line would show as an empty line after it. It stays when only one
+    # of the two has it, so that the difference shows.
+    if old_text.endswith("\n") and new_text.endswith("\n"):
+        old_text, new_text = old_text[:-1], new_text[:-1]
+    old, new = old_text.split("\n"), new_text.split("\n")
     lines = difflib.unified_diff(
         old, new, change.path, change.path, n=max(len(old), len(new)), lineterm=""
     )

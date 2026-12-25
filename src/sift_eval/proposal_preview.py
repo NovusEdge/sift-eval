@@ -92,9 +92,9 @@ def changed_checks(old: GraderSpec, new: GraderSpec) -> list[CheckSpec]:
 def why_not_run(check: CheckSpec) -> str | None:
     """Why this check runs only in a real grading, or None for one that can run at any time."""
     if check.type in _JUDGE_CHECK_TYPES:
-        return f"a {check.type} check calls a model"
+        return f"this {check.type} check calls a model"
     if check.type not in _CHECK_TYPES_THAT_RUN_NO_COMMAND:
-        return f"a {check.type} check runs a command"
+        return f"this {check.type} check runs a command"
     if check.needs_workspace:
         return "it needs the trial's workspace rebuilt"
     return None

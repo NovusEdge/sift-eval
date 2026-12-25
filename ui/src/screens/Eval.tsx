@@ -15,18 +15,17 @@ import { useEvalData } from "@/shell/evalData"
 import { ScreenBody, ScreenFrame } from "@/shell/ScreenFrame"
 
 import { BlindSpots } from "./eval/BlindSpots"
-import { useUndecidedReport } from "./eval/blindSpots/useUndecidedReport"
-import { type EvalView, EvalViews } from "./eval/EvalViews"
+import { useUndecided } from "./eval/blindSpots/useUndecidedReport"
 import { Lifecycle } from "./eval/Lifecycle"
 import { useShownTrials } from "./failures/useShownTrials"
 
+type EvalView = "eval" | "eval-canvas" | "blind-spots"
+
 export function Eval({ view }: { view: EvalView }) {
-  const undecided = useUndecidedReport()
+  const undecided = useUndecided()
   return (
     <ScreenFrame
-      title="Eval"
-      documentTitle={view === "blind-spots" ? "Blind spots" : "Eval"}
-      tabs={<EvalViews view={view} toDecide={undecided.toDecide} />}
+      title={view === "blind-spots" ? "Blind spots" : "Checks and tasks"}
       actions={view !== "blind-spots" && <CanvasSwitch view={view} />}
     >
       {view === "blind-spots" ? (

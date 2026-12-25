@@ -78,7 +78,7 @@ def test_a_person_reads_a_proposal_answers_it_and_sees_the_regrade(root: Path) -
         _, shown = _get(addr, one)
         _matches(models.ProposalDetail, shown)
         first = shown["revisions"][0]
-        assert '+name = "says_done"' in first["files"][0]["diff"].splitlines()
+        assert first["files"][0]["diff"].split("\n")[-1] == '+contains = "done"'
         assert shown["regrade_scope"]["trials"] == 1
 
         status, commented = _post(addr, f"{one}/comment", {"text": "Which trial?"})
