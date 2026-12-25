@@ -228,15 +228,15 @@ A [proposal](reference.md#proposals) is a change to a grader that an agent wrote
 |---|---|---|
 | `GET /api/evals/<name>/proposals` | | `proposals`, newest first, each with its `state`, `title`, `reason`, `paths`, number of `revisions`, when it was last `updated_at`, how many saved trials its preview `compared`, and how many `verdict_changes` that found, with those `pass_to_fail` and `fail_to_pass`. `signs` is how many lines its last revision has in `look_at`, and `answer_text` what was written with the answer that sent it back or closed it, or `null`. `unreadable` says what is wrong with each file in `proposals/` that holds no proposal |
 | `GET /api/evals/<name>/proposals/<id>` | | One proposal |
-| `POST /api/evals/<name>/proposals/<id>/comment` | `text` | Adds a comment. The state stays |
-| `POST /api/evals/<name>/proposals/<id>/send-back` | `digest`, `text` | Asks the agent for a new revision |
+| `POST /api/evals/<name>/proposals/<id>/comment` | `text`, optional `to` | Adds a comment. The state stays |
+| `POST /api/evals/<name>/proposals/<id>/send-back` | `digest`, `text`, optional `to` | Asks the agent for a new revision |
 | `POST /api/evals/<name>/proposals/<id>/try` | `digest`, optional `text` | Lets the agent's `sift mcp` run the checks that have no answers yet. The state stays |
 | `POST /api/evals/<name>/proposals/<id>/accept` | `digest`, optional `text` | Replaces the grader's file with the new text |
 | `POST /api/evals/<name>/proposals/<id>/reject` | `digest`, optional `text` | Ends the proposal |
 | `POST /api/evals/<name>/proposals/<id>/comments/<n>/resolve` | | Marks a comment as dealt with. `<n>` is its place in `thread`, counted from 1. Refused with `409` when it is resolved already, or the proposal is closed |
 | `POST /api/evals/<name>/proposals/<id>/comments/<n>/reopen` | | Opens a resolved comment, which an agent is then given again. Refused with `409` when it is open, or the proposal is closed |
 
-Each `POST` that has a `text` also takes `picks`, the things on a page that the text is about ([fields](#requests)).
+Each `POST` that has a `text` also takes `picks`, the things on a page that the text is about, and `to` chooses the agent that is given the text ([both](#requests)).
 
 All but the first answer with the proposal as it then is:
 
@@ -263,10 +263,10 @@ A [request](reference.md#requests) asks an agent for a change before there is a 
 | Route | Body | Does |
 |---|---|---|
 | `GET /api/evals/<name>/requests` | | `requests`, newest first, and `unreadable`, what is wrong with each file in `requests/` that holds none |
-| `POST /api/evals/<name>/requests` | `text`, optional `picks` and `page` | Saves a request and answers 201 with it. A connected agent gets it with its next call |
+| `POST /api/evals/<name>/requests` | `text`, optional `picks`, `page` and `to` | Saves a request and answers 201 with it. A connected agent gets it with its next call |
 | `POST /api/evals/<name>/requests/<id>/withdraw` | | Ends a request that has no answer yet |
 
-`page` is the screen the request was written on, as a path inside the eval. Each of the `picks`, at most 50, has:
+`page` is the screen the request was written on, as a path inside the eval. `to` is the `id` of a [connected agent](#agents-and-live-events), and only that one is given the request while it is connected. With the id of an agent that has gone, any agent can take it. Each of the `picks`, at most 50, has:
 
 - `kind`: `trials`, `finding`, `check`, `task`, `config`, `lines` (of a file or a proposal's diff) or `text`.
 - `title` and `detail`, how the pick is shown.
@@ -277,7 +277,7 @@ A [request](reference.md#requests) asks an agent for a change before there is a 
 
 ## Agents and live events
 
-`GET /api/agents` answers with `agents`: each connected agent whose `sift mcp` serves one of this server's evals, the one that acted last first. An agent has its `client` and `client_version`, `started_at`, the `paths` it serves, and its last 50 `calls`, each with `at`, the `tool` and what the call was `about`. An agent that was killed is listed for up to 45 seconds more.
+`GET /api/agents` answers with `agents`: each connected agent whose `sift mcp` serves one of this server's evals, the one that acted last first. An agent has an `id`, new each time its `sift mcp` starts, its `client` and `client_version`, `started_at`, the `paths` it serves, and its last 50 `calls`, each with `at`, the `tool` and what the call was `about`. An agent that was killed is listed for up to 45 seconds more.
 
 `GET /api/events` is a stream of server-sent events that says what to read again. Each event's data is `{"changed": [...]}`, which names one or more of these:
 
