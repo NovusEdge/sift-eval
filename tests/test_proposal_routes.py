@@ -71,6 +71,8 @@ def test_a_person_reads_a_proposal_answers_it_and_sees_the_regrade(root: Path) -
         _matches(models.ProposalList, listed)
         [entry] = listed["proposals"]
         assert (entry["id"], entry["state"], entry["verdict_changes"]) == (proposal.id, "open", 1)
+        assert (entry["compared"], entry["pass_to_fail"], entry["fail_to_pass"]) == (1, 1, 0)
+        assert entry["updated_at"] == proposal.revisions[0].created_at
         assert _get(addr, "/api/evals")[1]["evals"][0]["open_proposals"] == 1
 
         _, shown = _get(addr, one)
@@ -82,6 +84,8 @@ def test_a_person_reads_a_proposal_answers_it_and_sees_the_regrade(root: Path) -
         status, commented = _post(addr, f"{one}/comment", {"text": "Which trial?"})
         assert (status, commented["state"]) == (200, "open")
         assert commented["thread"][0]["delivered_at"] is None
+        [entry] = _get(addr, BASE)[1]["proposals"]
+        assert entry["updated_at"] == commented["thread"][0]["at"]
         proposals.take_undelivered(load_suite(root))
         assert _get(addr, one)[1]["thread"][0]["delivered_at"] is not None
 

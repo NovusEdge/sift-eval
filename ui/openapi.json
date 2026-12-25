@@ -2357,13 +2357,28 @@
             "title": "Agent",
             "type": "string"
           },
+          "compared": {
+            "description": "Saved trials that the preview covers",
+            "title": "Compared",
+            "type": "integer"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
           },
+          "fail_to_pass": {
+            "description": "Of the verdict changes",
+            "title": "Fail To Pass",
+            "type": "integer"
+          },
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "pass_to_fail": {
+            "description": "Of the verdict changes",
+            "title": "Pass To Fail",
+            "type": "integer"
           },
           "paths": {
             "items": {
@@ -2391,6 +2406,11 @@
             "title": "State",
             "type": "string"
           },
+          "updated_at": {
+            "description": "When its last revision, comment or answer came",
+            "title": "Updated At",
+            "type": "string"
+          },
           "verdict_changes": {
             "anyOf": [
               {
@@ -2412,7 +2432,11 @@
           "reason",
           "paths",
           "revisions",
-          "verdict_changes"
+          "updated_at",
+          "compared",
+          "verdict_changes",
+          "pass_to_fail",
+          "fail_to_pass"
         ],
         "title": "ProposalEntry",
         "type": "object"

@@ -725,7 +725,11 @@ class ProposalEntry(_Answer):
     reason: str
     paths: list[str]
     revisions: int
+    updated_at: str = Field(description="When its last revision, comment or answer came")
+    compared: int = Field(description="Saved trials that the preview covers")
     verdict_changes: int | None = Field(description="Null when no preview was possible")
+    pass_to_fail: int = Field(description="Of the verdict changes")
+    fail_to_pass: int = Field(description="Of the verdict changes")
 
 
 class ProposalList(_Answer):

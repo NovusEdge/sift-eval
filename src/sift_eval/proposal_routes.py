@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
@@ -124,23 +125,29 @@ def _answered(request: Request, body: bytes, answer: Callable[..., Proposal]) ->
     return _shown(suite, proposal)
 
 
-@proposal_router.get("",response_model=models.ProposalList)
+def _entry(proposal: Proposal) -> models.ProposalEntry:
+    latest = proposal.revisions[-1]
+    changes = Counter((change.before, change.after) for change in latest.preview.changes)
+    return models.ProposalEntry(
+        id=proposal.id,
+        created_at=proposal.created_at,
+        updated_at=max([latest.created_at, *(entry.at for entry in proposal.thread)]),
+        agent=proposal.agent,
+        state=proposal.state,
+        reason=latest.reason,
+        paths=[change.path for change in latest.files],
+        revisions=len(proposal.revisions),
+        compared=latest.preview.compared,
+        verdict_changes=None if latest.preview.not_possible else changes.total(),
+        pass_to_fail=changes["pass", "fail"],
+        fail_to_pass=changes["fail", "pass"],
+    )
+
+
+@proposal_router.get("", response_model=models.ProposalList)
 def list_proposals(request: Request) -> Response:
     found, unreadable = proposals.list_proposals(_load_eval(request))
-    entries = [
-        models.ProposalEntry(
-            id=proposal.id,
-            created_at=proposal.created_at,
-            agent=proposal.agent,
-            state=proposal.state,
-            reason=latest.reason,
-            paths=[change.path for change in latest.files],
-            revisions=len(proposal.revisions),
-            verdict_changes=None if latest.preview.not_possible else len(latest.preview.changes),
-        )
-        for proposal in found
-        for latest in proposal.revisions[-1:]
-    ]
+    entries = [_entry(proposal) for proposal in found]
     return _json_reply(
         models.ProposalList(proposals=entries, unreadable=unreadable).model_dump()
     )
