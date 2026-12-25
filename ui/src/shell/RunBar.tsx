@@ -236,7 +236,8 @@ function Track({ batch }: { batch: BatchProgress }) {
           />
           {shares.inFlight > 0 && (
             <span
-              className="relative min-w-2"
+              // Wide enough for the dither to fade: a few trials of many are a narrower share.
+              className="relative min-w-8"
               style={{ width: `${shares.inFlight}%` }}
             >
               <DitherGradient from="accent" direction="right" cell={2} />
