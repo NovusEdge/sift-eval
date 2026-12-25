@@ -1,0 +1,1 @@
+- Accepting a proposal keeps the examples its check got right as known runs, so a later change that turns one of those answers around is shown in red. Untick it in the dialog to leave them out. See [docs/reference.md](docs/reference.md#known-runs).

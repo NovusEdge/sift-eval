@@ -6,7 +6,7 @@ Working notes on what sift still needs before a person can trust an eval that an
 
 | # | Gap | What we need | Needs first | Status |
 |---|---|---|---|---|
-| 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Built, except three smaller parts |
+| 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Built, except two smaller parts |
 | 2 | A reviewer and a judge do not see the intent | [Intent where trials are judged](#2-intent-where-trials-are-judged) | | Built for judges, not for reviewers |
 | 3 | An agent can propose only a change to one grader file | [Proposals for hidden tests and tasks](#3-proposals-for-hidden-tests-and-tasks) | 1 | Proposed |
 | 4 | Nothing says when an eval is good enough to stop | [Stop rule](#4-stop-rule) | 1 | Built as a command, not in the UI |
@@ -25,9 +25,10 @@ A known run is a saved trial whose right answer is already known. Regrading the 
 - There is no `--judges` option. A known run is graded as `sift grade` would, judges included, because a verdict of `pass` cannot be confirmed without them.
 - A run made from a patch is graded without `trajectory`, `overlay_guard` and `eval_guard`. It has no steps, so the two guards answer `uncertain` on it, and no such run could be graded a pass.
 
+A proposal's examples become known runs when the person accepts it, unless they untick that. They fill in `[checks]` only, because that one check should pass on a trial does not make the whole trial good. An example on which the check does not answer as the agent said is left out.
+
 **Not built.**
 
-- A proposal's examples become known runs when the person accepts it. They fill in `[checks]` only, because that one check should pass on a trial does not make the whole trial good.
 - Sift makes a run that deletes the tests, for each task that has test files or `immutable_paths`.
 - A person confirms a suggested run in the UI. Today they remove a line from its `known.toml`.
 

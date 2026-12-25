@@ -1494,6 +1494,21 @@ export interface components {
       /** Provider */
       provider: string
     }
+    /** KeptExamples */
+    KeptExamples: {
+      /**
+       * Kept
+       * @default []
+       */
+      kept: string[]
+      /**
+       * Not Kept
+       * @default {}
+       */
+      not_kept: {
+        [key: string]: string
+      }
+    }
     /** KnownEffect */
     KnownEffect: {
       /**
@@ -1731,6 +1746,8 @@ export interface components {
       grader: string | null
       /** Id */
       id: string
+      /** @description The known runs made of the examples. Null unless it was accepted with keep_examples */
+      kept_examples: components["schemas"]["KeptExamples"] | null
       /**
        * Outdated
        * @description Files that changed since. Accepting is refused until a new revision
@@ -3190,6 +3207,8 @@ export interface operations {
         "application/json": {
           /** @description That of the revision the person read */
           digest: string
+          /** @description Make known runs of the examples whose outcome is right. Default: false */
+          keep_examples?: boolean
           picks?: components["schemas"]["Pick"][]
           text?: string
         }

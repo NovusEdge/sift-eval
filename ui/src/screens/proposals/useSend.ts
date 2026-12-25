@@ -23,6 +23,8 @@ export type Message = {
   answer: Answer
   draft: Draft
   picks: PagePick[]
+  /** Makes known runs of the examples. With "accept" only. */
+  keepsExamples?: boolean
 }
 
 /** Of each proposal. The person can leave its page before the server answers. */
@@ -46,7 +48,10 @@ export function useSend({
   const { isSending, failure } = sends.use(name)
 
   /** True once the server took it. */
-  async function send(digest: string, { answer, draft, picks }: Message) {
+  async function send(
+    digest: string,
+    { answer, draft, picks, keepsExamples }: Message
+  ) {
     // A second click can come before the render that disables the buttons.
     if (sends.read(name).isSending) return false
     sends.change(name, { isSending: true, failure: null })
@@ -59,7 +64,11 @@ export function useSend({
       apply(
         await (answer === "comment"
           ? commentOnProposal(id, body)
-          : answerProposal(id, answer, { digest, ...body }))
+          : answerProposal(id, answer, {
+              digest,
+              ...body,
+              keep_examples: keepsExamples,
+            }))
       )
       return true
     } catch (error) {

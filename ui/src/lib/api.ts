@@ -335,7 +335,14 @@ export type ProposalAnswer = "accept" | "send-back" | "reject" | "try"
 export function answerProposal(
   id: string,
   answer: ProposalAnswer,
-  body: { digest: string; text: string; picks: PagePick[]; to?: string }
+  body: {
+    digest: string
+    text: string
+    picks: PagePick[]
+    to?: string
+    /** With "accept" only. */
+    keep_examples?: boolean
+  }
 ): Promise<Proposal> {
   return postJson<Proposal>(proposalRoute(id, answer), body)
 }
