@@ -110,6 +110,15 @@ def test_an_agent_closes_a_request_with_a_reason(root: Path) -> None:
         assert (closed.state, closed.reason) == ("declined", "says_ok covers it")
         assert (await call("read_requests"))[0]["requests"] == []
 
+        # What the person asks next comes with the exchange it goes on from, so that an
+        # agent in another session, or another program, can tell what "that one" is.
+        _ask(root, text="And does that one cover the empty order?")
+        listed, _ = await call("read_requests")
+        assert [request["text"] for request in listed["requests"]] == [
+            "And does that one cover the empty order?"
+        ]
+        assert listed["earlier"] == [{"asked": ASKED, "answered": "says_ok covers it"}]
+
     _with_agent(root, work)
 
 
