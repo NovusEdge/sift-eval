@@ -8,7 +8,7 @@ import {
 import { useTrialHoverCard } from "@/components/sift/useTrialHoverCard"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { TrialListItem, TrialVerdict } from "@/lib/api"
-import { type Currency, formatCost } from "@/lib/data/cost"
+import { formatCost } from "@/lib/data/cost"
 import { nextMark } from "@/screens/failures/nextMark"
 
 import { measureValue, type TrialGrid } from "./chartData"
@@ -32,13 +32,11 @@ const FIGURE_MEANING: Record<MeasureId, string> = {
 export function MarksGrid({
   grid: { columns, rows },
   measure,
-  currency,
   onTrialOpen,
 }: {
   grid: TrialGrid
   /** What the figure beside each cell's marks says. */
   measure: MeasureId
-  currency: Currency
   onTrialOpen: (trial: TrialListItem) => void
 }) {
   const trials = rows.flatMap(({ cells }) => cells.flatMap((c) => c.trials))
@@ -123,7 +121,7 @@ export function MarksGrid({
                             ))}
                           </ul>
                           <span className="text-xs text-muted">
-                            {cellFigure(own, measure, currency)}
+                            {cellFigure(own, measure)}
                           </span>
                         </div>
                       )}
@@ -160,18 +158,12 @@ export function MarksGrid({
  * Passes over trials in place of a pass rate: most cells hold too few trials for a rate, and
  * each of those would need a warning mark.
  */
-function cellFigure(
-  trials: TrialListItem[],
-  measure: MeasureId,
-  currency: Currency
-): string {
+function cellFigure(trials: TrialListItem[], measure: MeasureId): string {
   if (measure === "pass-rate") {
     const passed = trials.filter(({ verdict }) => verdict === "pass").length
     return `${passed}/${trials.length}`
   }
   const value = measureValue(trials, measure)
   if (value === null) return "?"
-  return measure === "average-cost"
-    ? formatCost(value, currency)
-    : String(value)
+  return measure === "average-cost" ? formatCost(value) : String(value)
 }

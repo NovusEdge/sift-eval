@@ -27,15 +27,10 @@ describe("averageCost", () => {
 })
 
 describe("formatCost", () => {
-  it("converts from dollars and puts the symbol first", () => {
-    expect(formatCost(0.5, { symbol: "₹", rate: 90 })).toBe("₹45.00")
-  })
-
-  it("keeps two significant digits under one unit, and two decimals from there", () => {
-    const inDollars = (usd: number) => formatCost(usd, { symbol: "$", rate: 1 })
+  it("keeps two significant digits under one dollar, and two decimals from there", () => {
     expect(
       [0, 0.0031, 0.01303, 0.0138, 0.2, 0.254, 0.994, 0.995, 1, 12.345].map(
-        inDollars
+        formatCost
       )
     ).toEqual([
       "$0.00",

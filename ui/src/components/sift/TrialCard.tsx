@@ -11,7 +11,6 @@ import { VERDICT_LABEL, VerdictMark } from "@/components/sift/VerdictMark"
 import type { CheckResult, TrialListItem } from "@/lib/api"
 import { UNTRACKED } from "@/lib/data/batches"
 import { formatCost } from "@/lib/data/cost"
-import { useSettings } from "@/lib/settings"
 import { cn } from "@/lib/utils"
 import { formatDuration, VERDICT_TEXT } from "@/screens/failures/trialText"
 import { Warning } from "@/screens/failures/Warning"
@@ -41,7 +40,6 @@ export function TrialCard({
   /** False while the card fades out. */
   isOpen: boolean
 }) {
-  const { settings } = useSettings()
   const { data: summary } = useEvalData().summary
   const agent = summary?.configs[trial.config_slug]?.agents[trial.agent_id]
   const { status, verdict, cost_usd } = trial
@@ -72,9 +70,7 @@ export function TrialCard({
         </p>
         <p className="text-muted">
           {formatDuration(trial.duration_ms)} ·{" "}
-          {cost_usd === null
-            ? "cost not recorded"
-            : formatCost(cost_usd, settings.currency)}
+          {cost_usd === null ? "cost not recorded" : formatCost(cost_usd)}
         </p>
         {(agent?.program || agent?.model) && (
           <p className="flex flex-wrap items-center gap-x-2 text-muted">

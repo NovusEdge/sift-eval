@@ -2,8 +2,6 @@ import { useMemo, useSyncExternalStore } from "react"
 
 import type { ThemeMode, ThemeName } from "@/components/theme-provider"
 
-import type { Currency } from "./data/cost"
-
 const STORAGE_KEY = "sift.settings"
 
 export type Settings = {
@@ -11,7 +9,6 @@ export type Settings = {
   mode: ThemeMode
   /** In points: 5 is 5%. `trustMark` takes a share, so divide by 100 there. */
   regressionThreshold: number
-  currency: Currency
   /** Whether a model's name is followed by the service it was run through. */
   showProvider: boolean
 }
@@ -20,7 +17,6 @@ const DEFAULTS: Settings = {
   theme: "periwinkle",
   mode: "dark",
   regressionThreshold: 5,
-  currency: { symbol: "$", rate: 1 },
   showProvider: false,
 }
 
@@ -108,14 +104,12 @@ type SavedSettings = {
   theme?: unknown
   mode?: unknown
   regressionThreshold?: unknown
-  currency?: { symbol?: unknown; rate?: unknown } | null
   showProvider?: unknown
 } | null
 
 /** Any value that is missing or unusable falls back to its default. */
 function withDefaults(saved: SavedSettings): Settings {
-  const { theme, mode, regressionThreshold: threshold, currency } = saved ?? {}
-  const { symbol, rate } = currency ?? {}
+  const { theme, mode, regressionThreshold: threshold } = saved ?? {}
   return {
     theme:
       theme === "periwinkle" || theme === "lavender" ? theme : DEFAULTS.theme,
@@ -123,16 +117,6 @@ function withDefaults(saved: SavedSettings): Settings {
     regressionThreshold: isThreshold(threshold)
       ? threshold
       : DEFAULTS.regressionThreshold,
-    currency: {
-      symbol:
-        typeof symbol === "string" && symbol.trim()
-          ? symbol
-          : DEFAULTS.currency.symbol,
-      rate:
-        typeof rate === "number" && Number.isFinite(rate) && rate > 0
-          ? rate
-          : DEFAULTS.currency.rate,
-    },
     showProvider: saved?.showProvider === true,
   }
 }

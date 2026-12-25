@@ -9,7 +9,6 @@ import { NothingToDraw } from "@/components/sift/NothingToDraw"
 import { Tile } from "@/components/sift/Tile"
 import { Button } from "@/components/ui/button"
 import type { Summary, TrialListItem } from "@/lib/api"
-import type { Currency } from "@/lib/data/cost"
 import { findFindings } from "@/lib/data/findings"
 import { useFilters } from "@/lib/filters"
 import { Link, navigate } from "@/lib/route"
@@ -36,7 +35,6 @@ export function TasksCard({
   shownSummary,
   figures,
   series,
-  currency,
 }: {
   trials: TrialListItem[]
   /** Over the whole eval, for a config's dialog. */
@@ -45,7 +43,6 @@ export function TasksCard({
   shownSummary: Summary | null
   figures: ConfigFigures[]
   series: ChartSeries[]
-  currency: Currency
 }) {
   const { config: pickedConfig, task } = useFilters().filters
   const { withShownBatch } = useOverviewBatch()
@@ -204,7 +201,6 @@ export function TasksCard({
           trials={trials}
           summary={summary}
           series={series}
-          currency={currency}
         />
       )}
     </Tile>

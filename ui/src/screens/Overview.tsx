@@ -111,7 +111,7 @@ function OverviewContent({
   sort: Sort
   onSort: (sort: Sort) => void
 }) {
-  const { figures, series, threshold, currency } = useConfigFigures({
+  const { figures, series, threshold } = useConfigFigures({
     summary,
     evalTrials,
     trials,
@@ -136,7 +136,6 @@ function OverviewContent({
           figures={figures}
           summary={summary}
           threshold={threshold}
-          currency={currency}
         />
       ),
     },
@@ -150,7 +149,6 @@ function OverviewContent({
           shownSummary={shownSummary}
           figures={figures}
           series={series}
-          currency={currency}
         />
       ),
     },
@@ -186,7 +184,6 @@ function OverviewContent({
           trials={trials}
           summary={summary}
           series={series}
-          currency={currency}
           sort={sort}
           onSort={onSort}
         />

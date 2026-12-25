@@ -1,11 +1,5 @@
 import type { TrialListItem } from "../api"
 
-export type Currency = {
-  symbol: string
-  /** How many units of the currency one US dollar buys; sift records dollars. */
-  rate: number
-}
-
 /** Dollars per trial over the trials that recorded a cost, or null when none did. */
 export function averageCost(trials: readonly TrialListItem[]): number | null {
   const costs = trials.flatMap((trial) => trial.cost_usd ?? [])
@@ -23,19 +17,18 @@ export function totalCost(
   return { usd, recordedTrials: costs.length }
 }
 
-export function formatCost(usd: number, { symbol, rate }: Currency): string {
-  const amount = usd * rate
-  if (amount > 0 && amount < 1) {
-    const text = amount.toLocaleString("en-US", {
+export function formatCost(usd: number): string {
+  if (usd > 0 && usd < 1) {
+    const text = usd.toLocaleString("en-US", {
       minimumSignificantDigits: 2,
       maximumSignificantDigits: 2,
     })
-    // An amount such as 0.995 rounds up to a whole unit, which has two decimals.
-    if (text !== "1.0") return symbol + text
+    // An amount such as 0.995 rounds up to a whole dollar, which has two decimals.
+    if (text !== "1.0") return "$" + text
   }
   return (
-    symbol +
-    amount.toLocaleString("en-US", {
+    "$" +
+    usd.toLocaleString("en-US", {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })

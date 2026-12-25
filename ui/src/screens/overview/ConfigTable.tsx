@@ -27,7 +27,7 @@ import {
 import type { Summary, TrialListItem } from "@/lib/api"
 import { type Agent, distinctAgents } from "@/lib/data/agents"
 import { type Consistency, consistencyByConfig } from "@/lib/data/consistency"
-import { type Currency, formatCost } from "@/lib/data/cost"
+import { formatCost } from "@/lib/data/cost"
 import { groupBy } from "@/lib/data/groupBy"
 import { isGraded } from "@/lib/data/passRate"
 import { useSearch } from "@/lib/route"
@@ -59,7 +59,6 @@ export function ConfigTable({
   trials,
   summary,
   series,
-  currency,
   sort,
   onSort,
 }: {
@@ -68,7 +67,6 @@ export function ConfigTable({
   trials: TrialListItem[]
   summary: Summary
   series: ChartSeries[]
-  currency: Currency
   /** Held by the screen: a filter change swaps the table for a skeleton. */
   sort: Sort
   onSort: (sort: Sort) => void
@@ -114,7 +112,6 @@ export function ConfigTable({
     row,
     onOpen: open,
     summary,
-    currency,
   })
   const sortProps = { sort, onSort }
 
@@ -228,7 +225,6 @@ export function ConfigTable({
           trials={trials}
           summary={summary}
           series={series}
-          currency={currency}
         />
       )}
     </section>
@@ -286,7 +282,6 @@ type RowProps = {
   row: ConfigRow
   onOpen: (row: HTMLTableRowElement) => void
   summary: Summary
-  currency: Currency
 }
 
 /** A table row that opens its config when clicked anywhere but on a control of its own. */
@@ -506,7 +501,7 @@ function UnratedRow(props: RowProps) {
   )
 }
 
-function CostAndTrialCells({ row: { figures, trials }, currency }: RowProps) {
+function CostAndTrialCells({ row: { figures, trials } }: RowProps) {
   const { averageCostUsd } = figures
   return (
     <>
@@ -519,7 +514,7 @@ function CostAndTrialCells({ row: { figures, trials }, currency }: RowProps) {
             not recorded
           </span>
         ) : (
-          formatCost(averageCostUsd, currency)
+          formatCost(averageCostUsd)
         )}
       </TableCell>
       <TableCell className="text-right">{trials.length}</TableCell>

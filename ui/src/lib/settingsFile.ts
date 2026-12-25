@@ -45,7 +45,7 @@ const evalPlaces = (evalName: string): Place[] => [
   { key: `sift.eval.layout.${evalName}`, path: ["evalLayout"] },
 ]
 
-/** A change waits this long for the next one, so a drag or a typed rate is one save. */
+/** A change waits this long for the next one, so a drag or a typed number is one save. */
 const QUIET_MS = 400
 const MAX_ROUNDS = 3
 

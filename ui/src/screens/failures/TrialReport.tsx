@@ -6,7 +6,6 @@ import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { RunRecord, TrialDetail } from "@/lib/api"
 import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
 import { formatCost } from "@/lib/data/cost"
-import { useSettings } from "@/lib/settings"
 import { cn } from "@/lib/utils"
 import { useEvalData } from "@/shell/evalData"
 
@@ -89,7 +88,6 @@ export function TrialReport({ detail }: { detail: TrialDetail }) {
 }
 
 function Outcome({ detail: { run, grade } }: { detail: TrialDetail }) {
-  const { settings } = useSettings()
   const verdict = grade?.verdict ?? "ungraded"
   const cost = run.usage?.cost_usd ?? null
   return (
@@ -110,7 +108,7 @@ function Outcome({ detail: { run, grade } }: { detail: TrialDetail }) {
               <span className="sr-only">cost not recorded</span>
             </>
           ) : (
-            formatCost(cost, settings.currency)
+            formatCost(cost)
           )}
         </span>
       </p>

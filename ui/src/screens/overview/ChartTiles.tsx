@@ -2,7 +2,7 @@ import { type RefObject, useMemo, useRef, useState } from "react"
 
 import { COST_FORMS, type CostForm } from "@/components/sift/charts/costForms"
 import { FormLines } from "@/components/sift/charts/FormLines"
-import { averageCostIn } from "@/components/sift/charts/measure"
+import { AVERAGE_COST } from "@/components/sift/charts/measure"
 import {
   batchForm,
   intervalByTrial,
@@ -28,7 +28,6 @@ import { Tile } from "@/components/sift/Tile"
 import { SegmentedControl } from "@/components/sift/TimeRangeControl"
 import type { Summary, TrialListItem } from "@/lib/api"
 import { type CardId, useCardView } from "@/lib/cardViews"
-import type { Currency } from "@/lib/data/cost"
 import { isGraded } from "@/lib/data/passRate"
 import { trialsOfEveryBatch } from "@/lib/data/shownBatch"
 import { useFilters } from "@/lib/filters"
@@ -320,17 +319,15 @@ export function CostTile({
   figures,
   summary,
   threshold,
-  currency,
   className,
 }: ChartTileProps & {
   figures: ConfigFigures[]
   summary: Summary
   /** A share: 5 points is 0.05. */
   threshold: number
-  currency: Currency
 }) {
   const costMeasure = {
-    ...averageCostIn(currency),
+    ...AVERAGE_COST,
     name: "cost per trial",
   }
   const dotsOf = (shown: TrialListItem[]) =>
@@ -348,7 +345,7 @@ export function CostTile({
   const [dialogForm, setDialogForm] = useState<CostForm>(DEFAULT_COST_FORM)
   const dialogSeries =
     pickedSeries(series, dialogConfigs ?? undefined) ?? series
-  const sources = { figures, trials, summary, series, currency }
+  const sources = { figures, trials, summary, series }
   return (
     <ExpandingTile
       title="Pass rate against cost"
