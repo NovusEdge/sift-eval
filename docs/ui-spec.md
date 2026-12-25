@@ -280,7 +280,6 @@ A tile grid the person arranges. A custom chart is a measure, a grouping and a c
 - Theme: accent presets, periwinkle and lavender to start.
 - Mode: dark or light. It is the same saved value as the sidebar's switch.
 - Regression threshold, default 5 points. It sets the UI's warning marks only.
-- Currency: a symbol and a rate, default `$` and 1. sift records dollars.
 - Show the provider a model was run through, off by default: the host's logo (Nebius, opencode, OpenRouter) after the model's name, with its name on hover, or the name for a host without a logo.
 
 What the UI keeps goes into two files that `sift serve` reads and writes, with a copy in the browser's storage:
@@ -326,7 +325,7 @@ A number gets a warning mark only when shaky trials could change the conclusion,
 
 ## Cost
 
-A bare figure with the chosen symbol: the mean of `cost_usd` over trials that have one, times the rate. Under one unit of currency it keeps two significant digits (`$0.013`); from one unit up, two decimals. Hover text names it as the average cost of one trial.
+A bare figure: the mean of `cost_usd` over trials that have one, shown in US dollars as recorded. Under one dollar it keeps two significant digits (`$0.013`); from one dollar up, two decimals. Hover text names it as the average cost of one trial.
 
 ## Motion and states
 

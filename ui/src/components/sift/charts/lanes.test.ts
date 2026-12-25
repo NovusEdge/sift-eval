@@ -4,7 +4,7 @@ import { testTrial } from "@/lib/data/testTrial"
 import type { SeriesPoint } from "@/lib/data/series"
 
 import { laneChange, lanesOf, lanesThatFit } from "./lanes"
-import { averageCostIn, PASS_RATE } from "./measure"
+import { AVERAGE_COST, PASS_RATE } from "./measure"
 import type { ChartSeries } from "./PassRateLine"
 
 const series: ChartSeries[] = ["low", "ungraded", "high"].map((config) => ({
@@ -74,12 +74,10 @@ describe("lanesOf", () => {
     const points = [point("1", { low: 1 }, 2), point("2", { low: 1 })]
     const [lane] = lanesOf(points, series, [], PASS_RATE)
     expect(lane.warnings).toEqual([{ reason: "few-trials", count: 2 }])
-    const [cost] = lanesOf(points, series, [], averageCostIn(dollars))
+    const [cost] = lanesOf(points, series, [], AVERAGE_COST)
     expect(cost.warnings).toEqual([])
   })
 })
-
-const dollars = { symbol: "$", rate: 1 }
 
 describe("laneChange", () => {
   const changeOf = (values: number[], measure = PASS_RATE) => {
@@ -95,7 +93,7 @@ describe("laneChange", () => {
   })
 
   it("is in the measure's own format when it is not a share", () => {
-    expect(changeOf([0.5, 0.25], averageCostIn(dollars))).toMatch(/^-\$0\.25/)
+    expect(changeOf([0.5, 0.25], AVERAGE_COST)).toMatch(/^-\$0\.25/)
   })
 
   it("is null after one batch", () => {

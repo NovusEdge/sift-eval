@@ -20,7 +20,7 @@ export function ChartLanes({
   showsAll?: boolean
   onShowAll?: () => void
 }) {
-  const { series, summary, figures, currency } = data
+  const { series, summary, figures } = data
   const renderConfigDialog = ({ config, ...dialog }: ConfigDialogProps) => {
     const own = figures.find((entry) => entry.config === config)
     return (
@@ -31,7 +31,6 @@ export function ChartLanes({
           trials={data.trials}
           summary={summary}
           series={series}
-          currency={currency}
         />
       )
     )

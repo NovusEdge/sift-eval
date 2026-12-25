@@ -7,7 +7,7 @@ import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import { formatPercent } from "@/components/sift/format"
 import { ConfigLogo } from "@/components/sift/ModelName"
 import type { Summary, TrialListItem } from "@/lib/api"
-import { type Currency, formatCost } from "@/lib/data/cost"
+import { formatCost } from "@/lib/data/cost"
 
 import { ConfigDialog } from "./ConfigDialog"
 import type { ConfigFigures } from "./figures"
@@ -18,7 +18,6 @@ export type DialogSources = {
   trials: TrialListItem[]
   summary: Summary
   series: ChartSeries[]
-  currency: Currency
 }
 
 const ROW =
@@ -50,7 +49,6 @@ export function CostForms({
   const [opening, setOpening] = useState({ config: "", isOpen: false })
   const openedRef = useRef<HTMLButtonElement>(null)
   const opened = dialog.figures.find(({ config }) => config === opening.config)
-  const money = (usd: number) => formatCost(usd, dialog.currency)
 
   const open = (config: string, row: HTMLButtonElement) => {
     openedRef.current = row
@@ -94,7 +92,7 @@ export function CostForms({
                 {perPass.rows.map(({ config, rate, perPass: each }) =>
                   row(
                     config,
-                    `${money(each)} a pass, ${formatPercent(rate)} passed`,
+                    `${formatCost(each)} a pass, ${formatPercent(rate)} passed`,
                     PASS_COLUMNS,
                     <>
                       <span className="truncate">{config}</span>
@@ -111,7 +109,7 @@ export function CostForms({
                         >
                           <BarAcross share={1} color="accent" />
                         </span>
-                        <span>{money(each)}</span>
+                        <span>{formatCost(each)}</span>
                       </span>
                     </>
                   )
@@ -122,11 +120,11 @@ export function CostForms({
                   {perPass.noPass.map(({ config, cost }) =>
                     row(
                       config,
-                      `no pass, ${money(cost)} a trial`,
+                      `no pass, ${formatCost(cost)} a trial`,
                       "flex justify-between",
                       <>
                         <span className="truncate">{config}</span>
-                        <span>{money(cost)}</span>
+                        <span>{formatCost(cost)}</span>
                       </>
                     )
                   )}
@@ -141,13 +139,13 @@ export function CostForms({
                   config
                 </span>
                 <span>pass rate</span>
-                <span>cost per trial, to {money(highest)}</span>
+                <span>cost per trial, to {formatCost(highest)}</span>
               </div>
               <ul>
                 {bars.rows.map(({ config, rate, cost }) =>
                   row(
                     config,
-                    `${formatPercent(rate)} passed, ${money(cost)} a trial`,
+                    `${formatPercent(rate)} passed, ${formatCost(cost)} a trial`,
                     BAR_COLUMNS,
                     <>
                       <span
@@ -167,7 +165,7 @@ export function CostForms({
                         {formatPercent(rate)}
                       </Bar>
                       <Bar share={cost / (highest || 1)} color="accent">
-                        {money(cost)}
+                        {formatCost(cost)}
                       </Bar>
                     </>
                   )
@@ -220,7 +218,6 @@ export function CostForms({
           trials={dialog.trials}
           summary={dialog.summary}
           series={dialog.series}
-          currency={dialog.currency}
         />
       )}
     </div>

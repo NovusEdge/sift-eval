@@ -21,7 +21,7 @@ import {
   chartTitle,
   type MeasureId,
 } from "./chartDefinition"
-import { ChartView, type DashboardData, measureIn } from "./ChartView"
+import { ChartView, type DashboardData, measureOf } from "./ChartView"
 import { RadarTile } from "./RadarTile"
 import type { TileContent } from "./savedDashboards"
 
@@ -82,7 +82,7 @@ export function TilePreview({
   content: TileContent
   data: DashboardData
 }) {
-  const { trials, series, figures, currency } = data
+  const { trials, series, figures } = data
   if (content.kind === "chart") {
     return <ChartView chart={content.chart} trials={trials} data={data} />
   }
@@ -93,7 +93,7 @@ export function TilePreview({
   if (!own) return <NoConfigTrials config={content.config} data={data} />
   return (
     <div className="flex h-full flex-col justify-center">
-      <ConfigTile figures={own} trials={trials} currency={currency} />
+      <ConfigTile figures={own} trials={trials} />
     </div>
   )
 }
@@ -219,7 +219,6 @@ function ConfigFiguresTile({
       <ConfigTile
         figures={own}
         trials={data.trials}
-        currency={data.currency}
         className="h-full gap-1 py-3 pr-14 pl-6"
       />
       <div className="absolute top-3 right-4 flex flex-col gap-2">
@@ -240,7 +239,6 @@ function ConfigFiguresTile({
         trials={data.trials}
         summary={data.summary}
         series={data.series}
-        currency={data.currency}
       />
     </div>
   )
@@ -262,12 +260,12 @@ function MeasureDialog({
   isOpen: boolean
   setIsOpen: (isOpen: boolean) => void
 }) {
-  const { trials, series, currency } = data
+  const { trials, series } = data
   const points = useMemo(
     () => measureSeries(trials, measureId),
     [trials, measureId]
   )
-  const measure = measureIn(measureId, currency)
+  const measure = measureOf(measureId)
   return (
     <LineChartDialog
       open={isOpen}

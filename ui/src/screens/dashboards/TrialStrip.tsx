@@ -11,7 +11,7 @@ import {
 import { formatDay } from "@/components/sift/format"
 import { VERDICT_LABEL } from "@/components/sift/VerdictMark"
 import type { TrialListItem } from "@/lib/api"
-import { type Currency, formatCost } from "@/lib/data/cost"
+import { formatCost } from "@/lib/data/cost"
 
 import { markLanes, type TrialGroup } from "./chartData"
 import { PlotRows } from "./PlotRows"
@@ -32,13 +32,11 @@ export function TrialStrip({
   name,
   groups,
   colorOf,
-  currency,
   onTrialOpen,
 }: {
   name: string
   groups: TrialGroup[]
   colorOf: (group: TrialGroup) => ChartSeries["color"]
-  currency: Currency
   onTrialOpen: (trial: TrialListItem) => void
 }) {
   const palette = usePalette()
@@ -61,7 +59,6 @@ export function TrialStrip({
 
   const highest = Math.max(0, ...shown.map(({ cost_usd }) => cost_usd)) || 1
   const xScale = scaleLinear([0, highest], [0, 1]).nice()
-  const cost = (usd: number) => formatCost(usd, currency)
   const activeRow = rows.find(({ trials }) =>
     trials.some(({ trial_id }) => trial_id === active?.key)
   )
@@ -78,7 +75,7 @@ export function TrialStrip({
       <div className="min-h-0 flex-1">
         <PlotRows
           name={name}
-          axis={xScale.domain().map(cost)}
+          axis={xScale.domain().map(formatCost)}
           axisRef={axisRef}
           minRowHeight={MIN_ROW_HEIGHT}
           rows={rows.map(({ group, trials }) => {
@@ -106,7 +103,7 @@ export function TrialStrip({
                       <button
                         type="button"
                         title="Open this trial"
-                        aria-label={`Open a trial of ${group.label}: ${trialDetails(trial, cost).join(", ")}`}
+                        aria-label={`Open a trial of ${group.label}: ${trialDetails(trial).join(", ")}`}
                         tabIndex={tabIndexOf(trial.trial_id)}
                         onClick={() => onTrialOpen(trial)}
                         className="cursor-pointer rounded-full border border-surface outline-ring hover:outline-1 focus-visible:z-10 focus-visible:outline-2"
@@ -134,7 +131,7 @@ export function TrialStrip({
       {active && activeRow && activeTrial && (
         <Readout {...readoutPlace(active)}>
           <span>{activeRow.group.label}</span>
-          {trialDetails(activeTrial, cost).map((detail) => (
+          {trialDetails(activeTrial).map((detail) => (
             <span key={detail} className="text-muted">
               {detail}
             </span>
@@ -145,8 +142,8 @@ export function TrialStrip({
   )
 }
 
-const trialDetails = (trial: CostedTrial, cost: (usd: number) => string) => [
-  cost(trial.cost_usd),
+const trialDetails = (trial: CostedTrial) => [
+  formatCost(trial.cost_usd),
   VERDICT_LABEL[trial.verdict],
   `${trial.task} with ${trial.config_slug}`,
   formatDay(trial.started_at),

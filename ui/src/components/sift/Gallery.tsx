@@ -23,7 +23,7 @@ import { CheckIcon } from "./CheckIcon"
 import { CheckBars } from "./charts/CheckBars"
 import { ConsistencyBars } from "./charts/ConsistencyBars"
 import { Lanes } from "./charts/Lanes"
-import { averageCostIn, type Measure, PASS_RATE } from "./charts/measure"
+import { AVERAGE_COST, type Measure, PASS_RATE } from "./charts/measure"
 import { type ChartSeries, PassRateLine } from "./charts/PassRateLine"
 import { type ScatterDot, ScatterDots } from "./charts/ScatterDots"
 import { itemsInRange, type TimeRangeId } from "./charts/timeRange"
@@ -35,8 +35,6 @@ import { Tag } from "./Tag"
 import { Tile } from "./Tile"
 import { TrustMark } from "./TrustMark"
 import { VerdictMark } from "./VerdictMark"
-
-const DOLLARS = { symbol: "$", rate: 1 }
 
 const SERIES: ChartSeries[] = [
   { config: "careful", color: "accent" },
@@ -182,9 +180,8 @@ export function Gallery() {
               .length
           }
         />
-        <Cost usd={0.3} {...DOLLARS} />
-        <Cost usd={0.3} symbol="€" rate={0.9} />
-        <Cost usd={null} {...DOLLARS} />
+        <Cost usd={0.3} />
+        <Cost usd={null} />
         <Tag>bugfix</Tag>
         <Tag>python</Tag>
         <SymbolButton label="Undo">
@@ -236,7 +233,7 @@ export function Gallery() {
         <ExpandableChart
           title="Average cost"
           points={costHistory}
-          measure={averageCostIn(DOLLARS)}
+          measure={AVERAGE_COST}
         />
       </Section>
 
@@ -256,24 +253,24 @@ export function Gallery() {
           chartOf={(shown, isExpanded, onOpen) => (
             <ScatterDots
               dots={costDots(shown)}
-              xMeasure={averageCostIn(DOLLARS)}
+              xMeasure={AVERAGE_COST}
               hasAxes={isExpanded}
               onDotClick={onOpen}
             />
           )}
         />
         <Tile title="Close values" className="h-72 w-[348px]">
-          <ScatterDots dots={closeDots} xMeasure={averageCostIn(DOLLARS)} />
+          <ScatterDots dots={closeDots} xMeasure={AVERAGE_COST} />
         </Tile>
         <Tile title="Long names" className="h-72 w-56">
-          <ScatterDots dots={longNames} xMeasure={averageCostIn(DOLLARS)} />
+          <ScatterDots dots={longNames} xMeasure={AVERAGE_COST} />
         </Tile>
         <ExpandableTrialsChart
           title="By task, some with few trials"
           chartOf={(_, isExpanded, onOpen) => (
             <ScatterDots
               dots={taskDots}
-              xMeasure={averageCostIn(DOLLARS)}
+              xMeasure={AVERAGE_COST}
               hasAxes={isExpanded}
               onDotClick={onOpen}
             />
@@ -358,7 +355,7 @@ function ConfigTile({ config }: { config: string }) {
     <Tile
       title={config}
       isName
-      actions={<Cost usd={averageCost(own)} {...DOLLARS} />}
+      actions={<Cost usd={averageCost(own)} />}
       className="w-[348px] px-6 py-4"
     >
       <div className="flex flex-col gap-2">

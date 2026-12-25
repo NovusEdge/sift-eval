@@ -1,12 +1,10 @@
-import { type Currency, formatCost } from "@/lib/data/cost"
+import { formatCost } from "@/lib/data/cost"
 
 const MEANING = "average cost of one trial"
 
 export function Cost({
   usd,
-  symbol,
-  rate,
-}: Currency & {
+}: {
   /** Null when no trial recorded a cost. */
   usd: number | null
 }) {
@@ -22,7 +20,7 @@ export function Cost({
           <span className="sr-only">not recorded</span>
         </>
       ) : (
-        formatCost(usd, { symbol, rate })
+        formatCost(usd)
       )}
     </span>
   )
