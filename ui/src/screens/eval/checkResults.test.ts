@@ -52,7 +52,7 @@ it("keeps the run order and adds up every config's trials", () => {
 
 it("does not count a grading error as a pass", () => {
   const report = summary.configs.fast
-  const tally = { ran: 5, fail: 1, uncertain: 1, error: 1 }
+  const tally = { ran: 5, fail: 1, failed_trials: 1, uncertain: 1, error: 1 }
   const checks = { tests_pass: { ...tally, layer: "outcome", tasks: {} } }
   const configs = { fast: { ...report, checks } }
   const chain = checkChain(grader, { ...summary, configs })

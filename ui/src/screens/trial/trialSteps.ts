@@ -160,7 +160,7 @@ export function trialSteps(
   const turns: Turn[] = []
   let call = 0
   const start = trace.reduce((earliest, event) => {
-    const time = event.type === "usage" ? NaN : Date.parse(event.at ?? "")
+    const time = "at" in event ? Date.parse(event.at ?? "") : NaN
     return time < earliest ? time : earliest
   }, Infinity)
 

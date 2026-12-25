@@ -2,6 +2,8 @@
 
 `sift serve` answers these routes. [cli.md](cli.md) has the command's options.
 
+[ui/openapi.json](../ui/openapi.json) is the same as an OpenAPI schema, made from the models in `src/sift_eval/api_models.py`; the server does not serve it. It describes the routes under an eval's name, and the answers and request bodies, not the query parameters or headers, which are below. The models do not run on a request, so they change nothing in an answer. After a change to one, run `pnpm gen:api` in `ui/`, which rewrites the schema and the UI's types.
+
 ## Evals
 
 `sift serve` takes any number of paths. Each is an eval (a folder with an `eval.toml`) or a folder whose direct children are evals. With no path it uses the current folder. It looks the paths up again on every request, so an eval added or removed while it runs needs no restart, and it starts even when it finds none.

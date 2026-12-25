@@ -1,0 +1,4247 @@
+{
+  "components": {
+    "schemas": {
+      "AgentEnvironment": {
+        "additionalProperties": false,
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "array"
+          },
+          "trials": {
+            "title": "Trials",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "names",
+          "trials"
+        ],
+        "title": "AgentEnvironment",
+        "type": "object"
+      },
+      "AgentSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "program": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Program"
+          },
+          "trials": {
+            "title": "Trials",
+            "type": "integer"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "program",
+          "version",
+          "model",
+          "trials"
+        ],
+        "title": "AgentSummary",
+        "type": "object"
+      },
+      "BehaviourEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "behaviour": {
+            "title": "Behaviour",
+            "type": "string"
+          },
+          "grader": {
+            "title": "Grader",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trial_count": {
+            "description": "Every trial that shows it. `trials` has the newest",
+            "title": "Trial Count",
+            "type": "integer"
+          },
+          "trials": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceTrial"
+            },
+            "title": "Trials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "task",
+          "behaviour",
+          "grader",
+          "trial_count",
+          "trials"
+        ],
+        "title": "BehaviourEvidence",
+        "type": "object"
+      },
+      "ChangedFiles": {
+        "properties": {
+          "added": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "deleted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deleted",
+            "type": "array"
+          },
+          "modified": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Modified",
+            "type": "array"
+          }
+        },
+        "title": "ChangedFiles",
+        "type": "object"
+      },
+      "CheckDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "layer",
+          "required"
+        ],
+        "title": "CheckDefinition",
+        "type": "object"
+      },
+      "CheckReport": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "integer"
+          },
+          "fail": {
+            "description": "Trials the check failed, those another check errored on too",
+            "title": "Fail",
+            "type": "integer"
+          },
+          "failed_trials": {
+            "description": "Of `fail`, the trials that were graded fail",
+            "title": "Failed Trials",
+            "type": "integer"
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "ran": {
+            "title": "Ran",
+            "type": "integer"
+          },
+          "tasks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CheckTally"
+            },
+            "title": "Tasks",
+            "type": "object"
+          },
+          "uncertain": {
+            "title": "Uncertain",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ran",
+          "fail",
+          "uncertain",
+          "error",
+          "failed_trials",
+          "layer",
+          "tasks"
+        ],
+        "title": "CheckReport",
+        "type": "object"
+      },
+      "CheckResult": {
+        "additionalProperties": false,
+        "properties": {
+          "assumptions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Assumptions",
+            "type": "array"
+          },
+          "counted": {
+            "description": "False when an earlier required check had failed the trial",
+            "title": "Counted",
+            "type": "boolean"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "metrics": {
+            "additionalProperties": true,
+            "title": "Metrics",
+            "type": "object"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "fail",
+              "uncertain",
+              "error",
+              "skipped"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "layer",
+          "verdict",
+          "counted",
+          "score",
+          "metrics",
+          "notes",
+          "details"
+        ],
+        "title": "CheckResult",
+        "type": "object"
+      },
+      "CheckSettings": {
+        "properties": {
+          "config": {
+            "additionalProperties": true,
+            "title": "Config",
+            "type": "object"
+          },
+          "layer": {
+            "title": "Layer",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs_workspace": {
+            "title": "Needs Workspace",
+            "type": "boolean"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "timeout_secs": {
+            "title": "Timeout Secs",
+            "type": "number"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "use_sandbox": {
+            "title": "Use Sandbox",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "layer",
+          "required",
+          "needs_workspace",
+          "use_sandbox",
+          "timeout_secs",
+          "config"
+        ],
+        "title": "CheckSettings",
+        "type": "object"
+      },
+      "CheckTally": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "integer"
+          },
+          "fail": {
+            "description": "Trials the check failed, those another check errored on too",
+            "title": "Fail",
+            "type": "integer"
+          },
+          "failed_trials": {
+            "description": "Of `fail`, the trials that were graded fail",
+            "title": "Failed Trials",
+            "type": "integer"
+          },
+          "ran": {
+            "title": "Ran",
+            "type": "integer"
+          },
+          "uncertain": {
+            "title": "Uncertain",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ran",
+          "fail",
+          "uncertain",
+          "error",
+          "failed_trials"
+        ],
+        "title": "CheckTally",
+        "type": "object"
+      },
+      "Comparison": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "title": "A",
+            "type": "string"
+          },
+          "a_higher": {
+            "title": "A Higher",
+            "type": "integer"
+          },
+          "b": {
+            "title": "B",
+            "type": "string"
+          },
+          "b_higher": {
+            "title": "B Higher",
+            "type": "integer"
+          },
+          "better": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Better"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "p_value": {
+            "title": "P Value",
+            "type": "number"
+          },
+          "separated": {
+            "title": "Separated",
+            "type": "boolean"
+          },
+          "tasks_compared": {
+            "title": "Tasks Compared",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "method",
+          "p_value",
+          "separated",
+          "better",
+          "tasks_compared",
+          "a_higher",
+          "b_higher"
+        ],
+        "title": "Comparison",
+        "type": "object"
+      },
+      "ConfigCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_error": {
+            "title": "Agent Error",
+            "type": "integer"
+          },
+          "error": {
+            "title": "Error",
+            "type": "integer"
+          },
+          "fail": {
+            "title": "Fail",
+            "type": "integer"
+          },
+          "infra_error": {
+            "title": "Infra Error",
+            "type": "integer"
+          },
+          "no_steps": {
+            "title": "No Steps",
+            "type": "integer"
+          },
+          "pass": {
+            "title": "Pass",
+            "type": "integer"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "integer"
+          },
+          "uncertain": {
+            "title": "Uncertain",
+            "type": "integer"
+          },
+          "ungraded": {
+            "title": "Ungraded",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pass",
+          "fail",
+          "uncertain",
+          "error",
+          "ungraded",
+          "stale",
+          "no_steps",
+          "agent_error",
+          "infra_error"
+        ],
+        "title": "ConfigCounts",
+        "type": "object"
+      },
+      "ConfigPassRate": {
+        "additionalProperties": false,
+        "properties": {
+          "graded": {
+            "description": "The trials the rates are worked out from",
+            "title": "Graded",
+            "type": "integer"
+          },
+          "pooled_pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pooled Pass Rate"
+          },
+          "suite_pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suite Pass Rate"
+          },
+          "trials": {
+            "title": "Trials",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "suite_pass_rate",
+          "pooled_pass_rate",
+          "graded",
+          "trials"
+        ],
+        "title": "ConfigPassRate",
+        "type": "object"
+      },
+      "ConfigReport": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_env": {
+            "items": {
+              "$ref": "#/components/schemas/AgentEnvironment"
+            },
+            "title": "Agent Env",
+            "type": "array"
+          },
+          "agent_settings": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Agent Settings",
+            "type": "object"
+          },
+          "agents": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AgentSummary"
+            },
+            "description": "Keyed by agent id",
+            "title": "Agents",
+            "type": "object"
+          },
+          "batches": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Trials per batch id, \"untracked\" for none",
+            "title": "Batches",
+            "type": "object"
+          },
+          "checks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CheckReport"
+            },
+            "description": "Without a check's results on trials an earlier required check had failed",
+            "title": "Checks",
+            "type": "object"
+          },
+          "cost_runs": {
+            "$ref": "#/components/schemas/CostRuns"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ConfigCounts"
+          },
+          "cpst_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpst Usd"
+          },
+          "duration_p50_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration P50 Ms"
+          },
+          "duration_p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration P95 Ms"
+          },
+          "experiments": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Trials per experiment, \"untracked\" for none",
+            "title": "Experiments",
+            "type": "object"
+          },
+          "graded_verdicts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Graded Verdicts",
+            "type": "object"
+          },
+          "layers": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "title": "Layers",
+            "type": "object"
+          },
+          "pass@1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass@1"
+          },
+          "pass^1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass^1"
+          },
+          "pass_interval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassInterval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pass_range": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pooled_pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pooled Pass Rate"
+          },
+          "read_by_an_earlier_parser": {
+            "title": "Read By An Earlier Parser",
+            "type": "integer"
+          },
+          "suite_pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suite Pass Rate"
+          },
+          "tasks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TaskReport"
+            },
+            "title": "Tasks",
+            "type": "object"
+          }
+        },
+        "required": [
+          "counts",
+          "graded_verdicts",
+          "suite_pass_rate",
+          "pooled_pass_rate",
+          "pass_interval",
+          "pass_range",
+          "pass@1",
+          "pass^1",
+          "cpst_usd",
+          "cost_runs",
+          "duration_p50_ms",
+          "duration_p95_ms",
+          "agents",
+          "batches",
+          "experiments",
+          "agent_settings",
+          "agent_env",
+          "read_by_an_earlier_parser",
+          "layers",
+          "checks",
+          "tasks"
+        ],
+        "title": "ConfigReport",
+        "type": "object"
+      },
+      "CostRuns": {
+        "additionalProperties": false,
+        "properties": {
+          "reported": {
+            "title": "Reported",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reported",
+          "total"
+        ],
+        "title": "CostRuns",
+        "type": "object"
+      },
+      "CoveredBehaviour": {
+        "additionalProperties": false,
+        "properties": {
+          "behaviour": {
+            "title": "Behaviour",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trials": {
+            "title": "Trials",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task",
+          "behaviour",
+          "trials"
+        ],
+        "title": "CoveredBehaviour",
+        "type": "object"
+      },
+      "CoveringDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "behaviour": {
+            "title": "Behaviour",
+            "type": "string"
+          },
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "decided_at": {
+            "title": "Decided At",
+            "type": "string"
+          },
+          "ignored": {
+            "const": true,
+            "title": "Ignored",
+            "type": "boolean"
+          },
+          "match": {
+            "enum": [
+              "exact",
+              "pattern"
+            ],
+            "title": "Match",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "file",
+              "saved"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "behaviour",
+          "match",
+          "source"
+        ],
+        "title": "CoveringDecision",
+        "type": "object"
+      },
+      "DecidedRow": {
+        "additionalProperties": false,
+        "properties": {
+          "behaviour": {
+            "title": "Behaviour",
+            "type": "string"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/CoveringDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "trials": {
+            "title": "Trials",
+            "type": "integer"
+          },
+          "verdicts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Verdicts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "behaviour",
+          "trials",
+          "decisions"
+        ],
+        "title": "DecidedRow",
+        "type": "object"
+      },
+      "Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "behaviour": {
+            "title": "Behaviour",
+            "type": "string"
+          },
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "decided_at": {
+            "title": "Decided At",
+            "type": "string"
+          },
+          "ignored": {
+            "const": true,
+            "title": "Ignored",
+            "type": "boolean"
+          },
+          "match": {
+            "enum": [
+              "exact",
+              "pattern"
+            ],
+            "title": "Match",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "behaviour",
+          "match"
+        ],
+        "title": "Decision",
+        "type": "object"
+      },
+      "DecisionCoverage": {
+        "additionalProperties": false,
+        "properties": {
+          "covered": {
+            "items": {
+              "$ref": "#/components/schemas/CoveredBehaviour"
+            },
+            "title": "Covered",
+            "type": "array"
+          }
+        },
+        "required": [
+          "covered"
+        ],
+        "title": "DecisionCoverage",
+        "type": "object"
+      },
+      "DecisionList": {
+        "additionalProperties": false,
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ListedDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "decisions_file": {
+            "title": "Decisions File",
+            "type": "string"
+          },
+          "grader": {
+            "title": "Grader",
+            "type": "string"
+          },
+          "saved_decisions_file": {
+            "title": "Saved Decisions File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grader",
+          "decisions_file",
+          "saved_decisions_file",
+          "decisions"
+        ],
+        "title": "DecisionList",
+        "type": "object"
+      },
+      "ErrorAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "Stable, for a client to branch on. docs/api.md lists them",
+            "title": "Code",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "code"
+        ],
+        "title": "ErrorAnswer",
+        "type": "object"
+      },
+      "EvalDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "configs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Configs",
+            "type": "array"
+          },
+          "default_config": {
+            "description": "Can name a config the eval does not define",
+            "title": "Default Config",
+            "type": "string"
+          },
+          "default_grader": {
+            "description": "Can name a grader the eval does not define",
+            "title": "Default Grader",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "graders": {
+            "items": {
+              "$ref": "#/components/schemas/GraderDefinition"
+            },
+            "title": "Graders",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskDefinition"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "default_config",
+          "default_grader",
+          "configs",
+          "tasks",
+          "graders"
+        ],
+        "title": "EvalDefinition",
+        "type": "object"
+      },
+      "EvalList": {
+        "additionalProperties": false,
+        "properties": {
+          "evals": {
+            "items": {
+              "$ref": "#/components/schemas/EvalListEntry"
+            },
+            "title": "Evals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "evals"
+        ],
+        "title": "EvalList",
+        "type": "object"
+      },
+      "EvalListEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the eval cannot be served, and then every figure is null",
+            "title": "Error"
+          },
+          "grader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grader"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "lead": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LeadConfig"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when no trial is graded"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when eval.toml could not be read",
+            "title": "Name"
+          },
+          "pass_rates": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/ConfigPassRate"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One entry for each config with a trial",
+            "title": "Pass Rates"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "project": {
+            "description": "The folder the eval belongs to",
+            "title": "Project",
+            "type": "string"
+          },
+          "task_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Count"
+          },
+          "tasks_failing_every_time": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tasks Failing Every Time"
+          },
+          "trial_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trial Count"
+          },
+          "worst_task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorstTask"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The task with the highest share of failed trials, null when none failed"
+          }
+        },
+        "required": [
+          "path",
+          "project",
+          "name",
+          "error",
+          "task_count",
+          "trial_count",
+          "last_run_at",
+          "grader",
+          "pass_rates",
+          "lead",
+          "worst_task",
+          "tasks_failing_every_time"
+        ],
+        "title": "EvalListEntry",
+        "type": "object"
+      },
+      "EvidenceCall": {
+        "additionalProperties": false,
+        "properties": {
+          "args_json": {
+            "description": "Does not parse when `truncated`",
+            "title": "Args Json",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "turn": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn"
+          }
+        },
+        "required": [
+          "name",
+          "turn",
+          "args_json",
+          "truncated"
+        ],
+        "title": "EvidenceCall",
+        "type": "object"
+      },
+      "EvidenceDiff": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "binary": {
+            "title": "Binary",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "renamed_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renamed From"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "lines",
+          "truncated",
+          "added",
+          "removed",
+          "binary",
+          "renamed_from"
+        ],
+        "title": "EvidenceDiff",
+        "type": "object"
+      },
+      "EvidenceTrial": {
+        "additionalProperties": false,
+        "properties": {
+          "call_count": {
+            "title": "Call Count",
+            "type": "integer"
+          },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceCall"
+            },
+            "title": "Calls",
+            "type": "array"
+          },
+          "config_slug": {
+            "title": "Config Slug",
+            "type": "string"
+          },
+          "diff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceDiff"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "record_gaps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Record Gaps",
+            "type": "array"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "trial_id": {
+            "title": "Trial Id",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "fail",
+              "uncertain",
+              "error",
+              "ungraded"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "config_slug",
+          "trial_id",
+          "started_at",
+          "verdict",
+          "record_gaps"
+        ],
+        "title": "EvidenceTrial",
+        "type": "object"
+      },
+      "GradeRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "checker_errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checker Errors",
+            "type": "array"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CheckResult"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "graded_at": {
+            "title": "Graded At",
+            "type": "string"
+          },
+          "graded_verdict": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graded Verdict"
+          },
+          "grader": {
+            "title": "Grader",
+            "type": "string"
+          },
+          "grader_hash": {
+            "title": "Grader Hash",
+            "type": "string"
+          },
+          "hash_inputs": {
+            "$ref": "#/components/schemas/HashInputs",
+            "description": "Empty on a grade saved without them"
+          },
+          "run_status": {
+            "enum": [
+              "ok",
+              "agent_error",
+              "infra_error"
+            ],
+            "title": "Run Status",
+            "type": "string"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "fail",
+              "uncertain",
+              "error"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "grader",
+          "grader_hash",
+          "hash_inputs",
+          "verdict",
+          "graded_verdict",
+          "graded_at",
+          "run_status",
+          "checks",
+          "checker_errors"
+        ],
+        "title": "GradeRecord",
+        "type": "object"
+      },
+      "GraderDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "description": "In the order the grader runs them",
+            "items": {
+              "$ref": "#/components/schemas/CheckDefinition"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/OutcomeDefinition"
+            },
+            "title": "Outcomes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "checks",
+          "outcomes"
+        ],
+        "title": "GraderDefinition",
+        "type": "object"
+      },
+      "GraderSettings": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CheckSettings"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "checks"
+        ],
+        "title": "GraderSettings",
+        "type": "object"
+      },
+      "HashInputs": {
+        "properties": {
+          "exec_scripts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Exec Scripts",
+            "type": "object"
+          },
+          "grader": {
+            "$ref": "#/components/schemas/GraderSettings"
+          },
+          "overlay_files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Overlay Files",
+            "type": "object"
+          },
+          "sift_version": {
+            "title": "Sift Version",
+            "type": "string"
+          }
+        },
+        "title": "HashInputs",
+        "type": "object"
+      },
+      "HumanAnnotation": {
+        "additionalProperties": false,
+        "properties": {
+          "annotated_at": {
+            "title": "Annotated At",
+            "type": "string"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "reviewer": {
+            "title": "Reviewer",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "fail",
+              "uncertain"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reviewer",
+          "verdict",
+          "notes",
+          "annotated_at"
+        ],
+        "title": "HumanAnnotation",
+        "type": "object"
+      },
+      "HumanReview": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/HumanReviewCounts"
+          },
+          "trials": {
+            "items": {
+              "$ref": "#/components/schemas/HumanReviewTrial"
+            },
+            "title": "Trials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "counts",
+          "trials"
+        ],
+        "title": "HumanReview",
+        "type": "object"
+      },
+      "HumanReviewCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "agree": {
+            "title": "Agree",
+            "type": "integer"
+          },
+          "disagree": {
+            "title": "Disagree",
+            "type": "integer"
+          },
+          "not_compared": {
+            "title": "Not Compared",
+            "type": "integer"
+          },
+          "reviewed": {
+            "title": "Reviewed",
+            "type": "integer"
+          },
+          "split": {
+            "title": "Split",
+            "type": "integer"
+          },
+          "undecided": {
+            "title": "Undecided",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reviewed",
+          "agree",
+          "disagree",
+          "undecided",
+          "split",
+          "not_compared"
+        ],
+        "title": "HumanReviewCounts",
+        "type": "object"
+      },
+      "HumanReviewTrial": {
+        "additionalProperties": false,
+        "properties": {
+          "config_slug": {
+            "title": "Config Slug",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "disagree",
+              "undecided",
+              "split"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/Review"
+            },
+            "title": "Reviews",
+            "type": "array"
+          },
+          "run_dir": {
+            "title": "Run Dir",
+            "type": "string"
+          },
+          "sift_verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pass",
+                  "fail",
+                  "uncertain",
+                  "error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sift Verdict"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trial_id": {
+            "title": "Trial Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "config_slug",
+          "task",
+          "trial_id",
+          "run_dir",
+          "outcome",
+          "sift_verdict",
+          "stale",
+          "reviews"
+        ],
+        "title": "HumanReviewTrial",
+        "type": "object"
+      },
+      "LeadConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "batch_pass_rates": {
+            "description": "Over each of its batches, oldest first",
+            "items": {
+              "type": "number"
+            },
+            "title": "Batch Pass Rates",
+            "type": "array"
+          },
+          "config": {
+            "title": "Config",
+            "type": "string"
+          },
+          "graded": {
+            "title": "Graded",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "pass_rate": {
+            "title": "Pass Rate",
+            "type": "number"
+          },
+          "program": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Program"
+          },
+          "stale_trials": {
+            "title": "Stale Trials",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "config",
+          "program",
+          "model",
+          "pass_rate",
+          "graded",
+          "stale_trials",
+          "batch_pass_rates"
+        ],
+        "title": "LeadConfig",
+        "type": "object"
+      },
+      "ListedDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "behaviour": {
+            "title": "Behaviour",
+            "type": "string"
+          },
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "decided_at": {
+            "title": "Decided At",
+            "type": "string"
+          },
+          "ignored": {
+            "const": true,
+            "title": "Ignored",
+            "type": "boolean"
+          },
+          "match": {
+            "enum": [
+              "exact",
+              "pattern"
+            ],
+            "title": "Match",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "file",
+              "saved"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "tasks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "behaviour",
+          "match",
+          "source",
+          "stale"
+        ],
+        "title": "ListedDecision",
+        "type": "object"
+      },
+      "MessageEvent": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          },
+          "type": {
+            "const": "message",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "role",
+          "content",
+          "turn"
+        ],
+        "title": "MessageEvent",
+        "type": "object"
+      },
+      "OutcomeDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "wanted",
+              "forbidden",
+              "watched"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unobserved": {
+            "title": "Unobserved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "unobserved",
+          "checks"
+        ],
+        "title": "OutcomeDefinition",
+        "type": "object"
+      },
+      "PassInterval": {
+        "additionalProperties": false,
+        "properties": {
+          "high": {
+            "title": "High",
+            "type": "number"
+          },
+          "level": {
+            "title": "Level",
+            "type": "number"
+          },
+          "low": {
+            "title": "Low",
+            "type": "number"
+          }
+        },
+        "required": [
+          "low",
+          "high",
+          "level"
+        ],
+        "title": "PassInterval",
+        "type": "object"
+      },
+      "PassRange": {
+        "additionalProperties": false,
+        "properties": {
+          "high": {
+            "title": "High",
+            "type": "number"
+          },
+          "low": {
+            "title": "Low",
+            "type": "number"
+          }
+        },
+        "required": [
+          "low",
+          "high"
+        ],
+        "title": "PassRange",
+        "type": "object"
+      },
+      "Removed": {
+        "additionalProperties": false,
+        "properties": {
+          "removed": {
+            "const": true,
+            "title": "Removed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "title": "Removed",
+        "type": "object"
+      },
+      "Review": {
+        "additionalProperties": false,
+        "properties": {
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "reviewer": {
+            "title": "Reviewer",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "fail",
+              "uncertain"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reviewer",
+          "verdict",
+          "notes"
+        ],
+        "title": "Review",
+        "type": "object"
+      },
+      "RunAgent": {
+        "properties": {
+          "loaded": {
+            "additionalProperties": true,
+            "title": "Loaded",
+            "type": "object"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "program": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Program"
+          },
+          "settings": {
+            "title": "Settings",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "title": "RunAgent",
+        "type": "object"
+      },
+      "RunRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent_env": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Env"
+          },
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id"
+          },
+          "config": {
+            "title": "Config",
+            "type": "string"
+          },
+          "config_slug": {
+            "title": "Config Slug",
+            "type": "string"
+          },
+          "config_snapshot": {
+            "additionalProperties": true,
+            "title": "Config Snapshot",
+            "type": "object"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "env_kept_out": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Env Kept Out",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "experiment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiment"
+          },
+          "finished_at": {
+            "title": "Finished At",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "sift_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sift Version"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "agent_error",
+              "infra_error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "suite": {
+            "title": "Suite",
+            "type": "string"
+          },
+          "suite_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suite Dir"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "task_snapshot": {
+            "$ref": "#/components/schemas/TaskSnapshot",
+            "description": "Empty on a record saved without one"
+          },
+          "timed_out": {
+            "title": "Timed Out",
+            "type": "boolean"
+          },
+          "trace_from": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace From"
+          },
+          "trace_written_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Written By"
+          },
+          "trial_id": {
+            "title": "Trial Id",
+            "type": "string"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunWorkspace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "schema_version",
+          "sift_version",
+          "agent",
+          "agent_id",
+          "batch_id",
+          "experiment",
+          "suite",
+          "suite_dir",
+          "task",
+          "config",
+          "config_slug",
+          "model",
+          "trial_id",
+          "started_at",
+          "finished_at",
+          "duration_ms",
+          "status",
+          "exit_code",
+          "timed_out",
+          "error",
+          "usage",
+          "workspace",
+          "task_snapshot",
+          "config_snapshot",
+          "warnings",
+          "env_kept_out",
+          "agent_env",
+          "trace_written_by",
+          "trace_from"
+        ],
+        "title": "RunRecord",
+        "type": "object"
+      },
+      "RunUsage": {
+        "properties": {
+          "cache_read_tokens": {
+            "title": "Cache Read Tokens",
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "title": "Cache Write Tokens",
+            "type": "integer"
+          },
+          "cost_from": {
+            "title": "Cost From",
+            "type": "string"
+          },
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "RunUsage",
+        "type": "object"
+      },
+      "RunWorkspace": {
+        "properties": {
+          "baseline_tree_sha": {
+            "title": "Baseline Tree Sha",
+            "type": "string"
+          },
+          "changed_files": {
+            "$ref": "#/components/schemas/ChangedFiles"
+          },
+          "diff_capture_failed": {
+            "title": "Diff Capture Failed",
+            "type": "boolean"
+          },
+          "diff_truncated": {
+            "title": "Diff Truncated",
+            "type": "boolean"
+          },
+          "has_diff": {
+            "title": "Has Diff",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "title": "RunWorkspace",
+        "type": "object"
+      },
+      "Saved": {
+        "additionalProperties": false,
+        "properties": {
+          "saved": {
+            "const": true,
+            "title": "Saved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "saved"
+        ],
+        "title": "Saved",
+        "type": "object"
+      },
+      "StaleDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "behaviour": {
+            "title": "Behaviour",
+            "type": "string"
+          },
+          "check": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check"
+          },
+          "gone": {
+            "description": "What the eval no longer has, such as \"check no_network\"",
+            "title": "Gone",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "behaviour",
+          "check",
+          "gone",
+          "tasks"
+        ],
+        "title": "StaleDecision",
+        "type": "object"
+      },
+      "StaleTrial": {
+        "additionalProperties": false,
+        "properties": {
+          "config_slug": {
+            "title": "Config Slug",
+            "type": "string"
+          },
+          "expected_hash": {
+            "title": "Expected Hash",
+            "type": "string"
+          },
+          "run_dir": {
+            "title": "Run Dir",
+            "type": "string"
+          },
+          "stored_hash": {
+            "title": "Stored Hash",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trial_id": {
+            "title": "Trial Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "config_slug",
+          "task",
+          "trial_id",
+          "run_dir",
+          "stored_hash",
+          "expected_hash"
+        ],
+        "title": "StaleTrial",
+        "type": "object"
+      },
+      "Summary": {
+        "additionalProperties": false,
+        "properties": {
+          "all_passed": {
+            "title": "All Passed",
+            "type": "boolean"
+          },
+          "comparisons": {
+            "items": {
+              "$ref": "#/components/schemas/Comparison"
+            },
+            "title": "Comparisons",
+            "type": "array"
+          },
+          "configs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ConfigReport"
+            },
+            "title": "Configs",
+            "type": "object"
+          },
+          "expected_tasks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Expected Tasks",
+            "type": "array"
+          },
+          "grader": {
+            "title": "Grader",
+            "type": "string"
+          },
+          "human_review": {
+            "$ref": "#/components/schemas/HumanReview"
+          },
+          "incomplete_dirs": {
+            "title": "Incomplete Dirs",
+            "type": "integer"
+          },
+          "k": {
+            "title": "K",
+            "type": "integer"
+          },
+          "stale_trials": {
+            "items": {
+              "$ref": "#/components/schemas/StaleTrial"
+            },
+            "title": "Stale Trials",
+            "type": "array"
+          },
+          "suite": {
+            "title": "Suite",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tasks",
+            "type": "array"
+          },
+          "uncertain_trials": {
+            "items": {
+              "$ref": "#/components/schemas/UncertainTrial"
+            },
+            "title": "Uncertain Trials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "suite",
+          "grader",
+          "k",
+          "incomplete_dirs",
+          "expected_tasks",
+          "tasks",
+          "configs",
+          "comparisons",
+          "all_passed",
+          "uncertain_trials",
+          "stale_trials",
+          "human_review"
+        ],
+        "title": "Summary",
+        "type": "object"
+      },
+      "TaskDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "has_hidden_tests": {
+            "title": "Has Hidden Tests",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "prompt",
+          "tags",
+          "has_hidden_tests"
+        ],
+        "title": "TaskDefinition",
+        "type": "object"
+      },
+      "TaskReport": {
+        "additionalProperties": false,
+        "properties": {
+          "c": {
+            "title": "C",
+            "type": "integer"
+          },
+          "error": {
+            "title": "Error",
+            "type": "integer"
+          },
+          "fail": {
+            "title": "Fail",
+            "type": "integer"
+          },
+          "infra_error": {
+            "title": "Infra Error",
+            "type": "integer"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "pass@1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass@1"
+          },
+          "pass^1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass^1"
+          },
+          "pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass Rate"
+          },
+          "uncertain": {
+            "title": "Uncertain",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "n",
+          "c",
+          "pass_rate",
+          "pass@1",
+          "pass^1",
+          "fail",
+          "uncertain",
+          "error",
+          "infra_error"
+        ],
+        "title": "TaskReport",
+        "type": "object"
+      },
+      "TaskSnapshot": {
+        "properties": {
+          "expected": {
+            "additionalProperties": true,
+            "title": "Expected",
+            "type": "object"
+          },
+          "extra": {
+            "additionalProperties": true,
+            "title": "Extra",
+            "type": "object"
+          },
+          "immutable_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Immutable Paths",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "overlay": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overlay"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace"
+          }
+        },
+        "title": "TaskSnapshot",
+        "type": "object"
+      },
+      "ToolCallEvent": {
+        "properties": {
+          "args": {
+            "additionalProperties": true,
+            "title": "Args",
+            "type": "object"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          },
+          "type": {
+            "const": "tool_call",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "turn"
+        ],
+        "title": "ToolCallEvent",
+        "type": "object"
+      },
+      "ToolResultEvent": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "exit_code": {
+            "description": "What a shell command returned",
+            "title": "Exit Code",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_error": {
+            "title": "Is Error",
+            "type": "boolean"
+          },
+          "ms": {
+            "description": "How long the call ran",
+            "title": "Ms",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "output": {
+            "title": "Output"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          },
+          "type": {
+            "const": "tool_result",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "name",
+          "output",
+          "turn"
+        ],
+        "title": "ToolResultEvent",
+        "type": "object"
+      },
+      "TrialDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "diff": {
+            "description": "Empty when no diff was captured",
+            "title": "Diff",
+            "type": "string"
+          },
+          "grade": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GradeRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "human_annotations": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/HumanAnnotation"
+            },
+            "description": "Keyed by reviewer",
+            "title": "Human Annotations",
+            "type": "object"
+          },
+          "output": {
+            "title": "Output",
+            "type": "string"
+          },
+          "run": {
+            "$ref": "#/components/schemas/RunRecord"
+          },
+          "stale": {
+            "description": "The grader has changed since this trial was graded",
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "stderr": {
+            "title": "Stderr",
+            "type": "string"
+          },
+          "trace": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MessageEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/ToolCallEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/ToolResultEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/UsageEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/UnknownItemEvent"
+                }
+              ]
+            },
+            "title": "Trace",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run",
+          "grade",
+          "stale",
+          "diff",
+          "output",
+          "stderr",
+          "trace",
+          "human_annotations"
+        ],
+        "title": "TrialDetail",
+        "type": "object"
+      },
+      "TrialList": {
+        "additionalProperties": false,
+        "properties": {
+          "trials": {
+            "items": {
+              "$ref": "#/components/schemas/TrialListItem"
+            },
+            "title": "Trials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "trials"
+        ],
+        "title": "TrialList",
+        "type": "object"
+      },
+      "TrialListItem": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id"
+          },
+          "config": {
+            "title": "Config",
+            "type": "string"
+          },
+          "config_slug": {
+            "title": "Config Slug",
+            "type": "string"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "experiment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiment"
+          },
+          "human_annotations_count": {
+            "title": "Human Annotations Count",
+            "type": "integer"
+          },
+          "record_gaps": {
+            "description": "How the saved record is incomplete",
+            "items": {
+              "type": "string"
+            },
+            "title": "Record Gaps",
+            "type": "array"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "agent_error",
+              "infra_error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trial_id": {
+            "title": "Trial Id",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "fail",
+              "uncertain",
+              "error",
+              "ungraded"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "config",
+          "config_slug",
+          "trial_id",
+          "batch_id",
+          "experiment",
+          "agent_id",
+          "status",
+          "verdict",
+          "duration_ms",
+          "cost_usd",
+          "started_at",
+          "human_annotations_count",
+          "record_gaps"
+        ],
+        "title": "TrialListItem",
+        "type": "object"
+      },
+      "UncertainTrial": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "description": "The checks that came back uncertain",
+            "items": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "config_slug": {
+            "title": "Config Slug",
+            "type": "string"
+          },
+          "run_dir": {
+            "title": "Run Dir",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trial_id": {
+            "title": "Trial Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "config_slug",
+          "task",
+          "trial_id",
+          "run_dir",
+          "checks"
+        ],
+        "title": "UncertainTrial",
+        "type": "object"
+      },
+      "UndecidedReport": {
+        "additionalProperties": false,
+        "properties": {
+          "custom_ignore_globs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Custom Ignore Globs",
+            "type": "array"
+          },
+          "decisions_file": {
+            "title": "Decisions File",
+            "type": "string"
+          },
+          "grader": {
+            "title": "Grader",
+            "type": "string"
+          },
+          "incomplete_dirs": {
+            "title": "Incomplete Dirs",
+            "type": "integer"
+          },
+          "stale_decisions": {
+            "items": {
+              "$ref": "#/components/schemas/StaleDecision"
+            },
+            "title": "Stale Decisions",
+            "type": "array"
+          },
+          "suite": {
+            "title": "Suite",
+            "type": "string"
+          },
+          "tasks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/UndecidedTask"
+            },
+            "title": "Tasks",
+            "type": "object"
+          },
+          "unused_decisions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null under a filter, where a decision can look unused while others use it",
+            "title": "Unused Decisions"
+          }
+        },
+        "required": [
+          "suite",
+          "grader",
+          "decisions_file",
+          "tasks",
+          "incomplete_dirs",
+          "unused_decisions",
+          "stale_decisions",
+          "custom_ignore_globs"
+        ],
+        "title": "UndecidedReport",
+        "type": "object"
+      },
+      "UndecidedRow": {
+        "additionalProperties": false,
+        "properties": {
+          "behaviour": {
+            "title": "Behaviour",
+            "type": "string"
+          },
+          "trials": {
+            "title": "Trials",
+            "type": "integer"
+          },
+          "verdicts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Verdicts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "behaviour",
+          "trials"
+        ],
+        "title": "UndecidedRow",
+        "type": "object"
+      },
+      "UndecidedTask": {
+        "additionalProperties": false,
+        "properties": {
+          "decided": {
+            "items": {
+              "$ref": "#/components/schemas/DecidedRow"
+            },
+            "title": "Decided",
+            "type": "array"
+          },
+          "trials": {
+            "title": "Trials",
+            "type": "integer"
+          },
+          "undecided": {
+            "items": {
+              "$ref": "#/components/schemas/UndecidedRow"
+            },
+            "title": "Undecided",
+            "type": "array"
+          },
+          "verdicts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Verdicts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "trials",
+          "undecided"
+        ],
+        "title": "UndecidedTask",
+        "type": "object"
+      },
+      "UnknownItemEvent": {
+        "description": "An item of Codex's that sift does not read. No check counts it.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item": {
+            "additionalProperties": true,
+            "title": "Item",
+            "type": "object"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          },
+          "type": {
+            "const": "unknown_item",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "turn"
+        ],
+        "title": "UnknownItemEvent",
+        "type": "object"
+      },
+      "UsageEvent": {
+        "properties": {
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "type": {
+            "const": "usage",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "input_tokens",
+          "output_tokens"
+        ],
+        "title": "UsageEvent",
+        "type": "object"
+      },
+      "WorstTask": {
+        "additionalProperties": false,
+        "properties": {
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "graded": {
+            "title": "Graded",
+            "type": "integer"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "failed",
+          "graded"
+        ],
+        "title": "WorstTask",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "FastAPI",
+    "version": "0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/evals": {
+      "get": {
+        "operationId": "list_evals",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "List Evals"
+      }
+    },
+    "/api/evals/{eval_name}/decisions": {
+      "get": {
+        "operationId": "list_decisions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "List Decisions"
+      },
+      "post": {
+        "operationId": "post_decision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "behaviour": {
+                    "type": "string"
+                  },
+                  "check": {
+                    "description": "A decision names a check or is `ignored`",
+                    "type": "string"
+                  },
+                  "ignored": {
+                    "type": "boolean"
+                  },
+                  "match": {
+                    "enum": [
+                      "exact",
+                      "pattern"
+                    ],
+                    "type": "string"
+                  },
+                  "tasks": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "behaviour"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Post Decision"
+      }
+    },
+    "/api/evals/{eval_name}/decisions/coverage": {
+      "post": {
+        "description": "What saving the decision in the body would take off the undecided list. Saves nothing.",
+        "operationId": "post_decision_coverage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "behaviour": {
+                    "type": "string"
+                  },
+                  "check": {
+                    "description": "A decision names a check or is `ignored`",
+                    "type": "string"
+                  },
+                  "ignored": {
+                    "type": "boolean"
+                  },
+                  "match": {
+                    "enum": [
+                      "exact",
+                      "pattern"
+                    ],
+                    "type": "string"
+                  },
+                  "tasks": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "behaviour"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionCoverage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Post Decision Coverage"
+      }
+    },
+    "/api/evals/{eval_name}/decisions/remove": {
+      "post": {
+        "operationId": "post_decision_removal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "behaviour": {
+                    "type": "string"
+                  },
+                  "match": {
+                    "enum": [
+                      "exact",
+                      "pattern"
+                    ],
+                    "type": "string"
+                  },
+                  "tasks": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "behaviour"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Removed"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Post Decision Removal"
+      }
+    },
+    "/api/evals/{eval_name}/definition": {
+      "get": {
+        "operationId": "get_definition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalDefinition"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Get Definition"
+      }
+    },
+    "/api/evals/{eval_name}/settings": {
+      "get": {
+        "operationId": "get_settings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Settings",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Get Settings"
+      },
+      "put": {
+        "operationId": "put_settings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Put Settings"
+      }
+    },
+    "/api/evals/{eval_name}/summary": {
+      "get": {
+        "operationId": "get_summary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Summary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Get Summary"
+      }
+    },
+    "/api/evals/{eval_name}/trial/{task}/{config_slug}/{trial_id}": {
+      "get": {
+        "operationId": "get_trial",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "config_slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "trial_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrialDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Get Trial"
+      }
+    },
+    "/api/evals/{eval_name}/trial/{task}/{config_slug}/{trial_id}/annotate": {
+      "post": {
+        "operationId": "post_annotation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "config_slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "trial_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "notes": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "reviewer": {
+                    "type": "string"
+                  },
+                  "verdict": {
+                    "enum": [
+                      "pass",
+                      "fail",
+                      "uncertain"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reviewer",
+                  "verdict"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HumanAnnotation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Post Annotation"
+      }
+    },
+    "/api/evals/{eval_name}/trials": {
+      "get": {
+        "operationId": "list_trials",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrialList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "List Trials"
+      }
+    },
+    "/api/evals/{eval_name}/undecided": {
+      "get": {
+        "operationId": "get_undecided",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndecidedReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Get Undecided"
+      }
+    },
+    "/api/evals/{eval_name}/undecided/evidence": {
+      "get": {
+        "operationId": "get_evidence",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BehaviourEvidence"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Get Evidence"
+      }
+    },
+    "/api/evals/{eval_name}/undecided/grades": {
+      "get": {
+        "operationId": "get_undecided_grades",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndecidedReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Get Undecided Grades"
+      }
+    },
+    "/api/preferences": {
+      "get": {
+        "operationId": "get_preferences",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Preferences",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Get Preferences"
+      },
+      "put": {
+        "operationId": "put_preferences",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Put Preferences"
+      }
+    }
+  }
+}
