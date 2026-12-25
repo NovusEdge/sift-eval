@@ -20,6 +20,8 @@ import { PageMenu } from "./PageMenu"
 import type { Target } from "./pickable"
 import { PickChips } from "./PickChips"
 import { PickedMarks, PickOutline } from "./PickMarks"
+import type { Place } from "./place"
+import { PlaceChip } from "./PlaceChip"
 import {
   type Chosen,
   covers,
@@ -58,6 +60,7 @@ export function Composer({
   placeholder,
   askLabel,
   who,
+  place = null,
   isDone = false,
   onFocus,
   onSubmit,
@@ -67,6 +70,8 @@ export function Composer({
   draft: Draft
   onChange: (change: Partial<Draft>) => void
   known: KnownTrials
+  /** The screen that goes with the message, where one does. */
+  place?: Place | null
   /** Names the text box for a screen reader. */
   label: string
   placeholder: string
@@ -92,6 +97,8 @@ export function Composer({
   const { text, picks, isPicking } = draft
   const isGrown = isInUse || isPicking || !isBlank(draft)
   const isFull = picks.length >= MOST_PICKS
+  // The slim line at rest has no room for it.
+  const shownPlace = isGrown ? place : null
 
   function changePicks(changed: readonly Chosen[]) {
     if (!isSending) onChange({ picks: changed })
@@ -144,11 +151,12 @@ export function Composer({
           isGrown ? "w-160" : "w-120"
         )}
       >
-        {picks.length > 0 && (
+        {(picks.length > 0 || shownPlace) && (
           <div className="w-full px-1 pt-1 pb-0.5">
             <PickChips
               picks={picks}
               known={known}
+              first={shownPlace && <PlaceChip place={shownPlace} />}
               onChange={(changed) => {
                 changePicks(changed)
                 // The button that took one out went with it.

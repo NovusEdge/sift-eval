@@ -1,5 +1,5 @@
 import { ChevronDown, Code, ListChecks, TextQuote, X } from "lucide-react"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 
 import { shortBatchId as shortTrialId } from "@/components/sift/format"
 import { VerdictMark } from "@/components/sift/VerdictMark"
@@ -41,20 +41,24 @@ export function PickChips({
   picks,
   known,
   onChange,
+  first,
 }: {
   picks: readonly Chosen[]
   known: KnownTrials
   onChange: (picks: readonly Chosen[]) => void
+  /** A chip before the picks, which goes with the message without having been picked. */
+  first?: ReactNode
 }) {
   const [showsAll, setShowsAll] = useState(false)
-  if (picks.length === 0) return null
+  if (picks.length === 0 && !first) return null
   const shown = showsAll ? picks : picks.slice(0, CHIPS_AT_FIRST)
   const more = picks.length - shown.length
   return (
     <ul
-      aria-label="Picked"
+      aria-label="Sent with the message"
       className="flex max-h-48 w-full flex-wrap items-center gap-1.5 overflow-y-auto"
     >
+      {first && <li className="max-w-full min-w-0">{first}</li>}
       {shown.map((chosen) => (
         <li key={chosen.id} className="max-w-full min-w-0">
           <PickChip

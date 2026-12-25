@@ -10,7 +10,7 @@ import { HoverText } from "@/components/sift/HoverText"
 import { Button } from "@/components/ui/button"
 import { askAgent, usesFixtures } from "@/lib/api"
 import { programName } from "@/lib/data/agentName"
-import { Link, screenPathIn } from "@/lib/route"
+import { Link, screenPathIn, usePathname, useSearch } from "@/lib/route"
 import { type Failure, savingFailure } from "@/screens/proposals/answering"
 import { requestPrompt } from "@/screens/proposals/commands"
 import { Notice } from "@/screens/proposals/effect/Notice"
@@ -21,6 +21,7 @@ import { Composer, ComposerDock, ComposerIcon } from "./Composer"
 import { clearSent, isBlank, useDraft } from "./drafts"
 import { keptState } from "./kept"
 import { picksToSend } from "./picks"
+import { placeOf } from "./place"
 import { useKnownTrials } from "./useKnownTrials"
 
 const SENT_SHOWN_MS = 10_000
@@ -57,6 +58,8 @@ function OfEval({ evalName }: { evalName: string }) {
   const known = useKnownTrials()
   const { agents } = useOpenEval()
   const box = useRef<HTMLDivElement>(null)
+  // The screen the person is on when the message goes, not the one it was started on.
+  const page = screenPathIn(usePathname()) + useSearch()
 
   useEffect(() => {
     if (sent === null) return
@@ -93,7 +96,7 @@ function OfEval({ evalName }: { evalName: string }) {
       const { id } = await askAgent({
         text: draft.text,
         picks: picksToSend(draft.picks, known),
-        page: screenPathIn(location.pathname) + location.search,
+        page,
         to: draft.to ?? undefined,
       })
       clearSent(evalName, draft)
@@ -150,6 +153,7 @@ function OfEval({ evalName }: { evalName: string }) {
               <AgentsInBar to={draft.to} onChoose={(to) => setDraft({ to })} />
             )
           }
+          place={placeOf(page)}
           isDone={isDone}
           onFocus={() => sent !== null && bars.change(evalName, { sent: null })}
           onSubmit={() => send({ isByShortcut: true })}
