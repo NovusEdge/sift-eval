@@ -238,7 +238,12 @@ def gather_evidence(
     named = {example.key for example in examples}
     counts: dict[tuple[str, str], TaskCount] = {}
     newest_passing: dict[str, TrialName] = {}
-    for saved in saved_grades(suite, old):
+    grades = list(saved_grades(suite, old))
+    graded_nothing_yet = not grades
+    if graded_nothing_yet and suite.default_grader in suite.graders:
+        # A preview has nothing to compare then. What passes today is the default grader's word.
+        grades = list(saved_grades(suite, suite.graders[suite.default_grader]))
+    for saved in grades:
         run = saved.run
         trial = TrialName(task=run.task, config_slug=run.config_slug, trial_id=run.trial_id)
         passes = saved.grade.verdict == "pass"
@@ -270,7 +275,8 @@ def gather_evidence(
         )
         if name.key not in named:
             newest_changed.setdefault(change.task, name)
-    picked = newest_passing if preview.not_possible else newest_changed
+    no_changes_known = preview.not_possible or graded_nothing_yet
+    picked = newest_passing if no_changes_known else newest_changed
     found.picks = list(picked.values())[:MOST_PICKS]
 
     asked = {(example.key, example.check): example for example in examples}
