@@ -82,7 +82,8 @@ export function matchRoute(pathname: string): Route {
   )
   const proposal = path.match(/^\/eval\/proposals\/([^/]+)$/)
   try {
-    if (proposal) return { screen: "proposal", id: decodeURIComponent(proposal[1]) }
+    if (proposal)
+      return { screen: "proposal", id: decodeURIComponent(proposal[1]) }
     if (!trial) return NOT_FOUND
     const [task, configSlug, trialId] = trial.slice(1).map(decodeURIComponent)
     return { screen: "trial", task, configSlug, trialId }

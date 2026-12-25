@@ -306,7 +306,8 @@ export function fetchProposal(id: string): Promise<Proposal> {
   return requestJson<Proposal>(proposalRoute(id))
 }
 
-export type ProposalAnswer = "accept" | "send-back" | "reject"
+/** "try" allows the checks' commands and models on a few trials, and saves no grade. */
+export type ProposalAnswer = "accept" | "send-back" | "reject" | "try"
 
 /** `digest` is that of the revision on the screen: the server refuses one to an older text. */
 export function answerProposal(

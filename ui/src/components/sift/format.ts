@@ -28,6 +28,15 @@ export function formatDayTime(
   return `${formatDay(isoTime)}, ${time}${hasZone ? " UTC" : ""}`
 }
 
+/** "now", "4 min ago", "3 h ago", and the day once it is a day old. */
+export function formatAgo(isoTime: string, now: number): string {
+  const minutes = Math.floor((now - Date.parse(isoTime)) / 60_000)
+  if (minutes < 1) return "now"
+  if (minutes < 60) return `${minutes} min ago`
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`
+  return formatDay(isoTime)
+}
+
 /** The random tail of a batch id; its first part repeats the start time. */
 export const shortBatchId = (batchId: string) =>
   batchId.slice(batchId.lastIndexOf("-") + 1)
