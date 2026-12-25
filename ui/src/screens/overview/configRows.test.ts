@@ -33,8 +33,6 @@ function row(
     tasks?: number
   } = {}
 ): ConfigRow {
-  const names = (count: number) =>
-    Array.from({ length: count }, (_, index) => `task-${index}`)
   return {
     figures: {
       config,
@@ -54,15 +52,22 @@ function row(
         ? undefined
         : {
             config,
-            tasks,
-            passEvery: names(tasksPassingEvery),
-            passSometimes: [],
-            neverPassed: names(tasks - tasksPassingEvery),
-            alwaysFail: [],
-            sometimesFail: [],
+            pass: compared(tasksPassingEvery),
+            mixed: [],
+            fail: compared(tasks - tasksPassingEvery),
+            oneRun: [],
+            noVerdict: [],
           },
   }
 }
+
+const compared = (count: number) =>
+  Array.from({ length: count }, (_, task) => ({
+    task: `task-${task}`,
+    passed: 0,
+    graded: 2,
+    opens: `trial-${task}`,
+  }))
 
 const names = (rows: ConfigRow[]) => rows.map(({ figures }) => figures.config)
 
@@ -106,6 +111,21 @@ describe("rankConfigRows", () => {
     )
 
     expect(names(rated)).toEqual(["two-of-two", "three-of-ten"])
+  })
+
+  it("ranks a task that ran once with the ones that repeated", () => {
+    const once = row("ran-once", { rate: 1, tasksPassingEvery: 0, tasks: 0 })
+    once.consistency!.oneRun = compared(2).map((task) => ({
+      ...task,
+      passed: 1,
+      graded: 1,
+    }))
+    const { rated } = rankConfigRows(
+      [row("half", { rate: 1, tasksPassingEvery: 1, tasks: 2 }), once],
+      { key: "tasks", direction: "descending" }
+    )
+
+    expect(names(rated)).toEqual(["ran-once", "half"])
   })
 
   it("puts fewer failures first among equal passes", () => {

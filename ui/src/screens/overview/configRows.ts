@@ -1,6 +1,6 @@
 import { gradingErrors, withoutGrade } from "@/components/sift/format"
 import type { TrialListItem } from "@/lib/api"
-import type { Consistency } from "@/lib/data/consistency"
+import { type Consistency, outcomesByState } from "@/lib/data/consistency"
 import { groupBy } from "@/lib/data/groupBy"
 
 import type { ConfigFigures } from "./figures"
@@ -9,7 +9,7 @@ import type { ConfigFigures } from "./figures"
 export type ConfigRow = {
   figures: ConfigFigures
   trials: TrialListItem[]
-  /** Over graded trials only, so it is undefined when none was graded. */
+  /** Undefined for a config with no trial. */
   consistency: Consistency | undefined
 }
 
@@ -42,14 +42,13 @@ const SORT_VALUES: Record<SortKey, (row: ConfigRow) => (number | null)[]> = {
   cost: ({ figures }) => [figures.averageCostUsd],
   trials: ({ trials }) => [trials.length],
   // By share, so a config that ran more tasks does not lead for that alone.
-  tasks: ({ consistency }) =>
-    consistency
-      ? [
-          consistency.passEvery.length / consistency.tasks,
-          consistency.passSometimes.length / consistency.tasks,
-          consistency.tasks,
-        ]
-      : [null],
+  tasks: ({ consistency }) => {
+    if (!consistency) return [null]
+    const { fail, mixed, pass } = outcomesByState(consistency)
+    const drawn = fail.length + mixed.length + pass.length
+    if (drawn === 0) return [null]
+    return [pass.length / drawn, mixed.length / drawn, drawn]
+  },
 }
 
 function compareBy(sort: Sort, a: ConfigRow, b: ConfigRow): number {

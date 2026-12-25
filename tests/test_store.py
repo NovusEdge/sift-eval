@@ -291,7 +291,7 @@ def test_executable_ref_with_args_and_spaces(tmp_path: Path):
     assert shlex.split(cmd) == [expected_script, "--strict"]
 
     _, inputs1 = compute_grader_hash(suite.graders["default"], version="0.1.0")
-    assert expected_script in inputs1["exec_scripts"]
+    assert list(inputs1["exec_scripts"]) == ["c1"]
 
     # (c) suite in a directory containing spaces quotes resolved executable safely for shlex.split
     spaced_dir = _create_sample_suite(tmp_path / "my suite")
@@ -308,4 +308,4 @@ def test_executable_ref_with_args_and_spaces(tmp_path: Path):
     spaced_exec_cmd = spaced_suite.graders["default"].checks[0].config["cmd"]
     assert shlex.split(spaced_exec_cmd) == [spaced_script, "--flag"]
     _, s_inputs = compute_grader_hash(spaced_suite.graders["default"], version="0.1.0")
-    assert spaced_script in s_inputs["exec_scripts"]
+    assert list(s_inputs["exec_scripts"]) == ["c1"]

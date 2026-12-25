@@ -16,6 +16,8 @@ type ChartView = {
   isExpanded: boolean
   /** Added to a link to the trials, for the dialog's time range. An unset `from` is absent. */
   rangeFilter: Filters
+  /** Opens the dialog, as the header's button does. */
+  expand: () => void
 }
 
 /** A chart computed from trials: the tile shows all of them, the dialog those in range. */
@@ -58,7 +60,7 @@ export function ExpandingTile({
     const startDay = rangeStartDay(trials, range, filters.from)
     return chartOf(
       itemsInRange(trials, range, (trial) => trial.started_at),
-      { isExpanded, rangeFilter: startDay ? { from: startDay } : {} }
+      { isExpanded, expand, rangeFilter: startDay ? { from: startDay } : {} }
     )
   }
   const expand = () => {

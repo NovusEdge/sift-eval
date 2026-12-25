@@ -351,6 +351,137 @@
         "title": "BatchName",
         "type": "object"
       },
+      "BatchProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "cells": {
+            "description": "Empty for a finished batch",
+            "items": {
+              "$ref": "#/components/schemas/PlannedCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "finished": {
+            "description": "Started trials that have a run.json",
+            "title": "Finished",
+            "type": "integer"
+          },
+          "grader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The grader `sift run --grade` named",
+            "title": "Grader"
+          },
+          "heartbeat_at": {
+            "description": "When the run last wrote its record",
+            "title": "Heartbeat At",
+            "type": "string"
+          },
+          "in_flight": {
+            "description": "Started trials without a run.json. Empty for a finished batch",
+            "items": {
+              "$ref": "#/components/schemas/InFlightTrial"
+            },
+            "title": "In Flight",
+            "type": "array"
+          },
+          "jobs": {
+            "title": "Jobs",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "planned": {
+            "description": "Trials the call set out to run",
+            "title": "Planned",
+            "type": "integer"
+          },
+          "started": {
+            "title": "Started",
+            "type": "integer"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "state": {
+            "description": "stopped: the run was interrupted, or it no longer refreshes its record",
+            "enum": [
+              "running",
+              "finished",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "batch_id",
+          "name",
+          "state",
+          "planned",
+          "started",
+          "finished",
+          "started_at",
+          "heartbeat_at",
+          "ended_at",
+          "jobs",
+          "grader",
+          "cells",
+          "in_flight"
+        ],
+        "title": "BatchProgress",
+        "type": "object"
+      },
+      "BatchProgressList": {
+        "additionalProperties": false,
+        "properties": {
+          "batches": {
+            "description": "Newest first",
+            "items": {
+              "$ref": "#/components/schemas/BatchProgress"
+            },
+            "title": "Batches",
+            "type": "array"
+          }
+        },
+        "required": [
+          "batches"
+        ],
+        "title": "BatchProgressList",
+        "type": "object"
+      },
       "BehaviourEvidence": {
         "additionalProperties": false,
         "properties": {
@@ -396,7 +527,9 @@
             "items": {
               "enum": [
                 "agents",
-                "proposals"
+                "proposals",
+                "batches",
+                "trials"
               ],
               "type": "string"
             },
@@ -2145,6 +2278,36 @@
         "title": "HumanReviewTrial",
         "type": "object"
       },
+      "InFlightTrial": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "description": "Config slug",
+            "title": "Config",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trial_id": {
+            "title": "Trial Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trial_id",
+          "task",
+          "config",
+          "started_at"
+        ],
+        "title": "InFlightTrial",
+        "type": "object"
+      },
       "JudgeCheck": {
         "properties": {
           "check": {
@@ -2566,6 +2729,32 @@
           "trial_id"
         ],
         "title": "PickedTrial",
+        "type": "object"
+      },
+      "PlannedCell": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "description": "Config slug",
+            "title": "Config",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trials": {
+            "description": "How many trials of this task and config the call runs",
+            "title": "Trials",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task",
+          "config",
+          "trials"
+        ],
+        "title": "PlannedCell",
         "type": "object"
       },
       "Preview": {
@@ -4940,6 +5129,54 @@
           }
         },
         "summary": "Post Eval"
+      }
+    },
+    "/api/evals/{eval_name}/batches/progress": {
+      "get": {
+        "operationId": "get_batch_progress",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchProgressList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Get Batch Progress"
       }
     },
     "/api/evals/{eval_name}/batches/{batch_id}/name": {

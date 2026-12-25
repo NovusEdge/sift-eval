@@ -16,6 +16,11 @@ KNOWN_PARSERS = ("claude", "codex", "pi", "opencode")
 # this number does not.
 PARSER_REVISION = 2
 
+CUT_OFF_WARNING = (
+    "the model's last reply was cut off at its output token limit, so the agent stopped "
+    "before it was done"
+)
+
 
 def resolve_parser(configured: str, agent: dict[str, Any] | None) -> str:
     """The parser for a trial: the configured one, or for "auto" the program the runner reported."""
@@ -336,6 +341,9 @@ def parse_agent_output(
     cache_read = 0
     cache_write = 0
     cache_reported = False
+    # Why the last reply ended, for opencode and pi, which exit 0 also when the model ran
+    # out of output tokens. Claude Code and Codex report that as an error.
+    last_reply_ended = None
 
     if kind == "claude":
         # One reply is printed as one row for each content block, all with its message id.
@@ -444,6 +452,7 @@ def parse_agent_output(
                 role = str(msg.get("role", ""))
                 if role == "assistant":
                     turn += 1
+                    last_reply_ended = msg.get("stopReason")
                     # A reply's timestamp is when it began.
                     took = _as_whole(msg.get("durationMs"))
                     replied_at = (
@@ -545,6 +554,7 @@ def parse_agent_output(
                     exit_code=exit_code,
                 )
             elif rtype == "step_finish":
+                last_reply_ended = part.get("reason")
                 raw_tokens = part.get("tokens")
                 tokens = raw_tokens if isinstance(raw_tokens, dict) else {}
                 raw_cache = tokens.get("cache")
@@ -575,4 +585,5 @@ def parse_agent_output(
         rec.usage(input_tokens=in_tok, output_tokens=out_tok, cost_usd=total_cost)
 
     final_output = last_text or raw_text
-    return final_output, rec.events, usage, []
+    warnings = [CUT_OFF_WARNING] if last_reply_ended == "length" else []
+    return final_output, rec.events, usage, warnings

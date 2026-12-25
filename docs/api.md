@@ -113,6 +113,7 @@ It is a write, so the [rules for writes](#refused-requests) apply. It decides wh
 | `GET /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>` | One trial with its diff, output, trace, grade and reviews, and `stale`: true when the grader or the task's hidden tests changed after the grade was made |
 | `POST /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>/annotate` | Saves a review |
 | `PUT /api/evals/<name>/batches/<batch_id>/name` | Sets or clears a [batch's name](#batch-names) |
+| `GET /api/evals/<name>/batches/progress` | `{"batches": [...]}`: how far the run of each batch has got, see [Batch progress](#batch-progress) |
 | `GET /api/evals/<name>/undecided` | The undecided list, as `sift report --undecided --json`. Filters: `task`, `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until`. With `decided=1`, each task also has `decided` |
 | `GET /api/evals/<name>/undecided/grades` | The same list with `verdicts` on each task and each line. Same filters, and `decided=1` |
 | `GET /api/evals/<name>/undecided/evidence?task=<task>&behaviour=<behaviour>` | The newest trials of the task that show the behaviour, with what each shows of it. `limit` sets how many, 5 by default and at most 50. Filters: `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
@@ -126,6 +127,15 @@ It is a write, so the [rules for writes](#refused-requests) apply. It decides wh
 The body is `{"name": "nightly"}`, and `null` or an empty string clears the name. The answer is `{"batch_id": "...", "name": "nightly"}`, with `name` `null` after a clear. The name is trimmed and follows the rules of [`sift run --name`](design.md#batch-names). Of two writes the later one stands. It is a write, so the [rules for writes](#refused-requests) apply.
 
 The summary carries `batch_names` (by batch id), and each listed trial and the trial itself carry `batch_name` beside the batch id.
+
+## Batch progress
+
+`GET /api/evals/<name>/batches/progress` answers `{"batches": [...]}`, newest first, with each batch whose [record](design.md#batch-progress) says how its run went. A batch made by a sift that wrote no progress is not listed, nor is one whose record cannot be read.
+
+- `state` is `finished`, `running`, or `stopped`: the run was interrupted, or has not written its record for 45 seconds.
+- `planned`, `started` and `finished` count trials. A started trial is finished when it has a `run.json`.
+- Also `batch_id`, `name`, `started_at`, `heartbeat_at`, `ended_at`, `jobs` and `grader`.
+- For a batch that is not `finished`, `cells` lists the planned `trials` per `task` and `config` slug, and `in_flight` the started trials without a `run.json`, each with `trial_id`, `task`, `config` and `started_at`. Both are empty for a finished batch.
 
 ## Decisions
 
@@ -267,10 +277,16 @@ A [request](reference.md#requests) asks an agent for a change before there is a 
 
 `GET /api/agents` answers with `agents`: each connected agent whose `sift mcp` serves one of this server's evals, the one that acted last first. An agent has its `client` and `client_version`, `started_at`, the `paths` it serves, and its last 50 `calls`, each with `at`, the `tool` and what the call was `about`. An agent that was killed is listed for up to 45 seconds more.
 
-`GET /api/events` is a stream of server-sent events that says what to read again. Each event's data is `{"changed": [...]}`, which names `agents`, `proposals` or both. `proposals` also covers a change to a grader's file, since it can make a proposal outdated.
+`GET /api/events` is a stream of server-sent events that says what to read again. Each event's data is `{"changed": [...]}`, which names one or more of these:
 
-- The first event comes at once and names both. A page that reads everything on it misses nothing, also after it had to connect again.
-- A regrade writes grades and sends no event. A page that shows one asks again while `remaining` is over 0.
+| Kind | What changed |
+|---|---|
+| `agents` | The connected agents, or what one of them did |
+| `proposals` | A proposal, or a grader's file, since it can make a proposal outdated |
+| `batches` | A batch's record: its name, or the progress of its run. A running batch sends one at least every 15 seconds |
+| `trials` | A trial was saved, graded or removed. Looked for every 2 seconds, the other kinds every half second |
+
+- The first event comes at once and names all four. A page that reads everything on it misses nothing, also after it had to connect again.
 - A browser keeps at most six connections open to one server over HTTP/1.1, over all its tabs. A page should close its stream while its tab is hidden.
 
 ## Graders
@@ -279,7 +295,7 @@ A [request](reference.md#requests) asks an agent for a change before there is a 
 
 ## Single eval
 
-Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`, `/api/definition`, `/api/settings`, `/api/undecided` and the two routes under it, and `/api/decisions` with `/api/decisions/coverage` and `/api/decisions/remove`. The routes of proposals exist only under the eval's name. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
+Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`, `/api/definition`, `/api/settings`, `/api/batches/progress`, `/api/undecided` and the two routes under it, and `/api/decisions` with `/api/decisions/coverage` and `/api/decisions/remove`. The routes of proposals exist only under the eval's name. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
 
 ## Web UI
 

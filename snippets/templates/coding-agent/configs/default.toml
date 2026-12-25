@@ -3,7 +3,7 @@ runner = "echo"
 model = "anthropic/claude-sonnet-5-5"
 timeout_secs = 300
 # The agent program starts with your own plugins, skills, hooks and MCP servers.
-# run-claude.py and run-codex.py start it without them when this is set:
+# run-claude.py, run-codex.py and run-opencode.py start it without them when this is set:
 # agent_settings = "isolated"
 
 # The variables a sandbox wrapper forwards. The runner gets the whole environment
