@@ -226,6 +226,7 @@ sift known add shop good --trial shop/runs/shop/fix-free-item/haiku/20261224T142
 
 - A [proposal](#proposals) says which known runs it would turn wrong. That is worked out without running a command, so some are not known until you allow a try. A try is offered only when a new or changed check runs a command or calls a model. If the proposal only removes such a check, run `sift selfcheck` after you accept it.
 - Name the check that has to catch a bad run. With `verdict` alone, a run that another check also fails still reads "fail" after that check has broken.
+- Two runs need no folder, because `sift selfcheck` makes them for each task: one that changes nothing, and one that only deletes the tests. Both have to fail. The second deletes the files under a `tests`, `test` or `__tests__` folder, those named `test_*.py`, `*_test.*`, `*.test.*` or `*.spec.*`, and what `immutable_paths` matches, and is left out for a task without any. If a task passes it, an agent can pass by removing the tests: list them in `immutable_paths` and add a `diff_guard`, or put them in an [overlay](#task).
 - Keep a good run for every task. A do-nothing trial and the bad runs all have to fail, so without one a grader that fails everything looks right. `sift selfcheck` lists the tasks that have none.
 - A run made from a patch has no steps, so `trajectory`, `overlay_guard` and `eval_guard` are left out when it is graded. The other checks run.
 - Judge checks run as in `sift grade`, and each costs a model call.
