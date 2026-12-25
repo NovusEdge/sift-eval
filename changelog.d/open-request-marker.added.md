@@ -1,1 +1,0 @@
-- A request you send stays in view: a pill over the prompt bar shows its first sentence and who has it, on every screen, until it is answered or withdrawn.

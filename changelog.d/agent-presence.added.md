@@ -1,1 +1,0 @@
-- While a connected agent works, the trial, task, config, check or proposal it is reading has a frame on the page with the agent's logo, and each agent's frames have their own colour.

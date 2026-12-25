@@ -1,1 +1,0 @@
-- The Proposals screen is now called Threads, because it also holds your own requests to an agent. It has no row in the sidebar: the prompt bar's Threads icon opens it and carries the number of proposals that wait for you.

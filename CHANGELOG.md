@@ -4,6 +4,26 @@ All notable changes to `sift-eval` (`sift`) are documented in this file. A new e
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-25
+
+### Added
+- While a connected agent works, the trial, task, config, check or proposal it is reading has a frame on the page with the agent's logo, and each agent's frames have their own colour.
+- The prompt bar names the screen and filters a message goes with, as "Failures · config codex-low", and a request's page links back to the screen it was written on.
+- `sift connect` gives your coding agents sift's tools in one step. It registers `sift mcp` with Claude Code, Codex and opencode, whichever are installed, for every project, and remembers the current folder's evals. The Threads screen shows this one command in place of three. See [docs/cli.md](docs/cli.md#connecting-an-agent).
+- A request you send stays in view: a pill over the prompt bar shows its first sentence and who has it, on every screen, until it is answered or withdrawn.
+- A click on the flag of an agent's frame opens that agent's latest actions, and the list links to each request the agent has taken and not yet answered.
+- A request shows the calls its agent has made since taking it, and whether the agent is stuck repeating one call. The agent is told after 5 identical results in a row, and no call is refused. See [docs/reference.md](docs/reference.md#requests).
+- A request whose agent repeats one call to no effect says "Stuck" in amber on its card, its page and the pill over the prompt bar, with Withdraw beside it. One whose agent has made no call for ten minutes says for how long, and one whose agent disconnected goes back under Asked. A comment on a proposal that an agent was given says the same. The list of an agent's actions counts every repeat of a call.
+
+### Changed
+- `snippets/sandboxes/daytona.py` is rewritten on Daytona's web API. It needs `DAYTONA_API_KEY` and no longer the `daytona` command. A task can bring its own image with `sandbox_image` and `sandbox_workdir`, the domains an agent reaches can be limited, the agent's output arrives while it runs, and work done until the time limit is kept. The variable for memory is now `SIFT_DAYTONA_MEMORY_GB`.
+- `sift mcp` serves the remembered folders too, as `sift serve` does, so one registration with no path gives an agent your evals in every project: `sift folders add /path/to/evals`, then `claude mcp add --scope user sift -- sift mcp`. `--no-remembered` serves only the paths given. See [docs/cli.md](docs/cli.md#connecting-an-agent).
+- An agent that repeats one call no longer reads the same result again. From the 5th identical result in a row, `sift mcp` answers with one short line in place of the result, until the result differs or the agent makes another call. At the 20th, sift takes the requests the agent holds back from it: each is asked again, another agent gets it, and that agent is not given it a second time. Before, sift only added a note and kept answering in full. See [docs/cli.md](docs/cli.md#connecting-an-agent).
+- The Proposals screen is now called Threads, because it also holds your own requests to an agent. It has no row in the sidebar: the prompt bar's Threads icon opens it and carries the number of proposals that wait for you.
+
+### Fixed
+- A trial in a Daytona sandbox has a trace again when the config does not name a `trace_parser`: the wrapper left the runner's `agent.json` in the sandbox, so sift did not know which program had run.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added
