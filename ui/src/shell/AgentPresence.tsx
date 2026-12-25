@@ -3,15 +3,21 @@ import { createPortal } from "react-dom"
 
 import { AgentLogo } from "@/components/sift/ModelName"
 import { markSelector } from "@/composer/pickable"
-import type { AgentCall, ConnectedAgent } from "@/lib/api"
+import { type AgentCall, type ConnectedAgent, fetchRequests } from "@/lib/api"
 import { callSentence, isDoing, servesEval } from "@/lib/data/agentCalls"
 import { programCommand, programName } from "@/lib/data/agentName"
+import { useLiveApi } from "@/lib/live"
 import { proposalPath } from "@/lib/route"
 import { useNow } from "@/lib/useNow"
 
 import { AgentActions } from "./AgentLine"
 import { useAgentsData, useOpenEval } from "./connectedAgents"
-import { agentColors, PRESENCE_BOX, presenceOf } from "./presence"
+import {
+  agentColors,
+  PRESENCE_BOX,
+  presenceOf,
+  requestSelector,
+} from "./presence"
 
 /**
  * Where the agents on the open eval are at work: a frame with the agent's flag on the thing
@@ -35,7 +41,8 @@ export function AgentPresence() {
   if (present.length === 0) return null
 
   const colors = agentColors(agents)
-  return present.flatMap(({ agent, call, mark, proposalId, near }) => {
+  const here = { evalName, now }
+  const frames = present.flatMap(({ agent, call, mark, proposalId, near }) => {
     const exact = mark
       ? markSelector(mark)
       : proposalId && `a[href$="${CSS.escape(proposalPath(proposalId))}"]`
@@ -50,10 +57,48 @@ export function AgentPresence() {
         agent={agent}
         call={call}
         color={colors.get(agent.id)}
-        here={{ evalName, now }}
+        here={here}
       />
     ))
   })
+  return (
+    <>
+      {frames}
+      {present.map(({ agent, call }) => (
+        <HeldRequestFrames
+          key={agent.id}
+          agent={agent}
+          call={call}
+          color={colors.get(agent.id)}
+          here={here}
+        />
+      ))}
+    </>
+  )
+}
+
+/**
+ * A frame on each request that an agent at work holds. The request is what it works on,
+ * and is on the screen where the person asked, while the trials it reads seldom are.
+ */
+function HeldRequestFrames(
+  props: Pick<
+    Parameters<typeof PresenceFrame>[0],
+    "agent" | "call" | "color" | "here"
+  >
+) {
+  const { data } = useLiveApi(() => fetchRequests(), [], "proposals")
+  const held = (data?.requests ?? []).filter(
+    ({ state, agent_id }) => state === "taken" && agent_id === props.agent.id
+  )
+  return held.map(({ id }) => (
+    <PresenceFrame
+      key={id}
+      selector={requestSelector(id)}
+      isNear={false}
+      {...props}
+    />
+  ))
 }
 
 /** Between the thing and its frame, so that the line does not touch a name's letters. */

@@ -1489,6 +1489,30 @@ export interface components {
       /** Provider */
       provider: string
     }
+    /** KnownEffect */
+    KnownEffect: {
+      /**
+       * Effect
+       * @enum {string}
+       */
+      effect: "breaks" | "none" | "not_known"
+      /** Name */
+      name: string
+      /**
+       * Says
+       * @default []
+       */
+      says: string[]
+      /**
+       * Suggested
+       * @default false
+       */
+      suggested: boolean
+      /** Task */
+      task: string
+      /** Why */
+      why: string
+    }
     /** LeadConfig */
     LeadConfig: {
       /**
@@ -2046,8 +2070,13 @@ export interface components {
       /** Files */
       files: components["schemas"]["ShownFileChange"][]
       /**
+       * Known
+       * @description What the change does to each of the eval's known runs. Empty in a proposal from before there were known runs
+       */
+      known: components["schemas"]["KnownEffect"][]
+      /**
        * Look At
-       * @description What in the examples and counts points to a wrong check, a line each
+       * @description What in the examples, counts and known runs points to a wrong check, a line each
        */
       look_at: string[]
       preview: components["schemas"]["Preview"]
@@ -2080,7 +2109,7 @@ export interface components {
       remaining: number
       /**
        * Trials
-       * @description The examples and those sift picked
+       * @description The examples, those sift picked, and the known runs with effect not_known
        */
       trials: number
     }

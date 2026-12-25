@@ -2422,6 +2422,53 @@
         "title": "JudgeCheck",
         "type": "object"
       },
+      "KnownEffect": {
+        "additionalProperties": false,
+        "properties": {
+          "effect": {
+            "enum": [
+              "breaks",
+              "none",
+              "not_known"
+            ],
+            "title": "Effect",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "says": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Says",
+            "type": "array"
+          },
+          "suggested": {
+            "default": false,
+            "title": "Suggested",
+            "type": "boolean"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "name",
+          "why",
+          "effect"
+        ],
+        "title": "KnownEffect",
+        "type": "object"
+      },
       "LeadConfig": {
         "additionalProperties": false,
         "properties": {
@@ -3869,8 +3916,16 @@
             "title": "Files",
             "type": "array"
           },
+          "known": {
+            "description": "What the change does to each of the eval's known runs. Empty in a proposal from before there were known runs",
+            "items": {
+              "$ref": "#/components/schemas/KnownEffect"
+            },
+            "title": "Known",
+            "type": "array"
+          },
           "look_at": {
-            "description": "What in the examples and counts points to a wrong check, a line each",
+            "description": "What in the examples, counts and known runs points to a wrong check, a line each",
             "items": {
               "type": "string"
             },
@@ -3933,6 +3988,7 @@
           "preview",
           "examples",
           "evidence",
+          "known",
           "look_at"
         ],
         "title": "ShownRevision",
@@ -3958,7 +4014,7 @@
             "type": "integer"
           },
           "trials": {
-            "description": "The examples and those sift picked",
+            "description": "The examples, those sift picked, and the known runs with effect not_known",
             "title": "Trials",
             "type": "integer"
           }

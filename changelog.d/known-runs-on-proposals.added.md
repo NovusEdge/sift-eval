@@ -1,0 +1,1 @@
+- A proposal says which of the eval's known runs it would turn wrong. The agent gets them as `known_runs` and revises, the proposal's page lists them among the signs against the change, and allowing a try also grades the known runs that no preview can tell about. See [docs/reference.md](docs/reference.md#known-runs).

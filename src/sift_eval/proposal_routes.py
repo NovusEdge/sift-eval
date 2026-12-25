@@ -86,7 +86,7 @@ def _shown_tryout(proposal: Proposal) -> models.ShownTryout | None:
     if not trials:
         return None
     tryout = proposal.tryout_of(latest)
-    tried = {answer.key for answer in tryout.answers} if tryout else set()
+    tried = tryout.tried if tryout else set()
     return models.ShownTryout(
         trials=len(trials),
         remaining=sum(trial.key not in tried for trial in trials),
@@ -117,7 +117,8 @@ def _shown_revision(
         preview=revision.preview,
         examples=examples,
         evidence=revision.evidence.model_copy(update={"answers": answers}),
-        look_at=look_at(revision.evidence, examples, answers),
+        known=proposal.known_on(revision),
+        look_at=look_at(revision.evidence, examples, answers, proposal.known_on(revision)),
     )
 
 
@@ -212,7 +213,7 @@ def _entry(suite: SuiteSpec, proposal: Proposal) -> models.ProposalEntry:
         verdict_changes=None if latest.preview.not_possible else changes.total(),
         pass_to_fail=changes["pass", "fail"],
         fail_to_pass=changes["fail", "pass"],
-        signs=len(look_at(latest.evidence, examples, answers)),
+        signs=len(look_at(latest.evidence, examples, answers, proposal.known_on(latest))),
         answer_text=_answer_text(proposal),
     )
 

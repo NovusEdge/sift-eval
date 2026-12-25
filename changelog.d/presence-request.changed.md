@@ -1,0 +1,1 @@
+- While an agent makes calls on a request it holds, the request has that agent's presence frame: on its card in Threads, on its own page, and on the pill over the prompt bar on every other screen. Before, a frame showed only on a trial, task, config or check that the open screen happened to draw.

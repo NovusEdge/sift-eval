@@ -287,9 +287,19 @@ def add_known_patch(
         return add_known_run(suite, name, trial_dir, made_from_a_patch=True, **expectation)
 
 
-def _grade_a_copy(
-    suite: SuiteSpec, grader: GraderSpec, known: KnownRun, config: str
+def without_checks_of_steps(known: KnownRun, grader: GraderSpec) -> GraderSpec:
+    """The grader as it grades this run: one made from a patch has no steps to read."""
+    if known.trial_folder is not None:
+        return grader
+    answering = [check for check in grader.checks if check.type not in _CHECKS_OF_STEPS]
+    return replace(grader, checks=tuple(answering))
+
+
+def grade_a_copy(
+    suite: SuiteSpec, grader: GraderSpec, known: KnownRun, config: str | None = None
 ) -> GradeRecord:
+    """Commands run in the sandbox of `config`, or in that of the config the run was made
+    under while the eval still has it."""
     with tempfile.TemporaryDirectory(prefix="sift-known-", ignore_cleanup_errors=True) as folder:
         copy = Path(folder) / known.name
         shutil.copytree(known.folder, copy, symlinks=True)
@@ -303,10 +313,11 @@ def _grade_a_copy(
             # run.json has the fixture's path on the machine the trial ran on. Its tree hash
             # still says whether this is the same fixture.
             run.workspace = {**run.workspace, "source": str(workspace)}
-        run.config = config
-        if known.trial_folder is None:
-            answering = [check for check in grader.checks if check.type not in _CHECKS_OF_STEPS]
-            grader = replace(grader, checks=tuple(answering))
+        if config is not None:
+            run.config = config
+        elif run.config not in suite.configs:
+            run.config = suite.default_config
+        grader = without_checks_of_steps(known, grader)
         judges ={check.name for check in grader.checks if check.type in _JUDGE_CHECK_TYPES}
         grade, _ = grade_trial(
             suite,
@@ -320,16 +331,17 @@ def _grade_a_copy(
     return grade
 
 
-def _wrong_answers(known: KnownRun, grade: GradeRecord) -> list[str]:
-    wrong = []
+def wrong_answers(known: KnownRun, grade: GradeRecord) -> dict[str | None, str]:
+    """A line for each wrong answer, by the check's name, and by None for the verdict."""
+    wrong: dict[str | None, str] = {}
     if known.verdict is not None and grade.verdict != known.verdict:
-        wrong.append(f"graded {grade.verdict}, and {known.verdict} is right")
+        wrong[None] = f"graded {grade.verdict}, and {known.verdict} is right"
     answers = {check.name: check.verdict for check in grade.checks}
     for name, right in known.checks.items():
         if name not in answers:
-            wrong.append(f"the grader has no check {name!r}, which has to answer {right}")
+            wrong[name] = f"the grader has no check {name!r}, which has to answer {right}"
         elif answers[name] != right:
-            wrong.append(f"check {name!r} answers {answers[name]}, and {right} is right")
+            wrong[name] = f"check {name!r} answers {answers[name]}, and {right} is right"
     return wrong
 
 
@@ -355,12 +367,12 @@ def grade_known_runs(
             row["wrong"] = [f"the eval has no task {known.task!r}"]
             continue
         try:
-            grade = _grade_a_copy(suite, suite.graders[grader], known, config)
+            grade = grade_a_copy(suite, suite.graders[grader], known, config)
         except (OSError, ValueError, KeyError) as exc:
             # One damaged folder must not hide the answers on the others.
             row["wrong"] = [f"could not be graded: {type(exc).__name__}: {exc}"]
             continue
         row["verdict"] = grade.verdict
         row["checks"] = {check.name: check.verdict for check in grade.checks}
-        row["wrong"] = _wrong_answers(known, grade)
+        row["wrong"] = list(wrong_answers(known, grade).values())
     return rows

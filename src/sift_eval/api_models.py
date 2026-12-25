@@ -14,6 +14,7 @@ from typing_extensions import NotRequired, TypedDict
 from sift_eval.agent_activity import AgentActivity
 from sift_eval.agent_requests import AgentRequest
 from sift_eval.check_answers import Evidence, ShownExample
+from sift_eval.known_effects import KnownEffect
 from sift_eval.proposal_preview import Preview
 from sift_eval.proposals import State, ThreadEntry
 from sift_eval.regrading import RegradeProgress, RegradeScope
@@ -847,13 +848,19 @@ class ShownRevision(_Answer):
         description="Trials the agent named, then those that only earlier revisions named"
     )
     evidence: Evidence
+    known: list[KnownEffect] = Field(
+        description="What the change does to each of the eval's known runs. Empty in a "
+        "proposal from before there were known runs"
+    )
     look_at: list[str] = Field(
-        description="What in the examples and counts points to a wrong check, a line each"
+        description="What in the examples, counts and known runs points to a wrong check, a line each"
     )
 
 
 class ShownTryout(_Answer):
-    trials: int = Field(description="The examples and those sift picked")
+    trials: int = Field(
+        description="The examples, those sift picked, and the known runs with effect not_known"
+    )
     remaining: int
     allowed_at: str | None = Field(
         description="Null until the person allows the last revision to be tried"

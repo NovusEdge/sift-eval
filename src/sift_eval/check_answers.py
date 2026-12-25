@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from sift_eval.known_effects import KnownEffect
 from sift_eval.models import CheckResult, GraderSpec, RunRecord, SuiteSpec
 from sift_eval.proposal_preview import Preview, answer_unsaved, changed_checks, why_not_run
 from sift_eval.regrading import saved_grades
@@ -151,13 +152,21 @@ def shown_examples(
 
 
 def look_at(
-    evidence: Evidence, examples: Iterable[ShownExample], answers: Iterable[Answer]
+    evidence: Evidence,
+    examples: Iterable[ShownExample],
+    answers: Iterable[Answer],
+    known: Iterable[KnownEffect] = (),
 ) -> list[str]:
     """What points to a check that does not do what it is for.
 
-    `answers` are those of the evidence and, once the checks were tried, of the try.
+    `answers` and `known` are those of the revision and, once the checks were tried, of the
+    try.
     """
-    lines = []
+    lines = [
+        f"The change breaks the known run {effect.task}/{effect.name}: {'; '.join(effect.says)}."
+        for effect in known
+        if effect.effect == "breaks" and not effect.suggested
+    ]
     counted = " counted before the time was over" if evidence.not_reached else ""
     by_check: dict[str, list[TaskCount]] = defaultdict(list)
     for count in evidence.per_task:
