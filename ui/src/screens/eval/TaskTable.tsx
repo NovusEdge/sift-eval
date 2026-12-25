@@ -85,7 +85,9 @@ function TaskRows({
     <Fragment>
       {/* The button has no handler of its own: its click, by key too, bubbles to the row. */}
       <tr
-        {...pickable(`task:${name}`, () => countPick("task", name))}
+        {...pickable(`task:${name}`, () =>
+          countPick("task", name, { warning: rates?.of?.get(name)?.warning })
+        )}
         onClick={toggle}
         className="cursor-pointer border-t border-line hover:bg-raised"
       >

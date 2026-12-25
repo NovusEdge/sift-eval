@@ -79,7 +79,7 @@ export function CheckList({
           )}
           <div
             {...pickable(`check:${check.name}`, () =>
-              countPick("check", check.name, check.results?.failed)
+              countPick("check", check.name, { failed: check.results?.failed })
             )}
             className={cn(
               "relative grid min-h-16 grid-cols-[24px_1fr_auto] items-center gap-x-3 py-2",
