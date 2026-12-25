@@ -1,2 +1,0 @@
-- On Windows, `overlay_guard` and `eval_guard` find a path that a command writes as `C:/evals/x`, as `/c/evals/x` (Git Bash), from `%USERPROFILE%`, or in other letter case. Such a call was missed, so an agent could read the hidden tests and the guard passed. Grade earlier Windows trials again to check them.
-- On Windows, a trial is warned about when its agent changed to a folder outside the workspace with `cd C:\x`. Only a path that starts with `/` was seen.

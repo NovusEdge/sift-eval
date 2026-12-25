@@ -1,1 +1,0 @@
-- The Overview's charts and table switch is two icons, and the new eval form's "Another folder" is an open-folder icon button beside the path.

@@ -1,1 +1,0 @@
-- The web UI follows a running `sift run`: a run bar with progress and time left on every screen of the eval, the count on the home card and in the tab's title, and figures that update as trials are saved. See [docs/ui-spec.md](docs/ui-spec.md).
