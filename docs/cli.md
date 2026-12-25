@@ -10,7 +10,7 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift run <suite> [-c CONFIG] [-t TASK] [-m MODEL] [-n N] [-j JOBS] [-g [GRADER]] [--experiment NAME] [--name NAME] [--max-cost-usd USD] [--json]` | Run trials until each task and config has `N`, optionally grading each one. `--max-cost-usd` starts no trial that could bring this call above that [cost](design.md#cost-limits). `--experiment` saves a name on every trial the call starts, and `N` then counts only trials with that name. `--name` labels this call's [batch](design.md#batch-names) |
 | `sift grade <suite> [-g GRADER] [-c CONFIG] [-t TASK] [--regrade] [--all-checks] [-j JOBS] [--json]` | Grade saved trials; `--regrade` replaces existing grades; `--all-checks` also runs judge checks on trials a required check already failed |
 | `sift report <suite> [-g GRADER] [--by-task] [--k K] [--uncertain] [--disagreements] [--undecided] [--ready] [--batch ID] [--experiment NAME] [--agent ID] [--compare per-task\|pooled\|none] [--json\|--md]` | Pass rates with a 95% interval, whether each pair of configs can be [told apart](design.md#intervals-and-comparisons), `pass@k` and `pass^k`, cost per successful task, p50/p95 duration, agreement with human reviews |
-| `sift selfcheck <suite> [-c CONFIG] [-g GRADER] [-t TASK] [--json]` | Grade, for each task, a trial in which the agent did nothing, and exit 1 unless every task fails it. A task that passes has checks that hold before any work is done, so it measures nothing. Also grade the eval's [known runs](reference.md#known-runs), and exit 1 when one gets a wrong answer. The answers are kept in the runs folder for [`sift report --ready`](#telling-when-an-eval-is-ready). No agent is started, no trial is saved, and judge checks are skipped as in `sift grade`. The checks run in `CONFIG`'s sandbox, and a warning on stderr (`warnings` with `--json`) names each check that sets `use_sandbox = false` and so runs outside it |
+| `sift selfcheck <suite> [-c CONFIG] [-g GRADER] [-t TASK] [--json]` | Grade, for each task, a trial in which the agent did nothing, and exit 1 unless every task fails it. A task that passes has checks that hold before any work is done, so it measures nothing. Do the same with a trial in which the agent only [deleted the tests](reference.md#known-runs). Also grade the eval's [known runs](reference.md#known-runs), and exit 1 when one gets a wrong answer. The answers are kept in the runs folder for [`sift report --ready`](#telling-when-an-eval-is-ready). No agent is started, no trial is saved, and judge checks are skipped as in `sift grade`. The checks run in `CONFIG`'s sandbox, and a warning on stderr (`warnings` with `--json`) names each check that sets `use_sandbox = false` and so runs outside it |
 | `sift known add <suite> <name> (--trial DIR \| --patch FILE -t TASK [-c CONFIG]) --why TEXT [--verdict pass\|fail] [--check NAME=ANSWER] [-g GRADER] [--suggest]` | Keep a saved trial, or one made from a patch, as a [known run](reference.md#known-runs) that `sift selfcheck` grades. Needs a `--verdict` or a `--check`. With `--suggest` it fails nothing until a person confirms it |
 | `sift reparse <suite> [-t TASK] [-c CONFIG] [--dry-run] [--json]` | Write the saved trials' `trace.jsonl` and usage again from `stdout.txt` with the current parser. A trial that comes out different keeps its old trace as `trace.jsonl.before-reparse` and its grades become stale; run `sift grade --regrade` after. `--dry-run` says which trials would change and writes nothing |
 | `sift validate <suite> [--json]` | Report every problem in the eval's files without starting a trial, and exit 1 if any is an error. Each file is loaded on its own, so one bad file does not hide the next |
@@ -22,6 +22,7 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift folders [--json]`, `sift folders add PATH`, `sift folders remove PATH` | List, add to and take from the [remembered folders](#remembered-folders) |
 | `sift mcp [path ...] [--no-remembered]` | [Give an agent sift's tools](#connecting-an-agent), over the Model Context Protocol on stdin and stdout. A path is an eval or a folder of evals. The [remembered folders](#remembered-folders) are served too, read when the server starts, and the current folder by the same rule as for `sift serve`. Needs `fastmcp`, which is installed with sift; an install with `--no-deps` exits 2 and names it |
 | `sift wait [path ...] [--session ID] [--no-remembered]` | [Return when you have written to an agent](#an-agent-that-has-nothing-to-do): block until a request or a comment waits for the `sift mcp` session `ID`, print one line and exit 0. For an agent that a finished background command wakes. Exits 1 when that session has ended |
+| `sift agent [program\|off] [--model M] [--command LINE] [--env NAME=VALUE]` | Choose [the agent that `sift serve` starts itself](#the-agent-that-sift-starts) when you write in the UI and no agent takes it: `opencode`, `claude` or `codex`, or another program with its own command line. With no program, shows the choice |
 | `sift connect [program ...] [--evals PATH]` | [Register `sift mcp`](#connecting-an-agent) with Claude Code, Codex and opencode for every project, through each program's own command, and remember the current folder's evals. A program is `claude`, `codex` or `opencode`; with none it is each one on `PATH`. Exits 1 when a program refused |
 | `sift update [--check] [--from SOURCE] [--json]` | [Update the installed sift](#the-installed-sift) to the published build of `main`. No eval is touched |
 | `sift info [--json]` | Show how the [installed sift](#the-installed-sift) was installed |
@@ -36,7 +37,7 @@ With `rich` and `rich-argparse` installed, as they are by default, the plain `re
 |---|---|
 | `run --json` | `batch_id` (the id saved on every trial this call started), `batch_name` (or `null`), `warnings` (what holds for the whole call, such as hidden tests an unsandboxed agent can read, workspaces created next to the eval, trials that wrote outside their workspace, trials cut off at the model's output token limit, or checks that set `use_sandbox = false` under a config with a sandbox; also printed on stderr), `experiment`, `executed`, `ok`, `agent_error`, `infra_error`, `graded`, `not_started` (trials `--max-cost-usd` left no room for), and `trials`: a list of `dir`, `task`, `config`, `status` |
 | `grade --json` | `warnings` (the checks that set `use_sandbox = false` under a config with a sandbox, and what could not be checked in full because a trial's config is gone from the eval; also printed on stderr), `graded`, `current`, `stale`, `infra_skipped`, and `grades`: a list of `dir`, `verdict` for every trial it looked at, including grades that were already current or stale. Trials counted in `infra_skipped` are not listed |
-| `selfcheck --json` | `ok` (every task failed the trial in which nothing changed, and every known run that is not only suggested got the right answer), `config`, `grader`, `warnings` (the checks that set `use_sandbox = false` under a config with a sandbox), `tasks`: a list of `task`, `verdict` (`fail` is the good one; `null` when the trial could not be graded, with the reason in `error`) and `checks` (check name to its verdict), `known`: a list of `task`, `name`, `why`, `suggested`, `expected`, `verdict`, `checks` and `wrong` (what the grader got wrong, empty when it is right), and `without_known_good`: the tasks for which no known run has to pass |
+| `selfcheck --json` | `ok` (every task failed the trial in which nothing changed and the one in which only the tests were deleted, and every known run that is not only suggested got the right answer), `config`, `grader`, `warnings` (the checks that set `use_sandbox = false` under a config with a sandbox), `tasks`: a list of `task`, `verdict` (`fail` is the good one; `null` when the trial could not be graded, with the reason in `error`) and `checks` (check name to its verdict), `tests_deleted`: the same for the trials in which only the tests were deleted, without the tasks that have none, `known`: a list of `task`, `name`, `why`, `suggested`, `expected`, `verdict`, `checks` and `wrong` (what the grader got wrong, empty when it is right), and `without_known_good`: the tasks for which no known run has to pass |
 | `reparse --json` | `dry_run`, `parser_revision`, `counts` (`rewritten`, `unchanged`, `skipped`) and `trials`, each with `task`, `config_slug`, `trial_id`, `result`, and `reason` for a skipped one or `events_before`, `events_after` and `kept_as` for the others |
 | `gate --json` | `passed`, `config`, `reasons`. Printed on stdout for a failure too; without `--json` a failure goes to stderr |
 | `report --json` | Per config, next to the rates: `agent_env` (a list of `names` and `trials`: how many trials started with each set of agent-program variables), `cost_runs` (`reported` and `total`: how many of the trials that ran reported a cost, so a missing `cpst_usd` can be told from a free run), `agents` (agent id to `program`, `version`, `model`, `trials`), `batches` and `experiments` (id or name to a trial count), `agent_settings` (`user` or `isolated` to a trial count, see [Agent settings](design.md#agent-settings)), and `hidden_tests_in_reach` (how many trials of tasks with hidden tests ran without a sandbox, where the agent could open them). Trials with no batch, no experiment or no reported settings are counted under `untracked`. At the top level, `batch_names` maps the id of each named batch in the report to its name; the text report lists the same names above its table. `inspect --json` has `batch_name`. `checks` maps each check to its `layer`, `ran`, `fail`, `uncertain` and `error` trial counts, `failed_trials`, and to `tasks` with the same five counts per task. `fail` counts every trial the check failed, and `failed_trials` those of them that were graded fail: a trial graded error can hold a failed check, so only `failed_trials` gives the check's share of the failed trials. A check that ran after a required check had already failed the trial is left out of `checks`; the pass shares under `layers` include it. `pass_interval` (`low`, `high`, `level`) is the exact interval for `pooled_pass_rate`, or `null` with no graded trial. At the top level, `all_passed` is true when at least one trial passed and none was graded fail, uncertain or error, and `comparisons` has one item per pair of configs: `a`, `b`, `method` (the `--compare` mode), `p_value`, `separated` (p below 0.05), `better` (a config, or `null` when not separated), and the counts used, `tasks_compared`, `a_higher` and `b_higher` for `per-task` or `a_pass`, `a_not_pass`, `b_pass` and `b_not_pass` for `pooled`. It is empty with one config or `--compare none` |
@@ -76,7 +77,7 @@ A remembered folder that is not there is skipped with a warning and stays in the
 | Code | Meaning |
 |---|---|
 | 0 | The command ran. Where it answers a question, the answer is yes |
-| 1 | The command ran and the answer is no: `sift gate` missed a threshold, `sift validate` found an error, `sift selfcheck` found a task that does not fail a run that changes nothing or a known run graded wrongly, `sift run` had a trial with an infra error, `sift compare` found no trials to pair or the judge answered for no pair, `sift update --check` found a different build published |
+| 1 | The command ran and the answer is no: `sift gate` missed a threshold, `sift validate` found an error, `sift selfcheck` found a task that does not fail a run that changes nothing or only deletes the tests, or a known run graded wrongly, `sift run` had a trial with an infra error, `sift compare` found no trials to pair or the judge answered for no pair, `sift update --check` found a different build published |
 | 2 | The command could not run because of what it was given |
 | 3 | sift itself failed. The traceback is on stderr |
 
@@ -274,7 +275,7 @@ A task and config is ready when all of these hold:
 - That batch has at least `trials` trials, from [`[ready]`](reference.md#evaltoml) in `eval.toml`.
 - Each tool called and file changed in it is [decided on](#listing-what-no-decision-covers), and no trial's record is incomplete.
 - Its trials are graded by the grader as it is now, and at most the share `max_unknown` of them is `uncertain` or `error`.
-- The last `sift selfcheck` was of the grader and the [known runs](reference.md#known-runs) as they are now. The trial that changes nothing failed, no confirmed known run got a wrong answer, and at least one of them has to pass.
+- The last `sift selfcheck` was of the grader and the [known runs](reference.md#known-runs) as they are now. The trial that changes nothing and the one that only deletes the tests failed, no confirmed known run got a wrong answer, and at least one of them has to pass.
 
 A change inside the runner script, or a new version of the agent program or its model, is not noticed. Run a fresh batch after one.
 
@@ -334,9 +335,42 @@ No tool accepts a proposal, starts a trial, or changes a file of the eval other 
 
 You read and answer proposals on the Threads screen of `sift serve`. A new request or answer reaches the agent with the result of its next call to any of these tools.
 
+### The agent that sift starts
+
+sift gives an agent what you wrote with the result of a call, and cannot make an agent call. A session you left open and idle therefore never sees your message. So choose an agent once, and `sift serve` starts it itself:
+
+```bash
+sift agent opencode --model nebius/deepseek-ai/DeepSeek-V4.1-Flash-1017
+sift agent            # shows the choice
+sift agent off
+```
+
+From then on a request, or what you say about a proposal, that no agent takes starts that program for one turn, on the machine that runs `sift serve`. It reads what waits, answers and exits, and you see its calls and its answer on the page as you do for any agent. No session has to be open, and nothing runs or is spent while you write nothing. The choice is kept in `agent.json` in sift's [configuration folder](api.md#ui-settings) and is read each second, so it takes effect without a restart.
+
+- **Only sift's tools.** The program is started in an empty folder with `sift mcp` for that one eval, and with its own tools for commands and files turned off where it has a switch for that.
+- **One turn for a message.** An agent that exits and leaves a message unanswered is not started for it again; the page says why, with the program's last line of error output. What you write next, or another choice of agent, starts a turn again. A turn is stopped after 15 minutes.
+- **A connected agent comes first.** With an agent of your own connected to the eval, sift waits 30 seconds for it to take the message; with none, 2 seconds.
+- **Not on a server that takes no writes**, which is one bound to another address than loopback without `--allow-remote-writes`.
+
+sift has the command for three programs. Each uses your own login for that program, and the model name is the one the program itself takes:
+
+| Program | What sift runs | Seen working |
+|---|---|---|
+| `opencode` | `opencode run`, with sift's server and a permission rule that denies every other tool, in `OPENCODE_CONFIG_CONTENT` | 2026-12-26, opencode 1.18.33 on DeepSeek V4.1 Flash |
+| `claude` | `claude -p --tools "" --strict-mcp-config --mcp-config … --allowedTools mcp__sift` | Not yet run for real |
+| `codex` | `codex exec --sandbox read-only`, with sift's server and `approval_policy="never"` given by `-c` | Not yet run for real |
+
+For any other program, give its own command line for one turn. `{prompt}` is replaced by what sift asks of the agent, and `{sift}` by the command of sift's server for the eval:
+
+```bash
+sift agent pi --command "pi -p --no-builtin-tools --tools 'mcp__sift__*' {prompt}"
+```
+
+A program that takes no server on its command line, as pi, has to know sift's from its own configuration (`pi mcp add sift -- sift mcp`), and then finds the evals of your remembered folders. `--env NAME=VALUE` sets a variable for the agent, for example a configuration folder of its own; it is saved as plain text, so a key belongs in the environment that `sift serve` is started in.
+
 ### An agent that has nothing to do
 
-sift gives an agent what you wrote with the result of a call, and cannot start a call. An agent that has answered everything and ended its turn makes none, so your next message waits until you prompt the agent, and the page says so: "Claude Code gets it with its next call, and has made none for 18 min".
+An agent of your own that has answered everything and ended its turn makes no call, so your next message waits for it, and the page says so: "Claude Code gets it with its next call, and has made none for 18 min". With [an agent that sift starts](#the-agent-that-sift-starts) that wait ends after 30 seconds. Without one, it lasts until you prompt the agent.
 
 `sift wait` closes that gap for an agent that a finished command can wake, as Claude Code is by one it started in the background:
 

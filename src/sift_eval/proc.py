@@ -225,6 +225,12 @@ def stopped_by_signals() -> Iterator[None]:
             signal.signal(sig, handler if handler is not None else signal.SIG_DFL)
 
 
+def end_running(grace_secs: float = 5.0) -> None:
+    """End every command that a `run_process` call of this process still waits for."""
+    for proc in list(_running):
+        _end_process(proc, grace_secs)
+
+
 def end_by_signal(signum: int) -> NoReturn:
     """End as the signal itself would have. A shell stops its script only for a command
     that Ctrl-C ended, and not for one that exited with 130."""

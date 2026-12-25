@@ -11,9 +11,6 @@ import asyncio
 import difflib
 import hashlib
 import json
-import os
-import shlex
-import subprocess
 import threading
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Sequence
@@ -486,7 +483,7 @@ def _when_idle(session_id: str, paths: Sequence[Path]) -> str:
         "--no-remembered",
         *(str(path) for path in paths),
     ]
-    command = subprocess.list2cmdline(parts) if os.name == "nt" else shlex.join(parts)
+    command = connect.command_line(parts)
     return (
         "Nothing is waiting for you. sift cannot start your next turn, so what the person "
         "writes next reaches you only with a call. If you can run a command in the "
@@ -494,6 +491,10 @@ def _when_idle(session_id: str, paths: Sequence[Path]) -> str:
         "It ends when the person has written to you. Without that, call read_requests with "
         "wait=true."
     )
+
+
+# For an agent that sift started for one turn: it has no later turn to be woken for.
+_STARTED_IDLE = "Nothing is waiting for you. You are done: end your turn."
 
 
 def _stale_note(suite: SuiteSpec, grader_name: str, report: dict[str, Any]) -> str:
@@ -596,13 +597,18 @@ def _require_judge_keys(suite: SuiteSpec, grader: GraderSpec, instead: str) -> N
         )
 
 
-def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> FastMCP:
+def create_mcp_server(
+    paths: Sequence[Path], *, wait_secs: float = 45.0, started: bool = False
+) -> FastMCP:
     """A server for the evals under `paths`, each an eval or a folder of evals.
 
-    `wait_secs` is how long a call may wait. Codex stops one after 60 seconds.
+    `wait_secs` is how long a call may wait. Codex stops one after 60 seconds. `started`
+    says that sift started the agent for one turn: it is told to end, and no call waits.
     """
     activity = ActivityFile(paths)
-    when_idle = _when_idle(activity.id, paths)
+    when_idle = _STARTED_IDLE if started else _when_idle(activity.id, paths)
+    if started:
+        wait_secs = 0.0
     background = _Background()
     figures_cache: TrialFiguresCache = {}
 
@@ -1157,12 +1163,12 @@ def _trial_around(folder: Path) -> Path | None:
     return None
 
 
-def serve_mcp(paths: Sequence[Path]) -> int:
+def serve_mcp(paths: Sequence[Path], *, started: bool = False) -> int:
     # An agent under test loads the person's MCP servers, or those that the repository it
     # works on names, and would find the graders and hidden tests here. A client starts
     # its servers in the folder the agent works in.
     trial = _trial_around(Path.cwd().resolve())
     if trial is not None:
         raise ValueError(f"sift mcp does not start inside a trial: {trial}")
-    create_mcp_server(served_folders(paths)).run(show_banner=False)
+    create_mcp_server(served_folders(paths), started=started).run(show_banner=False)
     return 0

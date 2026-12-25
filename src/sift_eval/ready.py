@@ -158,6 +158,8 @@ def _known_run_gaps(suite: SuiteSpec, grader: str, task: TaskSpec) -> list[tuple
     found = []
     if checked["does_nothing"] != "fail":
         found.append(("known_runs", "a run that changes nothing does not fail it"))
+    if not checked.get("tests_deleted_fails", True):
+        found.append(("known_runs", "a run that only deletes the tests does not fail it"))
     if wrong := sorted(name for name, run in counted.items() if run["wrong"]):
         found.append(("known_runs", f"the grader is wrong on known runs: {', '.join(wrong)}"))
     if not any(run["has_to_pass"] for run in counted.values()):

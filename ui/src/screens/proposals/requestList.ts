@@ -2,7 +2,7 @@ import { formatAgo } from "@/components/sift/format"
 import type { AgentRequest, ConnectedAgent } from "@/lib/api"
 import { idleFor, quietWords, stuckWords } from "@/lib/data/agentCalls"
 import { agentNames, programName } from "@/lib/data/agentName"
-import { recipientOf } from "@/shell/connectedAgents"
+import { recipientOf, type StartedHere } from "@/shell/connectedAgents"
 
 export const isOpenRequest = ({ state }: AgentRequest) =>
   state === "asked" || state === "taken"
@@ -37,16 +37,17 @@ export type RequestOutcome = {
 
 /**
  * What came of a request, or keeps it from moving on. Null while an agent works on it.
- * `agents` are those that serve the eval now.
+ * `agents` are those that serve the eval now, and `started` is the one sift starts itself.
  */
 export function requestOutcome(
   request: AgentRequest,
   agents: readonly Agent[],
-  now: number
+  now: number,
+  started: StartedHere | null = null
 ): RequestOutcome | null {
   switch (request.state) {
     case "asked": {
-      const { words, idleAgent } = whoIsNext(request, agents, now)
+      const { words, idleAgent } = whoIsNext(request, agents, now, started)
       const lostBy = request.taken_back_from.at(-1)
       if (!lostBy) return { basis: words, idleAgent }
       const program = programName(lostBy.client)
@@ -64,8 +65,12 @@ export function requestOutcome(
       }
       if (hasLostItsAgent(request, agents)) {
         const left = `${program} disconnected before it answered`
-        if (agents.length === 0) return { basis: left }
-        const { words, idleAgent } = whoIsNext(request, agents, now)
+        if (agents.length === 0) {
+          return {
+            basis: started ? `${left}. ${withNobodyThere(started)}` : left,
+          }
+        }
+        const { words, idleAgent } = whoIsNext(request, agents, now, started)
         return { basis: `${left}. ${words}`, idleAgent }
       }
       // sift keeps `stuck` on a request after its agent has gone, so it is read only here.
@@ -95,19 +100,32 @@ export const openRequests = (requests: readonly AgentRequest[]) =>
 export function openRequestStatus(
   request: AgentRequest,
   agents: readonly Agent[],
-  now: number
+  now: number,
+  started: StartedHere | null = null
 ): string {
-  const waiting = requestOutcome(request, agents, now)?.basis
+  const waiting = requestOutcome(request, agents, now, started)?.basis
   return waiting ?? `With ${agentNames(request.agent ?? "").program}`
+}
+
+/** What happens to a message while no agent is connected. */
+function withNobodyThere(started: StartedHere | null): string {
+  if (!started) return "No agent is connected"
+  // Names the program itself, and what it ended with.
+  if (started.failure) return started.failure
+  const program = programName(started.program)
+  return started.isRunning
+    ? `sift started ${program} for it`
+    : `sift starts ${program} for it`
 }
 
 /** Who is given a request that no agent has, or why nobody is. */
 function whoIsNext(
   { to, taken_back_from: lostBy }: AgentRequest,
   agents: readonly Agent[],
-  now: number
+  now: number,
+  started: StartedHere | null
 ): { words: string; idleAgent?: string } {
-  if (agents.length === 0) return { words: "No agent is connected" }
+  if (agents.length === 0) return { words: withNobodyThere(started) }
   // sift does not give it again to one that it took it back from.
   const others = agents.filter(
     ({ id }) => !lostBy.some((session) => session.id === id)
