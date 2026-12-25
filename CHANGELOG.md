@@ -14,6 +14,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ### Changed
 - In the web UI a trial opens on a screen of its own, at `/e/<name>/trial/<task>/<config>/<trial id>`, in place of the panel that slid over Failures. Its steps are a table with one line per tool call, and a row opens to the whole command, its output and the diff of the file it changed. It also shows the warnings the run recorded. An address of the old panel still opens the trial.
 - `sift serve` serves the packaged web UI when started on a folder of evals or on several paths, not only on one eval.
+- `sift serve` runs on FastAPI and uvicorn, which are now installed with sift. Other commands do not load them. With `--no-deps`, `sift serve` exits 2 and names the two packages. The routes and their answers are unchanged, except that a method other than `GET`, `POST` or `PUT` gets a JSON body with the code `unsupported_method` in place of an HTML page.
 
 ## [0.2.0] - 2026-12-25
 

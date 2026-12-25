@@ -172,7 +172,7 @@ When the installed package carries the built web UI (`sift_eval/ui/`), a server 
 
 ## Errors
 
-An error from a `GET`, `POST` or `PUT` is a JSON body with a message and a `code` that does not change between versions. Any other method gets the Python standard library's 501 page.
+An error is a JSON body with a message and a `code` that does not change between versions. A route asked for with another method of `GET`, `POST` and `PUT` than it takes is `not_found`, and any method besides those three gets 501 with `unsupported_method`. A request that is not valid HTTP, such as an HTTP/1.1 request with no `Host` header or a negative `Content-Length`, is answered before sift sees it, with a 400 in plain text.
 
 ```json
 {"error": "No eval named 'missing'", "code": "eval_not_found"}
@@ -196,6 +196,7 @@ An error from a `GET`, `POST` or `PUT` is a JSON body with a message and a `code
 | `body_too_large` | 413 | A request body over 64 KB |
 | `foreign_host`, `foreign_origin`, `remote_writes_off` | 403 | See [Refused requests](#refused-requests) |
 | `not_found` | 404 | No such route |
+| `unsupported_method` | 501 | A method other than `GET`, `POST` and `PUT` |
 | `internal_error` | 500 | Anything else |
 
 ## Refused requests

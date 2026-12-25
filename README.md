@@ -34,7 +34,7 @@ To install from source with no script:
 uv tool install "git+https://github.com/NovusEdge/sift-eval"
 ```
 
-That build has no web UI, so `sift serve` shows its plain built-in page. It installs `rich` and `rich-argparse` for coloured tables and a progress bar in the terminal. Sift itself needs only the standard library, so a minimal install can leave them out and print plain text:
+That build has no web UI, so `sift serve` shows its plain built-in page. It installs `rich` and `rich-argparse` for coloured tables and a progress bar in the terminal, and `fastapi` and `uvicorn` for `sift serve`. To run, grade and report, sift needs only the standard library, so a minimal install can leave all four out. It then prints plain text and has no `sift serve`:
 
 ```bash
 uv pip install --no-deps "git+https://github.com/NovusEdge/sift-eval"

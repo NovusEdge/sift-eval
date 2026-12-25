@@ -11,9 +11,10 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "Aliasgar Khimani", email = "novusedge0@gmail.com" }]
 requires-python = ">=3.11"
-# Both are for terminal styling only. Every import of them is guarded, so an install with
-# `--no-deps` still runs and prints plain text.
-dependencies = ["rich>=15.0", "rich-argparse>=1.8"]
+# Every import of these is guarded, so an install with `--no-deps` still runs: rich and
+# rich-argparse style the terminal, and only `sift serve` needs fastapi and uvicorn.
+# Neither takes its `standard` extra, which would add compiled packages.
+dependencies = ["rich>=15.0", "rich-argparse>=1.8", "fastapi>=0.168", "uvicorn>=0.58"]
 keywords = ["ai", "agents", "evaluation", "benchmarks", "llm", "testing"]
 classifiers = [
     "Development Status :: 4 - Beta",
