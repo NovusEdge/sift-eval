@@ -49,6 +49,27 @@ describe("matchRoute", () => {
     })
   })
 
+  it("reads a trial and its walk back from the address it built", () => {
+    const address = buildUrl(
+      inEval(trialPath("fix", "haiku", "t1"), "/e/shop/failures"),
+      "?batch=b1",
+      undefined,
+      "check:lint"
+    )
+    const [pathname, query] = address.split("?")
+    expect(matchRoute(screenPathIn(pathname))).toEqual({
+      screen: "trial",
+      task: "fix",
+      configSlug: "haiku",
+      trialId: "t1",
+    })
+    expect(findingIn(`?${query}`)).toBe("check:lint")
+  })
+
+  it("still opens a trial from an address of the panel", () => {
+    expect(matchRoute("/failures/trial/a/b/c")).toMatchObject({ trialId: "c" })
+  })
+
   it.each([
     "/no-such-screen",
     "/failures/trial/task/config",

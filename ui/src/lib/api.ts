@@ -271,6 +271,8 @@ export type RunAgent = {
 
 export type RunWorkspace = {
   source?: string
+  /** Where the agent worked, a folder sift deletes after the trial. Older runs lack it. */
+  path?: string
   baseline_tree_sha?: string
   changed_files?: { added?: string[]; modified?: string[]; deleted?: string[] }
   has_diff?: boolean
