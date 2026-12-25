@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
+from pathlib import Path
 
 from sift_eval.checkers import (
     CheckContext,
@@ -85,14 +87,25 @@ def parse_test_output(framework: str, text: str) -> dict[str, int] | None:
     return None
 
 
-def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
+@dataclass(frozen=True)
+class SuiteRun:
+    framework: str
+    exit_code: int
+    timed_out: bool
+    # None when the run timed out or printed no summary line.
+    counts: dict[str, int] | None
+    log_path: Path
+
+
+def run_tests(check: CheckSpec, ctx: CheckContext, *, log_name: str) -> SuiteRun | CheckResult:
+    """Run the check's `cmd` in the workspace, or an error result when it cannot be started."""
     raw_fw = check.config.get("framework")
     framework = raw_fw.strip() if isinstance(raw_fw, str) else ""
     if not framework:
-        return error_result(check, "test_truth requires both 'framework' and 'cmd'")
+        return error_result(check, f"{check.type} requires both 'framework' and 'cmd'")
     if ctx.workspace is None:
-        return error_result(check, "test_truth requires a materialized workspace")
-    raw_cmd = split_command(check, "test_truth")
+        return error_result(check, f"{check.type} requires a materialized workspace")
+    raw_cmd = split_command(check, check.type)
     if isinstance(raw_cmd, CheckResult):
         return raw_cmd
     argv = sandbox_argv(ctx, raw_cmd) if ctx.sandbox is not None and check.use_sandbox else raw_cmd
@@ -105,18 +118,30 @@ def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             timeout_secs=check.timeout_secs,
         )
     except OSError as exc:
-        return error_result(check, f"Failed to execute test_truth command: {exc}")
+        return error_result(check, f"Failed to execute {check.type} command: {exc}")
     combined = proc.stdout + ("\n" + proc.stderr if proc.stderr else "")
-    log_path = save_check_log(ctx, f"{check.name}.log", combined)
+    return SuiteRun(
+        framework=framework,
+        exit_code=proc.exit_code,
+        timed_out=proc.timed_out,
+        counts=None if proc.timed_out else parse_test_output(framework, combined),
+        log_path=save_check_log(ctx, log_name, combined),
+    )
+
+
+def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
+    run = run_tests(check, ctx, log_name=f"{check.name}.log")
+    if isinstance(run, CheckResult):
+        return run
+    counts, log_path = run.counts, run.log_path
 
     # A hang or a missing summary is a fail, not an error: the agent's code runs inside the
     # test process and can cause either, and an error would leave the trial out of the pass rate.
-    counts = None if proc.timed_out else parse_test_output(framework, combined)
     if counts is None:
         reason = (
             f"test command timed out after {check.timeout_secs}s"
-            if proc.timed_out
-            else f"no {framework!r} summary line in the test output"
+            if run.timed_out
+            else f"no {run.framework!r} summary line in the test output"
         )
         return CheckResult(
             name=check.name,
@@ -124,7 +149,7 @@ def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             layer=check.layer,
             verdict="fail",
             score=0.0,
-            metrics={"exit_code": proc.exit_code},
+            metrics={"exit_code": run.exit_code},
             notes=reason,
             details={"log": str(log_path), "reasons": [reason]},
         )
@@ -136,13 +161,13 @@ def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     min_passed = check.config.get("min_passed")
 
     reasons: list[str] = []
-    if proc.exit_code != 0 and counts["failed"] == 0:
+    if run.exit_code != 0 and counts["failed"] == 0:
         reasons.append(
-            f"exit_code={proc.exit_code} with no failed test in the summary: the command failed "
+            f"exit_code={run.exit_code} with no failed test in the summary: the command failed "
             "outside the counted tests (build error, crash, coverage threshold)"
         )
-    elif proc.exit_code != 0:
-        reasons.append(f"exit_code={proc.exit_code}")
+    elif run.exit_code != 0:
+        reasons.append(f"exit_code={run.exit_code}")
     if counts["passed"] == 0:
         reasons.append("0 tests passed (vacuous run)")
     if counts["failed"] > 0:
@@ -155,7 +180,7 @@ def check_test_truth(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         reasons.append(f"only {counts['passed']} passed (min_passed={int(min_passed)})")
 
     ok = not reasons
-    metrics = {**counts, "exit_code": proc.exit_code}
+    metrics = {**counts, "exit_code": run.exit_code}
     summary = (
         f"{counts['passed']} passed, {counts['failed']} failed, "
         f"{counts['skipped']} skipped, {counts['todo']} todo"

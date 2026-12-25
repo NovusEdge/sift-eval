@@ -21,7 +21,6 @@ from sift_eval.checkers import (
     what_the_sandbox_lacks,
 )
 from sift_eval.models import (
-    DEFAULT_IGNORE_GLOBS,
     SCHEMA_VERSION,
     CheckResult,
     CheckSpec,
@@ -45,7 +44,7 @@ from sift_eval.store import (
     write_grade_to_dir,
 )
 from sift_eval.verdict import graded_verdict
-from sift_eval.workspace import MaterializeError, materialize_for_grading
+from sift_eval.workspace import MaterializeError, ignore_globs_of, materialize_for_grading
 
 _EXEC_EXIT_OUTCOMES: dict[int, tuple[str, float | None]] = {
     0: ("pass", 1.0),
@@ -615,15 +614,11 @@ def _grade_locked_trial(
                         if not src or not base_sha:
                             materialize_err = "Run has no recorded workspace/baseline_tree_sha"
                         else:
-                            raw_ignore = run.config_snapshot.get("ignore_globs")
-                            ignore_globs = tuple(
-                                raw_ignore if raw_ignore is not None else DEFAULT_IGNORE_GLOBS
-                            )
                             try:
                                 materialized_ws = materialize_for_grading(
                                     str(src),
                                     str(base_sha),
-                                    ignore_globs,
+                                    ignore_globs_of(run.config_snapshot),
                                     run_dir / "diff.patch",
                                     overlay_dir=task.overlay,
                                 )

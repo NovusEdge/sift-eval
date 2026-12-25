@@ -12,6 +12,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from sift_eval.models import DEFAULT_IGNORE_GLOBS
 from sift_eval.patch import patch_files, read_patch
@@ -507,7 +508,15 @@ def capture_diff(ws: ProvisionedWorkspace, *, max_diff_bytes: int) -> CapturedDi
     )
 
 
-def _clear_the_way_for_new_files(ws_path: Path, patch_text: str) -> None:
+def ignore_globs_of(config_snapshot: Mapping[str, Any]) -> tuple[str, ...]:
+    """The globs a trial's baseline was committed with, from its saved config."""
+    recorded = config_snapshot.get("ignore_globs")
+    return tuple(recorded if recorded is not None else DEFAULT_IGNORE_GLOBS)
+
+
+def _clear_the_way_for_new_files(
+    ws_path: Path, patch_text: str, only_paths: Sequence[str] | None = None
+) -> None:
     """Remove from a fresh copy of the fixture the untracked files that the patch creates.
 
     A fixture can hold files its own `.gitignore` matches. They are not in the baseline,
@@ -516,6 +525,8 @@ def _clear_the_way_for_new_files(ws_path: Path, patch_text: str) -> None:
     """
     tracked = set(_git(["ls-files", "-z"], cwd=ws_path).stdout.split(b"\x00"))
     for created in patch_files(patch_text):
+        if only_paths is not None and created.path not in only_paths:
+            continue
         relative = PurePosixPath(created.path)
         is_inside = created.path and not relative.is_absolute() and ".." not in relative.parts
         if not created.is_new or not is_inside or created.path.encode() in tracked:
@@ -539,7 +550,12 @@ def materialize_for_grading(
     diff_patch_path: Path | None,
     *,
     overlay_dir: Path | None = None,
+    only_paths: Sequence[str] | None = None,
 ) -> Path:
+    """The source with the trial's diff and the overlay on it, in a new folder.
+
+    With `only_paths`, the parts of the diff about other files are left out.
+    """
     try:
         ws_path, rebuilt_tree_sha, _ = _copy_and_commit(source, ignore_globs)
     except WorkspaceError as exc:
@@ -553,9 +569,14 @@ def materialize_for_grading(
         if diff_patch_path is not None and diff_patch_path.is_file():
             patch_bytes = diff_patch_path.read_bytes()
             if patch_bytes.strip():
-                _clear_the_way_for_new_files(ws_path, read_patch(diff_patch_path))
+                _clear_the_way_for_new_files(ws_path, read_patch(diff_patch_path), only_paths)
+                # git reads each of these as a glob, and a file may be named `[id].test.ts`.
+                included = [
+                    "--include=" + re.sub(r"([*?\[\]\\])", r"\\\1", path)
+                    for path in only_paths or ()
+                ]
                 res = _git(
-                    ["apply", "--allow-empty", "--whitespace=nowarn", "-"],
+                    ["apply", "--allow-empty", "--whitespace=nowarn", *included, "-"],
                     cwd=ws_path,
                     check=False,
                     input_bytes=patch_bytes,
