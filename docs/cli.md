@@ -18,6 +18,7 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift inspect <trial_dir> [--grader GRADER] [--json]` | Print one trial and its grades |
 | `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders, by a judge model over saved trials; no agent runs. The judge is served by Ollama on this machine unless `--provider` says otherwise. Exits 1 when no pair was judged |
 | `sift serve [path ...] [--host HOST] [--port PORT] [-g GRADER] [--allow-remote-writes]` | Local web UI and JSON API for diffs, traces and human review. A path is an eval or a folder of evals; [api.md](api.md) lists the routes. Needs `fastapi` and `uvicorn`, which are installed with sift; an install with `--no-deps` exits 2 and names them |
+| `sift mcp [path ...]` | [Give an agent sift's tools](#connecting-an-agent), over the Model Context Protocol on stdin and stdout. The paths are those of `sift serve`. Needs `fastmcp`, which is installed with sift; an install with `--no-deps` exits 2 and names it |
 | `sift update [--check] [--from SOURCE] [--json]` | [Update the installed sift](#the-installed-sift) to the published build of `main`. No eval is touched |
 | `sift info [--json]` | Show how the [installed sift](#the-installed-sift) was installed |
 
@@ -206,6 +207,43 @@ The list shows only what the record holds:
 - Tool names are whatever the agent program prints.
 
 `--json` prints the same data: `tasks` (each with `trials` and `undecided`), `unused_decisions` (`null` under `-t` or `-c`), `stale_decisions` (each skipped entry's `behaviour`, its `check`, the `tasks` it is limited to, empty for all tasks, and `gone`, which says what it names that the eval lacks, such as `check no_delete` or `task t1`), `incomplete_dirs`, `custom_ignore_globs` and `decisions_file`. `--undecided` cannot be combined with `--uncertain`, `--disagreements`, `--md` or `--by-task`.
+
+## Connecting an agent
+
+`sift mcp` lets a coding agent read an eval's results and propose changes to its graders. Register it once, with an absolute path, because clients start their servers from different folders:
+
+```bash
+claude mcp add sift -- sift mcp /path/to/evals
+codex mcp add sift -- sift mcp /path/to/evals
+```
+
+| Tool | Does |
+|---|---|
+| `list_evals` | The evals served, with their pass rates |
+| `read_eval` | Tasks, configs, intent, proposals, and each grader's checks and file text |
+| `read_report` | Rates, counts, failed checks and tasks passed per config, or one config in full |
+| `list_trials` | Saved trials by task, config, verdict, status or batch, newest first, in pages |
+| `read_trial` | One trial's record and check results. The diff, trace, output and check logs come in parts |
+| `list_unchecked` | Behaviours no check or decision covers. With a behaviour named, the trials that show it |
+| `propose_change` | A new [proposal](reference.md#proposals), or a new revision of one, with the verdicts it would change |
+| `read_proposal` | Its state, preview and comments. With `wait`, returns when the person answers |
+| `reply_to_proposal` | Adds a comment, or withdraws the proposal |
+| `regrade` | Grades the saved trials again with an accepted grader, and reports the verdicts that changed |
+
+No tool accepts a proposal, starts a trial, or changes a file of the eval other than those in `proposals/`. An accepted grader's checks can run commands, and `regrade` runs them.
+
+`sift serve` does not show proposals yet, so nobody can accept one: the routes and the screen are planned in [issue 195](https://github.com/NovusEdge/sift-eval/issues/195) and [issue 196](https://github.com/NovusEdge/sift-eval/issues/196). Until then an agent can read, preview and propose.
+
+Codex asks before each `regrade`, and `codex exec` refuses it, until `~/.codex/config.toml` allows it:
+
+```toml
+[mcp_servers.sift.tools.regrade]
+approval_mode = "approve"
+```
+
+Some clients start a server with only a few of your environment variables. `regrade` refuses to start when a `decision_model` check names a variable the server lacks. It cannot tell for a `command` check, so give the server what your checks need: `claude mcp add` and `codex mcp add` both take `--env NAME=value`.
+
+An agent under test must not have these tools, because it could read the graders and earlier trials. `sift mcp` exits 2 when it is started inside a trial's workspace or saved folder, and `sift run` warns about a trial whose agent had a server named `sift` or called one of the tools. Neither stops an agent that starts the server from another folder.
 
 ## What `sift gate` checks
 

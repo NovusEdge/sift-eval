@@ -140,6 +140,10 @@ def make_trial_id() -> str:
     return f"{ts}-{secrets.token_hex(3)}"
 
 
+def is_trial_id(name: str) -> bool:
+    return re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{6}", name) is not None
+
+
 def slugify_model(model: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", model.strip()).strip("_") or "model"
 

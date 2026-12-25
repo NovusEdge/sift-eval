@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from sift_eval import proposals
 from sift_eval.models import SCHEMA_VERSION, RunRecord
 from sift_eval.store import atomic_write_json, load_suite, run_dir_for, write_trace_jsonl
 
@@ -25,6 +26,22 @@ def make_eval(folder: Path, name: str = "orders", grader: str = GRADER) -> Path:
     (folder / "configs" / "default.toml").write_text('name = "default"\n', encoding="utf-8")
     (folder / "graders" / "default.toml").write_text(grader, encoding="utf-8")
     return folder
+
+
+def accept_change(eval_dir: Path, new_text: str) -> str:
+    """The id of a proposal that an agent made and the person accepted."""
+    suite = load_suite(eval_dir)
+    now = (eval_dir / "graders" / "default.toml").read_bytes()
+    proposal = proposals.propose_change(
+        suite,
+        grader="default",
+        base_sha256=proposals.grader_sha256(now),
+        new_text=new_text,
+        reason="r",
+        agent="codex",
+    )
+    proposals.accept(suite, proposal.id, digest=proposal.revisions[0].digest)
+    return proposal.id
 
 
 def save_trial(

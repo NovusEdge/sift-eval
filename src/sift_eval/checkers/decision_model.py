@@ -242,6 +242,17 @@ def _evaluate_answer(q: dict[str, Any], ans: Any) -> dict[str, Any]:
     return {"key": key, "verdict": "error", "reason": f"unknown type {qtype!r}"}
 
 
+def missing_variables(cfg: dict[str, Any]) -> list[str]:
+    """The environment variables without which a check with this config can only fail."""
+    provider = str(cfg.get("provider", "ollama")).lower()
+    needed = []
+    if provider == "vertex":
+        needed = [None if cfg.get("project") else "GOOGLE_CLOUD_PROJECT", cfg.get("access_token_env")]
+    elif provider == "system_one":
+        needed = [cfg.get("api_key_env")]
+    return [str(name) for name in needed if name and not os.environ.get(str(name), "").strip()]
+
+
 def _resolve_request(
     cfg: dict[str, Any], state_text: str, wire_questions: dict[str, Any]
 ) -> tuple[str, dict[str, str], dict[str, Any]]:

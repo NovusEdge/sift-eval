@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
@@ -448,14 +448,20 @@ def accept(suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: str) -
     return proposal
 
 
-def take_undelivered(suite: SuiteSpec) -> list[tuple[str, ThreadEntry]]:
+def take_undelivered(
+    suite: SuiteSpec, leave_to: Collection[str] = ()
+) -> list[tuple[str, ThreadEntry]]:
     """What the person said that no agent has been given yet. It counts as given now.
+
+    What was said about a proposal whose last revision is by an agent in `leave_to` stays.
 
     What cannot be marked as given is left for a later call, so that an error for one
     proposal does not lose the answers already marked in others.
     """
 
     def waiting(proposal: Proposal) -> list[ThreadEntry]:
+        if proposal.revisions[-1].agent in leave_to:
+            return []
         return [e for e in proposal.thread if e.author == "person" and e.delivered_at is None]
 
     taken: list[tuple[str, ThreadEntry]] = []
