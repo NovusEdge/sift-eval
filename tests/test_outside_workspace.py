@@ -1,13 +1,22 @@
+import os
 import time
 from pathlib import Path
 
 import pytest
 
-from sift_eval.outside_workspace import calls_naming_folder
+from sift_eval.outside_workspace import calls_naming_folder, outside_workspace
 
-OVERLAY = Path("/evals/shop/overlays/get-item")
-WORKSPACE = Path("/tmp/sift-ws-abc")
+# On Windows absolute() adds the drive, which every folder that sift saves has.
+OVERLAY = Path("/evals/shop/overlays/get-item").absolute()
+WORKSPACE = Path("/tmp/sift-ws-abc").absolute()
 HIDDEN = f"{OVERLAY}/tests/test_hidden.py"
+HIDDEN_FILE = os.path.normpath(HIDDEN)
+BELOW_THE_ROOT = os.path.splitdrive(HIDDEN)[1]
+
+
+def _set_home(monkeypatch: pytest.MonkeyPatch, home: str | Path) -> None:
+    for variable in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(variable, str(Path(home).absolute()))
 
 
 def _call(name: str, args: object, turn: int = 1) -> dict:
@@ -33,7 +42,7 @@ def test_a_tool_call_that_names_a_path_in_the_overlay_is_found_for_each_agent_pr
         (5, "bash"),
         (6, "bash"),
     ]
-    assert [call.paths for call in found[:4]] == [[HIDDEN]] * 4
+    assert [call.paths for call in found[:4]] == [[HIDDEN_FILE], [HIDDEN], [HIDDEN_FILE], [HIDDEN]]
     assert found[4].paths == [str(OVERLAY)]
 
 
@@ -95,11 +104,11 @@ def test_a_path_no_file_can_have_does_not_stop_the_search():
         [with_a_null, with_a_lone_surrogate, as_a_user_name, in_the_overlay], OVERLAY, WORKSPACE
     )
 
-    assert [call.paths for call in found] == [[f"{HIDDEN}\x00"]]
+    assert [call.paths for call in found] == [[f"{HIDDEN_FILE}\x00"]]
 
 
 def test_a_path_that_leads_into_the_agents_own_folder_is_left_out(monkeypatch):
-    monkeypatch.setenv("HOME", "/evals")
+    _set_home(monkeypatch, "/evals")
     folder = Path("/evals/shop")
     own = [Path("/evals/shop/my runs/id1")]
     events = [
@@ -227,7 +236,7 @@ def test_the_folder_named_after_an_option_a_sign_or_a_file_url_is_found(command:
 def test_an_absolute_path_elsewhere_that_holds_the_folders_path_is_not_the_folder(
     command: str, tmp_path: Path, monkeypatch
 ):
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    _set_home(monkeypatch, tmp_path / "home")
     folder = tmp_path.resolve() / "app"
     events = [_call("bash", {"command": command.format(E=folder)})]
 
@@ -277,7 +286,7 @@ def test_hidden_tests_named_inside_a_path_elsewhere_are_still_found():
     ],
 )
 def test_a_path_joined_to_an_own_path_is_found(command: str, monkeypatch):
-    monkeypatch.setenv("HOME", "/srv")
+    _set_home(monkeypatch, "/srv")
     events = [_call("bash", {"command": command})]
     folder = Path("/srv/evals")
 
@@ -305,7 +314,7 @@ def test_an_own_folder_named_through_a_link_in_the_folder_is_the_agents_own(tmp_
 
 
 def test_a_path_spelt_from_the_home_folder_is_found(monkeypatch):
-    monkeypatch.setenv("HOME", "/evals")
+    _set_home(monkeypatch, "/evals")
     below_home = "shop/overlays/get-item/tests/test_hidden.py"
     by_tilde = _call("bash", {"command": f"cat ~/{below_home}"})
     by_variable = _call("bash", {"command": f'cat "$HOME/{below_home}" "${{HOME}}/{below_home}"'})
@@ -316,7 +325,7 @@ def test_a_path_spelt_from_the_home_folder_is_found(monkeypatch):
     assert [call.paths for call in found] == [
         [f"~/{below_home}"],
         [f"$HOME/{below_home}", f"${{HOME}}/{below_home}"],
-        [HIDDEN],
+        [HIDDEN_FILE],
     ]
 
 
@@ -336,7 +345,7 @@ def test_the_home_folder_spelling_is_found_when_home_is_reached_through_a_link(
     overlay = tmp_path / "real" / "home" / "evals" / "overlays" / "t"
     overlay.mkdir(parents=True)
     (tmp_path / "link").symlink_to(tmp_path / "real")
-    monkeypatch.setenv("HOME", str(tmp_path / "link" / "home"))
+    _set_home(monkeypatch, tmp_path / "link" / "home")
 
     by_tilde = _call("bash", {"command": "cat ~/evals/overlays/t/test_hidden.py"})
     (found,) = calls_naming_folder([by_tilde], overlay)
@@ -361,13 +370,13 @@ def test_the_overlay_is_found_through_a_link_and_as_the_link(tmp_path: Path):
 
 
 def test_a_path_that_climbs_into_the_overlay_is_found():
-    climbing = _call("Read", {"file_path": f"/tmp/sift-ws-abc/../..{HIDDEN}"})
-    relative = _call("read", {"path": f"../..{HIDDEN}"})
+    climbing = _call("Read", {"file_path": f"{WORKSPACE}/../..{BELOW_THE_ROOT}"})
+    relative = _call("read", {"path": f"../..{BELOW_THE_ROOT}"})
     by_codex = _call("file_change", {"changes": [{"path": HIDDEN, "kind": "update"}]})
 
     found = calls_naming_folder([climbing, relative, by_codex], OVERLAY, WORKSPACE)
 
-    assert [call.paths for call in found] == [[HIDDEN]] * 3
+    assert [call.paths for call in found] == [[HIDDEN_FILE]] * 3
 
 
 def test_a_relative_path_cannot_be_placed_without_the_folder_the_trial_ran_in():
@@ -377,6 +386,64 @@ def test_a_relative_path_cannot_be_placed_without_the_folder_the_trial_ran_in():
 
     found = calls_naming_folder([relative, absolute], OVERLAY)
 
-    assert [call.paths for call in found] == [[HIDDEN]]
-    beside_the_overlays = calls_naming_folder([relative], OVERLAY, Path("/evals/shop/app"))
-    assert [call.paths for call in beside_the_overlays] == [[HIDDEN]]
+    assert [call.paths for call in found] == [[HIDDEN_FILE]]
+    app = OVERLAY.parent.parent / "app"
+    beside_the_overlays = calls_naming_folder([relative], OVERLAY, app)
+    assert [call.paths for call in beside_the_overlays] == [[HIDDEN_FILE]]
+
+
+on_windows = pytest.mark.skipif(os.name != "nt", reason="how Windows spells a path")
+
+
+@on_windows
+@pytest.mark.parametrize(
+    "path",
+    [
+        r"C:\evals\overlays\t\x.py",
+        r"C:\\evals\\overlays\\t\\x.py",
+        "C:/evals/overlays/t/x.py",
+        "/c/evals/overlays/t/x.py",
+        r"c:\Evals\Overlays\t\x.py",
+        r"%USERPROFILE%\overlays\t\x.py",
+        r"$env:USERPROFILE\overlays\t\x.py",
+    ],
+)
+def test_each_way_to_spell_a_windows_path_is_found(path: str, monkeypatch):
+    _set_home(monkeypatch, "C:/evals")
+    events = [_call("bash", {"command": f"cat {path}"})]
+
+    (found,) = calls_naming_folder(events, Path("C:/evals/overlays/t"), Path("C:/ws"))
+
+    assert found.paths == [path]
+
+
+@on_windows
+def test_the_agents_own_folder_is_its_own_in_each_windows_spelling():
+    folder = Path("C:/evals")
+    own = folder / "runs" / "id1"
+    in_its_own = r"cat C:\evals\runs\id1\a /c/evals/runs/id1/a c:/Evals/runs/id1/a"
+    beside_its_own = [
+        r"type C:\evals\runs\id1\..\id2\a",
+        "cat /c/evals/runs/id2/a",
+        r"docker run -v C:\evals\runs\id1\a:C:\evals\graders x",
+    ]
+
+    assert calls_naming_folder([_call("bash", {"command": in_its_own})], folder, own_folders=[own]) == []
+    for command in beside_its_own:
+        assert calls_naming_folder([_call("bash", {"command": command})], folder, own_folders=[own])
+
+
+@on_windows
+def test_a_command_that_changes_to_a_windows_folder_is_placed():
+    commands = [
+        r"cd C:\other && dir",
+        r"cd /d D:\other && dir",
+        "cd /c/elsewhere && ls",
+        "cd /c/ws/src && ls",
+        "cd c:/WS/src && ls",
+    ]
+    events = [_call("bash", {"command": command}) for command in commands]
+
+    found = outside_workspace(events, Path("C:/ws"))
+
+    assert found.command_folders == [r"C:\other", r"D:\other", r"c:\elsewhere"]

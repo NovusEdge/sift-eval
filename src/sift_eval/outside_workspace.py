@@ -130,9 +130,7 @@ def outside_workspace(events: Iterable[dict[str, Any]], workspace: Path) -> Outs
     roots = _roots(workspace)
 
     def is_outside(path: str) -> bool:
-        return not _is_within(
-            os.path.normpath(os.path.join(str(workspace), _native(path))), roots
-        )
+        return not _is_within(os.path.normpath(os.path.join(str(workspace), _native(path))), roots)
 
     written: set[str] = set()
     command_folders: set[str] = set()
