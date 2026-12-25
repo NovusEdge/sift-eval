@@ -20,15 +20,26 @@ export type GridRow = {
 export type FailuresGrid = { configs: string[]; rows: GridRow[] }
 
 /** Tasks against configs, worst task first; tasks with no graded trial come last. */
-export function failuresGrid(trials: readonly TrialListItem[]): FailuresGrid {
-  const configs = [...new Set(trials.map((trial) => trial.config_slug))].sort()
-  const rows = [...groupBy(trials, (trial) => trial.task)].map(
-    ([task, own]) => ({
-      task,
-      passRate: pooledPassRate(own),
-      cells: configs.map((config) => gridCell(config, own)),
-    })
-  )
+export function failuresGrid(
+  trials: readonly TrialListItem[],
+  /** Task and config pairs that get a row and a column whether or not they have a trial. */
+  planned: readonly { task: string; config: string }[] = []
+): FailuresGrid {
+  const configs = [
+    ...new Set([
+      ...trials.map((trial) => trial.config_slug),
+      ...planned.map((cell) => cell.config),
+    ]),
+  ].sort()
+  const byTask = groupBy(trials, (trial) => trial.task)
+  for (const { task } of planned) {
+    if (!byTask.has(task)) byTask.set(task, [])
+  }
+  const rows = [...byTask].map(([task, own]) => ({
+    task,
+    passRate: pooledPassRate(own),
+    cells: configs.map((config) => gridCell(config, own)),
+  }))
   return { configs, rows: rows.sort(worstFirst) }
 }
 
