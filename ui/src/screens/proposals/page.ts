@@ -187,25 +187,36 @@ export function namedTrials(revision: ProposalRevision): TrialRef[] {
   return [...examples, ...evidence.picks, ...preview.changes]
 }
 
-/** The reason cut at each id of a trial that the revision names, to link them. */
+export type TextPart = { text: string; trial?: TrialRef; isCode?: true }
+
+/** What stood between two backticks on one line is a name or a command, as agents write them. */
+function withCodeParts(text: string): TextPart[] {
+  return text.split(/`([^`\n]+)`/).flatMap((piece, index): TextPart[] => {
+    if (piece === "") return []
+    return [index % 2 ? { text: piece, isCode: true } : { text: piece }]
+  })
+}
+
+/**
+ * An agent's text cut at each id of a trial it may name, to link them, and at each span
+ * between backticks.
+ */
 export function reasonParts(
   reason: string,
   trials: readonly TrialRef[]
-): { text: string; trial?: TrialRef }[] {
+): TextPart[] {
   const byId = new Map(trials.map((trial) => [trial.trial_id, trial]))
-  const parts: { text: string; trial?: TrialRef }[] = []
+  const parts: TextPart[] = []
   let plain = ""
-  // A trial id is a UTC time and six hex digits.
-  for (const piece of reason.split(/(\d{8}T\d{6}Z-[0-9a-f]{6})/)) {
+  // A trial id is a UTC time and six hex digits. The backticks an agent puts round one go.
+  for (const piece of reason.split(/`?(\d{8}T\d{6}Z-[0-9a-f]{6})`?/)) {
     const trial = byId.get(piece)
     if (!trial) {
       plain += piece
       continue
     }
-    if (plain) parts.push({ text: plain })
-    parts.push({ text: piece, trial })
+    parts.push(...withCodeParts(plain), { text: piece, trial })
     plain = ""
   }
-  if (plain) parts.push({ text: plain })
-  return parts
+  return [...parts, ...withCodeParts(plain)]
 }

@@ -300,6 +300,32 @@ def _shown_request(request: AgentRequest, yours: bool) -> dict[str, Any]:
     }
 
 
+_EARLIER_EXCHANGES = 6
+_EARLIER_CHARS = 1200
+
+
+def _earlier_exchanges(suite: SuiteSpec) -> list[dict[str, str]]:
+    """The last requests that got an answer, oldest first, so that "and how many of those
+    passed?" can be understood by an agent that was not there for the one before. It is
+    the conversation as sift has it, so no program has to keep a session for it."""
+    answered = [
+        request
+        for request in agent_requests.list_requests(suite)[0]
+        if request.state in ("declined", "answered")
+    ]
+    return [
+        {
+            "asked": request.text[:_EARLIER_CHARS],
+            "answered": (
+                request.reason[:_EARLIER_CHARS]
+                if request.state == "declined"
+                else f"With the proposal {request.proposal_id}"
+            ),
+        }
+        for request in reversed(answered[:_EARLIER_EXCHANGES])
+    ]
+
+
 def _asked_by_the_person(request: AgentRequest) -> str:
     page = f" on the page {request.page}" if request.page else ""
     return (
@@ -1077,6 +1103,8 @@ def create_mcp_server(
         """What the person asked for and nobody has answered yet, oldest first.
 
         Leave one whose `yours` is false: it is for another agent that is connected.
+        `earlier` holds the last exchanges, which a request may go on from. Answer only
+        what is under `requests`.
         """
         suite = await asyncio.to_thread(the_eval, eval_name)
         give_up_at = asyncio.get_running_loop().time() + (wait_secs if wait else 0)
@@ -1092,7 +1120,8 @@ def create_mcp_server(
             _shown_request(r, agent_requests.is_yours(r, activity.id, connected)) for r in waiting
         ]
         if any(request["yours"] for request in shown):
-            return _answer({"requests": shown})
+            earlier = await asyncio.to_thread(_earlier_exchanges, suite)
+            return _answer({"requests": shown, "earlier": earlier})
         return _answer({"requests": shown, "when_idle": when_idle})
 
     @tool()
