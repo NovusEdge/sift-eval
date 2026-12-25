@@ -13,6 +13,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from sift_eval import proposals
+from sift_eval.agent_activity import has_left
 from sift_eval.models import SuiteSpec
 from sift_eval.picks import Pick
 from sift_eval.proposals import (
@@ -110,7 +111,7 @@ def _is_free_for(request: AgentRequest, session_id: str | None) -> bool:
     connected = connected_ids(session_id)
     if request.state == "taken":
         # Without a session id, as in an old file, nobody can tell whether the holder left.
-        if request.agent_id is None or request.agent_id in connected:
+        if request.agent_id is None or not has_left(request.agent_id, connected):
             return False
     elif request.state != "asked":
         return False

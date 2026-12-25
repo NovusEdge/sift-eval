@@ -233,3 +233,5 @@ A request is what you ask an agent for before there is a proposal. Each is one f
 | `withdrawn` | You took it back |
 
 One agent holds a request at a time: the running `sift mcp` with the id `agent_id`. When that one disconnects without an answer, the next agent to call gets the request. `to` is set when you chose the agent. While that one is connected no other agent is given the request. A comment on a [proposal](#proposals) follows the same rules, and without a choice it goes to the agent that sent the last revision.
+
+sift knows that an agent has disconnected only when both use the same cache folder. An agent in a container, or on another machine, keeps what it was given until it answers or you withdraw it.

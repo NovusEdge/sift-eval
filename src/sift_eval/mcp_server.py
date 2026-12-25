@@ -160,33 +160,31 @@ def _has_answer(proposal: Proposal, session_id: str) -> bool:
     connected = proposals.connected_ids(session_id)
     unread = bool(proposals.would_be_given(proposal, session_id, connected))
 
-    def anothers(number: int) -> bool:
-        return proposals.is_anothers(proposal, number, session_id, connected)
-
     if proposal.state == "sent_back":
         # Read or not: a reply by the agent makes it the person's turn again. A comment the
-        # person has resolved asks for nothing.
+        # person has resolved asks for nothing, and one for another session nothing of this one.
         said = [
-            (n, e)
-            for n, e in enumerate(proposal.thread, 1)
+            e
+            for e in proposal.thread
             if not (e.event == "comment" and e.resolved)
+            and proposals.other_owner(proposal, e, session_id, connected) is None
         ]
-        replied_at = max((e.at for _, e in said if e.author == "agent"), default="")
-        reopened = [
-            e.reopened_at
-            for n, e in said
-            if e.reopened_at and e.resolved is None and not anothers(n)
-        ]
-        last_number, last = said[-1]
+        replied_at = max((e.at for e in said if e.author == "agent"), default="")
+        reopened = [e.reopened_at for e in said if e.reopened_at and e.resolved is None]
         return (
-            (last.author == "person" and not anothers(last_number))
+            (bool(said) and said[-1].author == "person")
             or any(at >= replied_at for at in reopened)
             or unread
         )
     return proposal.state != "open" or unread
 
 
-def _shown_proposal(suite: SuiteSpec, proposal: Proposal) -> dict[str, Any]:
+def _shown_proposal(suite: SuiteSpec, proposal: Proposal, session_id: str) -> dict[str, Any]:
+    connected = proposals.connected_ids(session_id)
+    yours = [
+        proposals.other_owner(proposal, entry, session_id, connected) is None
+        for entry in proposal.thread
+    ]
     latest = proposal.revisions[-1]
     preview, evidence, answers = latest.preview, latest.evidence, proposal.answers_on(latest)
     examples = shown_examples(suite, latest.examples, latest.dropped_examples, answers)
@@ -218,11 +216,13 @@ def _shown_proposal(suite: SuiteSpec, proposal: Proposal) -> dict[str, Any]:
             **_shown_changes(preview.changes),
             "graded": _shown_changes(preview.graded_changes),
         },
-        "thread": [_shown_entry(n, entry) for n, entry in enumerate(proposal.thread, 1)],
+        "thread": [
+            _shown_entry(n, entry, yours[n - 1]) for n, entry in enumerate(proposal.thread, 1)
+        ],
         "open_comments": [
             n
             for n, entry in enumerate(proposal.thread, 1)
-            if proposals.is_comment(entry) and entry.resolved is None
+            if proposals.is_comment(entry) and entry.resolved is None and yours[n - 1]
         ],
     }
     outdated = proposals.outdated_files(suite, proposal)
@@ -233,14 +233,16 @@ def _shown_proposal(suite: SuiteSpec, proposal: Proposal) -> dict[str, Any]:
     return shown
 
 
-def _shown_entry(number: int, entry: ThreadEntry) -> dict[str, Any]:
+def _shown_entry(number: int, entry: ThreadEntry, yours: bool) -> dict[str, Any]:
+    delivery = {"delivered_at", "delivered_to", "agents_said_before"}
     unused = {name for name in ("to", "resolved", "reopened_at") if getattr(entry, name) is None}
     shown = {
-        **entry.model_dump(exclude={"delivered_at", "delivered_to", "picks", *unused}),
+        **entry.model_dump(exclude={"picks", *delivery, *unused}),
         "picks": [pick.for_agent() for pick in entry.picks],
     }
     if proposals.is_comment(entry):
         shown["comment"] = number
+        shown["yours"] = yours
     return shown
 
 
@@ -399,9 +401,7 @@ class _Background:
     def __init__(self) -> None:
         self._pool = ThreadPoolExecutor(1, thread_name_prefix="grading")
         # By what it works on: the proposal it is for, what stops it, and its end.
-        self._latest: dict[
-            tuple[object, ...], tuple[str, threading.Event, Future[int]]
-        ] = {}
+        self._latest: dict[tuple[object, ...], tuple[str, threading.Event, Future[int]]] = {}
 
     def ensure_running(
         self,
@@ -473,17 +473,13 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
     # Its spans hold paths and error texts, and an exporter that the environment sets up
     # would send them away.
     fastmcp.settings.telemetry_mode = "off"
-    mcp = FastMCP(
-        "sift", version=__version__, instructions=_INSTRUCTIONS, lifespan=lifespan
-    )
+    mcp = FastMCP("sift", version=__version__, instructions=_INSTRUCTIONS, lifespan=lifespan)
     mcp.add_middleware(_Watch(paths, activity))
 
     def tool(name: str | None = None, *, reads: bool = False, replaces: bool = False) -> Any:
         """Without these hints Codex takes a tool for one that can do damage, and asks
         before each call, or refuses it where it cannot ask."""
-        hints = ToolAnnotations(
-            readOnlyHint=reads, destructiveHint=replaces, openWorldHint=False
-        )
+        hints = ToolAnnotations(readOnlyHint=reads, destructiveHint=replaces, openWorldHint=False)
         return mcp.tool(name=name, output_schema=None, annotations=hints)
 
     def the_eval(name: str | None) -> SuiteSpec:
@@ -809,7 +805,7 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
         )
         return _answer(
             {
-                **_shown_proposal(suite, proposal),
+                **_shown_proposal(suite, proposal, activity.id),
                 "next": "The person answers in sift serve. Call read_proposal with wait=true.",
             }
         )
@@ -822,7 +818,10 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
             bool, Field(description="Return when the person has answered or commented.")
         ] = False,
     ) -> str:
-        """A proposal's state, thread and preview."""
+        """A proposal's state, thread and preview.
+
+        Leave a comment whose `yours` is false: it is for another agent that is connected.
+        """
         suite = await asyncio.to_thread(the_eval, eval_name)
         give_up_at = asyncio.get_running_loop().time() + (wait_secs if wait else 0)
         while True:
@@ -834,7 +833,8 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
             if await asyncio.to_thread(agent_requests.has_new, suite, activity.id):
                 break
             await asyncio.sleep(_POLL_SECS)
-        shown = {**await asyncio.to_thread(_shown_proposal, suite, proposal), "answered": answered}
+        shown = await asyncio.to_thread(_shown_proposal, suite, proposal, activity.id)
+        shown["answered"] = answered
         if not answered:
             shown["next"] = "No answer yet. Call read_proposal with wait=true again."
         # The message about it comes once, and the agent may have lost it since.
@@ -859,11 +859,12 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
             raise ValueError("A withdrawal resolves no comment. Leave out resolves")
         suite = the_eval(eval_name)
         reply = (
-            proposals.withdraw if withdraw else partial(proposals.add_comment, resolves=resolves)
+            proposals.withdraw
+            if withdraw
+            else partial(proposals.add_comment, agent_id=activity.id, resolves=resolves)
         )
-        return _answer(
-            _shown_proposal(suite, reply(suite, proposal_id, text, agent=_agent_name(ctx)))
-        )
+        proposal = reply(suite, proposal_id, text, agent=_agent_name(ctx))
+        return _answer(_shown_proposal(suite, proposal, activity.id))
 
     @tool(reads=True)
     async def read_requests(
@@ -931,7 +932,7 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
         remaining = len(proposals.tryout_left(proposal))
         return _answer(
             {
-                **await asyncio.to_thread(_shown_proposal, suite, proposal),
+                **await asyncio.to_thread(_shown_proposal, suite, proposal, activity.id),
                 "remaining": remaining,
                 "next": "Call try_on_examples again to wait for the rest."
                 if remaining

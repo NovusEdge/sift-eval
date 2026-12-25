@@ -2220,6 +2220,8 @@ export interface components {
     ThreadEntry: {
       /** Agent */
       agent?: string | null
+      /** Agents Said Before */
+      agents_said_before?: number | null
       /** At */
       at: string
       /**

@@ -15,11 +15,14 @@ type Asking = Pick<
 export function AcceptDialog({
   revision,
   scope,
+  delivery,
   startedBy,
   ...asking
 }: Asking & {
   revision: ProposalRevision
   scope: RegradeScope | null
+  /** Says who gets what the person wrote. Empty without a text. */
+  delivery: string
   startedBy: string
 }) {
   const signs = wrongSigns(revision)
@@ -32,7 +35,7 @@ export function AcceptDialog({
         hasRegrade
           ? "Your saved grades stay as they are until the regrade below runs."
           : "No saved trial has to be graded again."
-      }`}
+      }${delivery}`}
       confirm="Accept"
     >
       {scope && hasRegrade && (
@@ -62,13 +65,13 @@ export function AcceptDialog({
 
 export function RejectDialog({
   revision,
-  agentName,
+  delivery,
   message,
   ...asking
 }: Asking & {
   revision: ProposalRevision
-  /** Of the agent that proposed it. */
-  agentName: string
+  /** Says who gets the message. Empty without one. */
+  delivery: string
   /** What the person wrote in the bar, which goes with the rejection. */
   message: string
 }) {
@@ -79,9 +82,7 @@ export function RejectDialog({
       title="Reject this change?"
       description={`${paths.join(" and ")} ${
         paths.length === 1 ? "stays as it is" : "stay as they are"
-      }, and the proposal closes for good.${
-        message ? ` ${agentName} gets your message with its next call.` : ""
-      }`}
+      }, and the proposal closes for good.${delivery}`}
       confirm="Reject"
     >
       {message && (

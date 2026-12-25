@@ -4332,6 +4332,17 @@
             ],
             "title": "Agent"
           },
+          "agents_said_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agents Said Before"
+          },
           "at": {
             "title": "At",
             "type": "string"

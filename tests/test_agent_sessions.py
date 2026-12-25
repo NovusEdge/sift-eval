@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -15,8 +17,10 @@ from test_proposal_routes import _get, _post
 from test_serve import _running_server
 
 from sift_eval import agent_requests, proposals
-from sift_eval.agent_activity import connected_agents
+from sift_eval.agent_activity import activity_folder, connected_agents
 from sift_eval.store import atomic_write_json, load_json, load_suite
+
+REVISED = {**CHANGE, "new_text": CHANGE["new_text"] + "# why\n"}
 
 
 def _session(name: str) -> str:
@@ -108,8 +112,7 @@ def test_a_comment_is_given_again_when_its_session_left_without_dealing_with_it(
                 if then == "reply":
                     await first("reply_to_proposal", proposal_id=proposal.id, text="Because")
                 elif then == "revision":
-                    change = {**CHANGE, "new_text": CHANGE["new_text"] + "# why\n"}
-                    await first("propose_change", proposal_id=proposal.id, **change)
+                    await first("propose_change", proposal_id=proposal.id, **REVISED)
                 elif then == "resolved":
                     proposals.resolve_comment(suite, proposal.id, 1)
                 elif then == "rejected":
@@ -199,5 +202,127 @@ def test_files_from_before_sessions_keep_what_they_meant(root: Path) -> None:
 
     # An answer and a permission to try name the digest, so the session is no part of it.
     [revision] = proposal.revisions
-    sent_by_a_session = revision.model_copy(update={"agent_id": "1-a", "entries_before": 3})
+    sent_by_a_session = revision.model_copy(update={"agent_id": "1-a"})
     assert sent_by_a_session.digest == revision.digest
+
+
+@pytest.mark.parametrize("given_with", ["reply", "revision", "reopened"])
+def test_a_comment_given_after_the_agents_last_word_goes_to_the_next(
+    root: Path, given_with: str
+) -> None:
+    proposal = _propose(root)
+    suite = load_suite(root)
+
+    async def main() -> None:
+        async with _connected(root, name="codex") as next_one:
+            async with _connected(root, name="claude-code") as first:
+                proposals.add_comment(suite, proposal.id, "Why?")
+                # Each call was made without the comment, which comes beside its result.
+                if given_with == "reply":
+                    _, beside = await first(
+                        "reply_to_proposal", proposal_id=proposal.id, text="Of before"
+                    )
+                elif given_with == "revision":
+                    _, beside = await first("propose_change", proposal_id=proposal.id, **REVISED)
+                else:
+                    await first("list_evals")
+                    await first(
+                        "reply_to_proposal",
+                        proposal_id=proposal.id,
+                        text="Did it",
+                        resolves=[{"comment": 1, "note": "Done"}],
+                    )
+                    proposals.reopen_comment(suite, proposal.id, 1)
+                    _, beside = await first("list_evals")
+                assert "Why?" in beside[0]
+            assert ["Why?" in text for text in (await next_one("list_evals"))[1]] == [True]
+
+    asyncio.run(main())
+
+
+def test_a_sleep_of_the_machine_takes_nothing_from_a_connected_session(root: Path) -> None:
+    async def main() -> None:
+        async with _connected(root, name="codex", wait_secs=2) as waiting:
+            async with _connected(root, name="claude-code") as holder:
+                held = _ask(root)
+                assert len((await holder("list_evals"))[1]) == 1
+                agent_requests.ask(load_suite(root), "Only for one", to=_session("claude-code"))
+                await waiting("list_check_types")
+                call = asyncio.create_task(waiting("read_requests", wait=True))
+                await asyncio.sleep(0.5)
+                before_the_sleep = time.time() - 600
+                for file in activity_folder().glob("*.json"):
+                    os.utime(file, (before_the_sleep, before_the_sleep))
+                listed, beside = await call
+                assert beside == []
+                assert [r["yours"] for r in listed["requests"]] == [False, False]
+                assert "Only for one" in (await holder("list_evals"))[1][0]
+            assert held in (await waiting("list_evals"))[1][0]
+
+    asyncio.run(main())
+
+
+def test_sessions_that_cannot_see_each_other_are_given_a_message_once(root: Path) -> None:
+    # As when each runs in a container of its own, or the cache folder is read-only.
+    cache = activity_folder().parent
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text("A file, so that no folder can be made here", encoding="utf-8")
+    proposal = _propose(root)
+
+    async def main() -> None:
+        async with _connected(root, name="codex") as one, _connected(root, name="x") as two:
+            _ask(root)
+            proposals.add_comment(load_suite(root), proposal.id, "Why?")
+            given = [len((await call("list_evals"))[1]) for call in (one, two, one, two)]
+            assert given == [2, 0, 0, 0]
+
+    asyncio.run(main())
+
+
+def test_a_session_does_not_resolve_a_comment_that_is_for_another(root: Path) -> None:
+    async def main() -> None:
+        async with _connected(root, name="codex") as maker:
+            async with _connected(root, name="claude-code") as addressed:
+                await addressed("list_check_types")
+                made, _ = await maker("propose_change", **CHANGE)
+                suite, proposal_id = load_suite(root), made["proposal_id"]
+                proposals.add_comment(suite, proposal_id, "One", to=_session("claude-code"))
+                shown, _ = await maker("read_proposal", proposal_id=proposal_id)
+                assert shown["open_comments"] == []
+                assert shown["thread"][0]["yours"] is False
+
+                dealt = {
+                    "proposal_id": proposal_id,
+                    "resolves": [{"comment": 1, "note": "Done"}],
+                }
+                for tool, arguments in (
+                    ("reply_to_proposal", {"text": "Did it"}),
+                    ("propose_change", REVISED),
+                ):
+                    refused, _ = await maker(tool, **dealt, **arguments)
+                    assert "claude-code" in refused
+                saved = proposals.read_proposal(suite, proposal_id)
+                assert (len(saved.revisions), len(saved.thread)) == (1, 1)
+
+                assert "One" in (await addressed("list_evals"))[1][0]
+                shown, _ = await addressed("reply_to_proposal", text="Did it", **dealt)
+                assert shown["thread"][0]["resolved"]["note"] == "Done"
+
+    asyncio.run(main())
+
+
+def test_a_comment_to_another_session_does_not_hide_a_send_back(root: Path) -> None:
+    async def main() -> None:
+        async with _connected(root, name="claude-code", wait_secs=1) as maker:
+            async with _connected(root, name="codex") as other:
+                await other("list_check_types")
+                made, _ = await maker("propose_change", **CHANGE)
+                suite, proposal_id = load_suite(root), made["proposal_id"]
+                digest = proposals.read_proposal(suite, proposal_id).revisions[0].digest
+                proposals.send_back(suite, proposal_id, "Also this", digest=digest)
+                await maker("read_proposal", proposal_id=proposal_id, wait=True)
+                proposals.add_comment(suite, proposal_id, "One", to=_session("codex"))
+                shown, _ = await maker("read_proposal", proposal_id=proposal_id, wait=True)
+                assert shown["answered"] is True
+
+    asyncio.run(main())

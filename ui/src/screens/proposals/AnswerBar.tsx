@@ -30,7 +30,6 @@ export function AnswerBar({
   onChange,
   known,
   isSending,
-  agentName,
   agentId,
   onAnswer,
   blockOf,
@@ -39,8 +38,6 @@ export function AnswerBar({
   onChange: (change: Partial<Draft>) => void
   known: KnownTrials
   isSending: boolean
-  /** Of the agent that proposed it. */
-  agentName: string
   /** Of the session that sent the last revision, which gets the answer unless one is chosen. */
   agentId: string | null
   onAnswer: (answer: Answer) => void
@@ -65,7 +62,7 @@ export function AnswerBar({
       onChange={onChange}
       known={known}
       label="Your answer to the agent"
-      placeholder={`Answer ${recipient ? programName(recipient.client) : agentName}`}
+      placeholder={`Answer ${recipient ? programName(recipient.client) : "the agent"}`}
       askLabel="Put this in your answer"
       who={
         <AgentsInBar
