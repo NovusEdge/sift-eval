@@ -66,7 +66,7 @@ export function LaneDialog({
               {latest !== null && measure.format(latest)}
             </span>{" "}
             <span className="text-muted">
-              {change === null ? "one batch" : `${change} on the batch before`}
+              {change === null ? "one batch" : `${change} vs previous`}
             </span>
           </p>
           {renderConfigDialog && (

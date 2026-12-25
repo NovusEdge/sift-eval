@@ -173,7 +173,7 @@ function PassRateChart({
             aria-hidden
             className="h-2.5 w-3.5 shrink-0 bg-[repeating-conic-gradient(var(--color-accent)_0_25%,transparent_0_50%)] bg-[length:4px_4px] opacity-50"
           />
-          the range {lead}&apos;s figure could lie in, after each trial
+          {lead} range
         </p>
       )}
     </div>
@@ -243,7 +243,7 @@ function PassRateDialog({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <FormSwitch value={form} onChange={setForm} />
         <span className="text-xs text-muted">
-          {which}, {drawn.length} {drawn.length === 1 ? "config" : "configs"}
+          {which} · {drawn.length} {drawn.length === 1 ? "config" : "configs"}
         </span>
       </div>
       <div className="min-h-0 flex-1">

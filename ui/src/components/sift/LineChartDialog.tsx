@@ -102,7 +102,7 @@ export function LineChartDialog({
             form === "failures" &&
             onPointClick && (
               <p className="ml-auto font-mono text-xs text-muted">
-                share not passed; click a bar or shape to open its trials
+                share not passed
               </p>
             )
           )}

@@ -118,9 +118,7 @@ export function TasksCard({
                   />
                 )}
               </div>
-              <p className="text-center text-xs text-muted">
-                share of the configs that pass each task
-              </p>
+              <p className="text-center text-xs text-muted">configs passing</p>
             </li>
           )}
           {shown.map(({ config, passRate }) => {
