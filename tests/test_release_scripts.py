@@ -19,6 +19,25 @@ def _load(name):
 
 stamp_version = _load("stamp_version")
 write_latest_json = _load("write_latest_json")
+collect_changelog = _load("collect_changelog")
+
+
+def test_a_release_takes_the_unreleased_entries_and_the_collected_ones():
+    changelog = (
+        "# Changelog\n\n## [Unreleased]\n\n### Added\n- by hand\n\n### Known gaps\n- kept\n\n"
+        "## [0.2.0] - 2026-12-25\n\n### Added\n- old\n"
+    )
+    entries = [("fixed", "- a bug\n"), ("added", "- from a file\n")]
+    assert collect_changelog.release_section(changelog, entries, "## [0.3.0] - 2027-01-01") == (
+        "# Changelog\n\n## [Unreleased]\n\n## [0.3.0] - 2027-01-01\n\n"
+        "### Added\n- by hand\n- from a file\n\n### Fixed\n- a bug\n\n### Known gaps\n- kept\n\n"
+        "## [0.2.0] - 2026-12-25\n\n### Added\n- old\n"
+    )
+
+
+def test_every_waiting_changelog_entry_can_be_collected():
+    # A misnamed file would otherwise be found only when a release is made.
+    collect_changelog.entry_kinds(SCRIPTS.parent / "changelog.d")
 
 
 def test_a_dev_version_carries_the_count_and_a_seven_character_commit():
