@@ -804,7 +804,10 @@ class ProposalEntry(_Answer):
     verdict_changes: int | None = Field(description="Null when no preview was possible")
     pass_to_fail: int = Field(description="Of the verdict changes")
     fail_to_pass: int = Field(description="Of the verdict changes")
-    signs: int = Field(description="How many lines the last revision has in look_at")
+    signs: int = Field(
+        description="How many lines the last revision has in look_at, and known runs it breaks "
+        "whose right answer a person confirmed"
+    )
     answer_text: str | None = Field(
         description="What was written with the answer that gave it its state. Null while it is "
         "open, and when nothing was written"
@@ -853,7 +856,7 @@ class ShownRevision(_Answer):
         "proposal from before there were known runs"
     )
     look_at: list[str] = Field(
-        description="What in the examples, counts and known runs points to a wrong check, a line each"
+        description="What in the examples and counts points to a wrong check, a line each"
     )
 
 

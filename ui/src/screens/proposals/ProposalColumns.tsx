@@ -23,6 +23,7 @@ import { ContinueNotice } from "./ContinueNotice"
 import { Comments } from "./Comments"
 import { Asked, Reason } from "./Discussion"
 import { CheckAnswers } from "./effect/CheckAnswers"
+import { KnownRuns } from "./effect/KnownRuns"
 import { ProposalDiff } from "./effect/ProposalDiff"
 import { ProposalEffect } from "./effect/ProposalEffect"
 import { Notice } from "./effect/Notice"
@@ -273,6 +274,7 @@ function Effect({
           note={`${agent ? `${agent} runs it` : "Your agent runs it when it is connected"}. No saved grade changes.`}
         />
       )}
+      <KnownRuns revision={revision} />
       {!isUnknownUntilTried && (
         <ProposalEffect revision={revision} grader={grader} />
       )}
