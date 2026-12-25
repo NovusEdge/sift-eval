@@ -56,8 +56,10 @@ A proposal's examples become known runs when the person accepts it, unless they 
 | d | A script for an `exec` check | The answers of the try step |
 
 - A hidden test runs code, so its evidence always comes from the try step, after the person has read the test and allowed it.
-- A hidden test that passes the do-nothing run, or fails the known-good one, is refused. This is why known runs come first.
-- Only an overlay inside the eval folder can be changed. The example in reference.md keeps it at `../hidden/delete-item`, which stays out of reach, and the refusal has to say so.
+- A hidden test that passes the do-nothing run cannot be accepted, because it measures nothing. The other hidden tests of the task fail that run already, so it is graded with only the proposed files in the overlay. On the 11 tasks of the shop sample, the check then failed with each task's real hidden test and passed with a test that asserts nothing. This needs a check that passes with no overlay at all, which it did on all 11. Where it does not, the answer is "not known".
+- A test that is broken fails the do-nothing run too. Only a run that has to pass tells the two apart, which is why known runs come first. A hidden test that fails a confirmed known-good run is shown in red and takes a second confirmation, as for a grader, because the known run can be the one that is wrong.
+- A proposal of hidden tests can be accepted only after it was tried.
+- Only an overlay inside the eval folder can be changed, and only one that a single task uses. The path is relative to the task's file, so `../hidden/delete-item` in reference.md lies inside the eval.
 - Accepting writes all the files or none. When sift is stopped between two of them, the next read of the proposal puts the old text back.
 - Step d waits for [#135](https://github.com/NovusEdge/sift-eval/issues/135): an `exec` script does not run inside the Docker, Incus or Daytona wrapper.
 
