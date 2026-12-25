@@ -99,7 +99,7 @@ def _shown_revision(
         preview=revision.preview,
         examples=examples,
         evidence=revision.evidence.model_copy(update={"answers": answers}),
-        look_at=look_at(revision.evidence, examples),
+        look_at=look_at(revision.evidence, examples, answers),
     )
 
 

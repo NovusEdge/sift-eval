@@ -7,12 +7,9 @@ name: Merge main into pull requests
 on:
   push:
     branches: [main]
-  # A pull request that conflicts when auto-merge is turned on would wait for the next
-  # push to main. `pull_request_target` runs this file from main, also for a pull
-  # request GitHub cannot merge. No code of the pull request is run: the script is
-  # main's, and it only merges.
-  pull_request_target:
-    types: [auto_merge_enabled]
+  # A branch that already conflicts when auto-merge is turned on is updated by
+  # scripts/land.sh, not here: GitHub refuses `pull_request_target` on public
+  # repositories by default, and each such run ended in a startup failure.
   workflow_dispatch:
 
 permissions:

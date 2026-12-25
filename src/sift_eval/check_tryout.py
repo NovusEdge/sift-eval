@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import errno
 import shutil
 import tempfile
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from sift_eval import proposals
@@ -12,22 +14,39 @@ from sift_eval.check_answers import Answer, TrialName, answer_from
 from sift_eval.grader import grade_trial
 from sift_eval.models import GradeRecord, GraderSpec, RunRecord, SuiteSpec
 from sift_eval.saved_trials import TrialAddressError, TrialNotFoundError, find_trial_dir
-from sift_eval.store import load_json
+from sift_eval.store import load_json, trial_grades_lock
+
+
+@contextmanager
+def _no_grading_of(trial: Path) -> Iterator[None]:
+    """While a grading runs, a check's command can have changed the trial's own files, which
+    the grading puts back afterwards."""
+    with ExitStack() as held:
+        try:
+            held.enter_context(trial_grades_lock(trial))
+        except OSError as exc:
+            # In a folder that cannot be written there is no lock, and no grading either.
+            if exc.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
+                raise
+        yield
 
 
 def _graded_copy(suite: SuiteSpec, grader: GraderSpec, saved: Path) -> GradeRecord:
+    # Windows lets no one read a lock file that is held, so it cannot be copied.
+    left_out = {"grades", ".grades.lock"}
     with tempfile.TemporaryDirectory(prefix="sift-try-", ignore_cleanup_errors=True) as folder:
         copy = Path(folder) / saved.name
-        shutil.copytree(
-            saved,
-            copy,
-            symlinks=True,
-            ignore=lambda at, _: {"grades"} if Path(at) == saved else set(),
-        )
+        with _no_grading_of(saved):
+            shutil.copytree(
+                saved,
+                copy,
+                symlinks=True,
+                ignore=lambda at, _: left_out if Path(at) == saved else set(),
+            )
         # The copy of a read-only folder is read-only, and the grade is written in it.
         copy.chmod(0o700)
         run = RunRecord.from_dict(load_json(copy / "run.json"))
-        grade, _ = grade_trial(suite, grader, copy, run, all_checks=True)
+        grade, _ = grade_trial(suite, grader, copy, run, all_checks=True, copied_from=saved)
     return grade
 
 

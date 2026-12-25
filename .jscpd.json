@@ -1,6 +1,6 @@
 {
   "ignore": [
-    "snippets/**",
+    "snippets/**", "ui/src/lib/fabricui/**",
     "**/*.test.*", "**/*.spec.*", "**/*_test.*", "**/test_*.py",
     "**/test/**", "**/tests/**", "**/__tests__/**", "**/fixtures/**", "**/testdata/**",
     "**/vendor/**", "**/dist/**", "**/build/**", "**/generated/**",

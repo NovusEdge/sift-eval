@@ -539,6 +539,7 @@ def grade_run(
     stale_only: bool = False,
     all_checks: bool = False,
     suite_dir: Path | None = None,
+    copied_from: Path | None = None,
 ) -> tuple[GradeRecord, str]:
     """Grade one trial and write grade.json.
 
@@ -571,6 +572,7 @@ def grade_run(
             config_env=config_env,
             all_checks=all_checks,
             suite_dir=suite_dir,
+            copied_from=copied_from,
         )
 
 
@@ -587,6 +589,7 @@ def _grade_locked_trial(
     config_env: Mapping[str, str] | None,
     all_checks: bool,
     suite_dir: Path | None,
+    copied_from: Path | None,
 ) -> tuple[GradeRecord, str]:
     grades_root = run_dir / "grades"
     grades_root.mkdir(parents=True, exist_ok=True)
@@ -668,6 +671,7 @@ def _grade_locked_trial(
                     passthrough_env=passthrough_env,
                     config_env=config_env,
                     suite_dir=suite_dir,
+                    copied_from=copied_from,
                 )
                 changed: list[str] = []
                 grades_kept_as: str | None = None
@@ -766,8 +770,12 @@ def grade_trial(
     regrade: bool = False,
     stale_only: bool = False,
     all_checks: bool = False,
+    copied_from: Path | None = None,
 ) -> tuple[GradeRecord, str]:
-    """Grade one trial with what its eval says now about its task and config."""
+    """Grade one trial with what its eval says now about its task and config.
+
+    `copied_from` is where the trial is kept, when `run_dir` is a copy of it.
+    """
     cfg = suite.configs.get(run.config)
     return grade_run(
         run_dir,
@@ -781,6 +789,7 @@ def grade_trial(
         stale_only=stale_only,
         all_checks=all_checks,
         suite_dir=suite.root_dir,
+        copied_from=copied_from,
     )
 
 
