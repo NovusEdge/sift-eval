@@ -224,6 +224,15 @@ class GraderSpec:
 
 
 @dataclass(frozen=True)
+class ReadySpec:
+    """What the person asks of the batch that ends the work on an eval."""
+
+    trials: int = 30
+    max_unknown: float = 0.1
+    """The largest share of its trials that may be graded uncertain or error."""
+
+
+@dataclass(frozen=True)
 class SuiteSpec:
     name: str
     description: str
@@ -234,6 +243,7 @@ class SuiteSpec:
     tasks: dict[str, TaskSpec]
     configs: dict[str, ConfigSpec]
     graders: dict[str, GraderSpec]
+    ready: ReadySpec = ReadySpec()
 
 
 class TraceRecorder:
