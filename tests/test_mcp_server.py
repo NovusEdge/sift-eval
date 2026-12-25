@@ -552,6 +552,46 @@ def test_an_agent_is_told_the_number_of_a_comment_and_resolves_it(root: Path) ->
     _with_agent(root, work)
 
 
+def _send_back(root: Path, proposal_id: str) -> None:
+    suite = load_suite(root)
+    digest = proposals.read_proposal(suite, proposal_id).revisions[-1].digest
+    proposals.send_back(suite, proposal_id, "Say why", digest=digest)
+
+
+def test_a_send_back_marked_before_it_was_read_still_reads_as_one(root: Path) -> None:
+    suite = load_suite(root)
+
+    async def work(call: Call) -> None:
+        proposed, _ = await call("propose_change", new_text=STRICTER, **CHANGE)
+        proposal_id = proposed["proposal_id"]
+        _send_back(root, proposal_id)
+        proposals.resolve_comment(suite, proposal_id, 1)
+        proposals.reopen_comment(suite, proposal_id, 1)
+        _, [message] = await call("read_proposal", proposal_id=proposal_id, wait=True)
+        assert "sent back" in message and "reopened" not in message
+        assert f"proposal_id={proposal_id}" in message
+
+    _with_agent(root, work)
+
+
+def test_a_comment_reopened_after_the_reply_keeps_it_the_agents_turn(root: Path) -> None:
+    async def work(call: Call) -> None:
+        proposed, _ = await call("propose_change", new_text=STRICTER, **CHANGE)
+        proposal_id = proposed["proposal_id"]
+        _send_back(root, proposal_id)
+        await call("read_proposal", proposal_id=proposal_id, wait=True)
+        resolves = [{"comment": 1, "note": "Answered"}]
+        reply = {"proposal_id": proposal_id, "text": "Because", "resolves": resolves}
+        await call("reply_to_proposal", **reply)
+        proposals.reopen_comment(load_suite(root), proposal_id, 1)
+        # Any call hands the message over, which must not end the agent's turn.
+        await call("list_check_types")
+        waited, _ = await call("read_proposal", proposal_id=proposal_id, wait=True)
+        assert waited["answered"]
+
+    _with_agent(root, work)
+
+
 @pytest.mark.parametrize("state", ["open", "sent_back"])
 def test_a_comment_resolved_unread_does_not_end_a_wait(root: Path, state: str) -> None:
     suite = load_suite(root)

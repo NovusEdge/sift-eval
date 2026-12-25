@@ -162,6 +162,18 @@ describe("awaitsAgent", () => {
     expect(
       awaitsAgent(said({ ...unread, event: "sent_back", resolved: byPerson }))
     ).toBe(true)
+    // It has heard of that once the comment could be reopened.
+    const reopened_at = "2026-12-25T10:09:30Z"
+    expect(
+      awaitsAgent(
+        said({
+          ...unread,
+          event: "sent_back",
+          resolved: byPerson,
+          reopened_at,
+        })
+      )
+    ).toBe(false)
   })
 })
 

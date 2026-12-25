@@ -45,7 +45,7 @@ const isComment = ({ author, event, text, picks }: ThreadEntry) =>
 export const awaitsAgent = (entry: ThreadEntry) =>
   entry.author === "person" &&
   !entry.delivered_at &&
-  (!entry.resolved || entry.event === "sent_back")
+  (!entry.resolved || (entry.event === "sent_back" && !entry.reopened_at))
 
 /** What the person wrote in each comment that is not resolved, or the names of its picks. */
 export const openComments = ({ thread }: Pick<Proposal, "thread">): string[] =>

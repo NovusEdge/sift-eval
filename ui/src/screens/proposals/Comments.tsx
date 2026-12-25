@@ -1,5 +1,5 @@
 import { Circle, CircleCheck } from "lucide-react"
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import { HoverText } from "@/components/sift/HoverText"
 import { AgentLogo } from "@/components/sift/ModelName"
@@ -30,7 +30,7 @@ export function Comments({
   apply: (proposal: Proposal) => void
 }) {
   const now = useNow()
-  const { mark, failure } = useMark(proposal, apply)
+  const { mark, sending, failure } = useMark(proposal, apply)
   // No agent can act on a closed one, so its comments stay as they were left.
   const canMark = !isClosed(proposal.state)
   return (
@@ -50,6 +50,7 @@ export function Comments({
                   <ResolveCircle
                     comment={entry.comment}
                     text={entry.text}
+                    isSending={sending.includes(entry.comment.number)}
                     onClick={canMark ? mark : undefined}
                   />
                 )}
@@ -141,10 +142,12 @@ function Speaker({ agent }: { agent: string | null }) {
 function ResolveCircle({
   comment: { number, resolution },
   text,
+  isSending,
   onClick,
 }: {
   comment: ShownComment
   text: string
+  isSending: boolean
   /** Left out where the comment can no longer be marked. */
   onClick?: (comment: ShownComment) => void
 }) {
@@ -169,9 +172,11 @@ function ResolveCircle({
       <button
         type="button"
         aria-label={text ? `${label}: ${text}` : `${label} the comment`}
+        // Not `disabled`, which would take the focus from it.
+        aria-disabled={isSending}
         onClick={() => onClick({ number, resolution })}
         // Larger than the circle, for a finger.
-        className="relative cursor-pointer rounded-full after:absolute after:-inset-1.5"
+        className="relative cursor-pointer rounded-full after:absolute after:-inset-1.5 aria-disabled:animate-pulse aria-disabled:cursor-default"
       >
         {circle}
       </button>
@@ -181,13 +186,19 @@ function ResolveCircle({
 
 function useMark(proposal: Proposal, apply: (proposal: Proposal) => void) {
   const { id } = proposal
-  const [isSending, setSending] = useState(false)
+  const [sending, setSending] = useState<readonly number[]>([])
   const [failure, setFailure] = useState<Failure | null>(null)
+  // One after another: each answer is the whole proposal, and a late one would undo the next.
+  const last = useRef(Promise.resolve())
 
-  async function mark({ number, resolution }: ShownComment) {
-    if (isSending) return
-    setSending(true)
+  function mark(comment: ShownComment) {
+    if (sending.includes(comment.number)) return
+    setSending((numbers) => [...numbers, comment.number])
     setFailure(null)
+    last.current = last.current.then(() => send(comment))
+  }
+
+  async function send({ number, resolution }: ShownComment) {
     try {
       apply(await (resolution ? reopenComment : resolveComment)(id, number))
     } catch (error) {
@@ -200,9 +211,9 @@ function useMark(proposal: Proposal, apply: (proposal: Proposal) => void) {
       if (fresh) apply(fresh)
       else setFailure(savingFailure(error, "change"))
     } finally {
-      setSending(false)
+      setSending((numbers) => numbers.filter((other) => other !== number))
     }
   }
 
-  return { mark, failure }
+  return { mark, sending, failure }
 }

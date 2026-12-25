@@ -153,6 +153,7 @@ class ThreadEntry(_Saved):
     """When an agent was given it. Stays empty on an agent's own entry."""
     resolved: Resolution | None = None
     reopened_at: str | None = None
+    """When the person last reopened it. Stays empty while no agent has been given it at all."""
 
 
 class Acceptance(_Saved):
@@ -209,8 +210,8 @@ def awaits_delivery(entry: ThreadEntry) -> bool:
     """Whether an agent still has to be given it."""
     if entry.author != "person" or entry.delivered_at is not None:
         return False
-    # A send-back also changed the state, which the agent has to hear of.
-    return entry.resolved is None or entry.event == "sent_back"
+    # A send-back also changed the state, which the agent has to hear of once.
+    return entry.resolved is None or (entry.event == "sent_back" and entry.reopened_at is None)
 
 
 def grader_sha256(text: bytes) -> str:
@@ -518,8 +519,10 @@ def _resolve(
     # Every number before the first mark.
     entries = [(_comment(proposal, one.comment), one.note) for one in resolves]
     for entry, note in entries:
-        # The person can have resolved it while the agent worked.
-        if entry.resolved is None:
+        # The person can have resolved or reopened it while the agent worked. The agent has
+        # not dealt with a reopening that it was not told of.
+        was_told = entry.reopened_at is None or entry.delivered_at is not None
+        if entry.resolved is None and was_told:
             entry.resolved = Resolution(
                 at=utc_now_iso(), agent=agent, revision=revision, note=note
             )
@@ -689,6 +692,7 @@ def add_comment(
 def resolve_comment(suite: SuiteSpec, proposal_id: str, comment: int) -> Proposal:
     """The person marks a comment as dealt with."""
     with _changing(suite, proposal_id) as proposal:
+        _require_state(proposal, "open", "sent_back")
         entry = _comment(proposal, comment)
         if entry.resolved is not None:
             raise ProposalConflictError(f"Comment {comment} is resolved already")
@@ -699,11 +703,13 @@ def resolve_comment(suite: SuiteSpec, proposal_id: str, comment: int) -> Proposa
 def reopen_comment(suite: SuiteSpec, proposal_id: str, comment: int) -> Proposal:
     """The person says a resolved comment still stands. An agent is given it again."""
     with _changing(suite, proposal_id) as proposal:
+        _require_state(proposal, "open", "sent_back")
         entry = _comment(proposal, comment)
         if entry.resolved is None:
             raise ProposalConflictError(f"Comment {comment} is not resolved")
         entry.resolved = None
-        entry.reopened_at = utc_now_iso()
+        if entry.delivered_at or entry.reopened_at:
+            entry.reopened_at = utc_now_iso()
         entry.delivered_at = None
     return proposal
 

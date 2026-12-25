@@ -327,6 +327,7 @@ def test_a_person_resolves_a_comment_and_reopens_it(root: Path) -> None:
     proposal = _propose(root)
     one = f"{BASE}/{proposal.id}"
     proposals.add_comment(load_suite(root), proposal.id, "Why?")
+    proposals.take_undelivered(load_suite(root))
     first = f"{one}/comments/1"
     with _running_server(root) as addr:
         status, _, body = _request(addr, f"{first}/resolve", method="POST")

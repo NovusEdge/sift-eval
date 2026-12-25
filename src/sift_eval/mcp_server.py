@@ -155,7 +155,13 @@ def _has_answer(proposal: Proposal) -> bool:
         # Read or not: a reply by the agent makes it the person's turn again. A comment the
         # person has resolved asks for nothing.
         said = [e for e in proposal.thread if not (e.event == "comment" and e.resolved)]
-        return said[-1].author == "person" or _unread(proposal)
+        replied_at = max((e.at for e in said if e.author == "agent"), default="")
+        reopened = [e.reopened_at for e in said if e.reopened_at and e.resolved is None]
+        return (
+            said[-1].author == "person"
+            or any(at >= replied_at for at in reopened)
+            or _unread(proposal)
+        )
     return proposal.state != "open" or _unread(proposal)
 
 
@@ -238,7 +244,9 @@ def _from_the_person(proposal_id: str, number: int, entry: ThreadEntry) -> str:
             f"\n\n(From sift: this is comment {number}. Once it is dealt with, name it under "
             "resolves in propose_change or reply_to_proposal.)"
         )
-    if entry.event == "sent_back" and not entry.reopened_at:
+    if entry.resolved is not None:
+        message += "\n\n(From sift: the person has marked this comment as resolved since.)"
+    if entry.event == "sent_back":
         # Codex answered one with a new proposal, and the person then had two.
         message += (
             f"\n\n(From sift: to revise it, call propose_change with proposal_id={proposal_id}.)"

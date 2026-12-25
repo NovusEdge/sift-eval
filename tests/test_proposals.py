@@ -579,6 +579,45 @@ def test_a_comment_resolved_before_an_agent_had_it_is_not_handed_over(root: Path
     assert [number for _, number, _ in proposals.take_undelivered(suite)] == [2]
 
 
+def test_an_agent_cannot_resolve_a_reopened_comment_it_was_not_given_again(root: Path) -> None:
+    proposal = _commented(root, "Why?")
+    suite = load_suite(root)
+    proposals.take_undelivered(suite)
+    proposals.resolve_comment(suite, proposal.id, 1)
+    proposals.reopen_comment(suite, proposal.id, 1)
+    after = proposals.add_comment(
+        suite, proposal.id, "As I said", agent="codex 1", resolves=_resolves(1)
+    )
+    assert after.thread[0].resolved is None
+    assert [number for _, number, _ in proposals.take_undelivered(suite)] == [1]
+    after = proposals.add_comment(
+        suite, proposal.id, "Now I see", agent="codex 1", resolves=_resolves(1)
+    )
+    assert after.thread[0].resolved is not None
+
+
+def test_a_send_back_reopened_by_mistake_is_not_handed_over_twice(root: Path) -> None:
+    proposal = _propose(root)
+    suite = load_suite(root)
+    proposals.send_back(suite, proposal.id, "Say why", digest=proposal.revisions[0].digest)
+    assert len(proposals.take_undelivered(suite)) == 1
+    _propose(root, LAXER, proposal_id=proposal.id, resolves=_resolves(1))
+    proposals.reopen_comment(suite, proposal.id, 1)
+    proposals.resolve_comment(suite, proposal.id, 1)
+    assert proposals.take_undelivered(suite) == []
+
+
+def test_a_comment_on_a_closed_proposal_stays_as_it_is(root: Path) -> None:
+    proposal = _commented(root, "One", "Two")
+    suite = load_suite(root)
+    proposals.resolve_comment(suite, proposal.id, 1)
+    proposals.reject(suite, proposal.id, digest=proposal.revisions[0].digest)
+    with pytest.raises(ProposalConflictError):
+        proposals.reopen_comment(suite, proposal.id, 1)
+    with pytest.raises(ProposalConflictError):
+        proposals.resolve_comment(suite, proposal.id, 2)
+
+
 @pytest.mark.parametrize("number", [0, 2, 9])
 def test_a_number_that_names_no_comment_changes_nothing(root: Path, number: int) -> None:
     proposal = _commented(root, "Why?")
