@@ -76,6 +76,9 @@ def _sift(*args: str, notes: Path) -> Iterator[subprocess.Popen[str]]:
         stderr=subprocess.PIPE,
         text=True,
         start_new_session=True,
+        # A shell starts a background job with SIGINT ignored, the job passes that on, and
+        # sift leaves an ignored signal ignored.
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
     )
     try:
         yield proc
