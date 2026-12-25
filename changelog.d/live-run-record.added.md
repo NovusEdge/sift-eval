@@ -1,0 +1,1 @@
+- `sift run` saves its batch's plan and progress as it goes, and `sift serve` reports them at `batches/progress` and tells an open page when trials or batches change. See [docs/api.md](docs/api.md#batch-progress).

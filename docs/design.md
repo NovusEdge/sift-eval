@@ -77,9 +77,24 @@ Both fields are `null` on runs saved before sift recorded them.
 
 ### Batch names
 
-A batch can have a name, given with `sift run --name` or in the web UI. It is kept in `runs/<suite>/<batch_id>.batch.json`, a JSON object with `batch_id` and `name`, and not in `run.json`, so a rename never rewrites a trial. Keys this version of sift does not know are kept when the record is written. A batch without a record has no name. A call that has no trial left to run writes none.
+A batch can have a name, given with `sift run --name` or in the web UI. It is kept in the batch's record, `runs/<suite>/<batch_id>.batch.json`, a JSON object with `batch_id`, `name` and [`run`](#batch-progress), and not in `run.json`, so a rename never rewrites a trial. Keys this version of sift does not know are kept when the record is written. A batch without a record has no name. A call that has no trial left to run writes none.
 
 A name is at most 80 characters on one line, trimmed, without control or invisible characters; an emoji that needs a variation selector or a joiner is refused for that reason. Names need not be unique, and no command takes a name where it takes a batch id. A rename is made under `runs/<suite>/.batches.lock`, and of two writes the later one stands. A record that holds a name sift would refuse, or cannot be read, is shown as no name.
+
+### Batch progress
+
+`sift run` writes what it is doing under `run` in the batch's record, so that another process can follow it:
+
+| Key | Holds |
+|---|---|
+| `started_at`, `ended_at` | When the call began and left. `ended_at` is `null` until it has |
+| `end` | `finished`, or `interrupted` when the call left by an exception, Ctrl-C included. `null` while it runs, and for a process that was killed |
+| `heartbeat_at` | Rewritten every 15 seconds while the call runs, so that a killed process can be told from a slow trial |
+| `jobs`, `grader` | `-j`, and the grader that `--grade` named or `null` |
+| `planned` | Per task and config slug, how many `trials` the call runs. Written before the first |
+| `started` | By trial id, the `task`, `config` slug and `started_at` of each trial that has started |
+
+The record does not count finished trials: a started trial is finished when its `run.json` exists. A record that cannot be written does not stop the run, which says so in its warnings.
 
 An agent run is slow and costs money; a grader is a few checks and maybe one judge call. When the two are coupled, every edit to a check pays for the agent again. When they are separate, you can rewrite a rubric, add a hidden test or swap the judge model and run `sift grade --regrade` over trials you already paid for.
 
