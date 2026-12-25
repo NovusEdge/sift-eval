@@ -10,6 +10,7 @@ import { startTimeRange } from "@/lib/data/dateRange"
 import { useFilters } from "@/lib/filters"
 import { Link } from "@/lib/route"
 import { type ApiState, useApi } from "@/lib/useApi"
+import { cn } from "@/lib/utils"
 import { useEvalData } from "@/shell/evalData"
 import { ScreenBody, ScreenFrame } from "@/shell/ScreenFrame"
 
@@ -45,7 +46,11 @@ function CanvasSwitch({ view }: { view: "eval" | "eval-canvas" }) {
   return (
     <Link
       to={isCanvas ? "/eval" : "/eval/canvas"}
-      className={buttonVariants({ variant: "outline", size: "sm" })}
+      // The variant's own border cannot be seen on the light surface.
+      className={cn(
+        buttonVariants({ variant: "outline", size: "sm" }),
+        "border-line"
+      )}
     >
       {isCanvas ? "Back to table" : "Open in canvas"}
     </Link>

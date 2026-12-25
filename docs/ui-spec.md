@@ -180,16 +180,26 @@ An id with no trial says "Trial not found" with the way back.
 
 ### Eval
 
-Two tabs, each with its own address: Lifecycle at `/eval` and Blind spots at `/eval/blind-spots`. They are links under the filter bar, and both keep the title "Eval" and the sidebar's Eval entry. The Blind spots tab carries the number of behaviours to decide under the filters, in amber, when it is above zero and known.
+Two tabs, each with its own address: Checks and tasks at `/eval` and Blind spots at `/eval/blind-spots`. They are links under the filter bar, and both keep the title "Eval" and the sidebar's Eval entry. The Blind spots tab carries the number of behaviours to decide under the filters, in amber, when it is above zero and known.
 
-Lifecycle:
+Checks and tasks:
+
+- One line names the default grader and counts its checks ("Grader default · 6 checks in order"), then lists the other graders if the eval has any. Nothing on it can be picked.
+- Two columns: Checks, 400px, then Tasks. Where the content is narrower than 896px (a window of about 1200px with the sidebar open) they stack, checks first. The screen scrolls as one; neither column scrolls on its own.
+- Checks is an ordered list joined by a line. Each has its number, its name, a `required` tag (hover: a fail settles the verdict), what it runs and what it looks at ("runs hidden tests · looks at the result"), and at the right the failed trials out of the trials it ran on ("54 of 431"), with the fail mark when any failed. Undecided trials and grading errors are counted under that figure when there are any. A check that no trial has a result from says "no results", and "?" stands where the counts are not known.
+- Tasks is a table: task, tags, pass rate (a bar, the percentage and "19 of 40", passed out of graded trials), and a chevron that opens the prompt under the row. A click on the row does the same. The worst pass rate comes first, and a task with no graded trial comes last with "?". The table is in pages of 25, with a choice of 10 or 50 that is kept, drawn as on Blind spots.
+- The heading counts the tasks and says how many have hidden tests. When only some do, a lock marks each of those.
+- The filters change every count and rate. All checks and all tasks stay listed.
+- "Open in canvas", at the right of the title's row, leads to `/eval/canvas`, which shows the same checks on a canvas. "Back to table" leads back. It is kept until an eval can be sketched on the canvas.
+- Read only. The definition comes from `/api/evals/<name>/definition`, the counts from the summary and the trial list.
+
+Canvas (`/eval/canvas`, under the Checks and tasks tab):
 
 - When there are behaviours to decide, a small amber pill under the agent's run ("14 behaviours no check reads"), joined to it by a dashed line, leads to Blind spots. It moves with the run stage and is not part of the saved arrangement.
 - A canvas of what a trial goes through, left to right: the tasks and configs, the agent's run, the default grader's checks in run order, and the verdict. It pans on a drag and zooms on a scroll. A stage moves on a drag; where the stages are put is kept per eval, and one button puts them back. Its tools are a rail at the middle of the left edge (`ToolRail`: a pill of round icon buttons in groups, each with its name on hover and focus): zoom in, zoom out and fit to the window; put the stages back; full screen. Full screen draws the canvas over the whole window, the tasks drawer still opens above it, and Escape or the same button leaves it. Fit starts the row to the right of the rail, so a row too wide for the window is cut at its end and not under the tools. The canvas shows no library attribution. The connections are the eval's and cannot be changed, but their lines follow the stages: a line joins the sides of two stages that face each other, and the lines from the required checks to the verdict share one run above every stage between them.
 - A check shows a symbol for its type, a mark if it is required, and how many trials it failed. A required check has a second, dashed line to the verdict, because its fail settles the verdict.
 - The run shows the trial count and the runs that ended in an agent or infra error. The verdict shows the graded trials by verdict, and the ungraded ones apart. Both follow the filters.
 - The task list is in a drawer that opens from the tasks stage or the header: name, tags, whether it has hidden tests; the prompt opens on a click.
-- Read only. The definition comes from `/api/evals/<name>/definition`, the counts from the summary and the trial list.
 
 ### Blind spots
 
