@@ -7,6 +7,8 @@ tools and no others, so no session has to be open and no program needs a way to 
 from __future__ import annotations
 
 import json
+import os
+import shlex
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -95,6 +97,16 @@ def command_for(agent: StartedAgent, eval_dir: Path) -> tuple[list[str], dict[st
         return [filled.get(part, part) for part in agent.command], dict(agent.env)
     argv, env = PROGRAMS[agent.program](agent, server)
     return argv, {**env, **agent.env}
+
+
+def split_command(line: str) -> list[str]:
+    """A command line the person typed as one argument, as its separate arguments."""
+    if os.name != "nt":
+        return shlex.split(line)
+    # This mode leaves a backslash alone, which a Windows path needs. It also leaves the
+    # quotes around an argument in place.
+    parts = shlex.split(line, posix=False)
+    return [part[1:-1] if part[:1] in "\"'" and part[-1:] == part[:1] else part for part in parts]
 
 
 def choice_path() -> Path:

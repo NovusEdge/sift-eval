@@ -6,7 +6,6 @@ import errno
 import importlib.resources
 import json
 import os
-import shlex
 import signal
 import sys
 import tempfile
@@ -915,8 +914,7 @@ def _cmd_agent(args: argparse.Namespace) -> int:
         started_agent.write_choice(None)
         print("sift starts no agent")
         return 0
-    own = args.own_command
-    command = shlex.split(own, posix=os.name != "nt") if own else []
+    command = started_agent.split_command(args.own_command or "")
     if not command and args.program not in started_agent.PROGRAMS:
         raise ValueError(
             f"sift has a command for {known}, and {args.program} is none of them. "
