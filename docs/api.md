@@ -148,6 +148,8 @@ The file is written with sorted keys and two-space indents, so an eval's `ui.jso
 
 ## Record gaps
 
+Each item of `trials` has `reason`, why the trial did not pass: the name of the first counted check, in the order they ran, that has the trial's verdict; or `timed out`, `diff not captured` or `agent crashed` for a run that ended in an agent error, whatever its checks say; or `run failed` or `grader failed` when no check settled it. It is `null` for a pass, and when the record says nothing, such as for a trial that is not graded yet.
+
 Each item of `trials` has `record_gaps`, a list of the ways its record is incomplete: `no steps recorded`, `run stopped at its timeout`, `diff truncated`, `diff capture failed`, `files left out of the diff by a .gitignore`, `files git could not record`. These are the gaps that show without reading the trial's trace. `sift report --undecided` reads the trace and also reports an unreadable line in it and a tool call without a name.
 
 ## Undecided lists
@@ -201,7 +203,11 @@ A [proposal](reference.md#proposals) is a change to a grader that an agent wrote
 
 The last five answer with the proposal as it then is:
 
-- `revisions`, oldest first. Each has its `digest`, `reason`, the `preview` of the verdicts it would change, and in `files` a unified `diff` of each file, with the whole file as context.
+- `revisions`, oldest first. Each has its `digest`, `reason`, the `preview` of the verdicts it would change, and in `files` a unified `diff` of each file, with the whole file as context. The four fields below belong to a revision too.
+  - `sentence`, what the person said a good result is, and `sentence_in_intent`, whether `intent.md` holds it now, line breaks aside. Both are `null` when the agent gave none.
+  - `examples`, the trials the agent named. Each has the `check`, the `expected` answer, `why`, and the check's `verdict` and `notes`. `outcome` is `right`, `wrong`, or `not_known` when the check was not run or gave neither pass nor fail. `dropped` marks an example that only an earlier revision named. `reviews` holds what people said of the whole trial.
+  - `evidence`, the answers of each new or changed check. `per_task` counts the `trials`, `fails` and trials with `no_answer`, and says how many trials that pass today (`passing`) it fails (`passing_failed`). `picks` are trials that sift chose, one per task. `answers` holds the check's answer on each example and pick, with `cut_off` when the saved diff was cut short. `not_run` says why a check has no answers, and `not_reached` how many trials the time limit left out of the counts.
+  - `look_at`, a line for each thing in these that points to a wrong check, such as a task whose passing trials all fail.
 - `thread`, the comments and answers of both sides. `delivered_at` is when an agent was given a comment, and `null` until then.
 - `outdated`, the files that changed after the last revision was written. While it names one, `accept` is refused.
 - `regrade_scope`, what grading the saved trials again would take: how many `trials`, and the `commands` and `judge_checks` it would run. It is `null` for a proposal that was rejected or withdrawn, for an accepted one whose grader has changed since, and when a saved grade cannot be read.

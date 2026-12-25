@@ -439,6 +439,26 @@ export interface components {
       /** Version */
       version: string | null
     }
+    /** Answer */
+    Answer: {
+      /** Check */
+      check: string
+      /** Config Slug */
+      config_slug: string
+      /**
+       * Cut Off
+       * @default false
+       */
+      cut_off: boolean
+      /** Notes */
+      notes: string
+      /** Task */
+      task: string
+      /** Trial Id */
+      trial_id: string
+      /** Verdict */
+      verdict: string
+    }
     /** BehaviourEvidence */
     BehaviourEvidence: {
       /** Behaviour */
@@ -906,6 +926,41 @@ export interface components {
       trial_count: number | null
       /** @description The task with the highest share of failed trials, null when none failed */
       worst_task: components["schemas"]["WorstTask"] | null
+    }
+    /** Evidence */
+    Evidence: {
+      /**
+       * Answers
+       * @default []
+       */
+      answers: components["schemas"]["Answer"][]
+      /**
+       * New Checks
+       * @default []
+       */
+      new_checks: string[]
+      /**
+       * Not Reached
+       * @default 0
+       */
+      not_reached: number
+      /**
+       * Not Run
+       * @default {}
+       */
+      not_run: {
+        [key: string]: string
+      }
+      /**
+       * Per Task
+       * @default []
+       */
+      per_task: components["schemas"]["TaskCount"][]
+      /**
+       * Picks
+       * @default []
+       */
+      picks: components["schemas"]["TrialName"][]
     }
     /** EvidenceCall */
     EvidenceCall: {
@@ -1444,6 +1499,42 @@ export interface components {
        */
       saved: true
     }
+    /**
+     * ShownExample
+     * @description An example with what became of it, as a person and an agent are shown it.
+     */
+    ShownExample: {
+      /** Check */
+      check: string
+      /** Config Slug */
+      config_slug: string
+      /** Dropped */
+      dropped: boolean
+      /**
+       * Expected
+       * @enum {string}
+       */
+      expected: "pass" | "fail"
+      /** Notes */
+      notes: string
+      /**
+       * Outcome
+       * @enum {string}
+       */
+      outcome: "right" | "wrong" | "not_known"
+      /** Reviews */
+      reviews: {
+        [key: string]: string
+      }
+      /** Task */
+      task: string
+      /** Trial Id */
+      trial_id: string
+      /** Verdict */
+      verdict: string | null
+      /** Why */
+      why: string
+    }
     /** ShownFileChange */
     ShownFileChange: {
       /**
@@ -1465,11 +1556,32 @@ export interface components {
        * @description What an answer names, so that it is one to this text
        */
       digest: string
+      evidence: components["schemas"]["Evidence"]
+      /**
+       * Examples
+       * @description Trials the agent named, then those that only earlier revisions named
+       */
+      examples: components["schemas"]["ShownExample"][]
       /** Files */
       files: components["schemas"]["ShownFileChange"][]
+      /**
+       * Look At
+       * @description What in the examples and counts points to a wrong check, a line each
+       */
+      look_at: string[]
       preview: components["schemas"]["Preview"]
       /** Reason */
       reason: string
+      /**
+       * Sentence
+       * @description What the person said a good result is, which the change is for
+       */
+      sentence: string | null
+      /**
+       * Sentence In Intent
+       * @description Whether intent.md holds the sentence now. Null without one
+       */
+      sentence_in_intent: boolean | null
     }
     /** StaleDecision */
     StaleDecision: {
@@ -1527,6 +1639,38 @@ export interface components {
       tasks: string[]
       /** Uncertain Trials */
       uncertain_trials: components["schemas"]["UncertainTrial"][]
+    }
+    /** TaskCount */
+    TaskCount: {
+      /** Check */
+      check: string
+      /**
+       * Fails
+       * @default 0
+       */
+      fails: number
+      /**
+       * No Answer
+       * @default 0
+       */
+      no_answer: number
+      /**
+       * Passing
+       * @default 0
+       */
+      passing: number
+      /**
+       * Passing Failed
+       * @default 0
+       */
+      passing_failed: number
+      /** Task */
+      task: string
+      /**
+       * Trials
+       * @default 0
+       */
+      trials: number
     }
     /** TaskDefinition */
     TaskDefinition: {
@@ -1726,6 +1870,11 @@ export interface components {
       /** Human Annotations Count */
       human_annotations_count: number
       /**
+       * Reason
+       * @description Why it did not pass: the deciding check's name, or what went wrong with the run or the grader. Null for a pass and when the record says nothing
+       */
+      reason: string | null
+      /**
        * Record Gaps
        * @description How the saved record is incomplete
        */
@@ -1746,6 +1895,15 @@ export interface components {
        * @enum {string}
        */
       verdict: "pass" | "fail" | "uncertain" | "error" | "ungraded"
+    }
+    /** TrialName */
+    TrialName: {
+      /** Config Slug */
+      config_slug: string
+      /** Task */
+      task: string
+      /** Trial Id */
+      trial_id: string
     }
     /** UncertainTrial */
     UncertainTrial: {
