@@ -252,14 +252,6 @@ function LaneChart({ lane, points, measure, summary }: ChartProps) {
                   transform={`translate(${x(index)},${y(value)})`}
                   fill={color}
                 />
-                <text
-                  x={x(index)}
-                  y={y(range?.high ?? value) - 10}
-                  textAnchor="middle"
-                  className="fill-text stroke-surface stroke-[4px] [paint-order:stroke]"
-                >
-                  {measure.format(value)}
-                </text>
               </g>
             ))}
           </svg>
@@ -284,7 +276,8 @@ function LaneChart({ lane, points, measure, summary }: ChartProps) {
                 )}
                 <button
                   type="button"
-                  title="Open these trials"
+                  // The one place a mark's value is given: nothing is printed on the chart.
+                  title={`${when}: ${measure.format(value)}. Open these trials`}
                   aria-label={`Open the trials of ${when}: ${measure.format(value)}`}
                   onClick={() =>
                     navigate("/failures", {
