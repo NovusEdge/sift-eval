@@ -6,17 +6,13 @@ must start without it.
 
 from __future__ import annotations
 
-import json
 import mimetypes
 import urllib.parse
-from collections.abc import Mapping
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends, FastAPI, Request, Response
+from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
-from starlette.convertors import Convertor, register_url_convertor
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -24,17 +20,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 # can put its own UI in place of it.
 from sift_eval import api_models as models
 from sift_eval import serve
-from sift_eval.eval_folders import (
-    EvalInvalidError,
-    EvalNameSharedError,
-    EvalNotFoundError,
-    TrialFiguresCache,
-    eval_definition,
-    eval_list_entry,
-    find_eval_folders,
-    load_eval,
-    load_named_eval,
-)
+from sift_eval.eval_folders import eval_definition, eval_list_entry, find_eval_folders
 from sift_eval.metrics import build_report
 from sift_eval.models import VALID_HUMAN_VERDICTS, SuiteSpec
 from sift_eval.saved_trials import (
@@ -47,9 +33,7 @@ from sift_eval.saved_trials import (
     trial_record,
 )
 from sift_eval.serve import (
-    _DEFAULT_ERROR_CODES,
     _DEFAULT_EVIDENCE_TRIALS,
-    _MAX_BODY_BYTES,
     _MAX_EVIDENCE_TRIALS,
     _REVIEW_SAVE_WAIT_SECS,
     _UI_CONTENT_TYPES,
@@ -61,6 +45,19 @@ from sift_eval.serve import (
     _query_value,
     _render_dashboard_html,
     _ui_file,
+)
+from sift_eval.serve_http import (
+    ServeState,
+    _Body,
+    _error_reply,
+    _json_object,
+    _json_reply,
+    _load_eval,
+    _load_eval_and_grader,
+    _param,
+    _query,
+    _reply,
+    _state,
 )
 from sift_eval.store import (
     _validate_name,
@@ -96,62 +93,6 @@ from sift_eval.undecided import (
     saved_decisions_path,
 )
 from sift_eval.user_config import user_config_dir
-
-
-@dataclass(frozen=True)
-class ServeState:
-    """What a server was started with, and what it keeps between requests."""
-
-    served_paths: list[Path]
-    single_eval_dir: Path | None
-    """Set when the server was started on exactly one eval. Only then do the routes
-    without an eval name, and the built-in page that calls them, exist. Decided once at
-    start: a route that appeared or vanished as evals came and went would break an open
-    page."""
-    grader: str | None
-    bound_to_loopback: bool
-    accepts_writes: bool
-    # Lives as long as the server. Handlers run in several threads: each reads or stores
-    # one whole entry, so two may work out the same figures, and nothing is lost by that.
-    trial_figures_cache: TrialFiguresCache
-
-
-# Answers.
-
-
-def _reply(
-    status: int,
-    content_type: str,
-    payload: bytes,
-    *,
-    no_store: bool = False,
-    etag: str | None = None,
-    extra_headers: Mapping[str, str] | None = None,
-) -> Response:
-    headers = [("Content-Type", content_type), ("Content-Length", str(len(payload)))]
-    if no_store:
-        headers.append(("Cache-Control", "no-store"))
-    if etag is not None:
-        headers.append(("ETag", f'"{etag}"'))
-    headers.extend((extra_headers or {}).items())
-    response = Response(payload, status_code=status)
-    # Set whole, because Starlette's own header handling writes every name in lower case.
-    response.raw_headers = [(name.encode(), value.encode("latin-1")) for name, value in headers]
-    return response
-
-
-def _json_reply(data: Any, status: int = 200, *, etag: str | None = None) -> Response:
-    payload = json.dumps(data, indent=2, sort_keys=True).encode("utf-8")
-    return _reply(status, "application/json; charset=utf-8", payload, no_store=True, etag=etag)
-
-
-def _error_reply(
-    status: int, message: str, code: str | None = None, *, etag: str | None = None
-) -> Response:
-    return _json_reply(
-        {"error": message, "code": code or _DEFAULT_ERROR_CODES[status]}, status, etag=etag
-    )
-
 
 # The request guard, and the reading of the request target.
 
@@ -205,26 +146,6 @@ def _route_path(segments: list[str]) -> str:
     would match before it. `_param` undoes this."""
     escaped = (s.replace("%", "%25").replace("/", "%2F").replace("\n", "%0A") for s in segments)
     return "/" + "/".join(escaped)
-
-
-def _param(request: Request, name: str) -> str:
-    return urllib.parse.unquote(request.path_params[name])
-
-
-class _AnySegment(Convertor[str]):
-    """One path segment, the empty one included, so that a handler refuses an empty name
-    with the same error as any other bad name."""
-
-    regex = "[^/]*"
-
-    def convert(self, value: str) -> str:
-        return value
-
-    def to_string(self, value: str) -> str:
-        return value
-
-
-register_url_convertor("segment", _AnySegment())
 
 
 class _Guard:
@@ -294,89 +215,6 @@ async def _handle_error(request: Request, exc: Exception) -> Response:
     if isinstance(exc, _ApiError):
         return _error_reply(exc.status, str(exc), exc.code)
     return _error_reply(400, str(exc), "invalid_request")
-
-
-# What a handler reads from its request.
-
-
-def _state(request: Request) -> ServeState:
-    return request.app.state.serve
-
-
-def _query(request: Request) -> dict[str, list[str]]:
-    return request.scope["sift.query"]
-
-
-def _load_eval(request: Request) -> SuiteSpec:
-    """The eval a request addresses: by name, or the one the server was started on."""
-    state = _state(request)
-    try:
-        if "eval_name" in request.path_params:
-            return load_named_eval(state.served_paths, _param(request, "eval_name"))
-        if state.single_eval_dir is not None:
-            return load_eval(state.single_eval_dir)
-    except EvalNotFoundError as exc:
-        raise _ApiError(404, "eval_not_found", str(exc)) from exc
-    except EvalNameSharedError as exc:
-        raise _ApiError(409, "eval_name_shared", str(exc)) from exc
-    except EvalInvalidError as exc:
-        raise _ApiError(500, "eval_invalid", str(exc)) from exc
-    raise _ApiError(
-        404,
-        "not_found",
-        "This route exists only when the server is started on one eval. "
-        "List the evals at /api/evals and use /api/evals/<name>/...",
-    )
-
-
-def _load_eval_and_grader(request: Request) -> tuple[SuiteSpec, str]:
-    """For the routes that read grades, which are the only ones that look at `?grader=`."""
-    suite = _load_eval(request)
-    requested = _query_value(_query(request), "grader")
-    if requested is None:
-        return suite, _state(request).grader or suite.default_grader
-    # The name becomes part of a path under the trial's folder, so only a grader the
-    # eval defines is accepted from a request.
-    if requested not in suite.graders:
-        raise _ApiError(400, "unknown_grader", f"Eval has no grader named {requested!r}")
-    return suite, requested
-
-
-def _content_length(request: Request) -> int:
-    try:
-        return int(request.headers.get("content-length", ""))
-    except ValueError:
-        return -1
-
-
-async def _read_body(request: Request) -> bytes:
-    """The body, when its stated length is one a handler accepts.
-
-    Read on the event loop, so that a client that sends it slowly holds no handler thread.
-    """
-    if 0 <= _content_length(request) <= _MAX_BODY_BYTES:
-        return await request.body()
-    return b""
-
-
-_Body = Annotated[bytes, Depends(_read_body)]
-
-
-def _json_object(request: Request, body: bytes) -> dict[str, Any]:
-    """The request's body as a JSON object. Raises _ApiError for any other body."""
-    content_length = _content_length(request)
-    if content_length < 0:
-        raise _ApiError(400, "invalid_request", "Missing or invalid Content-Length header")
-    if content_length > _MAX_BODY_BYTES:
-        raise _ApiError(413, "body_too_large", "Request body exceeds 64KB limit")
-    try:
-        data = json.loads(body.decode("utf-8"))
-    # ValueError also covers a number with more digits than Python will convert.
-    except (ValueError, RecursionError) as exc:
-        raise _ApiError(400, "invalid_request", f"Malformed JSON body: {exc}") from exc
-    if not isinstance(data, dict):
-        raise _ApiError(400, "invalid_request", "Expected JSON object body")
-    return data
 
 
 # Settings routes.
