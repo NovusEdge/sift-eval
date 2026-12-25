@@ -68,7 +68,7 @@ function Row({ row }: { row: AgentRow }) {
         </span>
       </TableCell>
       <TableCell>
-        {agent.model ? <ModelName model={agent.model} /> : "–"}
+        {agent.model ? <ModelName model={agent.model} /> : "?"}
       </TableCell>
       <TableCell>{configs}</TableCell>
       <TableCell>

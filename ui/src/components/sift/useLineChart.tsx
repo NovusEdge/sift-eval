@@ -71,7 +71,6 @@ export function useLineChart({
           configCount={series.length}
           measure={measure}
           reference={reference}
-          hasAxes
           onPointClick={
             onPointClick &&
             ((config, index) => onPointClick(config, firstShown + index))

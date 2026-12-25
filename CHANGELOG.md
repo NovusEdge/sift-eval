@@ -4,8 +4,12 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
+The version is part of each grade's hash, so grades saved by an earlier version show as stale. Run `sift grade <suite> --regrade`. Version 0.1.3 was never tagged; its changes are in this release too.
+
 ### Added
-- Each commit on `main` is published as a wheel with the React UI in it, on the `rolling` prerelease with a `latest.json`, after it was installed on Linux, macOS and Windows. A `vX.Y.Z` tag publishes to its own release. See [docs/releasing.md](docs/releasing.md).
+- Each commit on `main` is published as a wheel with the React UI in it, on the `rolling` prerelease with a `latest.json`, after it was installed on Linux and Windows. A `vX.Y.Z` tag publishes to its own release. See [docs/releasing.md](docs/releasing.md).
 - `sift serve` started on one eval serves the web UI when the installed package carries it (`sift_eval/ui/`), at `/` and at each screen's path, and the built-in page otherwise. See [api.md](docs/api.md).
 - `sift update` moves a uv tool install to the published wheel of `main`, after checking its SHA-256, and keeps its extras; `--check` only says whether a different build is published. On Windows, where uv cannot replace a running sift, the install starts after the command ends and `--json` says `scheduled`. `sift info` shows what is installed and how. `src/sift_eval/install.py`, which `sift update` uses, can also be piped into Python to install sift. See [docs/cli.md](docs/cli.md#the-installed-sift).
 - `sift reparse` writes the saved trials' `trace.jsonl` and usage again from `stdout.txt` with the current parser. After a parser fix, trials saved before it kept the old numbers: 90 saved Codex trials counted 885 tool calls where the current parser gives 444. A trial that comes out different keeps its old trace as `trace.jsonl.before-reparse` and its grades become stale. Each trial now saves `trace_from` (the parser, its revision, the sift version), `sift report` notes the trials a config has from another parser revision, and `sift inspect` shows a trial's. ([#119](https://github.com/NovusEdge/sift-eval/issues/119))
@@ -51,6 +55,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - `sift serve` saves and removes decisions for the undecided list: `GET` and `POST /api/evals/<name>/decisions`, `POST .../decisions/remove`, and `POST .../decisions/coverage`, which reports what a decision would cover without saving it. They go to a second file, `decisions/<grader>.json`, one decision on each line; sift never writes the hand-edited `decisions/<grader>.toml`, and `sift report --undecided` reads both. A saved decision covers the one behaviour it names unless it is saved with `"match": "pattern"`. See [docs/cli.md](docs/cli.md#listing-what-no-decision-covers).
 
 ### Changed
+- The README installs sift with one command that pipes `install.py` into Python, on Linux, macOS and Windows, and keeps the git install as the route with no script. `sift guide` has a section on `sift info` and `sift update`.
 - The checks of one grading share one rebuilt workspace, and the docs now say so: a later check finds the files an earlier check of the same grader wrote, so one check can build and the next can test what it built. sift already worked this way; it is now a promise with a test. See [docs/design.md](docs/design.md).
 - The routes of `sift serve` moved from `docs/cli.md` to their own page, `docs/api.md`. `docs/quickstart.md` no longer repeats the README, and no longer says sift has no dependencies.
 - `sift <command> --help` describes every option and argument, with its default. 70 of 89 had no description.

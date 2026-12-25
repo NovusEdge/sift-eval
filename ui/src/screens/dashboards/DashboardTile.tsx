@@ -1,22 +1,21 @@
 import { Maximize2 } from "lucide-react"
 import { type ReactNode, useMemo, useRef, useState } from "react"
 
-import { BatchesDialog } from "@/components/sift/BatchesDialog"
+import { LineChartDialog } from "@/components/sift/LineChartDialog"
 import { ConsistencyBars } from "@/components/sift/charts/ConsistencyBars"
 import type { Filters } from "@/lib/filters"
 import { leadSeries } from "@/components/sift/charts/leadSeries"
-import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import { ExpandingTile } from "@/components/sift/ExpandingTile"
-import { LineLegend } from "@/components/sift/LineLegend"
 import { NothingToDraw } from "@/components/sift/NothingToDraw"
 import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Tile } from "@/components/sift/Tile"
 import { consistencyByConfig } from "@/lib/data/consistency"
-import { isGraded } from "@/lib/data/passRate"
+import { navigate } from "@/lib/route"
 import { ConfigDialog } from "@/screens/overview/ConfigDialog"
 import { ConfigTile } from "@/screens/overview/ConfigTile"
 
 import { hasValues, measureSeries } from "./chartData"
+import { ChartLanes } from "./ChartLanes"
 import {
   type ChartDefinition,
   chartTitle,
@@ -180,29 +179,19 @@ function LineTile({
     <Tile
       ref={tileRef}
       title={title}
-      actions={
-        <>
-          <LineLegend
-            series={data.series}
-            className="hidden max-w-3/5 justify-end @md:flex"
-          />
-          {menu}
-        </>
-      }
+      actions={menu}
       onExpand={() => setIsOpen(true)}
-      className="@container h-full"
+      className="h-full"
     >
-      <div className="flex h-full flex-col gap-3">
-        {/* In the header of a narrow tile the legend would leave no room for the title. */}
-        <LineLegend series={data.series} className="@md:hidden" />
-        <div className="min-h-0 flex-1">
-          <ChartView chart={chart} trials={data.trials} data={data} />
-        </div>
-      </div>
+      <ChartView
+        chart={chart}
+        trials={data.trials}
+        data={data}
+        onShowAll={() => setIsOpen(true)}
+      />
       <MeasureDialog
         {...{ title, data, tileRef, isOpen, setIsOpen }}
         measureId={chart.measure}
-        series={data.series}
       />
     </Tile>
   )
@@ -260,8 +249,7 @@ function ConfigFiguresTile({
 /** Any measure over batches at full size. */
 function MeasureDialog({
   title,
-  data: { trials, figures, currency },
-  series,
+  data,
   measureId,
   tileRef,
   isOpen,
@@ -269,20 +257,19 @@ function MeasureDialog({
 }: {
   title: string
   data: DashboardData
-  series: ChartSeries[]
   measureId: MeasureId
   tileRef: React.RefObject<HTMLElement | null>
   isOpen: boolean
   setIsOpen: (isOpen: boolean) => void
 }) {
+  const { trials, series, currency } = data
   const points = useMemo(
     () => measureSeries(trials, measureId),
     [trials, measureId]
   )
-  const lead = leadSeries(series)?.config
-  const { lastBatch } = figures.find(({ config }) => config === lead) ?? {}
+  const measure = measureIn(measureId, currency)
   return (
-    <BatchesDialog
+    <LineChartDialog
       open={isOpen}
       onOpenChange={setIsOpen}
       originRef={tileRef}
@@ -290,11 +277,22 @@ function MeasureDialog({
       points={points}
       series={series}
       trials={trials}
-      measure={measureIn(measureId, currency)}
-      previousRate={
-        measureId === "pass-rate" ? (lastBatch?.previousRate ?? null) : null
+      measure={measure}
+      lanes={(shownPoints, shownTrials) => (
+        <ChartLanes
+          name={title}
+          points={shownPoints}
+          trials={shownTrials}
+          measure={measure}
+          data={data}
+          showsAll
+        />
+      )}
+      onPointClick={(config, index) =>
+        navigate("/failures", {
+          filters: { config, batch: points[index].batchId },
+        })
       }
-      previousTrials={lastBatch?.previous.trials.filter(isGraded).length}
     />
   )
 }

@@ -35,6 +35,7 @@ export function GrowingDialog({
   onOpenChange,
   originRef,
   title,
+  titleMark,
   controls,
   fitsContent = false,
   initialFocus,
@@ -44,6 +45,8 @@ export function GrowingDialog({
   onOpenChange: (open: boolean) => void
   originRef: RefObject<Element | null>
   title: string
+  /** A mark before the title, such as a config's maker. */
+  titleMark?: ReactNode
   /** Shown in the header, before the close button. */
   controls?: ReactNode
   /** As high as its content, up to most of the window, instead of one fixed height. */
@@ -113,6 +116,7 @@ export function GrowingDialog({
               {/* In a narrow window the controls take a line of their own, under the title
                   and the close button. */}
               <header className="flex flex-wrap items-center gap-4">
+                {titleMark}
                 <Dialog.Title className="min-w-0 flex-1 truncate text-2xl font-medium tracking-tight">
                   {title}
                 </Dialog.Title>
