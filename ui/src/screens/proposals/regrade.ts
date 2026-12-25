@@ -6,8 +6,7 @@ import type {
   VerdictChange,
 } from "@/lib/api"
 
-const counted = (count: number, noun: string) =>
-  `${count} ${noun}${count === 1 ? "" : "s"}`
+import { counted, signsTitle } from "./effect/outcomes"
 
 const movedCount = (
   changes: readonly VerdictChange[],
@@ -106,10 +105,7 @@ export function wrongSigns(
     allFail > 0 && `fails every passing trial of ${counted(allFail, "task")}`,
   ].filter(Boolean)
   return {
-    title:
-      signs.length === 1
-        ? "1 sign that this check is wrong"
-        : `${signs.length} signs that this check is wrong`,
+    title: signsTitle(signs.length),
     text: facts.length ? `It ${facts.join(", and ")}.` : signs[0],
   }
 }

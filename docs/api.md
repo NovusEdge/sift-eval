@@ -216,7 +216,7 @@ A [proposal](reference.md#proposals) is a change to a grader that an agent wrote
 
 | Route | Body | Does |
 |---|---|---|
-| `GET /api/evals/<name>/proposals` | | `proposals`, newest first, each with its `state`, `reason`, `paths`, number of `revisions`, when it was last `updated_at`, how many saved trials its preview `compared`, and how many `verdict_changes` that found, with those `pass_to_fail` and `fail_to_pass`. `unreadable` says what is wrong with each file in `proposals/` that holds no proposal |
+| `GET /api/evals/<name>/proposals` | | `proposals`, newest first, each with its `state`, `reason`, `paths`, number of `revisions`, when it was last `updated_at`, how many saved trials its preview `compared`, and how many `verdict_changes` that found, with those `pass_to_fail` and `fail_to_pass`. `signs` is how many lines its last revision has in `look_at`, and `answer_text` what was written with the answer that sent it back or closed it, or `null`. `unreadable` says what is wrong with each file in `proposals/` that holds no proposal |
 | `GET /api/evals/<name>/proposals/<id>` | | One proposal |
 | `POST /api/evals/<name>/proposals/<id>/comment` | `text` | Adds a comment. The state stays |
 | `POST /api/evals/<name>/proposals/<id>/send-back` | `digest`, `text` | Asks the agent for a new revision |

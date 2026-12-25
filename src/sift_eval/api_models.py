@@ -750,6 +750,11 @@ class ProposalEntry(_Answer):
     verdict_changes: int | None = Field(description="Null when no preview was possible")
     pass_to_fail: int = Field(description="Of the verdict changes")
     fail_to_pass: int = Field(description="Of the verdict changes")
+    signs: int = Field(description="How many lines the last revision has in look_at")
+    answer_text: str | None = Field(
+        description="What was written with the answer that gave it its state. Null while it is "
+        "open, and when nothing was written"
+    )
 
 
 class ProposalList(_Answer):
