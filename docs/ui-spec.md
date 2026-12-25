@@ -9,7 +9,7 @@ Version 1 covers each eval `sift serve` finds, one at a time.
 | In | Out, and why |
 |---|---|
 | Home, new eval, eval switcher, Overview, Failures, Trial, Eval with Blind spots and Proposals, Agents, Experiments, Settings, Dashboards | Editing tasks or checks, starting a run, cross-eval views |
-| Expanded chart dialog, trust marks, step strip | Running batches: sift records only a batch's name at start |
+| Expanded chart dialog, trust marks, step strip | Running batches: the server reports them (`batches/progress`), and no screen shows them yet |
 | Loading and empty state for every screen | Decisions for single tasks: made in the hand-edited file |
 | | Search, sounds, step graph with subagents, saving human reviews |
 

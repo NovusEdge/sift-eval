@@ -51,6 +51,43 @@ class BatchName(_Answer):
     name: str | None
 
 
+class PlannedCell(_Answer):
+    task: str
+    config: str = Field(description="Config slug")
+    trials: int = Field(description="How many trials of this task and config the call runs")
+
+
+class InFlightTrial(_Answer):
+    trial_id: str
+    task: str
+    config: str = Field(description="Config slug")
+    started_at: str
+
+
+class BatchProgress(_Answer):
+    batch_id: str
+    name: str | None
+    state: Literal["running", "finished", "stopped"] = Field(
+        description="stopped: the run was interrupted, or it no longer refreshes its record"
+    )
+    planned: int = Field(description="Trials the call set out to run")
+    started: int
+    finished: int = Field(description="Started trials that have a run.json")
+    started_at: str
+    heartbeat_at: str = Field(description="When the run last wrote its record")
+    ended_at: str | None
+    jobs: int
+    grader: str | None = Field(description="The grader `sift run --grade` named")
+    cells: list[PlannedCell] = Field(description="Empty for a finished batch")
+    in_flight: list[InFlightTrial] = Field(
+        description="Started trials without a run.json. Empty for a finished batch"
+    )
+
+
+class BatchProgressList(_Answer):
+    batches: list[BatchProgress] = Field(description="Newest first")
+
+
 # Request bodies. Documentation only: the handlers read a body themselves, so that the
 # order of the refusals and their messages stay theirs.
 
@@ -832,4 +869,4 @@ class AgentList(_Answer):
 
 
 class Change(_Answer):
-    changed: list[Literal["agents", "proposals"]]
+    changed: list[Literal["agents", "proposals", "batches", "trials"]]

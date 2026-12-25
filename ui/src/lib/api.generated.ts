@@ -39,6 +39,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  "/api/evals/{eval_name}/batches/progress": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Batch Progress */
+    get: operations["get_batch_progress"]
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   "/api/evals/{eval_name}/batches/{batch_id}/name": {
     parameters: {
       query?: never
@@ -528,6 +545,65 @@ export interface components {
       /** Name */
       name: string | null
     }
+    /** BatchProgress */
+    BatchProgress: {
+      /** Batch Id */
+      batch_id: string
+      /**
+       * Cells
+       * @description Empty for a finished batch
+       */
+      cells: components["schemas"]["PlannedCell"][]
+      /** Ended At */
+      ended_at: string | null
+      /**
+       * Finished
+       * @description Started trials that have a run.json
+       */
+      finished: number
+      /**
+       * Grader
+       * @description The grader `sift run --grade` named
+       */
+      grader: string | null
+      /**
+       * Heartbeat At
+       * @description When the run last wrote its record
+       */
+      heartbeat_at: string
+      /**
+       * In Flight
+       * @description Started trials without a run.json. Empty for a finished batch
+       */
+      in_flight: components["schemas"]["InFlightTrial"][]
+      /** Jobs */
+      jobs: number
+      /** Name */
+      name: string | null
+      /**
+       * Planned
+       * @description Trials the call set out to run
+       */
+      planned: number
+      /** Started */
+      started: number
+      /** Started At */
+      started_at: string
+      /**
+       * State
+       * @description stopped: the run was interrupted, or it no longer refreshes its record
+       * @enum {string}
+       */
+      state: "running" | "finished" | "stopped"
+    }
+    /** BatchProgressList */
+    BatchProgressList: {
+      /**
+       * Batches
+       * @description Newest first
+       */
+      batches: components["schemas"]["BatchProgress"][]
+    }
     /** BehaviourEvidence */
     BehaviourEvidence: {
       /** Behaviour */
@@ -547,7 +623,7 @@ export interface components {
     /** Change */
     Change: {
       /** Changed */
-      changed: ("agents" | "proposals")[]
+      changed: ("agents" | "proposals" | "batches" | "trials")[]
     }
     /** ChangedFiles */
     ChangedFiles: {
@@ -1224,6 +1300,20 @@ export interface components {
       /** Trial Id */
       trial_id: string
     }
+    /** InFlightTrial */
+    InFlightTrial: {
+      /**
+       * Config
+       * @description Config slug
+       */
+      config: string
+      /** Started At */
+      started_at: string
+      /** Task */
+      task: string
+      /** Trial Id */
+      trial_id: string
+    }
     /** JudgeCheck */
     JudgeCheck: {
       /** Check */
@@ -1328,6 +1418,21 @@ export interface components {
       high: number
       /** Low */
       low: number
+    }
+    /** PlannedCell */
+    PlannedCell: {
+      /**
+       * Config
+       * @description Config slug
+       */
+      config: string
+      /** Task */
+      task: string
+      /**
+       * Trials
+       * @description How many trials of this task and config the call runs
+       */
+      trials: number
     }
     /** Preview */
     Preview: {
@@ -2316,6 +2421,46 @@ export interface operations {
         }
         content: {
           "application/json": components["schemas"]["EvalListEntry"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  get_batch_progress: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["BatchProgressList"]
         }
       }
       /** @description Client Error */

@@ -507,6 +507,17 @@ def read_suite_name(suite_dir: Path) -> str:
     return _suite_name(_load_toml(root / "eval.toml"), root)
 
 
+def _runs_dir(meta: dict[str, Any], eval_toml: Path) -> Path:
+    return _resolve_rel_path(str(meta.get("runs_dir", "runs")), eval_toml)
+
+
+def read_runs_location(suite_dir: Path) -> tuple[Path, str]:
+    """An eval's runs folder and name, from its `eval.toml` alone."""
+    eval_toml = suite_dir.resolve() / "eval.toml"
+    meta = _load_toml(eval_toml)
+    return _runs_dir(meta, eval_toml), _suite_name(meta, eval_toml.parent)
+
+
 def load_suite(
     suite_dir: Path, *, runs_dir_override: Path | None = None
 ) -> SuiteSpec:
@@ -522,7 +533,7 @@ def load_suite(
     if runs_dir_override is not None:
         runs_dir = runs_dir_override.resolve()
     else:
-        runs_dir = _resolve_rel_path(str(meta.get("runs_dir", "runs")), eval_toml)
+        runs_dir = _runs_dir(meta, eval_toml)
 
     tasks: dict[str, TaskSpec] = {}
     tasks_dir = root / "tasks"
@@ -738,20 +749,29 @@ def discover_runs(
     return found, incomplete
 
 
-def saved_trials_fingerprint(runs_dir: Path, suite: str, grader_name: str) -> tuple[int, ...]:
+def _grader_names_in(trial_dir: str) -> list[str]:
+    try:
+        return os.listdir(os.path.join(trial_dir, "grades"))
+    except OSError:
+        return []
+
+
+def saved_trials_fingerprint(
+    runs_dir: Path, suite: str, grader_name: str | None
+) -> tuple[int, ...]:
     """A value that changes when a trial of the suite, or its grade by this grader, is
-    added, removed or rewritten.
+    added, removed or rewritten. With None, a grade by any grader counts.
 
     It is read from each file's size, time and inode alone, so it costs no parsing and
     tells a caller whether figures it worked out earlier still hold. The inode counts
     because a grade rewritten within one tick of a coarse clock can keep its size and time.
     """
     trial_dirs = files = sizes = times = inodes = 0
-    grade_json = os.path.join("grades", grader_name, "grade.json")
     # Plain strings and os.stat: on 5,000 trials pathlib took about three times as long.
     for trial_dir in glob.iglob(os.path.join(glob.escape(str(runs_dir / suite)), "*", "*", "*")):
         trial_dirs += 1
-        for saved in ("run.json", grade_json):
+        graders = [grader_name] if grader_name is not None else _grader_names_in(trial_dir)
+        for saved in ("run.json", *(os.path.join("grades", g, "grade.json") for g in graders)):
             try:
                 status = os.stat(os.path.join(trial_dir, saved))
             except OSError:
