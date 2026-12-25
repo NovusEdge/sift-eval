@@ -10,6 +10,9 @@ const VERDICT_WORDS: Partial<Record<string, string>> = {
 export const verdictWord = (verdict: string) =>
   VERDICT_WORDS[verdict] ?? verdict
 
+export const signsTitle = (signs: number) =>
+  `${counted(signs, "sign")} that this check is wrong`
+
 export const counted = (count: number, noun: string) =>
   `${count} ${noun}${count === 1 ? "" : "s"}`
 

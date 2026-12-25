@@ -1413,6 +1413,11 @@ export interface components {
       /** Agent */
       agent: string
       /**
+       * Answer Text
+       * @description What was written with the answer that gave it its state. Null while it is open, and when nothing was written
+       */
+      answer_text: string | null
+      /**
        * Compared
        * @description Saved trials that the preview covers
        */
@@ -1437,6 +1442,11 @@ export interface components {
       reason: string
       /** Revisions */
       revisions: number
+      /**
+       * Signs
+       * @description How many lines the last revision has in look_at
+       */
+      signs: number
       /**
        * State
        * @enum {string}

@@ -159,19 +159,27 @@ Raised on 2026-12-25, after the proposal screens were built: "an agent prompt co
 
 The user agreed to the first two ("1 and 3 would be best"), and to where a request shows ("yes lgtm"): a first group in the Proposals list, "Asked". Its row carries the person's sentence and the picked things. It waits for the agent, then says that the agent is on it, and the proposal replaces it under "Waiting for you", with the sentence at the top of its page and the picked trials as its first examples. The agent can close a request with a reason, and the person can withdraw it.
 
+After seeing that list drawn, the user asked for a board in the style of Linear instead. It is built with three columns: With the agent, Waiting for you and Closed. "Asked" becomes a fourth, at the left, when the composer exists, and a request the agent is on moves to With the agent. Cards cannot be dragged, because a move to Closed could mean accept, reject or withdraw, and an accept can start commands.
+
 The parts come from component libraries, as the user asked, and all use Base UI as the rest of the UI does:
 
 | Part | Component |
 |---|---|
 | The bar | shadcn [Input Group](https://ui.shadcn.com/docs/components/base/input-group), already in the UI |
 | A picked thing | shadcn [Attachment](https://ui.shadcn.com/docs/components/base/attachment) |
-| What a picked thing holds, on hover | shadcn [Hover Card](https://ui.shadcn.com/docs/components/base/hover-card) |
+| The trials in a pick, opened with a click | shadcn [Popover](https://ui.shadcn.com/docs/components/base/popover) with [Checkbox](https://ui.shadcn.com/docs/components/base/checkbox) rows |
 | Key hints | shadcn [Kbd](https://ui.shadcn.com/docs/components/base/kbd) |
 | The button growing into the bar | Motion [layout animation](https://motion.dev/docs/react-layout-animations), already in the UI |
 
-The picking has no library that fits. Two searches on 2026-12-25 found [pick-dom-element](https://github.com/hmarr/pick-dom-element) (no Escape, no release since 2023) as the closest to hovering and clicking, and [@viselect/react](https://github.com/simonwep/viselect) for dragging a box over many things. Neither saves much over about 50 lines of our own. A drag box, if it is wanted, is the reason to take the second.
+The picking has no library that fits. Two searches on 2026-12-25 found [pick-dom-element](https://github.com/hmarr/pick-dom-element) (no Escape, no release since 2023) as the closest to hovering and clicking, and [@viselect/react](https://github.com/simonwep/viselect) for dragging a box over many things. Neither saves much over about 50 lines of our own. A drag box, if it is ever wanted, is the reason to take the second.
 
-The bar is drawn on the canvas page "Open: writing to the agent". Proposed there, not yet agreed:
+The bar is drawn on the canvas page "Open: writing to the agent". Agreed on 2026-12-25:
+
+- A click on a cell of By task picks all of its trials. The chip opens to a list where some can be left out.
+- On a proposal, Accept is the main button until something is typed, and then Send back is: typed text usually asks for a change, and an accept can start commands. The buttons keep their places.
+- There is no drag box over many things. Several are picked in a row, and only lines of a diff are picked by dragging.
+
+Proposed there, not yet agreed:
 
 - A pick attaches the thing's id and values (trial, check, task, diff line), not a selector or a picture. A pick of something sift has no data for attaches its text, the screen and the filters.
 - Picked trials can become the proposal's examples, with the answer the person expects.
