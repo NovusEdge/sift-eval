@@ -250,7 +250,9 @@ Only a sandbox that does not mount the eval folder keeps it unread.
 
 Every `grade.json` stores a `grader_hash`: a SHA-256 over the resolved grader spec, the sift version, the contents of every `exec` checker script it calls, a manifest of the task's overlay files, and the parts of the task file that a check reads: `immutable_paths` for `diff_guard` and `own_tests`, `prompt` and `expected` for `decision_model`, and the whole task for an `exec` checker, which gets it in `SIFT_TASK_JSON`. If any of those change, the stored grade no longer matches and `sift grade` reports it as stale instead of reusing it. `sift gate` counts stale grades against `--allow-stale` (default 0) and fails when there are more.
 
-Without this, editing a checker script would leave old grades looking current, and a gate could pass on results the current grader never produced.
+Where the eval lies is not part of the hash, so a moved, copied or cloned eval keeps its grades. A script counts by its content, its file name and its arguments, and a workspace by its folder's name and git ref (`shop-api@main`). A grade made before sift worked this way is stale if its grader has an `exec` check: `sift grade --regrade` replaces it.
+
+Without the hash, editing a checker script would leave old grades looking current, and a gate could pass on results the current grader never produced.
 
 ## A proposed grader is previewed without running anything
 
