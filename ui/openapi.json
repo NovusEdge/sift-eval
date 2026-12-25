@@ -2440,6 +2440,29 @@
         "title": "JudgeCheck",
         "type": "object"
       },
+      "KeptExamples": {
+        "additionalProperties": false,
+        "properties": {
+          "kept": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Kept",
+            "type": "array"
+          },
+          "not_kept": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Not Kept",
+            "type": "object"
+          }
+        },
+        "title": "KeptExamples",
+        "type": "object"
+      },
       "KnownEffect": {
         "additionalProperties": false,
         "properties": {
@@ -2995,6 +3018,17 @@
             "title": "Id",
             "type": "string"
           },
+          "kept_examples": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeptExamples"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The known runs made of the examples. Null unless it was accepted with keep_examples"
+          },
           "outdated": {
             "description": "Files that changed since. Accepting is refused until a new revision",
             "items": {
@@ -3073,7 +3107,8 @@
           "outdated",
           "tryout",
           "regrade_scope",
-          "regrade_progress"
+          "regrade_progress",
+          "kept_examples"
         ],
         "title": "ProposalDetail",
         "type": "object"
@@ -6123,6 +6158,10 @@
                   "digest": {
                     "description": "That of the revision the person read",
                     "type": "string"
+                  },
+                  "keep_examples": {
+                    "description": "Make known runs of the examples whose outcome is right. Default: false",
+                    "type": "boolean"
                   },
                   "picks": {
                     "items": {

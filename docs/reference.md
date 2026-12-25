@@ -225,6 +225,7 @@ sift known add shop good --trial shop/runs/shop/fix-free-item/haiku/20261224T142
 | `trial_folder` | Where the trial lay, for `overlay_guard` and `eval_guard`. Written by sift; a run made from a patch has none |
 
 - A [proposal](#proposals) says which known runs it would turn wrong. That is worked out without running a command, so some are not known until you allow a try. A try is offered only when a new or changed check runs a command or calls a model. If the proposal only removes such a check, run `sift selfcheck` after you accept it.
+- Accepting a proposal in `sift serve` can keep its examples as known runs, and does unless you untick it. It keeps an example only when the check answered as the agent said it should, and writes only that check's answer under `[checks]`. No person has said what the whole trial is worth, so there is no `verdict`. Your acceptance is the confirmation: the run counts at once.
 - Name the check that has to catch a bad run. With `verdict` alone, a run that another check also fails still reads "fail" after that check has broken.
 - Keep a good run for every task. A do-nothing trial and the bad runs all have to fail, so without one a grader that fails everything looks right. `sift selfcheck` lists the tasks that have none.
 - A run made from a patch has no steps, so `trajectory`, `overlay_guard` and `eval_guard` are left out when it is graded. The other checks run.
@@ -246,6 +247,7 @@ A proposal is a change to a grader that an agent wrote and you answer. Each is o
 | `thread` | The comments and answers of both sides, and the [request](#requests) that a revision answers. Each has the time an agent was given it, and the `picks` that came with it. A comment that was dealt with has `resolved`: when, by whom, in which revision and how |
 | `acceptance` | Set only while an acceptance replaces the grader: when it started and the comment given with it |
 | `tryout` | The last permission to try a revision: the revision's `digest`, `allowed_at`, the `answers` of the checks so far, and under `known` what it found on known runs |
+| `kept_examples` | After an acceptance that kept the examples as [known runs](#known-runs): the names of those `kept`, and why others were `not_kept` |
 | `verdicts_before` | After an acceptance, the verdicts from before the saved trials were graded again |
 
 You can accept an open proposal, send it back with a comment, or reject it. After it was sent back it waits for a new revision. The agent can withdraw it until it is answered. When a check runs a command or calls a model, you can first allow it to be tried on a few trials ([how](design.md#a-check-that-runs-a-command-is-tried-first)). Each of these four answers carries a digest of the revision that was read, and is refused when there is a newer revision or the proposal's file was edited. Accepting is also refused when the grader's file changed since the proposal was written.

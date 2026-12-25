@@ -48,6 +48,7 @@ export const proposal = (changes: Partial<Proposal> = {}): Proposal => ({
   tryout: null,
   regrade_scope: null,
   regrade_progress: null,
+  kept_examples: null,
   ...changes,
 })
 

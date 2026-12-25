@@ -13,6 +13,7 @@ from small_eval import GRADER, make_eval, save_trial
 from sift_eval import agent_requests, proposals
 from sift_eval.check_answers import Answer, Example, look_at, outcome, shown_examples
 from sift_eval.grader import grade_suite
+from sift_eval.known_runs import load_known_runs
 from sift_eval.proposals import (
     Proposal,
     ProposalConflictError,
@@ -283,6 +284,55 @@ def test_an_example_left_out_of_a_revision_is_still_asked_about(root: Path) -> N
     assert outcome(awkward, second.evidence.answers) == "wrong"
     # The same trial with the other answer expected is not the example that was named.
     assert third.dropped_examples == [awkward]
+
+
+def test_accepting_keeps_the_examples_it_got_right_as_known_runs(root: Path) -> None:
+    for trial_id, output in (("aaa111", "ok"), ("bbb222", "ok"), ("ccc333", "ok done")):
+        save_trial(root, f"20261225T100000Z-{trial_id}", output=output)
+    grade_suite(load_suite(root))
+    right, wrong, gone = (
+        _named("fail"),
+        _named("pass", "20261225T100000Z-bbb222"),
+        _named("pass", "20261225T100000Z-ccc333", why="It ends well"),
+    )
+    proposal = _propose(root, examples=[right, wrong, gone])
+    shutil.rmtree(root / "runs" / "orders" / "t1" / "default" / gone.trial_id)
+
+    digest = proposal.revisions[-1].digest
+    accepted = proposals.accept(load_suite(root), proposal.id, digest=digest, keep=True)
+
+    assert accepted.kept_examples is not None
+    assert accepted.kept_examples.kept == [f"t1/{right.trial_id}"]
+    # A trial that is gone does not undo the acceptance.
+    assert list(accepted.kept_examples.not_kept) == [f"t1/default/{gone.trial_id}"]
+    [known] = load_known_runs(load_suite(root))
+    assert (known.checks, known.verdict, known.grader) == ({"says_done": "fail"}, None, "default")
+    assert not known.suggested
+    # What it is for: undoing the check shows as breaking the run.
+    [effect] = _propose(root, GRADER).revisions[0].known
+    assert effect.name == right.trial_id
+    assert proposals.read_proposal(load_suite(root), proposal.id) == accepted
+
+
+def test_an_example_kept_before_is_not_kept_twice(root: Path) -> None:
+    save_trial(root, "20261225T100000Z-aaa111", output="ok")
+    grade_suite(load_suite(root))
+    says_done = _named("fail")
+    edited = STRICTER.replace('"done"', '"done."')
+    renamed = STRICTER.replace("says_ok", "is_ok")
+    for new_text, examples in (
+        (STRICTER, [says_done]),
+        (edited, [says_done]),
+        (renamed, [says_done, _named("pass", check="is_ok")]),
+    ):
+        proposal = _propose(root, new_text, examples=examples)
+        digest = proposal.revisions[-1].digest
+        proposals.accept(load_suite(root), proposal.id, digest=digest, keep=True)
+    names = {known.name: dict(known.checks) for known in load_known_runs(load_suite(root))}
+    assert names == {
+        "20261225T100000Z-aaa111": {"says_done": "fail"},
+        "20261225T100000Z-aaa111-2": {"is_ok": "pass"},
+    }
 
 
 def test_renaming_a_check_does_not_hide_where_it_was_wrong(root: Path) -> None:

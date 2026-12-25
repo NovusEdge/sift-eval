@@ -25,6 +25,7 @@ from sift_eval.check_answers import (
     TrialName,
     gather_evidence,
 )
+from sift_eval.kept_examples import KeptExamples, keep_examples
 from sift_eval.known_effects import KnownEffect, effects_on_known_runs
 from sift_eval.models import GraderSpec, SuiteSpec
 from sift_eval.picks import Pick
@@ -42,6 +43,7 @@ from sift_eval.store import (
     atomic_write_json,
     compute_grader_hash,
     file_lock,
+    load_suite,
     make_trial_id,
     retry_while_in_use,
     utc_now_iso,
@@ -217,6 +219,8 @@ class Proposal(_WithId):
     """The verdicts before the regrade, by task/config_slug/trial_id."""
     tryout: Tryout | None = None
     """The last one that was allowed."""
+    kept_examples: KeptExamples | None = None
+    """What became of the examples, once the person accepted the change and asked to keep them."""
 
     def tryout_of(self, revision: Revision) -> Tryout | None:
         if self.tryout is not None and self.tryout.digest == revision.digest:
@@ -905,9 +909,15 @@ def reject(
 
 
 def accept(
-    suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: str, picks: Sequence[Pick] = ()
+    suite: SuiteSpec,
+    proposal_id: str,
+    text: str = "",
+    *,
+    digest: str,
+    picks: Sequence[Pick] = (),
+    keep: bool = False,
 ) -> Proposal:
-    """Put the new text in place."""
+    """Put the new text in place, and with `keep` make its examples known runs."""
     text = _checked_text(text, "comment", required=False)
     picks = _checked_picks(suite, picks)
     with _changing(suite, proposal_id) as proposal:
@@ -931,6 +941,18 @@ def accept(
             raise
         proposal.acceptance = None
         _record_answer(proposal, "accepted", "accepted", text, picks=picks)
+    if not keep:
+        return proposal
+    # Apart, so that the acceptance is on disk before trials are copied.
+    with _changing(suite, proposal_id) as proposal:
+        latest = proposal.revisions[-1]
+        as_accepted = load_suite(suite.root_dir, runs_dir_override=suite.runs_dir)
+        proposal.kept_examples = keep_examples(
+            as_accepted,
+            proposed_grader(as_accepted, proposal).name,
+            latest.examples,
+            proposal.answers_on(latest),
+        )
     return proposal
 
 

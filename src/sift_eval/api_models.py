@@ -14,6 +14,7 @@ from typing_extensions import NotRequired, TypedDict
 from sift_eval.agent_activity import AgentActivity
 from sift_eval.agent_requests import AgentRequest
 from sift_eval.check_answers import Evidence, ShownExample
+from sift_eval.kept_examples import KeptExamples
 from sift_eval.known_effects import KnownEffect
 from sift_eval.proposal_preview import Preview
 from sift_eval.proposals import State, ThreadEntry
@@ -131,6 +132,16 @@ _TO = {**_TEXT, "description": "The id of a connected agent, to be the only one 
 COMMENT_BODY = _object(["text"], text=_TEXT, picks=_PICKS, to=_TO)
 SEND_BACK_BODY = _object(["text", "digest"], text=_TEXT, digest=_DIGEST, picks=_PICKS, to=_TO)
 ANSWER_BODY = _object(["digest"], text=_TEXT, digest=_DIGEST, picks=_PICKS)
+ACCEPT_BODY = _object(
+    ["digest"],
+    text=_TEXT,
+    digest=_DIGEST,
+    picks=_PICKS,
+    keep_examples={
+        "type": "boolean",
+        "description": "Make known runs of the examples whose outcome is right. Default: false",
+    },
+)
 REQUEST_BODY = _object(
     ["text"],
     text=_TEXT,
@@ -903,6 +914,10 @@ class ProposalDetail(_Answer):
     )
     regrade_progress: RegradeProgress | None = Field(
         description="Null until the agent has started the regrade"
+    )
+    kept_examples: KeptExamples | None = Field(
+        description="The known runs made of the examples. Null unless it was accepted with "
+        "keep_examples"
     )
 
 
