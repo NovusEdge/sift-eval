@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from sift_eval import __version__
+from sift_eval.cross_os import command_words, is_given_as_path, remove_folder
 from sift_eval.models import (
     DEFAULT_IGNORE_GLOBS,
     DEFAULT_MAX_DIFF_BYTES,
@@ -183,12 +184,12 @@ def _resolve_rel_path(raw: str, base_file: Path) -> Path:
 
 def _resolve_executable_ref(raw: str, base_file: Path) -> str:
     try:
-        tokens = shlex.split(raw)
+        tokens = command_words(raw)
     except ValueError:
         return raw
     if not tokens:
         return raw
-    if "/" in tokens[0] or tokens[0].startswith("."):
+    if is_given_as_path(tokens[0]) or tokens[0].startswith("."):
         tokens[0] = str(_resolve_rel_path(tokens[0], base_file))
     return shlex.join(tokens)
 
@@ -790,7 +791,7 @@ def remove_whatever_is_at(path: Path) -> None:
     except FileNotFoundError:
         return
     if is_folder:
-        shutil.rmtree(path)
+        remove_folder(path)
     else:
         path.unlink(missing_ok=True)
 
@@ -1017,7 +1018,7 @@ def _exec_command(check: CheckSpec) -> list[str]:
     if not isinstance(cmd, str):
         return []
     try:
-        return shlex.split(cmd)
+        return command_words(cmd)
     except ValueError:
         return []
 

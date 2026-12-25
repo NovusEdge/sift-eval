@@ -1,0 +1,1 @@
+- The rows under Eval in the sidebar have icons, and the first is named "Checks & tasks".

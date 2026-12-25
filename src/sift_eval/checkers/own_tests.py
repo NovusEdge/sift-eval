@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -17,6 +16,7 @@ from sift_eval.checkers import (
     matches_any_glob,
 )
 from sift_eval.checkers.test_truth import SuiteRun, run_tests
+from sift_eval.cross_os import remove_folder
 from sift_eval.models import CheckResult, CheckSpec
 from sift_eval.workspace import (
     MaterializeError,
@@ -117,7 +117,7 @@ def _rebuilt(
         # The tests can leave folders too deep to walk (a RecursionError up to Python 3.11).
         # An error here would end the grading of every trial after this one.
         try:
-            shutil.rmtree(folder, ignore_errors=True)
+            remove_folder(folder, ignore_errors=True)
         except (OSError, RecursionError):
             pass
 

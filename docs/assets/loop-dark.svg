@@ -1,67 +1,110 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 350" width="1200" height="350" role="img" aria-label="sift run saves a trial to disk, sift grade scores the saved trial with hidden tests and checks, and gives a verdict of pass, fail or uncertain; sift report, sift gate and sift serve read the verdict; sift grade --regrade scores the same trial again without running the agent.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 330" width="1200" height="330" role="img" aria-label="sift run saves a trial to disk; sift grade scores the saved trial with hidden tests and checks and gives a verdict of pass, fail or uncertain; sift report, sift gate and sift serve read the verdict; sift grade --regrade scores the same trial again without running the agent.">
+<style>
+  .card { animation: glow 8s ease-in-out infinite; }
+  .card1 { animation-delay: 0s; }
+  .card2 { animation-delay: 2s; }
+  .card3 { animation-delay: 4s; }
+  .card4 { animation-delay: 6s; }
+  @keyframes glow {
+    0%, 100% { stroke: #232733; stroke-width: 1.2; }
+    4%, 14% { stroke: #8FA8FF; stroke-width: 2.2; }
+    25% { stroke: #232733; stroke-width: 1.2; }
+  }
+  .flow { stroke-dasharray: 5 4; animation: flow 1.1s linear infinite; }
+  .drop { stroke-dasharray: 4 4; animation: flow 1.1s linear infinite; }
+  .regrade { stroke-dasharray: 6 4; animation: regrade 1.4s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -9; } }
+  @keyframes regrade { to { stroke-dashoffset: -10; } }
+  .chip { animation: chip 8s ease-in-out infinite; }
+  .chip2 { animation-delay: .22s; }
+  .chip3 { animation-delay: .44s; }
+  @keyframes chip {
+    0%, 68%, 100% { opacity: 1; }
+    74% { opacity: .55; }
+    82% { opacity: 1; }
+  }
+  .cursor { animation: blink 1.1s steps(1) infinite; }
+  @keyframes blink {
+    0%, 49% { opacity: 1; }
+    50%, 100% { opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card, .flow, .drop, .regrade, .chip, .cursor { animation: none; }
+  }
+</style>
 <defs>
 <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L7 4 L0 8 Z" fill="#8A90A0"/></marker>
 <marker id="arrowAccent" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L7 4 L0 8 Z" fill="#8FA8FF"/></marker>
+<pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="2" height="2" fill="#8FA8FF"/></pattern>
+<linearGradient id="fade" x1="0" x2="1"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>
+<mask id="fadeMask"><rect x="940" y="0" width="260" height="52" fill="url(#fade)"/></mask>
 </defs>
-<rect x="0.5" y="0.5" width="1199" height="349" rx="10" fill="#0F1115" stroke="#232733"/>
-<text x="40" y="38" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#8A90A0" font-weight="700" letter-spacing="1.6">THE SIFT LOOP</text>
-<text x="1160" y="38" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#8A90A0" text-anchor="end">run once, grade as often as you like</text>
-<rect x="40" y="64" width="254" height="180" rx="10" fill="#141821" stroke="#232733"/>
-<circle cx="65" cy="94" r="11" fill="#1C2333"/>
-<text x="65" y="98.5" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#8FA8FF" font-weight="700" text-anchor="middle">1</text>
-<text x="85" y="100" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="17" fill="#EEF0F6" font-weight="700">sift run</text>
-<rect x="58" y="114" width="218" height="30" rx="6" fill="#1A1F2B" stroke="#232733"/>
-<text x="68" y="133.5" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.2" fill="#EEF0F6">$ sift run my-eval -g -n 3</text>
-<text x="58" y="170" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12.5" fill="#8A90A0">runs the agent on every task</text>
-<text x="58" y="191" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12.5" fill="#8A90A0">in a fresh copy of its workspace,</text>
-<text x="58" y="212" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12.5" fill="#8A90A0">then saves the trial to disk</text>
-<rect x="328" y="64" width="254" height="180" rx="10" fill="#141821" stroke="#232733"/>
-<circle cx="353" cy="94" r="11" fill="#1C2333"/>
-<text x="353" y="98.5" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#8FA8FF" font-weight="700" text-anchor="middle">2</text>
-<text x="373" y="100" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="17" fill="#EEF0F6" font-weight="700">trial on disk</text>
-<rect x="348" y="125" width="5" height="5" rx="1" fill="#7388E8"/>
-<text x="361" y="133" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#EEF0F6">run.json</text>
-<rect x="348" y="146" width="5" height="5" rx="1" fill="#7388E8"/>
-<text x="361" y="154" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#EEF0F6">output.txt</text>
-<rect x="348" y="167" width="5" height="5" rx="1" fill="#7388E8"/>
-<text x="361" y="175" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#EEF0F6">diff.patch</text>
-<rect x="348" y="188" width="5" height="5" rx="1" fill="#7388E8"/>
-<text x="361" y="196" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#EEF0F6">trace.jsonl</text>
-<rect x="348" y="209" width="5" height="5" rx="1" fill="#7388E8"/>
-<text x="361" y="217" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#EEF0F6">trajectory.atif.jsonl</text>
-<rect x="616" y="64" width="254" height="180" rx="10" fill="#141821" stroke="#232733"/>
-<circle cx="641" cy="94" r="11" fill="#1C2333"/>
-<text x="641" y="98.5" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#8FA8FF" font-weight="700" text-anchor="middle">3</text>
-<text x="661" y="100" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="17" fill="#EEF0F6" font-weight="700">sift grade</text>
-<text x="634" y="134" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12.5" fill="#8A90A0">rebuilds the workspace,</text>
-<text x="634" y="155" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12.5" fill="#8A90A0">applies the diff, adds hidden</text>
-<text x="634" y="176" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12.5" fill="#8A90A0">tests after the agent exits,</text>
-<text x="634" y="197" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12.5" fill="#8A90A0">and runs the grader's checks</text>
-<rect x="904" y="64" width="254" height="180" rx="10" fill="#141821" stroke="#232733"/>
-<circle cx="929" cy="94" r="11" fill="#1C2333"/>
-<text x="929" y="98.5" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#8FA8FF" font-weight="700" text-anchor="middle">4</text>
-<text x="949" y="100" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="17" fill="#EEF0F6" font-weight="700">verdict</text>
-<rect x="922" y="122" width="56" height="28" rx="14" fill="#123322"/>
-<text x="950.0" y="140.5" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#3DDC84" font-weight="700" text-anchor="middle">pass</text>
-<rect x="986" y="122" width="56" height="28" rx="14" fill="#3A1719"/>
-<text x="1014.0" y="140.5" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#FF5A4F" font-weight="700" text-anchor="middle">fail</text>
-<rect x="1050" y="122" width="86" height="28" rx="14" fill="#3A2C0C"/>
-<text x="1093.0" y="140.5" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#FFB020" font-weight="700" text-anchor="middle">uncertain</text>
-<text x="1031" y="174" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.2" fill="#8A90A0" text-anchor="middle">checked · judged · unobserved</text>
-<text x="1031" y="201" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12.5" fill="#8A90A0" text-anchor="middle">fails on any bad answer;</text>
-<text x="1031" y="221" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12.5" fill="#8A90A0" text-anchor="middle">a pass needs every answer good</text>
-<path d="M301 154 L325 154" stroke="#8A90A0" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M589 154 L613 154" stroke="#8A90A0" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M877 154 L901 154" stroke="#8A90A0" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M455 246 C455 286 743 286 743 246" fill="none" stroke="#8FA8FF" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrowAccent)"/>
-<text x="620" y="300" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12.5" fill="#8FA8FF" font-weight="600" text-anchor="middle">sift grade --regrade: the same trial, no new agent run</text>
-<rect x="40" y="316" width="1120" height="30" rx="8" fill="#1A1F2B" stroke="#232733"/>
-<path d="M413 322 V340 M787 322 V340" stroke="#232733"/>
-<text x="60" y="335.5" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#8FA8FF" font-weight="700">sift report</text>
-<text x="160" y="335.5" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#8A90A0">rates · CI · Range</text>
-<text x="433" y="335.5" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#8FA8FF" font-weight="700">sift gate</text>
-<text x="512" y="335.5" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#8A90A0">CI thresholds</text>
-<text x="807" y="335.5" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#8FA8FF" font-weight="700">sift serve</text>
-<text x="894" y="335.5" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" fill="#8A90A0">review UI and API</text>
-<path d="M1031 244 V309" stroke="#8A90A0" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="0.5" y="0.5" width="1199" height="329" rx="10" fill="#0F1115" stroke="#232733"/>
+<rect x="940" y="0" width="260" height="52" fill="url(#dots)" opacity="0.18" mask="url(#fadeMask)"/>
+<text x="40" y="36" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="11.5" fill="#8A90A0" font-weight="700" letter-spacing="1.6">THE SIFT LOOP</text>
+<rect class="card card1" x="40" y="58" width="254" height="164" rx="10" fill="#141821" stroke="#232733" stroke-width="1.2"><title>sift run starts the agent in a fresh copy of the task's workspace and saves the trial to disk</title></rect>
+<circle cx="65" cy="87" r="11" fill="#1C2333"/>
+<text x="65" y="91.5" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#8FA8FF" font-weight="700" text-anchor="middle">1</text>
+<text x="85" y="93" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="17" fill="#EEF0F6" font-weight="700">sift run</text>
+<rect x="58" y="114" width="218" height="62" rx="8" fill="#1A1F2B" stroke="#232733"/>
+<circle cx="70" cy="126" r="2.6" fill="#232733"/>
+<circle cx="78" cy="126" r="2.6" fill="#232733"/>
+<circle cx="86" cy="126" r="2.6" fill="#232733"/>
+<text x="70" y="158" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13" fill="#EEF0F6" font-weight="600">$ sift run</text>
+<rect class="cursor" x="152" y="146" width="7" height="15" fill="#8FA8FF"/>
+<text x="58" y="200" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12.5" fill="#8A90A0">fresh workspace</text>
+<rect class="card card2" x="328" y="58" width="254" height="164" rx="10" fill="#141821" stroke="#232733" stroke-width="1.2"><title>Saved trial: run.json, output.txt, diff.patch, trace.jsonl and more</title></rect>
+<circle cx="353" cy="87" r="11" fill="#1C2333"/>
+<text x="353" y="91.5" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#8FA8FF" font-weight="700" text-anchor="middle">2</text>
+<text x="373" y="93" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="17" fill="#EEF0F6" font-weight="700">trial on disk</text>
+<rect x="346" y="120" width="99" height="28" rx="14.0" fill="#1A1F2B" stroke="#232733"/>
+<text x="395.5" y="138.2" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.2" fill="#EEF0F6" text-anchor="middle">run.json</text>
+<rect x="465" y="120" width="99" height="28" rx="14.0" fill="#1A1F2B" stroke="#232733"/>
+<text x="514.5" y="138.2" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.2" fill="#EEF0F6" text-anchor="middle">output.txt</text>
+<rect x="346" y="154" width="99" height="28" rx="14.0" fill="#1A1F2B" stroke="#232733"/>
+<text x="395.5" y="172.2" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.2" fill="#EEF0F6" text-anchor="middle">diff.patch</text>
+<rect x="465" y="154" width="99" height="28" rx="14.0" fill="#1A1F2B" stroke="#232733"/>
+<text x="514.5" y="172.2" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.2" fill="#EEF0F6" text-anchor="middle">trace.jsonl</text>
+<rect class="card card3" x="616" y="58" width="254" height="164" rx="10" fill="#141821" stroke="#232733" stroke-width="1.2"><title>sift grade rebuilds the workspace from the verified baseline, applies the diff, adds hidden tests after the agent exits and runs the checks</title></rect>
+<circle cx="641" cy="87" r="11" fill="#1C2333"/>
+<text x="641" y="91.5" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#8FA8FF" font-weight="700" text-anchor="middle">3</text>
+<text x="661" y="93" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="17" fill="#EEF0F6" font-weight="700">sift grade</text>
+<rect x="634" y="114" width="218" height="36" rx="8" fill="#1C2333" stroke="#8FA8FF" stroke-dasharray="4 3"/>
+<rect x="646" y="125" width="10" height="9" rx="2" fill="#8FA8FF"/>
+<path d="M648.5 125 V122.5 A2.5 2.5 0 0 1 653.5 122.5 V125" fill="none" stroke="#8FA8FF" stroke-width="1.6"/>
+<text x="666" y="136" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#8FA8FF" font-weight="600">hidden tests</text>
+<circle cx="646" cy="176" r="7" fill="#1A1F2B" stroke="#232733"/>
+<path d="M643 176 L645.5 178.5 L649.5 173" fill="none" stroke="#8FA8FF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="668" cy="176" r="7" fill="#1A1F2B" stroke="#232733"/>
+<path d="M665 176 L667.5 178.5 L671.5 173" fill="none" stroke="#8FA8FF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="690" cy="176" r="7" fill="#1A1F2B" stroke="#232733"/>
+<path d="M687 176 L689.5 178.5 L693.5 173" fill="none" stroke="#8FA8FF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="712" y="180.5" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12.5" fill="#8A90A0">checks</text>
+<rect class="card card4" x="904" y="58" width="254" height="164" rx="10" fill="#141821" stroke="#232733" stroke-width="1.2"><title>Verdict: pass, fail or uncertain, with grade checked, judged or unobserved</title></rect>
+<circle cx="929" cy="87" r="11" fill="#1C2333"/>
+<text x="929" y="91.5" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#8FA8FF" font-weight="700" text-anchor="middle">4</text>
+<text x="949" y="93" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="17" fill="#EEF0F6" font-weight="700">verdict</text>
+<rect class="chip chip1" x="922" y="126" width="56" height="30" rx="15" fill="#123322"/>
+<text x="950.0" y="145.5" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#3DDC84" font-weight="700" text-anchor="middle">pass</text>
+<rect class="chip chip2" x="986" y="126" width="56" height="30" rx="15" fill="#3A1719"/>
+<text x="1014.0" y="145.5" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#FF5A4F" font-weight="700" text-anchor="middle">fail</text>
+<rect class="chip chip3" x="1050" y="126" width="86" height="30" rx="15" fill="#3A2C0C"/>
+<text x="1093.0" y="145.5" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="12" fill="#FFB020" font-weight="700" text-anchor="middle">uncertain</text>
+<path class="flow" d="M301 140 L325 140" stroke="#8A90A0" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path class="flow" d="M589 140 L613 140" stroke="#8A90A0" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path class="flow" d="M877 140 L901 140" stroke="#8A90A0" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path class="regrade" d="M455 224 C455 274 743 274 743 224" fill="none" stroke="#8FA8FF" stroke-width="1.6" marker-end="url(#arrowAccent)"><title>sift grade --regrade scores the same trial again without running the agent</title></path>
+<rect x="561" y="250" width="76" height="22" rx="11" fill="#0F1115" stroke="#8FA8FF"/>
+<text x="599" y="265.5" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11.5" fill="#8FA8FF" font-weight="700" text-anchor="middle">regrade</text>
+<rect x="40" y="296" width="1120" height="30" rx="8" fill="#1A1F2B" stroke="#232733"/>
+<path d="M413 302 V320 M787 302 V320" stroke="#232733"/>
+<path d="M62 317 V312 M68 317 V307 M74 317 V303" stroke="#8FA8FF" stroke-width="3" stroke-linecap="round"/>
+<text x="86" y="315.5" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#8FA8FF" font-weight="700">sift report</text>
+<rect x="433" y="303" width="14" height="14" rx="3" fill="none" stroke="#8FA8FF" stroke-width="1.6"/>
+<path d="M436.5 310 L439.5 313 L444 306.5" fill="none" stroke="#8FA8FF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="457" y="315.5" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#8FA8FF" font-weight="700">sift gate</text>
+<rect x="807" y="303" width="15" height="14" rx="2" fill="none" stroke="#8FA8FF" stroke-width="1.6"/>
+<path d="M812 307 L818 310 L812 313 Z" fill="#8FA8FF"/>
+<text x="832" y="315.5" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#8FA8FF" font-weight="700">sift serve</text>
+<path class="drop" d="M1031 224 V289" stroke="#8A90A0" stroke-width="1.5" marker-end="url(#arrow)"/>
 </svg>
