@@ -28,7 +28,7 @@ import { cn } from "@/lib/utils"
 import { useEvalData } from "./evalData"
 import { filterControlId } from "./filterControl"
 import { BatchMoon } from "./RunBar"
-import { useRuns } from "./runs"
+import { useRunningIds, useRuns } from "./runs"
 
 type Option = {
   value: string
@@ -150,15 +150,18 @@ function OverviewBatchChoice({
 }) {
   const { filters, setFilters } = useFilters()
   const all: Option = { value: ALL_BATCHES, label: "All batches" }
-  const newestId = shownBatch(
+  const running = useRunningIds()
+  const { batch: newestId, skipsRunning } = shownBatch(
     trials,
     { ...filters, batch: undefined },
-    false
-  ).batch
+    false,
+    running
+  )
   const newestBatch = batches.find(({ value }) => value === newestId)
+  const which = skipsRunning ? "Newest finished batch" : "Newest batch"
   // Without `batch`: this stands for whichever batch is newest, and is not where one is renamed.
   const newest: Option | null = newestBatch
-    ? { value: "", label: `Newest batch · ${newestBatch.label}` }
+    ? { value: "", label: `${which} · ${newestBatch.label}` }
     : null
   const value = filters.batch ?? (asksForAll ? ALL_BATCHES : "")
 

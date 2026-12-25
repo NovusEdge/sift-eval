@@ -2,19 +2,25 @@ import { describe, expect, it } from "vitest"
 
 import type { BatchProgress } from "@/lib/api"
 
+import { groupByBatch, previousBatch } from "./batches"
 import {
   addDismissed,
+  finishedPoints,
   finishedText,
+  finishedTrials,
   lastHeard,
+  newestFinished,
   parseDismissed,
   progressLabel,
   runBars,
   runName,
+  runningIds,
   stoppedText,
   timeLeft,
   titlePrefix,
   trackShares,
 } from "./runProgress"
+import { testTrial } from "./testTrial"
 
 const START = "2026-12-25T12:00:00Z"
 const NOW = Date.parse("2026-12-25T12:06:00Z")
@@ -76,6 +82,52 @@ describe("runBars", () => {
     expect(ids(runBars(stopped, nothing).shown)).toEqual(["fresh"])
     const dismissed = { ...nothing, dismissed: new Set(["fresh"]) }
     expect(runBars(stopped, dismissed).shown).toEqual([])
+  })
+})
+
+describe("a running batch", () => {
+  // "old" and "stopped" ran, then "live" started. "older-sift" recorded no progress.
+  const progress = [
+    batch({ batch_id: "live" }),
+    batch({ batch_id: "stopped", state: "stopped" }),
+    batch({ batch_id: "old", state: "finished" }),
+  ]
+  const running = runningIds(progress)
+  const trials = ["older-sift", "old", "stopped", "live"].map((batch_id, day) =>
+    testTrial({ batch_id, started_at: `2026-12-0${day + 1}T00:00:00Z` })
+  )
+
+  it("is neither the newest batch nor the one a change is taken from", () => {
+    expect(newestFinished(groupByBatch(trials), running)?.id).toBe("stopped")
+    const comparable = groupByBatch(finishedTrials(trials, running))
+    expect(previousBatch(comparable, "live")).toBeNull()
+    expect(previousBatch(comparable, "stopped")?.id).toBe("old")
+    expect(previousBatch(comparable, "old")?.id).toBe("older-sift")
+  })
+
+  it("is passed over as the baseline of a later batch", () => {
+    const comparable = finishedTrials(trials, new Set(["stopped"]))
+    expect(previousBatch(groupByBatch(comparable), "live")?.id).toBe("old")
+  })
+
+  it("is used when it is the only batch", () => {
+    const only = groupByBatch(trials.slice(3))
+    expect(newestFinished(only, running)?.id).toBe("live")
+  })
+
+  it("keeps on a chart only what has no finished batch", () => {
+    const rate = { rate: 1, trials: 1 }
+    const point = (batchId: string, ...configs: string[]) => ({
+      batchId,
+      startedAt: START,
+      configs: Object.fromEntries(configs.map((config) => [config, rate])),
+    })
+    const points = [point("old", "a"), point("live", "a", "new")]
+    expect(finishedPoints(points, running)).toEqual([
+      points[0],
+      point("live", "new"),
+    ])
+    expect(finishedPoints(points.slice(1), running)).toEqual(points.slice(1))
   })
 })
 

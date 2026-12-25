@@ -66,6 +66,10 @@ export function App() {
   const refreshEvals = useEffectEvent(() => {
     if (evals.data) evals.refetch()
   })
+  // A batch that ends changes no trial, and the card left it out while it ran.
+  useOnChange("batches", () => {
+    if (evals.data) evals.refetch()
+  })
   const isOutsideEvals = evalName === null
   useEffect(() => {
     if (isOutsideEvals) refreshEvals()

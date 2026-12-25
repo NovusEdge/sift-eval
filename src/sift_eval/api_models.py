@@ -169,7 +169,10 @@ class LeadConfig(_Answer):
     pass_rate: float
     graded: int
     stale_trials: int
-    batch_pass_rates: list[float] = Field(description="Over each of its batches, oldest first")
+    batch_pass_rates: list[float] = Field(
+        description="Over each of its batches, oldest first. A running batch is left out, here"
+        " and in the other figures of the lead, while the eval has another batch"
+    )
 
 
 class WorstTask(_Answer):

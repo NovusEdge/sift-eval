@@ -6,6 +6,7 @@ import { type Filters, useFilters } from "@/lib/filters"
 import { useRoute, useSearch } from "@/lib/route"
 
 import { useEvalData } from "./evalData"
+import { useRunningIds } from "./runs"
 
 /** What Overview shows of the batches. */
 export function useOverviewBatch() {
@@ -13,9 +14,10 @@ export function useOverviewBatch() {
   const { filters } = useFilters()
   const asksForAll = asksForAllBatches(useSearch())
   const isOverview = useRoute().screen === "overview"
+  const running = useRunningIds()
   const shown = useMemo(
-    () => shownBatch(trials.data ?? [], filters, asksForAll),
-    [trials.data, filters, asksForAll]
+    () => shownBatch(trials.data ?? [], filters, asksForAll, running),
+    [trials.data, filters, asksForAll, running]
   )
   /**
    * For a link out of Overview, so that it opens on the batch that was looked at: the newest

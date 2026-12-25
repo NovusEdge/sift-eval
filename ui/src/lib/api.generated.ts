@@ -1424,7 +1424,7 @@ export interface components {
     LeadConfig: {
       /**
        * Batch Pass Rates
-       * @description Over each of its batches, oldest first
+       * @description Over each of its batches, oldest first. A running batch is left out, here and in the other figures of the lead, while the eval has another batch
        */
       batch_pass_rates: number[]
       /** Config */

@@ -75,6 +75,18 @@ def _progress(runs_dir: Path, suite: str, run: _Run) -> dict[str, Any]:
     }
 
 
+def running_batch_ids(runs_dir: Path, suite: str) -> frozenset[str]:
+    """The batches `batch_progress` calls running, without looking for their trials."""
+    found = set()
+    for batch_id, _, record in read_records(runs_dir / suite):
+        try:
+            if _state(_Run.model_validate(record.get("run"))) == "running":
+                found.add(batch_id)
+        except (ValidationError, ValueError):
+            continue
+    return frozenset(found)
+
+
 def batch_progress(runs_dir: Path, suite: str) -> list[dict[str, Any]]:
     """Every batch whose record has a `run` of the expected shape, newest first."""
     found = []

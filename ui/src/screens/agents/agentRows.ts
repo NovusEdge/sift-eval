@@ -3,6 +3,7 @@ import { type Agent, distinctAgents } from "@/lib/data/agents"
 import { groupByBatch, previousBatch, UNTRACKED } from "@/lib/data/batches"
 import { groupBy } from "@/lib/data/groupBy"
 import { isGraded, type ShakyTrials, suitePassRate } from "@/lib/data/passRate"
+import { finishedTrials } from "@/lib/data/runProgress"
 import { changeWarning, rateWarning, type TrustWarning } from "@/lib/data/trust"
 
 export type AgentRow = {
@@ -33,10 +34,14 @@ export function agentRows(
   baseline: readonly TrialListItem[],
   summary: Pick<Summary, "configs"> & ShakyTrials,
   /** A share: 5 points is 0.05. */
-  threshold: number
+  threshold: number,
+  running: ReadonlySet<string> = new Set()
 ): AgentRow[] {
   const shownByAgent = groupBy(trials, (trial) => trial.agent_id)
-  const baselineByAgent = groupBy(baseline, (trial) => trial.agent_id)
+  const baselineByAgent = groupBy(
+    finishedTrials(baseline, running),
+    (trial) => trial.agent_id
+  )
 
   return distinctAgents(trials, summary)
     .map((agent) => {
@@ -49,7 +54,12 @@ export function agentRows(
           threshold,
           comparedWith: null,
         }),
-        lastBatch: lastBatchOf(own, ownBaseline, summary, threshold),
+        lastBatch: lastBatchOf(
+          finishedTrials(own, running),
+          ownBaseline,
+          summary,
+          threshold
+        ),
       }
     })
     .sort((a, b) => compareNames(configNames(a), configNames(b)))

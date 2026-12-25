@@ -3,6 +3,7 @@ from __future__ import annotations
 import http.client
 import json
 import threading
+import time
 import urllib.parse
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -393,6 +394,47 @@ def test_several_paths_are_served_and_an_eval_reached_twice_is_one_eval(tmp_path
     # The same eval given twice is still a server started on one eval.
     with _running_server(tmp_path / "alone", tmp_path / "alone") as addr:
         assert _get_json(addr, "/api/trials") == (200, [])
+
+
+def test_the_lead_leaves_out_a_running_batch_until_it_ends(tmp_path: Path) -> None:
+    _make_eval(tmp_path, "shop", [])
+    runs_dir = load_suite(tmp_path).runs_dir
+
+    def seed(trial_id: str, batch: str, verdict: str) -> None:
+        _seed_trial(
+            runs_dir, "shop", "t1", "base", "base", trial_id, verdict=verdict, batch_id=batch,
+            started_at=f"2026-12-0{batch[-1]}T00:00:00Z",
+        )
+
+    def record(batch: str, end: str | None) -> None:
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        run = {
+            "started_at": now, "heartbeat_at": now, "ended_at": end and now, "end": end,
+            "jobs": 1, "grader": None, "planned": [], "started": {},
+        }
+        atomic_write_json(runs_dir / "shop" / f"{batch}.batch.json", {"run": run})
+
+    for trial_id in ("a1", "a2", "a3"):
+        seed(trial_id, "b1", "pass")
+    record("b1", None)
+
+    with _running_server(tmp_path) as addr:
+
+        def lead() -> tuple[float, list[float]]:
+            (listed,) = _get_json(addr, "/api/evals")[1]["evals"]
+            return listed["lead"]["pass_rate"], listed["lead"]["batch_pass_rates"]
+
+        # The only batch, though it runs: there is nothing else to show.
+        assert lead() == (1.0, [1.0])
+
+        record("b1", "finished")
+        seed("b1", "b2", "fail")
+        record("b2", None)
+        assert lead() == (1.0, [1.0])
+
+        # Ending changes no trial file, so the figures must not come from the cache.
+        record("b2", "finished")
+        assert lead() == (0.75, [1.0, 0.0])
 
 
 def test_an_eval_added_while_the_server_runs_is_served(tmp_path: Path) -> None:

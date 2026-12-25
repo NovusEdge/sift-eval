@@ -21,6 +21,7 @@ import { checkCounts } from "@/lib/data/checkCounts"
 import type { Filters } from "@/lib/filters"
 import { navigate, trialPath } from "@/lib/route"
 import type { ConfigFigures } from "@/screens/overview/figures"
+import { useRunningIds } from "@/shell/runs"
 
 import { ChartLanes } from "./ChartLanes"
 import {
@@ -96,12 +97,13 @@ export function ChartView({
   const { series, agentNames, summary, threshold } = data
   const measure = measureOf(measureId)
   const name = chartTitle(chart)
+  const running = useRunningIds()
 
   if (grouping === "check") {
     return <CheckChart {...{ chart, data, isExpanded }} />
   }
   if (type === "line") {
-    const points = measureSeries(trials, measureId)
+    const points = measureSeries(trials, measureId, running)
     if (!hasValues(points)) {
       return <NothingToDraw>{NO_VALUE[measureId]}</NothingToDraw>
     }

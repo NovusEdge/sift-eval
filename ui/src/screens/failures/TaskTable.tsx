@@ -47,12 +47,13 @@ import {
   columnLayout,
   configOrder,
   headNames,
+  headSubjects,
   SPARE_WIDTH,
 } from "./taskTableColumns"
 
 type Config = {
   slug: string
-  /** What the column head prints, cut to length. */
+  /** What the column head prints, cut to length: the model's name, or the config's. */
   label: string
   program: string | null
   model: string | null
@@ -291,8 +292,7 @@ function useConfigs(
   } = useEvalData()
   return useMemo(() => {
     const slugs = withPlannedConfigs(configOrder(trials), [...planned.values()])
-    const labels = headNames(slugs)
-    return slugs.map((slug, at) => {
+    const configs = slugs.map((slug) => {
       const own = trials.filter((trial) => trial.config_slug === slug)
       const known =
         own.length > 0
@@ -305,12 +305,13 @@ function useConfigs(
         summary && newest ? distinctAgents([newest], summary)[0] : undefined
       return {
         slug,
-        label: labels[at],
         program: agent?.program ?? null,
         model: agent?.model ?? null,
         failed: own.filter((trial) => trial.verdict === "fail").length,
       }
     })
+    const labels = headNames(headSubjects(configs))
+    return configs.map((config, at) => ({ ...config, label: labels[at] }))
   }, [trials, planned, summary, evalTrials])
 }
 
