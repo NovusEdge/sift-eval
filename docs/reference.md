@@ -10,6 +10,7 @@ my-eval/
   configs/      one .toml per agent setup
   graders/      one .toml per grader
   decisions/    optional, see "Undecided behaviours" in cli.md
+  proposals/    optional, grader changes an agent proposed; commit it with the eval
   runs/         written by sift run
   ui.json       optional, written by sift's UI; commit it with the eval or ignore it
 ```
@@ -196,3 +197,23 @@ min_passed = 3
 required = true
 timeout_secs = 300
 ```
+
+## Proposals
+
+A proposal is a change to a grader that an agent wrote and a person answers. Each is one file, `proposals/<id>.json`. Nothing writes these files yet: the code that keeps them is in the package, and the command and the screen that use it are planned in [issue 191](https://github.com/NovusEdge/sift-eval/issues/191).
+
+| Key | Meaning |
+|---|---|
+| `schema_version` | `1`. A file with another version, or with a key sift does not know, is reported and not changed |
+| `id`, `created_at`, `agent` | The id starts with the time. `agent` is the name and version the agent's program gave |
+| `state` | `open`, `sent_back`, `accepted`, `rejected` or `withdrawn` |
+| `revisions` | What the agent sent, oldest first. Each has a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change |
+| `thread` | The comments and answers of both sides, each with the time an agent was given it |
+| `acceptance` | Set only while an acceptance replaces the grader: when it started and the comment given with it |
+| `verdicts_before` | After an acceptance, the verdicts from before the saved trials were graded again |
+
+A person can accept an open proposal, send it back with a comment, or reject it. After it was sent back it waits for a new revision. The agent can withdraw it until it is answered. Each of the three answers carries a digest of the revision that was read, and is refused when there is a newer revision or the proposal's file was edited. Accepting is also refused when the grader's file changed since the proposal was written.
+
+The old and new text are kept with `\n` line endings, and line endings do not count as a change. An accepted grader keeps the line endings its file had.
+
+`proposals/` belongs in git with the eval. The lock that keeps two sift processes from writing at once is `.proposals.lock` in the runs folder, and does not.
