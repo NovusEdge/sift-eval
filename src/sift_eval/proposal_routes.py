@@ -118,7 +118,8 @@ def _shown_revision(
         examples=examples,
         evidence=revision.evidence.model_copy(update={"answers": answers}),
         known=proposal.known_on(revision),
-        look_at=look_at(revision.evidence, examples, answers, proposal.known_on(revision)),
+        # Without the known runs, which the page lists from `known`.
+        look_at=look_at(revision.evidence, examples, answers),
     )
 
 

@@ -3118,7 +3118,7 @@
             "type": "integer"
           },
           "signs": {
-            "description": "How many lines the last revision has in look_at",
+            "description": "How many lines the last revision has in look_at, and known runs it breaks whose right answer a person confirmed",
             "title": "Signs",
             "type": "integer"
           },
@@ -3925,7 +3925,7 @@
             "type": "array"
           },
           "look_at": {
-            "description": "What in the examples, counts and known runs points to a wrong check, a line each",
+            "description": "What in the examples and counts points to a wrong check, a line each",
             "items": {
               "type": "string"
             },

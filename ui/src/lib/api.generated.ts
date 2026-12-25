@@ -1783,7 +1783,7 @@ export interface components {
       revisions: number
       /**
        * Signs
-       * @description How many lines the last revision has in look_at
+       * @description How many lines the last revision has in look_at, and known runs it breaks whose right answer a person confirmed
        */
       signs: number
       /**
@@ -2076,7 +2076,7 @@ export interface components {
       known: components["schemas"]["KnownEffect"][]
       /**
        * Look At
-       * @description What in the examples, counts and known runs points to a wrong check, a line each
+       * @description What in the examples and counts points to a wrong check, a line each
        */
       look_at: string[]
       preview: components["schemas"]["Preview"]

@@ -1,8 +1,11 @@
-import type { ComponentProps } from "react"
+import { type ComponentProps, useState } from "react"
 
+import { Checkbox } from "@/components/ui/checkbox"
 import type { ProposalRevision, RegradeScope } from "@/lib/api"
 
 import { AnswerDialog } from "./AnswerDialog"
+import { BrokenRuns } from "./effect/KnownRuns"
+import { knownGroups, knownRunName } from "./effect/knownGroups"
 import { Notice } from "./effect/Notice"
 import { addedLines, gradedAgain, wrongSigns } from "./regrade"
 import { ScopeTable } from "./ScopeTable"
@@ -27,9 +30,15 @@ export function AcceptDialog({
 }) {
   const signs = wrongSigns(revision)
   const hasRegrade = scope?.trials !== 0
+  const { broken } = knownGroups(revision.known)
+  // The runs by name, because a try that ends while this is open can add one.
+  const breaks = broken.map(knownRunName).join(" ")
+  const [agreedTo, setAgreedTo] = useState("")
+  if (!asking.isOpen && agreedTo) setAgreedTo("")
   return (
     <AnswerDialog
       {...asking}
+      isReady={agreedTo === breaks}
       title="Accept this change?"
       description={`${addedLines(revision.files)} ${
         hasRegrade
@@ -58,6 +67,21 @@ export function AcceptDialog({
         <Notice tone="warn" title={signs.title}>
           <p>{signs.text}</p>
         </Notice>
+      )}
+      {broken.length > 0 && (
+        <BrokenRuns runs={broken}>
+          <label className="mt-3.5 flex cursor-pointer items-center gap-2.5 border-t border-line pt-3.5 font-medium">
+            <Checkbox
+              checked={agreedTo === breaks}
+              onCheckedChange={(isChecked) =>
+                setAgreedTo(isChecked ? breaks : "")
+              }
+            />
+            {broken.length === 1
+              ? "Accept it although it breaks this run"
+              : `Accept it although it breaks these ${broken.length} runs`}
+          </label>
+        </BrokenRuns>
       )}
     </AnswerDialog>
   )

@@ -6,7 +6,7 @@ Working notes on what sift still needs before a person can trust an eval that an
 
 | # | Gap | What we need | Needs first | Status |
 |---|---|---|---|---|
-| 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Built, except the second confirmation and three smaller parts |
+| 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Built, except three smaller parts |
 | 2 | A reviewer and a judge do not see the intent | [Intent where trials are judged](#2-intent-where-trials-are-judged) | | Built for judges, not for reviewers |
 | 3 | An agent can propose only a change to one grader file | [Proposals for hidden tests and tasks](#3-proposals-for-hidden-tests-and-tasks) | 1 | Proposed |
 | 4 | Nothing says when an eval is good enough to stop | [Stop rule](#4-stop-rule) | 1 | Rule settled in [formalism.md](formalism.md#6-refinement-and-the-loop), command proposed |
@@ -20,14 +20,13 @@ Gaps 1, 2, 5 and 7 can start in any order. Known runs come first because gaps 3,
 
 A known run is a saved trial whose right answer is already known. Regrading the known runs after a change to a grader shows whether the grader still gets them right.
 
-**Built.** `sift known add` keeps a saved trial or a patch in `known/`. `sift selfcheck` grades the known runs beside its do-nothing trial and names the tasks for which none has to pass, and `sift validate` checks their files. A proposal says which of them it would turn wrong, and a try grades those that only a command or a model can tell about. The format and its limits are in [reference.md](reference.md#known-runs). Two points differ from the first design:
+**Built.** `sift known add` keeps a saved trial or a patch in `known/`. `sift selfcheck` grades the known runs beside its do-nothing trial and names the tasks for which none has to pass, and `sift validate` checks their files. A proposal says which of them it would turn wrong, and a try grades those that only a command or a model can tell about. The proposal's page lists the broken ones in red, and accepting it then takes a tick beside their names. The format and its limits are in [reference.md](reference.md#known-runs). Two points differ from the first design:
 
 - There is no `--judges` option. A known run is graded as `sift grade` would, judges included, because a verdict of `pass` cannot be confirmed without them.
 - A run made from a patch is graded without `trajectory`, `overlay_guard` and `eval_guard`. It has no steps, so the two guards answer `uncertain` on it, and no such run could be graded a pass.
 
 **Not built.**
 
-- On a proposal's page, the known runs it would turn wrong stand in red in a list of their own, and accepting it takes a second confirmation. Today they are lines among the other signs against the change.
 - A proposal's examples become known runs when the person accepts it. They fill in `[checks]` only, because that one check should pass on a trial does not make the whole trial good.
 - Sift makes a run that deletes the tests, for each task that has test files or `immutable_paths`.
 - A person confirms a suggested run in the UI. Today they remove a line from its `known.toml`.
