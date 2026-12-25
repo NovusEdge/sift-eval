@@ -1,11 +1,22 @@
 import { trialKey } from "@/composer/picks"
 import type { AgentCall } from "@/lib/api"
+import { requestPath } from "@/lib/route"
 
 /**
  * An attribute of the part of a tagged thing that an agent's frame goes round, where the
  * whole thing has no box to speak of. The frame then carries no flag.
  */
 export const PRESENCE_BOX = "data-presence-box"
+
+/** The attribute, with the request's id, of the box that stands for a request on its own page. */
+export const REQUEST_BOX = "data-request"
+
+/**
+ * A request as the screen shows it: its box on its own page, else the first link to it,
+ * which is its card on the board and the pill over the prompt bar on other screens.
+ */
+export const requestSelector = (id: string) =>
+  `[${REQUEST_BOX}="${CSS.escape(id)}"], a[href$="${CSS.escape(requestPath(id))}"]`
 
 /** Where on a page a call is at work, as the tags `pickable` puts on the page's things. */
 export type Presence = {

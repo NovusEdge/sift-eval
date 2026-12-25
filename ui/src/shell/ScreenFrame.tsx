@@ -89,7 +89,10 @@ export function ScreenFrame({
       {...{ [SCREEN_SCROLLER]: true }}
       aria-label={title}
       // The bar lies over the end of the screen, so what is under it has to scroll clear.
-      className="relative flex h-svh flex-col overflow-y-auto px-10 pt-7 pb-[max(--spacing(10),calc(var(--bar,0px)+--spacing(5)))]"
+      // No screen scrolls sideways. Left to `auto`, a fraction of a pixel too much at a
+      // display scale such as 125% draws a bar that scrolls nothing, and that bar takes
+      // the height that then brings a second one.
+      className="relative flex h-svh flex-col overflow-x-hidden overflow-y-auto px-10 pt-7 pb-[max(--spacing(10),calc(var(--bar,0px)+--spacing(5)))]"
     >
       <header className="mb-6 flex flex-col gap-4">
         {back}

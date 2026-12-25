@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils"
 import { AgentSection } from "@/shell/AgentLine"
 import { useAgentsData, useOpenEval } from "@/shell/connectedAgents"
 import { useEvalData } from "@/shell/evalData"
+import { REQUEST_BOX } from "@/shell/presence"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
 import { titleAndRest } from "./cardText"
@@ -171,6 +172,7 @@ function Loaded({
   const [failure, setFailure] = useState<string | null>(null)
   const outcome = requestOutcome(request, agents, now)
   const isOpen = isOpenRequest(request)
+  const hasNoAgent = isOpen && agents.length === 0
   const holder =
     request.state === "taken"
       ? agents.find(({ id }) => id === request.agent_id)
@@ -201,37 +203,36 @@ function Loaded({
         <div className="flex min-w-0 flex-col gap-4">
           <section
             aria-label="Your message"
+            // What an agent's frame goes round while it works on the request.
+            {...{ [REQUEST_BOX]: request.id }}
             className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-6 text-sm"
           >
             <p className="leading-relaxed wrap-anywhere whitespace-pre-wrap">
               {request.text}
             </p>
             <PickTags picks={request.picks} />
-            {isOpen && (agents.length === 0 || outcome?.idleAgent) ? (
+            {/* An agent's answer is below, as a block of its own, and with no agent
+                connected the notice says all there is. */}
+            {outcome && request.state !== "declined" && !hasNoAgent && (
+              <p
+                className={cn(
+                  "border-t border-line pt-4 wrap-anywhere",
+                  outcome.isStuck ? "text-undecided" : "text-muted"
+                )}
+              >
+                {outcome.title && (
+                  <span className="font-medium text-text">{outcome.title}</span>
+                )}
+                {outcome.title && outcome.basis && ": "}
+                {outcome.basis}
+              </p>
+            )}
+            {(hasNoAgent || (isOpen && outcome?.idleAgent)) && (
               <ContinueNotice
                 what="your request"
                 prompt={requestPrompt(request.id, evalName ?? "")}
                 idleAgent={outcome?.idleAgent}
               />
-            ) : (
-              // An agent's answer is below, as a block of its own.
-              outcome &&
-              request.state !== "declined" && (
-                <p
-                  className={cn(
-                    "border-t border-line pt-4 wrap-anywhere",
-                    outcome.isStuck ? "text-undecided" : "text-muted"
-                  )}
-                >
-                  {outcome.title && (
-                    <span className="font-medium text-text">
-                      {outcome.title}
-                    </span>
-                  )}
-                  {outcome.title && outcome.basis && ": "}
-                  {outcome.basis}
-                </p>
-              )
             )}
             {failure && (
               <div role="alert">
