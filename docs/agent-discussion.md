@@ -1,0 +1,161 @@
+# Agent access discussion
+
+Working notes on how an agent uses sift through an MCP server, and how a person follows and steers it. This file tracks where the discussion is and what has been settled, as [ui-discussion.md](ui-discussion.md) does for the UI. The design that comes out of it is in [the agent access spec](superpowers/specs/2026-12-25-agent-access-design.md).
+
+Nothing described here is built.
+
+## Order
+
+1. **Actions:** everything an agent should be able to do, before any scoping. *(drafted, not confirmed line by line)*
+2. **Seeing and steering:** what a person sees of a working agent and what they can tell it. *(settled in outline)*
+3. **Permissions:** what an agent may do without asking. *(settled in outline)*
+4. **Version one:** the first slice to build. *(proposed in the spec, waiting for review)*
+
+## Status
+
+| Topic | Status |
+|---|---|
+| The list of actions | Drafted. The user has not objected to a line or added one |
+| An indicator of what the agent is working on | Settled: yes, and the person can steer from it |
+| Permission modes with allow, ask and deny lists | Settled |
+| Discussion between person and agent | Settled for now: comments on a thing, and moving to the agent's own program |
+| A chat bar in the UI | Put off |
+| A special interface for web or computer-use agents | Proposed: none. The user has not answered |
+| How an idle agent hears a message | Open |
+
+## What the user said
+
+All on 2026-12-25.
+
+- On the order of work: "lets define what atomic actions an agent should be able to do first? I dont wanna scope prematurely, lets first think of an end state, define ALL the things an agent should possibly be able to do and THEN scope".
+- On visibility: "do we want to interface or expose something for computer use agents or like something for web-agents? or do we have something akin to doop where we have an indicator of what the agent is working on, something visual".
+- On watching only, or steering as well: "yeah steering too".
+- On permissions: "we ought to take inspiration from how claude code does its modes", with "a allow/disallow list for auto maybe so that its easier for people to customize as well".
+- On discussion: "for discussions between the human and agent, we prolly want some kinda like back and forth system? or then we ask the user to take it to their claude or whatever seems to be connected?"
+- On a chat bar: "basic discussion can be done as is on the sift UI", then "lets not do chat bar just yet".
+
+## Why an MCP server at all
+
+An agent with a shell can already do most of the work through the CLI: `sift guide` teaches it the order of work, and nine commands print JSON. A server that only wraps those commands helps clients without a shell and nobody else. It has to earn its place with what the CLI does not do: list saved trials by verdict, show evidence for a behaviour, propose a change to a person, and carry the person's answer back.
+
+## Actions
+
+One action has one effect on one thing. **CLI** and **server** mean sift does it there today, **files** means the agent reads or edits files itself, and **none** means it does not exist.
+
+| Understand the eval | Today |
+|---|---|
+| List evals; read one's tasks, configs, graders and checks | server |
+| Look up what a key or check type does | CLI guide, web docs |
+| Read the intent: what a good outcome is, apart from the prompt | none |
+| Read a canvas sketch | none |
+
+| Shape the eval | Today |
+|---|---|
+| Create an eval; add a runner | CLI |
+| Add, change or remove a task, config, check or hidden test | files |
+| Write or revise the intent | none |
+| Validate the files; confirm that a do-nothing trial fails | CLI |
+| Add a run that is wrong on purpose, and confirm it fails | none |
+| Preview a check on saved trials without saving grades | none |
+| List the verdicts an edit changed | none |
+
+| Run and grade | Today |
+|---|---|
+| Estimate a run's cost and time | none |
+| Start trials | CLI |
+| Follow a batch; stop a batch by its id | none |
+| Grade, regrade or reparse saved trials | CLI |
+
+| Investigate | Today |
+|---|---|
+| List trials by verdict, task, config or batch | server |
+| Read a trial's record, grades and trace | CLI, server |
+| Read a trial's diff | server |
+| Read only part of a trace | none |
+| Search across all traces and diffs | none |
+| Compare two trials of a task | none |
+| List behaviours no check reads | CLI, server |
+| Get the evidence for one behaviour | server |
+
+| Conclude | Today |
+|---|---|
+| Get pass rates; compare configs; apply a gate | CLI |
+| Have a judge model compare two configs' trials | CLI |
+| List where people and grades disagree | CLI |
+| Ask whether a number is safe to quote, and why not | none (a manual list in the guide) |
+
+| Work with the person | Today |
+|---|---|
+| Propose a check, task, decision or intent change | none |
+| Preview what a decision would cover | server |
+| Save or remove a decision; review a trial | server, recorded as a person's |
+| Flag a trial, or ask a question | none |
+| Read comments and answers, and reply | none |
+| Leave a finding attached to a trial or batch | none |
+| Set a status; point the person to a page | none |
+| Build a dashboard | server, by writing the UI settings |
+
+| Manage sift | Today |
+|---|---|
+| Show the installed version; check for an update; update | CLI |
+| Start the UI | CLI |
+
+Left out even in the end state: deleting trials, editing a saved trace or grade, accepting its own proposal, and reviewing a trial under the person's name. An agent with a shell can do these by editing files. The server can withhold them and cannot prevent them.
+
+## Seeing and steering
+
+Settled: the UI shows what a connected agent is working on, and the person steers from there.
+
+- **Presence:** each agent has a name and an avatar, shown on the thing it is working on.
+- **Activity:** a live list of actions, each linking to its page. sift records it when its own tools are used. The agent's own status line is shown apart from it, as a claim.
+- **Steering:** comment on a trial, check, task, proposal or batch; accept, reject or send back a proposal; answer a question; hand over work; set a spending limit; stop a batch. Stopping a batch and holding the limit are done by sift, not by asking the agent.
+
+sift cannot see edits made with the agent's own file tools. It can see that a file changed, not who changed it.
+
+## Permissions
+
+Settled: a mode for each agent session, after Claude Code, with rules on top.
+
+| Mode | Change the eval | Spend money (trials, judge calls) | Decisions and intent |
+|---|---|---|---|
+| **Plan** | propose only | no | propose only |
+| **Ask** (default) | asks | asks | asks |
+| **Accept edits** | yes | asks | asks |
+| **Auto** | yes | up to the person's limit | asks |
+
+- Reading, validating and free previews are allowed in every mode.
+- Decisions ask in Auto as well, because "ignore this behaviour" is the one action that takes a problem off the person's list. A rule can allow it.
+- Allow, ask and deny rules name an action and can narrow it, for example to one config. Deny wins over ask, and ask over allow. Deny and ask hold in every mode, allow in every mode except Plan.
+- The person changes the mode in the UI. The agent can read its mode and has no tool to change it.
+- The person's rules are in sift's configuration folder. An eval may carry ask and deny rules only, so that a downloaded eval, or an agent that edits the eval folder, cannot grant anything.
+- The spending limit needs a count of trials beside the amount, because some trials report no cost.
+- No bypass mode: Auto with a high limit covers a run with nobody present and still has a cap.
+- When nobody is there to answer, the agent is told that the request is waiting and can go on with other work.
+
+## Discussion
+
+Settled for now:
+
+- A comment thread belongs to one thing: a trial, a check, a proposal or a batch.
+- sift stores and delivers messages. It runs no model of its own.
+- **Continue in your agent** copies a prompt that names the thread, for any program connected to sift.
+- When the discussion happened elsewhere, the agent posts the outcome to the thread, marked as the agent's summary.
+
+Put off: a chat bar. The form discussed was that sift starts the person's own agent program (Claude Code, Codex) with their login and only sift's tools, sends along what is on the screen, and offers a command that reopens the conversation in the terminal. Adding it later changes none of the above.
+
+## Risks
+
+- **The agent under test can get the server.** With `agent_settings = "user"` a trial loads the person's own MCP servers. A server registered in the evaluated repository's `.mcp.json` loads under `isolated` too, because the workspace's own files still do. Through it the agent could read the grader.
+- **Another program can pose as the person.** Everything runs as one user, so a trial without a sandbox can write any file or call any local address that sift uses. An access token was proposed on 2026-12-25 and dropped: a program that can read the person's files can read the token as well. A sandbox is the only thing that rules this out.
+- **Text from a trial reaches the working agent.** A trace or a diff can contain instructions written by the agent under test.
+
+## Open questions
+
+- How does an idle agent hear a message? MCP delivers it with the agent's next call, or while a waiting call is open. Waking a stopped agent depends on its program.
+- Does the action list miss anything, or hold something that should go?
+- Should web and computer-use agents get anything beyond the UI as it is? The proposal is no: the pages have addresses, and MCP serves an agent better. WebMCP, which lets a page offer tools to an agent in the browser, is worth looking at again if Firefox and Safari take it up.
+- How do the canvas sketch and the intent reach the agent? Each needs its own design first.
+
+## Left out
+
+- Evaluating web or computer-use agents with sift. That needs checks that read screenshots and page state, and is a separate subject.
