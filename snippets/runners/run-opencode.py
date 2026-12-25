@@ -283,9 +283,11 @@ def main() -> int:
         _write_agent_json("opencode", opencode_bin, "user", [])
         return _run_opencode(opencode_bin, prompt, env)
 
-    # sift stops a runner at the time limit with SIGTERM, which ends Python without the
-    # cleanup below unless it is turned into an exit.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    # sift stops a runner at the time limit with SIGTERM, on Windows with SIGBREAK. Either
+    # ends Python without the cleanup below unless it is turned into an exit.
+    for name in ("SIGTERM", "SIGBREAK"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: sys.exit(143))
     root: Path | None = None
     try:
         try:

@@ -148,7 +148,7 @@ Codex replaces the refresh token when it renews a ChatGPT login, and the old tok
 
 Between a renewal inside a trial and that trial's end, another trial or your own Codex that needs to renew will fail.
 
-At the time limit sift stops the runner and the runner still removes its directory. A runner that has to be killed, and any runner stopped on Windows, leaves it behind in the temporary folder or in `~/.cache/sift`; for Codex that directory holds the copy of `auth.json`.
+At the time limit sift stops the runner and the runner still removes its directory. A runner that has to be killed leaves it behind in the temporary folder or in `~/.cache/sift`; for Codex that directory holds the copy of `auth.json`.
 
 ### Token counts and cost
 
