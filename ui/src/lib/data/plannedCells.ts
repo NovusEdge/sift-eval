@@ -67,8 +67,40 @@ export function withPlannedConfigs(
   return [...ordered, ...[...added].sort()]
 }
 
+type StillToFinish = Pick<PlannedCell, "running" | "waiting">
+
+/** One config's cells added up over its tasks. */
+export function plannedOfConfig(
+  planned: readonly PlannedCell[],
+  config: string
+): StillToFinish {
+  const own = planned.filter((cell) => cell.config === config)
+  return {
+    running: own.reduce((sum, cell) => sum + cell.running, 0),
+    waiting: own.reduce((sum, cell) => sum + cell.waiting, 0),
+  }
+}
+
+/**
+ * For a config with no trial under `filters`: whether that is because the batch they name
+ * did not run it.
+ */
+export function isOutsideBatch(
+  batches: readonly BatchProgress[],
+  filters: Filters,
+  config: string
+): boolean {
+  const { batch, ...others } = filters
+  if (!batch) return false
+  const plan = batches.find((run) => run.batch_id === batch)?.cells ?? []
+  if (plan.length > 0) return !plan.some((cell) => cell.config === config)
+  // A finished batch reports no plan. Its missing trials are the evidence, unless another
+  // filter could be what hides them.
+  return !Object.values(others).some(Boolean)
+}
+
 /** "1 running, 2 waiting", or "" when the cell has neither. */
-export function plannedText(cell: PlannedCell | undefined): string {
+export function plannedText(cell: StillToFinish | undefined): string {
   if (!cell) return ""
   return [
     cell.running > 0 && `${cell.running} running`,

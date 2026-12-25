@@ -1,0 +1,2 @@
+- On Windows, a trial no longer hangs until its time limit once the agent prints a character such as `✓` or `→`, and a check script written in Python can print one. Before, the runner or the script ended with a `UnicodeEncodeError`.
+- On Windows, a config's `runner` and a check's `cmd` can name a command that is a `.cmd` file, such as `npm test` or `npx vitest`. The `decision_model` check finds `gcloud` there too.

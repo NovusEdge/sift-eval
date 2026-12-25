@@ -9,10 +9,18 @@ import { NothingToDraw } from "@/components/sift/NothingToDraw"
 import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Tile } from "@/components/sift/Tile"
 import { consistencyByConfig, gradedTaskCount } from "@/lib/data/consistency"
+import {
+  isOutsideBatch,
+  plannedCells,
+  plannedOfConfig,
+  plannedText,
+} from "@/lib/data/plannedCells"
+import { useFilters } from "@/lib/filters"
 import { navigate } from "@/lib/route"
 import { ConfigDialog } from "@/screens/overview/ConfigDialog"
 import { ConfigTile } from "@/screens/overview/ConfigTile"
-import { useRunningIds } from "@/shell/runs"
+import { BatchMoon } from "@/shell/RunBar"
+import { useRunningIds, useRuns } from "@/shell/runs"
 
 import { hasValues, measureSeries } from "./chartData"
 import { ChartLanes } from "./ChartLanes"
@@ -144,6 +152,29 @@ function NoConfigTrials({
   config: string
   data: DashboardData
 }) {
+  const { batches } = useRuns()
+  const { filters } = useFilters()
+  const still = useMemo(
+    () =>
+      plannedText(
+        plannedOfConfig(plannedCells(batches, data.trials, filters), config)
+      ),
+    [batches, data.trials, filters, config]
+  )
+  // A running batch has the config's first trial still to finish.
+  if (still) {
+    return (
+      <NothingToDraw>
+        <span className="flex items-center gap-2 font-mono text-xs">
+          <BatchMoon state="running" />
+          {still}
+        </span>
+      </NothingToDraw>
+    )
+  }
+  if (isOutsideBatch(batches, filters, config)) {
+    return <NothingToDraw>Not in this batch</NothingToDraw>
+  }
   return (
     <NothingToDraw>
       {data.configs.includes(config)
