@@ -297,10 +297,12 @@ A proposal's page, at `/eval/proposals/<id>`, has two columns from a window of 1
 
 - Left, 380px: the sentence of the intent it quotes, the reason, the comments, and the answer: a text box with Accept, Send back, Reject and Comment only. The box stays at the window's bottom while the page scrolls. Send back and Comment only need text.
 - Right: the effect, one row per task with changed verdicts, each opening to its trials; how the new check answers the agent's examples, with what suggests that the check is wrong; and the diff.
-- Accept asks first when grading again runs a command or calls a model. The dialog gives the number of trials, every command in full, the models and who starts it.
+- Accept asks first when grading again runs a command or calls a model. The dialog gives the number of trials, every command in full, the models and who starts it. It also asks when sift cannot tell what grading would run. A saved grade that cannot be read leaves only the number unknown, and the page says so.
+- Commands, check names, endpoints and the diff show characters that are not drawn, direction controls included, as `\u` escapes.
 - A check that runs a command or calls a model has no known effect before it runs. The page shows what a try would run and has "Allow the try", which lets the agent grade a few trials without saving a grade.
-- After an accept the page shows the regrade: the command to start it, then its progress, then the trials whose verdict changed beside what the preview expected.
-- An answer counts only for the revision on the page. When a newer one arrives, the page says so and offers it, and every answer but a comment waits until it is shown. Typed text is never lost to it.
+- After an accept the page shows the regrade: the command to start it, then its progress, then the trials whose verdict changed beside what the preview expected. With no progress and no trial left to grade, it says the saved trials are graded again.
+- An answer counts only for the revision on the page. When a newer one arrives, the page says so and offers it, and every answer but a comment waits until it is shown. Typed text is never lost to it, nor to a visit to another screen.
+- An answer counts as not saved only when the server refused it. After any other failure the page says it is not known, reads the proposal again, and drops the notice if the answer is there. It never sends again by itself.
 - With no agent connected, comments it has not received come with a prompt to paste into the agent.
 
 ### Agents

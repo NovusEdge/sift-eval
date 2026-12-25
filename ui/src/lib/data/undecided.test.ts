@@ -16,6 +16,7 @@ import {
   linesUnderDecided,
   openTicks,
   printable,
+  printableCode,
   rangeBetween,
   undecidedLines,
   withDecision,
@@ -183,6 +184,12 @@ describe("printable", () => {
       "Bash\\ufe0f\\u3164\\u2800"
     )
     expect(printable("caf\u00e9  notes.md")).toBe("caf\u00e9  notes.md")
+  })
+
+  it("leaves a command's lines and backslashes as written", () => {
+    expect(printableCode("a \\.\n\tb\u202e\u200b\r")).toBe(
+      "a \\.\n\tb\\u202e\\u200b\\r"
+    )
   })
 })
 

@@ -1,6 +1,7 @@
 import { useState } from "react"
 
 import type { ProposalRevision } from "@/lib/api"
+import { printableCode } from "@/lib/data/undecided"
 import { cn } from "@/lib/utils"
 
 import { countChanges, foldDiff, type NumberedLine } from "./foldDiff"
@@ -61,7 +62,8 @@ function Line({ line, number }: NumberedLine) {
         {number}
       </span>
       <span className="min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap">
-        {line.text}
+        {/* The CR of a CRLF file would otherwise show on every line. */}
+        {printableCode(line.text.replace(/\r$/, ""))}
       </span>
     </div>
   )

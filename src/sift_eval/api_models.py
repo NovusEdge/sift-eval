@@ -797,6 +797,10 @@ class ProposalDetail(_Answer):
     created_at: str
     agent: str
     state: State
+    grader: str | None = Field(
+        description="The name of the grader it changes, as sift grade -g takes it. Null when "
+        "the grader is gone or does not load"
+    )
     revisions: list[ShownRevision]
     thread: list[ThreadEntry]
     outdated: list[str] = Field(

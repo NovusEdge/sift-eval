@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import type { ProposalRevision, RegradeScope } from "@/lib/api"
 
 import { Notice } from "./effect/Notice"
-import { addedLines, wrongSigns } from "./regrade"
+import { addedLines, gradedAgain, wrongSigns } from "./regrade"
 import { ScopeTable } from "./ScopeTable"
 
 export function AcceptDialog({
@@ -30,7 +30,7 @@ export function AcceptDialog({
   const signs = wrongSigns(revision)
   return (
     <Dialog.Root
-      open={isOpen && scope !== null}
+      open={isOpen}
       onOpenChange={(open) => !open && !isSending && onCancel()}
     >
       <Dialog.Portal>
@@ -43,13 +43,20 @@ export function AcceptDialog({
             {addedLines(revision.files)} Your saved grades stay as they are
             until the regrade below runs.
           </Dialog.Description>
-          {scope && (
+          {scope ? (
             <ScopeTable
               trialsLabel="Trials graded again"
-              trials={scope.trials}
+              trials={gradedAgain(scope.trials)}
               scope={scope}
               startedBy={startedBy}
             />
+          ) : (
+            <Notice tone="warn" title="What grading would run is not known">
+              <p>
+                sift cannot tell what grading would run or call. Check the diff
+                before you accept.
+              </p>
+            </Notice>
           )}
           {signs && (
             <Notice tone="warn" title={signs.title}>

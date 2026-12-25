@@ -8,23 +8,28 @@ import {
   type Proposal,
 } from "@/lib/api"
 
-import { type Answer, type Failure, sendFailure } from "./answering"
+import {
+  type Answer,
+  type Failure,
+  holdsAnswer,
+  sendFailure,
+  type SentAnswer,
+  sentAnswer,
+} from "./answering"
 
 /** Sends one answer at a time, and hands the proposal the server then has to `apply`. */
 export function useSend({
-  id,
+  proposal,
   apply,
-  onNewRevision,
 }: {
-  id: string
+  proposal: Proposal
   apply: (proposal: Proposal) => void
-  /** A conflict found a revision that the answer was not about: show it. */
-  onNewRevision: (proposal: Proposal) => void
 }) {
+  const { id } = proposal
   const [isSending, setSending] = useState(false)
-  const [failure, setFailure] = useState<(Failure & { of: Answer }) | null>(
-    null
-  )
+  const [failure, setFailure] = useState<
+    (Failure & { sent: SentAnswer }) | null
+  >(null)
   // A second click can come before the render that disables the buttons.
   const isBusy = useRef(false)
 
@@ -34,6 +39,7 @@ export function useSend({
     isBusy.current = true
     setSending(true)
     setFailure(null)
+    const sent = sentAnswer(proposal, answer, text)
     try {
       apply(
         await (answer === "comment"
@@ -42,20 +48,19 @@ export function useSend({
       )
       return true
     } catch (error) {
-      // Only a conflict says the page is behind. Any other failure must not change the text
-      // under the person. A failed second read is left to the live one.
-      const isConflict =
-        error instanceof ApiError && error.code === "proposal_conflict"
-      const fresh = isConflict
-        ? await fetchProposal(id).catch(() => undefined)
-        : undefined
-      if (fresh) {
-        apply(fresh)
-        onNewRevision(fresh)
-      }
+      // A conflict says the page is behind, and a failure that is no refusal can follow the
+      // write. The revision on the screen stays. A failed second read is left to the live one.
+      const isRefused =
+        error instanceof ApiError &&
+        error.status < 500 &&
+        error.code !== "proposal_conflict"
+      const fresh = isRefused
+        ? undefined
+        : await fetchProposal(id).catch(() => undefined)
+      if (fresh) apply(fresh)
       setFailure({
         ...sendFailure(error, { sentDigest: digest, fresh }),
-        of: answer,
+        sent,
       })
       return false
     } finally {
@@ -64,5 +69,16 @@ export function useSend({
     }
   }
 
-  return { send, isSending, failure }
+  // The thread can come to hold the answer later, from the live read.
+  const savedText =
+    failure && holdsAnswer(proposal, failure.sent) ? failure.sent.text : null
+
+  return {
+    send,
+    isSending,
+    failure: savedText === null ? failure : null,
+    /** The text of an answer that seemed to fail and that the server has after all. */
+    savedText,
+    clearFailure: () => setFailure(null),
+  }
 }
