@@ -37,6 +37,10 @@ function words({ tool, about }: AgentCall): [string, string, string?] {
       return proposalId
         ? ["sending a revision of", "Sent a revision of", "a proposal"]
         : ["sending", "Sent", "a proposal"]
+    case "read_requests":
+      return ["reading your requests", "Read your requests"]
+    case "close_request":
+      return ["closing a request", "Closed a request"]
     case "read_proposal":
       return ["reading", "Read", "a proposal"]
     case "reply_to_proposal":

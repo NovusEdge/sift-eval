@@ -69,6 +69,11 @@ export type DecisionList = Schemas["DecisionList"]
 /** What a decision would take off the undecided list, a row for each task and behaviour. */
 export type DecisionCoverage = Schemas["DecisionCoverage"]
 
+/** What a person asked an agent for, before there is a proposal. */
+export type AgentRequest = Schemas["AgentRequest"]
+export type AgentRequestList = Schemas["AgentRequestList"]
+/** Something a person picked on a page, to go with what they write. */
+export type PagePick = Schemas["Pick"]
 export type ProposalEntry = Schemas["ProposalEntry"]
 export type ProposalList = Schemas["ProposalList"]
 export type Proposal = Schemas["ProposalDetail"]
@@ -341,6 +346,16 @@ export function commentOnProposal(id: string, text: string): Promise<Proposal> {
 function proposalRoute(id: string, answer?: string): string {
   const route = `proposals/${encodeURIComponent(id)}`
   return evalRoute(answer ? `${route}/${answer}` : route)
+}
+
+export async function fetchRequests(): Promise<AgentRequestList> {
+  if (usesFixtures()) return { requests: [], unreadable: [] }
+  return requestJson<AgentRequestList>(evalRoute("requests"))
+}
+
+export function withdrawRequest(id: string): Promise<AgentRequest> {
+  const route = `requests/${encodeURIComponent(id)}/withdraw`
+  return postJson<AgentRequest>(evalRoute(route), {})
 }
 
 export async function fetchConnectedAgents(): Promise<ConnectedAgent[]> {

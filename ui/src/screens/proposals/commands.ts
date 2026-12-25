@@ -25,5 +25,8 @@ export function regradeCommand(path: string, grader?: string): string {
   return `${command} -g ${argument(grader, isWindowsPath(path))}`
 }
 
+export const requestPrompt = (id: string, evalName: string) =>
+  `Read request ${id} of the eval ${evalName} with sift's read_requests, and answer it.`
+
 export const continuePrompt = (id: string, evalName: string) =>
   `Read the comments on proposal ${id} of the eval ${evalName}, and answer them.`

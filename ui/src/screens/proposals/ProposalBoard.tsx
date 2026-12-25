@@ -2,47 +2,83 @@ import {
   CircleCheck,
   CircleDashed,
   CircleDot,
+  Contrast,
   type LucideIcon,
 } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import { type ReactNode, useState } from "react"
 
+import { PickTags } from "@/components/sift/PickTags"
+import { Tag } from "@/components/sift/Tag"
 import { Button } from "@/components/ui/button"
-import type { ProposalEntry } from "@/lib/api"
+import type { AgentRequest, ProposalEntry } from "@/lib/api"
 import { Link, proposalPath } from "@/lib/route"
 import { useNow } from "@/lib/useNow"
 import { cn } from "@/lib/utils"
+import { AgentMoon } from "@/shell/AgentMoon"
 
+import { titleAndRest } from "./cardText"
 import { signsTitle } from "./effect/outcomes"
 import {
+  type BoardCard,
+  boardColumns,
   cardMeta,
   cardNote,
-  groupProposals,
   isClosed,
   listEffect,
 } from "./proposalList"
+import { RequestDialog } from "./RequestDialog"
+import { isOpenRequest, requestMeta, requestOutcome } from "./requestList"
 
 const CLOSED_AT_FIRST = 3
+const PICKS_ON_A_CARD = 3
+const PILL = "rounded-full font-sans"
 
 /**
  * A column for each step. A card cannot be dragged: its column follows its state, and an
  * answer such as accepting is given on the proposal's page, which says what it would run.
  */
-export function ProposalBoard({ entries }: { entries: ProposalEntry[] }) {
-  const { waiting, withAgent, closed } = groupProposals(entries)
+export function ProposalBoard({
+  entries,
+  requests,
+  evalName,
+  agent,
+  onChanged,
+}: {
+  entries: ProposalEntry[]
+  requests: AgentRequest[]
+  evalName: string
+  /** The connected agent's name, or null when none serves this eval. */
+  agent: string | null
+  onChanged: () => void
+}) {
+  const { asked, withAgent, waiting, closed } = boardColumns(entries, requests)
   const [showsAll, setShowsAll] = useState(false)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const opened = requests.find(({ id }) => id === openId)
   const shown = showsAll ? closed : closed.slice(0, CLOSED_AT_FIRST)
   const more = closed.length - shown.length
+  const cardProps = { agent, onOpenRequest: setOpenId }
   return (
     <div className="@container">
-      <div className="grid grid-cols-1 items-start gap-x-4 gap-y-7 @3xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 @xl:grid-cols-2 @5xl:grid-cols-4">
+        <Column
+          title="Asked"
+          icon={CircleDashed}
+          iconClass="text-muted"
+          count={asked.length}
+          cards={asked}
+          empty="What you ask for waits here until an agent gets it."
+          {...cardProps}
+        />
         <Column
           title="With the agent"
-          icon={CircleDashed}
+          icon={Contrast}
           iconClass="text-accent"
           count={withAgent.length}
-          entries={withAgent}
-          empty="Proposals you send back wait here for a new revision."
+          cards={withAgent}
+          empty="Your requests and the proposals you send back are here while the agent works on them."
+          {...cardProps}
         />
         <Column
           title="Waiting for you"
@@ -50,18 +86,20 @@ export function ProposalBoard({ entries }: { entries: ProposalEntry[] }) {
           iconClass="text-undecided"
           countClass={waiting.length > 0 ? "text-undecided" : undefined}
           count={waiting.length}
-          entries={waiting}
+          cards={waiting}
           empty="No proposal waits for your answer."
-          // Under each other, what needs an answer comes first.
-          className="order-first @3xl:order-none"
+          // Without a row for all four, what needs an answer comes first.
+          className="order-first @5xl:order-none"
+          {...cardProps}
         />
         <Column
           title="Closed"
           icon={CircleCheck}
           iconClass="text-muted"
           count={closed.length}
-          entries={shown}
+          cards={shown}
           empty="Nothing accepted, rejected or withdrawn yet."
+          {...cardProps}
         >
           {more > 0 && (
             <Button
@@ -75,6 +113,16 @@ export function ProposalBoard({ entries }: { entries: ProposalEntry[] }) {
           )}
         </Column>
       </div>
+      {opened && (
+        <RequestDialog
+          key={opened.id}
+          request={opened}
+          evalName={evalName}
+          agent={agent}
+          onClose={() => setOpenId(null)}
+          onChanged={onChanged}
+        />
+      )}
     </div>
   )
 }
@@ -85,9 +133,11 @@ function Column({
   iconClass,
   count,
   countClass = "text-muted",
-  entries,
+  cards,
   empty,
   className,
+  agent,
+  onOpenRequest,
   children,
 }: {
   title: string
@@ -95,9 +145,11 @@ function Column({
   iconClass: string
   count: number
   countClass?: string
-  entries: ProposalEntry[]
+  cards: BoardCard[]
   empty: string
   className?: string
+  agent: string | null
+  onOpenRequest: (id: string) => void
   children?: ReactNode
 }) {
   const now = useNow()
@@ -105,28 +157,45 @@ function Column({
   return (
     <section
       aria-label={title}
-      className={cn("flex min-w-0 flex-col gap-2", className)}
+      // A lane reaches down the window, so that a short column still reads as a place.
+      className={cn(
+        "flex min-w-0 flex-col gap-2 rounded-xl bg-raised p-2 @5xl:min-h-[calc(100dvh-10rem)] dark:bg-raised/40",
+        className
+      )}
     >
-      <h2 className="flex h-8 items-center gap-2 text-sm font-medium">
+      <h2 className="flex h-8 items-center gap-2 px-1.5 text-sm font-medium">
         <Icon aria-hidden className={cn("size-3.5 shrink-0", iconClass)} />
         {title}
         <span className={cn("font-mono font-normal", countClass)}>{count}</span>
       </h2>
-      {entries.length === 0 ? (
-        <p className="rounded-md border border-dashed border-line p-3 text-xs text-muted">
-          {empty}
-        </p>
+      {cards.length === 0 ? (
+        <p className="px-1.5 pb-2 text-xs text-muted">{empty}</p>
       ) : (
         <ul className="flex flex-col gap-2">
-          {entries.map((entry) => (
+          {cards.map((card) => (
             // The shared id lets a card travel to its new column when its state changes.
             <motion.li
-              key={entry.id}
+              key={card.id}
               layout={isMotionReduced ? false : "position"}
-              layoutId={isMotionReduced ? undefined : entry.id}
+              layoutId={isMotionReduced ? undefined : card.id}
               transition={{ duration: 0.25, ease: "easeOut" }}
             >
-              <Card entry={entry} now={now} />
+              {card.kind === "proposal" ? (
+                <Link
+                  to={proposalPath(card.id)}
+                  className={cardClass(isClosed(card.entry.state))}
+                >
+                  <ProposalFace entry={card.entry} now={now} />
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onOpenRequest(card.id)}
+                  className={cardClass(!isOpenRequest(card.request))}
+                >
+                  <RequestFace request={card.request} agent={agent} now={now} />
+                </button>
+              )}
             </motion.li>
           ))}
         </ul>
@@ -136,34 +205,105 @@ function Column({
   )
 }
 
-function Card({ entry, now }: { entry: ProposalEntry; now: number }) {
-  const { title, basis } = listEffect(entry)
-  const note = cardNote(entry)
-  const isDone = isClosed(entry.state)
+const cardClass = (isDone: boolean) =>
+  cn(
+    "flex w-full cursor-pointer flex-col gap-2 rounded-lg bg-surface p-3 text-left text-sm shadow-xs ring-1 ring-text/6 outline-ring hover:ring-text/20 focus-visible:outline-2 dark:bg-raised",
+    isDone && "text-muted"
+  )
+
+function ProposalFace({ entry, now }: { entry: ProposalEntry; now: number }) {
+  const effect = listEffect(entry)
+  const { title, rest } = entry.title
+    ? { title: entry.title, rest: entry.reason }
+    : titleAndRest(entry.reason)
   return (
-    <Link
-      to={proposalPath(entry.id)}
-      className={cn(
-        "flex flex-col gap-2.5 rounded-md border border-line p-3 text-sm hover:border-muted",
-        isDone ? "text-muted" : "bg-raised"
-      )}
-    >
-      <span className="text-xs text-muted">{cardMeta(entry, now)}</span>
-      <span className="line-clamp-4 leading-normal wrap-anywhere">
-        {entry.reason.split("\n")[0]}
-      </span>
-      <span className="flex flex-col gap-1.5 border-t border-line pt-2.5 text-xs text-muted">
-        <span>
-          <span className={cn("font-medium", !isDone && "text-text")}>
-            {title}
-          </span>
-          {basis && ` ${isDone ? "· " : ""}${basis}`}
+    <Face
+      title={title}
+      // Once it is answered, the answer says more than the reason.
+      text={cardNote(entry) ?? rest}
+      tags={
+        <>
+          <Tag className={PILL} title={effect.basis}>
+            {effect.title}
+          </Tag>
+          {entry.state === "open" && entry.signs > 0 && (
+            <Tag className={cn(PILL, "text-undecided")}>
+              {signsTitle(entry.signs)}
+            </Tag>
+          )}
+        </>
+      }
+      foot={cardMeta(entry, now)}
+    />
+  )
+}
+
+function RequestFace({
+  request,
+  agent,
+  now,
+}: {
+  request: AgentRequest
+  agent: string | null
+  now: number
+}) {
+  const outcome = requestOutcome(request, agent)
+  const { title, rest } = titleAndRest(request.text)
+  const isOpen = isOpenRequest(request)
+  return (
+    <Face
+      title={title}
+      mark={
+        request.state === "taken" && <AgentMoon isWorking={agent !== null} />
+      }
+      text={(!isOpen && outcome?.basis) || rest}
+      tags={
+        <>
+          <PickTags picks={request.picks} most={PICKS_ON_A_CARD} />
+          {outcome?.title && <Tag className={PILL}>{outcome.title}</Tag>}
+        </>
+      }
+      foot={requestMeta(request, now)}
+      status={isOpen ? outcome?.basis : undefined}
+    />
+  )
+}
+
+/** As an issue on a board: a title, what it is about, its properties and its age. */
+function Face({
+  title,
+  mark,
+  text,
+  tags,
+  foot,
+  status,
+}: {
+  title: string
+  mark?: ReactNode
+  text: string
+  tags: ReactNode
+  foot: string
+  /** What keeps it from moving on. */
+  status?: string
+}) {
+  return (
+    <>
+      <span className="flex items-start justify-between gap-2">
+        <span className="line-clamp-2 leading-snug font-medium wrap-anywhere">
+          {title}
         </span>
-        {entry.state === "open" && entry.signs > 0 && (
-          <span className="text-undecided">{signsTitle(entry.signs)}</span>
-        )}
-        {note && <span className="line-clamp-2 wrap-anywhere">{note}</span>}
+        {mark}
       </span>
-    </Link>
+      {text && (
+        <span className="-mt-1 line-clamp-2 text-xs leading-relaxed wrap-anywhere text-muted">
+          {text}
+        </span>
+      )}
+      <span className="flex flex-wrap gap-1.5 empty:hidden">{tags}</span>
+      <span className="flex flex-wrap justify-between gap-x-3 text-xs text-muted">
+        <span>{foot}</span>
+        {status && <span>{status}</span>}
+      </span>
+    </>
   )
 }

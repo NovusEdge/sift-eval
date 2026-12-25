@@ -15,6 +15,9 @@ import { consistencyByConfig, gradedTaskCount } from "@/lib/data/consistency"
 import { type Filters, useFilters } from "@/lib/filters"
 import { focusFilter } from "@/shell/filterControl"
 
+/** The configs the Consistency tile lists before it counts the rest. */
+const TILE_ROWS = 11
+
 export function ByCheckTile({ summary }: { summary: Summary }) {
   const { filters } = useFilters()
   const tileRef = useRef<HTMLElement>(null)
@@ -61,6 +64,11 @@ export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
   const [rangeId, setRangeId] = useState<TimeRangeId>("all")
   const taskCount = useMemo(() => gradedTaskCount(trials), [trials])
 
+  function expand() {
+    setRangeId("all")
+    setIsOpen(true)
+  }
+
   function pickOrUnpick(config: string) {
     setFilters({ config: config === filters.config ? undefined : config })
   }
@@ -85,10 +93,7 @@ export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
     <Tile
       ref={tileRef}
       title="Consistency"
-      onExpand={() => {
-        setRangeId("all")
-        setIsOpen(true)
-      }}
+      onExpand={expand}
       actions={
         <span className="font-mono text-xs text-muted">
           {taskCount} {taskCount === 1 ? "task" : "tasks"}
@@ -99,6 +104,7 @@ export function ConsistencyTile({ trials }: { trials: TrialListItem[] }) {
         trials={trials}
         pickedConfig={filters.config}
         onConfigPick={pickOrUnpick}
+        onExpand={expand}
       />
       <ChartDialog
         open={isOpen}
@@ -124,25 +130,28 @@ function FailureConsistency({
   pickedConfig,
   onConfigPick,
   isExpanded,
+  onExpand,
 }: {
   trials: TrialListItem[]
   pickedConfig: string | undefined
   onConfigPick: (config: string) => void
   isExpanded?: boolean
+  onExpand?: () => void
 }) {
   const rows = consistencyByConfig(trials)
-  if (rows.length === 0) {
+  if (gradedTaskCount(trials) === 0) {
     return <p className="text-muted">No trial has a verdict.</p>
   }
   return (
     <ConsistencyBars
       rows={rows}
       trials={trials}
-      show="failures"
       isExpanded={isExpanded}
+      // The tile is as high as its rows, so there is no box to measure them against.
+      maxRows={TILE_ROWS}
       pickedConfig={pickedConfig}
-      onSegmentClick={onConfigPick}
       onNameClick={onConfigPick}
+      onExpand={onExpand}
     />
   )
 }

@@ -132,6 +132,7 @@ describe("holdsAnswer", () => {
     agent: null,
     event,
     text,
+    picks: [],
     delivered_at: null,
   })
   const before = proposal({ thread: [entry("comment", "Why?")] })

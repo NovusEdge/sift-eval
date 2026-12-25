@@ -1,5 +1,5 @@
 import { formatAgo } from "@/components/sift/format"
-import type { ProposalEntry, ProposalState } from "@/lib/api"
+import type { AgentRequest, ProposalEntry, ProposalState } from "@/lib/api"
 import { agentNames } from "@/lib/data/agentName"
 
 export const STATE_LABELS: Record<ProposalState, string> = {
@@ -13,13 +13,42 @@ export const STATE_LABELS: Record<ProposalState, string> = {
 export const isClosed = (state: ProposalState) =>
   state === "accepted" || state === "rejected" || state === "withdrawn"
 
-export function groupProposals(entries: readonly ProposalEntry[]) {
+/** `at` is when it came to its column. */
+export type BoardCard = { id: string; at: string } & (
+  | { kind: "proposal"; entry: ProposalEntry }
+  | { kind: "request"; request: AgentRequest }
+)
+
+/** The cards of each step, newest first. An answered request is its proposal's card. */
+export function boardColumns(
+  entries: readonly ProposalEntry[],
+  requests: readonly AgentRequest[]
+) {
+  const cards: BoardCard[] = [
+    ...entries.map((entry) => ({
+      kind: "proposal" as const,
+      id: entry.id,
+      at: entry.updated_at,
+      entry,
+    })),
+    ...requests.map((request) => ({
+      kind: "request" as const,
+      id: request.id,
+      at: request.ended_at ?? request.delivered_at ?? request.created_at,
+      request,
+    })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  const inState = (...states: (ProposalState | AgentRequest["state"])[]) =>
+    cards.filter((card) =>
+      states.includes(
+        card.kind === "proposal" ? card.entry.state : card.request.state
+      )
+    )
   return {
-    waiting: entries.filter(({ state }) => state === "open"),
-    withAgent: entries.filter(({ state }) => state === "sent_back"),
-    closed: entries
-      .filter(({ state }) => isClosed(state))
-      .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)),
+    asked: inState("asked"),
+    withAgent: inState("taken", "sent_back"),
+    waiting: inState("open"),
+    closed: inState("accepted", "rejected", "withdrawn", "declined"),
   }
 }
 

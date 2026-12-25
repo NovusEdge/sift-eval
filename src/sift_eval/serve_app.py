@@ -46,6 +46,7 @@ from sift_eval.proposals import (
     ProposalUnreadableError,
 )
 from sift_eval.remembered_folders import FolderError, checked_folder, remember
+from sift_eval.request_routes import request_router
 from sift_eval.saved_trials import (
     TrialAddressError,
     TrialNotFoundError,
@@ -815,6 +816,7 @@ def build_app(state: ServeState) -> FastAPI:
     app.include_router(server_router)
     app.include_router(live_router)
     app.include_router(proposal_router, prefix="/api/evals/{eval_name:segment}/proposals")
+    app.include_router(request_router, prefix="/api/evals/{eval_name:segment}/requests")
     app.include_router(eval_router, prefix="/api/evals/{eval_name:segment}")
     # The same routes without the eval's name: the schema describes the named ones.
     app.include_router(eval_router, prefix="/api", include_in_schema=False)

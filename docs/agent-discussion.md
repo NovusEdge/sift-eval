@@ -159,7 +159,7 @@ Raised on 2026-12-25, after the proposal screens were built: "an agent prompt co
 
 The user agreed to the first two ("1 and 3 would be best"), and to where a request shows ("yes lgtm"): a first group in the Proposals list, "Asked". Its row carries the person's sentence and the picked things. It waits for the agent, then says that the agent is on it, and the proposal replaces it under "Waiting for you", with the sentence at the top of its page and the picked trials as its first examples. The agent can close a request with a reason, and the person can withdraw it.
 
-After seeing that list drawn, the user asked for a board in the style of Linear instead. It is built with three columns: With the agent, Waiting for you and Closed. "Asked" becomes a fourth, at the left, when the composer exists, and a request the agent is on moves to With the agent. Cards cannot be dragged, because a move to Closed could mean accept, reject or withdraw, and an accept can start commands.
+After seeing that list drawn, the user asked for a board in the style of Linear instead. It has four columns: Asked, With the agent, Waiting for you and Closed. A request the agent is on moves to With the agent. The user then asked to look at Linear itself for the columns, so each is a lane with a faint fill down the window, and its cards have a lighter fill, no line inside and pills for the picked things. They then asked for "a title and a short desc" on each card, so an agent now gives every proposal a title, and a request's first sentence is its title. Cards cannot be dragged, because a move to Closed could mean accept, reject or withdraw, and an accept can start commands.
 
 The parts come from component libraries, as the user asked, and all use Base UI as the rest of the UI does:
 
@@ -179,7 +179,7 @@ The bar is drawn on the canvas page "Open: writing to the agent". Agreed on 2026
 - On a proposal, Accept is the main button until something is typed, and then Send back is: typed text usually asks for a change, and an accept can start commands. The buttons keep their places.
 - There is no drag box over many things. Several are picked in a row, and only lines of a diff are picked by dragging.
 
-Proposed there, not yet agreed:
+Agreed when the user approved building it ("go for it"), in two parts: requests first, then the bar and the picking.
 
 - A pick attaches the thing's id and values (trial, check, task, diff line), not a selector or a picture. A pick of something sift has no data for attaches its text, the screen and the filters.
 - Picked trials can become the proposal's examples, with the answer the person expects.

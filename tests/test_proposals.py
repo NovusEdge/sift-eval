@@ -38,7 +38,13 @@ def _grader_file(root: Path) -> Path:
 
 def _propose(root: Path, new_text: str = STRICTER, **changed: Any) -> Proposal:
     base = proposals.grader_sha256(_grader_file(root).read_bytes())
-    wanted = {"grader": "default", "base_sha256": base, "reason": "r", "agent": "codex 1"}
+    wanted = {
+        "grader": "default",
+        "base_sha256": base,
+        "title": "t",
+        "reason": "r",
+        "agent": "codex 1",
+    }
     return proposals.propose_change(load_suite(root), new_text=new_text, **{**wanted, **changed})
 
 
@@ -218,6 +224,9 @@ def test_an_agent_cannot_finish_an_acceptance_that_failed(
         ({"new_text": "[[checks]\n"}, "TOML"),
         ({"new_text": 'name = "default"\n'}, "no checks"),
         ({"reason": "  "}, "reason"),
+        ({"title": "  "}, "title is empty"),
+        ({"title": "Trials that never finish pass. " * 3}, "title is over 80"),
+        ({"title": "Fail trials\nthat never finish"}, "title has more than one line"),
         ({"grader": "nope"}, "no grader"),
     ],
 )
@@ -421,6 +430,15 @@ def test_an_answer_that_could_not_be_marked_comes_with_a_later_call(
         patched.setattr(proposals, "atomic_write_json", fails_for_one)
         assert [i for i, _ in proposals.take_undelivered(suite)] == [ids[0]]
     assert [i for i, _ in proposals.take_undelivered(suite)] == [ids[1]]
+
+
+def test_a_proposal_saved_before_there_were_titles_still_loads(root: Path) -> None:
+    proposal = _propose(root)
+    [revision] = load_json(root / "proposals" / f"{proposal.id}.json")["revisions"]
+    del revision["title"]
+    _edit_file(root, proposal, revisions=[revision])
+    [found], unreadable = proposals.list_proposals(load_suite(root))
+    assert (found.revisions[0].title, unreadable) == (None, [])
 
 
 def test_a_file_that_cannot_be_read_hides_no_other_proposal(root: Path) -> None:
