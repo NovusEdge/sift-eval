@@ -53,7 +53,7 @@ export function Lifecycle({
 
   return (
     <section
-      aria-label={isCanvas ? "Lifecycle" : "Checks and tasks"}
+      aria-label={isCanvas ? "Lifecycle" : "Checks & tasks"}
       // The canvas fills the window; the lists are as long as they are, and the screen scrolls.
       className={cn(
         "@container flex flex-col gap-4",
