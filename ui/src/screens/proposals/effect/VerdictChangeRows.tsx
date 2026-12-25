@@ -32,8 +32,9 @@ export function VerdictChangeRows({
           <div
             role="row"
             key={trialKey(change)}
-            {...pickable(`change:${trialKey(change)}`, () =>
-              trialPick(change, changeWords(change))
+            {...pickable(
+              `change:${trialKey(change)}:${changeWords(change)}`,
+              () => trialPick(change, changeWords(change))
             )}
             className={`${COLUMNS} items-center border-t border-line py-3`}
           >

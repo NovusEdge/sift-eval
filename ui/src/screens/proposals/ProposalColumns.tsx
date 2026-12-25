@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { ComposerDock } from "@/composer/Composer"
-import { clearSent, NO_DRAFT, useDraft } from "@/composer/drafts"
+import { clearSent, isBlank, NO_DRAFT, useDraft } from "@/composer/drafts"
 import { picksToSend } from "@/composer/picks"
 import { RequestBar } from "@/composer/RequestBar"
 import { useKnownTrials } from "@/composer/useKnownTrials"
@@ -58,6 +58,7 @@ export function ProposalColumns({
   const known = useKnownTrials()
   const [isConfirming, setConfirming] = useState(false)
   const { send, isSending, failure, savedDraft, clearFailure } = useSend({
+    name: draftKey,
     proposal,
     apply,
   })
@@ -88,9 +89,9 @@ export function ProposalColumns({
   const hasUndelivered = proposal.thread.some(
     (entry) => entry.author === "person" && !entry.delivered_at
   )
-  // Typed words stay on the screen even when the proposal was closed under them.
+  // A draft stays on the screen even when the proposal was closed under it.
   const hasBar =
-    !isClosed(state) || draft.text !== "" || failure !== null || newer !== null
+    !isClosed(state) || !isBlank(draft) || failure !== null || newer !== null
 
   return (
     <div className="grid grid-cols-1 items-start gap-12 text-sm xl:grid-cols-[380px_minmax(0,1fr)]">
@@ -144,6 +145,7 @@ export function ProposalColumns({
               draft={draft}
               onChange={setDraft}
               known={known}
+              isSending={isSending}
               agentName={agentNames(proposal.agent).program}
               onAnswer={answer}
               blockOf={blockOf}

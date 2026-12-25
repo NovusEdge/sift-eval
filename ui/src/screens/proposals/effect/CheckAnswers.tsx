@@ -131,14 +131,14 @@ function Example({
   const isWrong = !dropped && outcome === "wrong"
   // Without an answer there is nothing to judge, and the answer column says so.
   const mark = dropped ? "dropped" : verdict === null ? "" : OUTCOME[outcome]
+  const answered =
+    verdict === null ? "was not run" : `answers ${verdictWord(verdict)}`
+  const said = `${example.check} ${answered}, ${verdictWord(example.expected)} expected`
   return (
     <div
       role="row"
-      {...pickable(`example:${example.check}/${trialKey(example)}`, () =>
-        trialPick(
-          example,
-          `${example.check} ${verdict === null ? "was not run" : `answers ${verdictWord(verdict)}`}, ${verdictWord(example.expected)} expected`
-        )
+      {...pickable(`example:${trialKey(example)}:${said}`, () =>
+        trialPick(example, said)
       )}
       className={cn(EXAMPLE_COLUMNS, "items-center border-t border-line py-3")}
     >

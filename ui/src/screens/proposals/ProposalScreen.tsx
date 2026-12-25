@@ -51,7 +51,7 @@ export function ProposalScreen({ id }: { id: string }) {
     <ScreenFrame
       title="Proposal"
       // An open proposal brings its own bar, so the button would show for a moment only.
-      hasOwnBar={loading}
+      hasRequestBar={!loading}
       showFilters={false}
       error={error}
       data={data}
@@ -118,7 +118,7 @@ function Loaded({
     <ScreenFrame
       title={title ?? `Change to ${paths}`}
       documentTitle="Proposal"
-      hasOwnBar
+      hasRequestBar={false}
       showFilters={false}
       error={error}
       data={proposal}

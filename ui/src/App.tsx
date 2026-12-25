@@ -161,7 +161,11 @@ function UnknownEval({ evalName }: { evalName: string }) {
     <div className="flex">
       <Sidebar />
       <main className="min-w-0 flex-1">
-        <ScreenFrame title="Not found" showFilters={false}>
+        <ScreenFrame
+          title="Not found"
+          showFilters={false}
+          hasRequestBar={false}
+        >
           <div className="m-auto flex flex-col items-center gap-3">
             <p className="text-muted">
               No eval named <span className="font-mono">{evalName}</span>

@@ -1,5 +1,5 @@
 import { MessageSquare } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef } from "react"
 
 import { Button } from "@/components/ui/button"
 import { askAgent, usesFixtures } from "@/lib/api"
@@ -11,14 +11,32 @@ import { Notice } from "@/screens/proposals/effect/Notice"
 import { useOpenEval } from "@/shell/connectedAgents"
 
 import { Composer, ComposerButton, ComposerDock } from "./Composer"
-import { clearSent, useDraft } from "./drafts"
+import { clearSent, isBlank, useDraft } from "./drafts"
+import { keptState } from "./kept"
 import { picksToSend } from "./picks"
 import { useKnownTrials } from "./useKnownTrials"
 
 const SENT_SHOWN_MS = 10_000
 
-// Kept outside the bar, which unmounts with its screen: it is still open on the next one.
-const openIn = new Set<string>()
+/** Of each eval. A send can end on another screen than the one it was started on. */
+const bars = keptState<{
+  isOpen: boolean
+  isSending: boolean
+  failure: Failure | null
+  /** What to say of a message that went. */
+  sent: string | null
+  /** What is drawn next takes the focus, because the control that had it goes. */
+  movesFocus: boolean
+}>({
+  isOpen: false,
+  isSending: false,
+  failure: null,
+  sent: null,
+  movesFocus: false,
+})
+
+const BAR = "data-request-bar"
+const hasFocus = () => document.activeElement?.closest(`[${BAR}]`) != null
 
 /** "Write to the agent", on every screen of an eval. Nothing on the home. */
 export function RequestBar() {
@@ -29,87 +47,84 @@ export function RequestBar() {
 }
 
 function OfEval({ evalName }: { evalName: string }) {
-  const [isOpen, setOpen] = useState(() => openIn.has(evalName))
-  const [takesFocus, setTakesFocus] = useState(false)
-  const [sent, setSent] = useState<string | null>(null)
-  const [draft] = useDraft(evalName)
-  const hasDraft = draft.text !== "" || draft.picks.length > 0
+  const { isOpen, sent, movesFocus } = bars.use(evalName)
+  const [draft, setDraft] = useDraft(evalName)
+  const box = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (sent === null) return
-    const timer = setTimeout(() => setSent(null), SENT_SHOWN_MS)
+    const timer = setTimeout(
+      () => bars.change(evalName, { sent: null, movesFocus: hasFocus() }),
+      SENT_SHOWN_MS
+    )
     return () => clearTimeout(timer)
-  }, [sent])
+  }, [evalName, sent])
 
-  function open(isWanted: boolean) {
-    if (isWanted) openIn.add(evalName)
-    else openIn.delete(evalName)
-    setOpen(isWanted)
-    setTakesFocus(isWanted)
+  useEffect(() => {
+    if (!movesFocus) return
+    const first = box.current?.querySelector<HTMLElement>("textarea, a, button")
+    first?.focus({ preventScroll: true })
+    bars.change(evalName, { movesFocus: false })
+  }, [evalName, movesFocus])
+
+  function fold() {
+    setDraft({ isPicking: false })
+    bars.change(evalName, { isOpen: false, failure: null, movesFocus: true })
   }
 
   return (
     <ComposerDock isOpen={isOpen}>
-      {isOpen ? (
-        <OpenBar
-          evalName={evalName}
-          takesFocus={takesFocus}
-          onFold={() => open(false)}
-          onSent={(said) => {
-            open(false)
-            setSent(said)
-          }}
-        />
-      ) : sent !== null ? (
-        <div className="flex flex-wrap items-center gap-x-3 rounded-lg border border-line bg-raised py-1 pr-1.5 pl-3.5 shadow-lg">
-          <p role="status">{sent}</p>
+      <div ref={box} {...{ [BAR]: true }}>
+        {isOpen ? (
+          <OpenBar evalName={evalName} onFold={fold} />
+        ) : sent !== null ? (
+          <div className="flex flex-wrap items-center gap-x-3 rounded-lg border border-line bg-raised py-1 pr-1.5 pl-3.5 shadow-lg">
+            <p role="status">{sent}</p>
+            <Button
+              variant="ghost"
+              nativeButton={false}
+              render={<Link to="/eval/proposals" />}
+              onClick={() => bars.change(evalName, { sent: null })}
+            >
+              See it in Proposals
+            </Button>
+          </div>
+        ) : (
           <Button
-            variant="ghost"
-            nativeButton={false}
-            render={<Link to="/eval/proposals" />}
-            onClick={() => setSent(null)}
+            variant="outline"
+            size="lg"
+            onClick={() =>
+              bars.change(evalName, { isOpen: true, movesFocus: true })
+            }
+            className="bg-raised px-3.5 shadow-lg dark:bg-raised dark:hover:bg-line"
           >
-            See it in Proposals
+            <MessageSquare aria-hidden className="text-muted" />
+            {isBlank(draft) ? "Write to the agent" : "Continue your message"}
           </Button>
-        </div>
-      ) : (
-        <Button
-          variant="outline"
-          size="lg"
-          onClick={() => open(true)}
-          className="bg-raised px-3.5 shadow-lg dark:bg-raised dark:hover:bg-line"
-        >
-          <MessageSquare aria-hidden className="text-muted" />
-          {hasDraft ? "Continue your message" : "Write to the agent"}
-        </Button>
-      )}
+        )}
+      </div>
     </ComposerDock>
   )
 }
 
 function OpenBar({
   evalName,
-  takesFocus,
   onFold,
-  onSent,
 }: {
   evalName: string
-  takesFocus: boolean
   onFold: () => void
-  onSent: (said: string) => void
 }) {
   const [draft, setDraft] = useDraft(evalName)
   const known = useKnownTrials()
   const { agents } = useOpenEval()
-  const [isSending, setSending] = useState(false)
-  const [failure, setFailure] = useState<Failure | null>(null)
+  const { isSending, failure } = bars.use(evalName)
   const agent = agents[0] ? programName(agents[0].client) : null
   const isOff = isSending || draft.text.trim() === ""
 
   async function send({ copiesPrompt = false } = {}) {
-    if (isOff) return
-    setSending(true)
-    setFailure(null)
+    // A second click can come before the render that turns the buttons off.
+    if (isOff || bars.read(evalName).isSending) return
+    bars.change(evalName, { isSending: true, failure: null })
     try {
       const { id } = await askAgent({
         text: draft.text,
@@ -118,10 +133,18 @@ function OpenBar({
       })
       clearSent(evalName, draft)
       const isCopied = copiesPrompt && (await copy(requestPrompt(id, evalName)))
-      onSent(sentWords(agent, copiesPrompt, isCopied))
+      bars.change(evalName, {
+        isOpen: false,
+        isSending: false,
+        sent: sentWords(agent, copiesPrompt, isCopied),
+        movesFocus: hasFocus(),
+      })
     } catch (error) {
-      setFailure(savingFailure(error, "request"))
-      setSending(false)
+      bars.change(evalName, {
+        isOpen: true,
+        isSending: false,
+        failure: savingFailure(error, "request"),
+      })
     }
   }
 
@@ -147,7 +170,7 @@ function OpenBar({
         }
         onSubmit={send}
         onFold={onFold}
-        takesFocus={takesFocus}
+        isSending={isSending}
       >
         {!agent && (
           <ComposerButton

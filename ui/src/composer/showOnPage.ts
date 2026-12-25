@@ -22,5 +22,6 @@ export function showOnPage({ marks, address }: Chosen) {
       })
     } else if (performance.now() < giveUpAt) requestAnimationFrame(look)
   }
-  look()
+  // The page that is left can have the same thing, and it is still drawn now.
+  requestAnimationFrame(look)
 }

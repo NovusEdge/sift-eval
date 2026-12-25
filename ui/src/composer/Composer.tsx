@@ -6,9 +6,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useContext,
-  useEffect,
   useRef,
-  useState,
 } from "react"
 import { createPortal } from "react-dom"
 
@@ -25,16 +23,13 @@ import type { Draft } from "./drafts"
 import type { Target } from "./pickable"
 import { PickChips } from "./PickChips"
 import { PickedMarks, PickOutline } from "./PickMarks"
-import { type KnownTrials, toggled } from "./picks"
+import { type Chosen, type KnownTrials, MOST_PICKS, toggled } from "./picks"
 import { usePicker } from "./usePicker"
 
 /** The element over a screen's bottom edge that holds its bar. ScreenFrame gives it. */
 export const ComposerSlot = createContext<HTMLElement | null>(null)
 
-/**
- * Puts a bar over the bottom of the screen, outside what the screen scrolls. ScreenFrame
- * reads `data-bar` to leave room under the content.
- */
+/** Puts a bar over the bottom of the screen, outside what the screen scrolls. */
 export function ComposerDock({
   isOpen,
   children,
@@ -46,10 +41,7 @@ export function ComposerDock({
   const isMotionReduced = useReducedMotion()
   if (!slot) return null
   return createPortal(
-    <div
-      data-bar={isOpen ? "open" : "folded"}
-      className="flex justify-center px-10 pb-5"
-    >
+    <div className="flex justify-center px-10 pb-5">
       {/* The button grows into the bar. Typing changes the height too, which needs no motion. */}
       <motion.div
         layout={!isMotionReduced}
@@ -77,7 +69,7 @@ export function Composer({
   hint,
   onSubmit,
   onFold,
-  takesFocus = false,
+  isSending,
   children,
 }: {
   draft: Draft
@@ -92,31 +84,32 @@ export function Composer({
   onSubmit: () => void
   /** Left out where the bar is always open. */
   onFold?: () => void
-  takesFocus?: boolean
+  /** The message is on its way, and a change to it now would not go with it. */
+  isSending: boolean
   /** The buttons at the right. */
   children: ReactNode
 }) {
-  const [isPicking, setPicking] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
-  const { text, picks } = draft
+  const { text, picks, isPicking } = draft
+  const isFull = picks.length >= MOST_PICKS
 
-  useEffect(() => {
-    if (takesFocus) box.current?.focus({ preventScroll: true })
-  }, [takesFocus])
+  function changePicks(changed: readonly Chosen[]) {
+    if (!isSending) onChange({ picks: changed })
+  }
 
   const target = usePicker({
     isOn: isPicking,
     onPick: ({ id, pick, marks }: Target) =>
-      onChange({
-        picks: toggled(picks, {
+      changePicks(
+        toggled(picks, {
           id,
           pick,
           marks,
           leftOut: [],
           address: location.pathname + location.search,
-        }),
-      }),
-    onStop: () => setPicking(false),
+        })
+      ),
+    onStop: () => onChange({ isPicking: false }),
   })
 
   function onKeyDown(event: KeyboardEvent) {
@@ -140,7 +133,11 @@ export function Composer({
             <PickChips
               picks={picks}
               known={known}
-              onChange={(changed) => onChange({ picks: changed })}
+              onChange={(changed) => {
+                changePicks(changed)
+                // The button that took one out went with it.
+                if (changed.length < picks.length) box.current?.focus()
+              }}
             />
           </InputGroupAddon>
         )}
@@ -149,6 +146,7 @@ export function Composer({
           aria-label={label}
           placeholder={placeholder}
           value={text}
+          readOnly={isSending}
           onChange={(event) => onChange({ text: event.target.value })}
           onKeyDown={onKeyDown}
           className={cn(
@@ -177,7 +175,7 @@ export function Composer({
             size="lg"
             aria-pressed={isPicking}
             onClick={() => {
-              setPicking(!isPicking)
+              onChange({ isPicking: !isPicking })
               // Typing goes on between two picks.
               box.current?.focus()
             }}
@@ -192,7 +190,13 @@ export function Composer({
             </span>
           )}
           <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
-            {hint && <span className="mr-0.5 text-xs">{hint}</span>}
+            {(isFull || hint) && (
+              <span className="mr-0.5 text-xs">
+                {isFull
+                  ? `${MOST_PICKS} picks are the most for one message.`
+                  : hint}
+              </span>
+            )}
             {children}
           </div>
         </InputGroupAddon>

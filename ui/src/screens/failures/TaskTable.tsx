@@ -38,7 +38,7 @@ import {
   withPlannedConfigs,
 } from "@/lib/data/plannedCells"
 import { useFilters } from "@/lib/filters"
-import { navigate, trialPath } from "@/lib/route"
+import { navigate, trialPath, useSearch } from "@/lib/route"
 import { cn } from "@/lib/utils"
 import { useEvalData } from "@/shell/evalData"
 import { useRuns } from "@/shell/runs"
@@ -69,6 +69,7 @@ type Mark = { id: string; column: number }
  * batch still works on has a mark.
  */
 export function TaskTable({ trials }: { trials: TrialListItem[] }) {
+  const search = useSearch()
   const planned = usePlannedCells(trials)
   const { rows } = useMemo(
     () => failuresGrid(trials, [...planned.values()]),
@@ -229,8 +230,10 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
                         key={cell.config}
                         data-mark-id={hasFocus ? id : undefined}
                         {...(cell.trials.length > 0 &&
-                          pickable(`cell:${row.task}/${cell.config}`, () =>
-                            trialsPick(cell.trials)
+                          // The same cell has other trials under other filters.
+                          pickable(
+                            `cell:${row.task}/${cell.config}${search}`,
+                            () => trialsPick(cell.trials)
                           ))}
                         className="px-0 py-0 text-center font-mono text-xs"
                       >
