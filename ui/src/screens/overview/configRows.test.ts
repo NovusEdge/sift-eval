@@ -45,6 +45,7 @@ function row(
       ungraded,
       warning: null,
       lastBatch: null,
+      isOnlyRunning: false,
     },
     trials: Array.from({ length: trials }, () => testTrial()),
     consistency:

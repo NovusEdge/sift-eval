@@ -472,6 +472,10 @@ function RatedRow({ isLead, ...props }: RowProps & { isLead: boolean }) {
               <TrustMark {...lastBatch.changeWarning} label="change" />
             )}
           </span>
+        ) : figures.isOnlyRunning ? (
+          <span title="its batch is still running">
+            –<span className="sr-only">its batch is still running</span>
+          </span>
         ) : trials.some(
             (trial) => isGraded(trial) && trial.batch_id !== null
           ) ? (

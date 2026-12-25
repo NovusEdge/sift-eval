@@ -1,5 +1,6 @@
 import { batchOption, formatAgo } from "@/components/sift/format"
 import type { BatchProgress } from "@/lib/api"
+import { hasValue, type SeriesPoint } from "@/lib/data/series"
 import { formatDuration } from "@/screens/failures/trialText"
 
 /** How long a run that was not heard from keeps its bar. */
@@ -40,6 +41,63 @@ export function runBars(
     return ++stopped <= MOST_STOPPED_BARS
   })
   return { shown, moreRunning: Math.max(0, running - MOST_RUNNING_BARS) }
+}
+
+/**
+ * The batches whose figures are still partial: none is compared with another or picked as
+ * the newest. A stopped batch gets no more trials, and one with no progress was run by an
+ * older sift, so both count as finished.
+ */
+export function runningIds(batches: readonly BatchProgress[]): Set<string> {
+  return new Set(
+    batches
+      .filter(({ state }) => state === "running")
+      .map(({ batch_id }) => batch_id)
+  )
+}
+
+/** The newest batch that is not running, or the newest one where all of them are. */
+export function newestFinished<T extends { id: string }>(
+  oldestFirst: readonly T[],
+  running: ReadonlySet<string>
+): T | undefined {
+  return (
+    oldestFirst.findLast(({ id }) => !running.has(id)) ?? oldestFirst.at(-1)
+  )
+}
+
+/** The trials a change between batches can be worked out from, on either side of it. */
+export function finishedTrials<T extends { batch_id: string | null }>(
+  trials: readonly T[],
+  running: ReadonlySet<string>
+): T[] {
+  return trials.filter(
+    ({ batch_id }) => batch_id === null || !running.has(batch_id)
+  )
+}
+
+/**
+ * The points of a chart over batches. A running batch keeps only the configs that have no
+ * finished batch, which would otherwise have nothing to show.
+ */
+export function finishedPoints(
+  points: readonly SeriesPoint[],
+  running: ReadonlySet<string>
+): SeriesPoint[] {
+  const finished = new Set(
+    points
+      .filter(({ batchId }) => !running.has(batchId))
+      .flatMap(({ configs }) => Object.keys(configs))
+  )
+  return points
+    .map((point) => {
+      if (!running.has(point.batchId)) return point
+      const configs = Object.entries(point.configs).filter(
+        ([config]) => !finished.has(config)
+      )
+      return { ...point, configs: Object.fromEntries(configs) }
+    })
+    .filter(hasValue)
 }
 
 /** The trials of every running batch together, or null when none runs. */

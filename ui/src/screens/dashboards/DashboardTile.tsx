@@ -12,6 +12,7 @@ import { consistencyByConfig, gradedTaskCount } from "@/lib/data/consistency"
 import { navigate } from "@/lib/route"
 import { ConfigDialog } from "@/screens/overview/ConfigDialog"
 import { ConfigTile } from "@/screens/overview/ConfigTile"
+import { useRunningIds } from "@/shell/runs"
 
 import { hasValues, measureSeries } from "./chartData"
 import { ChartLanes } from "./ChartLanes"
@@ -257,9 +258,10 @@ function MeasureDialog({
   setIsOpen: (isOpen: boolean) => void
 }) {
   const { trials, series } = data
+  const running = useRunningIds()
   const points = useMemo(
-    () => measureSeries(trials, measureId),
-    [trials, measureId]
+    () => measureSeries(trials, measureId, running),
+    [trials, measureId, running]
   )
   const measure = measureOf(measureId)
   return (

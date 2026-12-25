@@ -27,19 +27,17 @@ import { distinctAgents } from "@/lib/data/agents"
 import { type Batch, groupByBatch, UNTRACKED } from "@/lib/data/batches"
 import { formatCost, totalCost } from "@/lib/data/cost"
 import { isGraded, suitePassRate } from "@/lib/data/passRate"
+import { finishedPoints, finishedTrials } from "@/lib/data/runProgress"
 import { passRateSeries, type SeriesPoint } from "@/lib/data/series"
 import { rateWarning } from "@/lib/data/trust"
 import { Link, navigate } from "@/lib/route"
 import { useSettings } from "@/lib/settings"
 import { cn } from "@/lib/utils"
+import { useRunningIds } from "@/shell/runs"
 import { useOverviewBatch } from "@/shell/useOverviewBatch"
 
 import { tasksByShare } from "./configRows"
-import {
-  type ConfigFigures,
-  type LastBatch,
-  lastBatchSentence,
-} from "./figures"
+import { type ConfigFigures, lastBatchSentence } from "./figures"
 import { passShares } from "./taskShares"
 
 /** The screens that honour the config filter and show the filters they are under. */
@@ -103,10 +101,15 @@ function ConfigDetails({ figures, trials, summary, series }: ConfigDialogData) {
     () => trials.filter((trial) => trial.config_slug === config),
     [trials, config]
   )
+  const running = useRunningIds()
   // Untracked trials come from any number of runs, so they have no one place in time.
   const points = useMemo(
-    () => passRateSeries(own.filter((trial) => trial.batch_id !== null)),
-    [own]
+    () =>
+      finishedPoints(
+        passRateSeries(own.filter((trial) => trial.batch_id !== null)),
+        running
+      ),
+    [own, running]
   )
   return (
     <div className="@container min-h-0 overflow-y-auto pr-1">
@@ -118,11 +121,7 @@ function ConfigDetails({ figures, trials, summary, series }: ConfigDialogData) {
           <Outcomes figures={figures} />
         </Section>
         <Section title="Last batch">
-          <LastBatchSummary
-            own={own}
-            lastBatch={figures.lastBatch}
-            summary={summary}
-          />
+          <LastBatchSummary own={own} figures={figures} summary={summary} />
         </Section>
         <Section title="Cost and runs">
           <CostAndRuns own={own} figures={figures} />
@@ -318,20 +317,24 @@ function Outcomes({ figures }: { figures: ConfigFigures }) {
 /** The last graded batch as a sentence, with the times and ids of the two it speaks of. */
 function LastBatchSummary({
   own,
-  lastBatch,
+  figures: { lastBatch, isOnlyRunning },
   summary,
 }: {
   own: TrialListItem[]
-  lastBatch: LastBatch | null
+  figures: ConfigFigures
   summary: Summary
 }) {
   const { regressionThreshold } = useSettings().settings
+  const running = useRunningIds()
+  if (isOnlyRunning) {
+    return <p className="text-muted">Its batch is still running.</p>
+  }
   if (!lastBatch) {
     // Without a comparison, the config's only graded batch is its first. Earlier batches
     // in which nothing was graded do not count.
-    const first = groupByBatch(own.filter(isGraded)).findLast(
-      ({ id }) => id !== UNTRACKED
-    )
+    const first = groupByBatch(
+      finishedTrials(own, running).filter(isGraded)
+    ).findLast(({ id }) => id !== UNTRACKED)
     if (!first) return <p className="text-muted">No graded batch yet.</p>
     const warning = rateWarning(first.trials, summary, {
       threshold: regressionThreshold / 100,

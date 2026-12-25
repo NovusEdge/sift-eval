@@ -4,10 +4,12 @@ import { Skeleton } from "@/components/fabricui/skeleton"
 import { fetchTrials, type Summary, type TrialListItem } from "@/lib/api"
 import { startTimeRange } from "@/lib/data/dateRange"
 import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
+import { finishedTrials } from "@/lib/data/runProgress"
 import { useFilters } from "@/lib/filters"
 import { useSettings } from "@/lib/settings"
 import { combineAnswers, useApi } from "@/lib/useApi"
 import { useEvalData } from "@/shell/evalData"
+import { useRunningIds } from "@/shell/runs"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
 import { experimentGroups } from "./experiments/experimentGroups"
@@ -58,16 +60,17 @@ function ExperimentList({
   task: string | undefined
 }) {
   const { regressionThreshold } = useSettings().settings
+  const running = useRunningIds()
   const groups = useMemo(() => {
     const baseline = task
       ? evalTrials.filter((trial) => trial.task === task)
       : evalTrials
     return experimentGroups(
       trials,
-      baseline,
+      finishedTrials(baseline, running),
       summary,
       regressionThreshold / 100
     )
-  }, [trials, evalTrials, summary, task, regressionThreshold])
+  }, [trials, evalTrials, summary, task, regressionThreshold, running])
   return <ExperimentTable groups={groups} />
 }

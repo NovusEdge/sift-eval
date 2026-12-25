@@ -17,6 +17,7 @@ import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
 import { useFilters } from "@/lib/filters"
 import { combineAnswers, useApi } from "@/lib/useApi"
 import { useEvalData } from "@/shell/evalData"
+import { useRuns } from "@/shell/runs"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 import { useOverviewBatch } from "@/shell/useOverviewBatch"
 
@@ -206,7 +207,10 @@ function OverviewContent({
 }
 
 function Sentence({ trials }: { trials: TrialListItem[] }) {
-  const { lead, cutName, outcomes } = overviewSentence(trials)
+  const { lead, cutName, outcomes } = overviewSentence(
+    trials,
+    useRuns().batches
+  )
   return (
     <p className="text-base" title={cutName}>
       {lead}

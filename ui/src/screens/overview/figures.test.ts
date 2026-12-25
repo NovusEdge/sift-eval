@@ -91,6 +91,18 @@ describe("figuresByConfig", () => {
     expect(figures.lastBatch?.previousRate).toBe(0.25)
   })
 
+  it("gives a running batch no change, and takes none from it", () => {
+    const trials = [...batchOf("b1", 1), ...batchOf("b2", 3)]
+    const running = new Set(["b2"])
+    const of = (shown: TrialListItem[]) =>
+      figuresByConfig(shown, trials, NOTHING_SHAKY, THRESHOLD, running)[0]
+    expect(of(trials)).toMatchObject({ lastBatch: null, isOnlyRunning: false })
+    expect(of(trials.slice(4))).toMatchObject({
+      lastBatch: null,
+      isOnlyRunning: true,
+    })
+  })
+
   it("marks the rate and the change each over its own trials", () => {
     const earlier = batchOf("b1", 2)
     const latest = batchOf("b2", 3)

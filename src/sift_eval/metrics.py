@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import combinations
@@ -126,6 +126,7 @@ def build_report(
     since: datetime | None = None,
     until: datetime | None = None,
     compare: str = "per-task",
+    without_batches: Collection[str] = (),
 ) -> dict[str, Any]:
     runs, incomplete_dirs = discover_runs(
         suite.runs_dir,
@@ -139,6 +140,7 @@ def build_report(
         since=since,
         until=until,
     )
+    runs = [(rdir, run) for rdir, run in runs if run.batch_id not in without_batches]
     grouped: dict[str, list[tuple[Any, Any, Any]]] = {}
     for rdir, run in runs:
         grade = read_grade(rdir, grader_name) if run.status != "infra_error" else None

@@ -8,6 +8,7 @@ import { averageCost } from "@/lib/data/cost"
 import { failuresGrid, type GridRow } from "@/lib/data/grid"
 import { groupBy } from "@/lib/data/groupBy"
 import { isGraded, type ShakyTrials, suitePassRate } from "@/lib/data/passRate"
+import { finishedPoints } from "@/lib/data/runProgress"
 import { hasValue, type SeriesPoint } from "@/lib/data/series"
 import { rateWarning } from "@/lib/data/trust"
 
@@ -126,22 +127,22 @@ function countBehind(
  */
 export function measureSeries(
   trials: readonly TrialListItem[],
-  measure: MeasureId
+  measure: MeasureId,
+  running: ReadonlySet<string> = new Set()
 ): SeriesPoint[] {
   const tracked = trials.filter((trial) => trial.batch_id !== null)
-  return groupByBatch(tracked)
-    .map((batch) => {
-      const configs: SeriesPoint["configs"] = {}
-      for (const [config, own] of groupBy(batch.trials, (t) => t.config_slug)) {
-        const value = measureValue(own, measure)
-        if (value !== null) {
-          configs[config] = { rate: value, trials: countBehind(own, measure) }
-        }
+  const points = groupByBatch(tracked).map((batch) => {
+    const configs: SeriesPoint["configs"] = {}
+    for (const [config, own] of groupBy(batch.trials, (t) => t.config_slug)) {
+      const value = measureValue(own, measure)
+      if (value !== null) {
+        configs[config] = { rate: value, trials: countBehind(own, measure) }
       }
-      const { id: batchId, name, startedAt } = batch
-      return { batchId, name, startedAt, configs }
-    })
-    .filter(hasValue)
+    }
+    const { id: batchId, name, startedAt } = batch
+    return { batchId, name, startedAt, configs }
+  })
+  return finishedPoints(points, running)
 }
 
 /** Whether a line chart of these points has anything to draw. */

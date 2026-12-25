@@ -210,7 +210,26 @@ def _lead_entry(
     }
 
 
-def _trial_figures(suite: SuiteSpec, grader_name: str) -> dict[str, Any]:
+def _lead_over_finished_batches(
+    suite: SuiteSpec,
+    grader_name: str,
+    runs: list[tuple[Path, RunRecord]],
+    reports: dict[str, Any],
+    running: frozenset[str],
+) -> dict[str, Any] | None:
+    """The lead config's figures, without the batches still running: part of a batch
+    compares badly with a whole one. An eval with no other batch keeps them."""
+    finished = [(trial_dir, run) for trial_dir, run in runs if run.batch_id not in running]
+    if len(finished) < len(runs) and any(run.batch_id is not None for _, run in finished):
+        runs = finished
+        reports = build_report(suite, grader_name, without_batches=running)["configs"]
+    lead = _lead_config(reports, Counter(run.config_slug for _, run in runs))
+    if lead is None:
+        return None
+    return _lead_entry(lead, reports[lead], runs, grader_name)
+
+
+def _trial_figures(suite: SuiteSpec, grader_name: str, running: frozenset[str]) -> dict[str, Any]:
     """What an eval's list entry says about its saved trials. Reads every one of them."""
     runs, _ = discover_runs(suite.runs_dir, suite.name)
     trials_by_config = Counter(run.config_slug for _, run in runs)
@@ -235,12 +254,11 @@ def _trial_figures(suite: SuiteSpec, grader_name: str) -> dict[str, Any]:
         key=lambda task: (failed_by_task[task] / graded_by_task[task], failed_by_task[task]),
         default=None,
     )
-    lead = _lead_config(reports, trials_by_config)
     return {
         "trial_count": len(runs),
         "last_run_at": max((run.started_at for _, run in runs), default=None),
         "pass_rates": pass_rates,
-        "lead": None if lead is None else _lead_entry(lead, reports[lead], runs, grader_name),
+        "lead": _lead_over_finished_batches(suite, grader_name, runs, reports, running),
         "worst_task": None
         if worst is None
         else {"task": worst, "failed": failed_by_task[worst], "graded": graded_by_task[worst]},
@@ -257,7 +275,8 @@ TrialFiguresCache = dict[tuple[Path, str], tuple[tuple[Any, ...], dict[str, Any]
 def eval_list_entry(
     folder: EvalFolder, grader: str | None, figures_cache: TrialFiguresCache
 ) -> dict[str, Any]:
-    # Imported here: it brings in pydantic, and every command imports this module.
+    # Imported here: they bring in pydantic, and every command imports this module.
+    from sift_eval.batch_progress import running_batch_ids
     from sift_eval.proposals import list_proposals
 
     entry: dict[str, Any] = {
@@ -292,15 +311,18 @@ def eval_list_entry(
             if grader_spec is not None
             else ()
         )
+        # A batch ends, or is given up as stopped, with no trial file touched.
+        running = running_batch_ids(suite.runs_dir, suite.name)
         # Taken before the trials are read: a trial saved in between makes the next
         # request read them again, never keeps figures that lack it.
         fingerprint = (
             saved_trials_fingerprint(suite.runs_dir, suite.name, grader_name),
             hashes,
+            running,
         )
         cached = figures_cache.get((folder.path, grader_name))
         if cached is None or cached[0] != fingerprint:
-            cached = (fingerprint, _trial_figures(suite, grader_name))
+            cached = (fingerprint, _trial_figures(suite, grader_name, running))
             figures_cache[(folder.path, grader_name)] = cached
         # Not among the cached figures: a proposal changes no trial.
         open_proposals = sum(p.state == "open" for p in list_proposals(suite)[0])

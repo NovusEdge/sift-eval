@@ -33,6 +33,7 @@ import { trialsOfEveryBatch } from "@/lib/data/shownBatch"
 import { useFilters } from "@/lib/filters"
 import { navigate } from "@/lib/route"
 import { useEvalData } from "@/shell/evalData"
+import { useRunningIds } from "@/shell/runs"
 import { useOverviewBatch } from "@/shell/useOverviewBatch"
 
 import { CostForms } from "./CostForms"
@@ -118,10 +119,12 @@ function PassRateChart({
   isLarge?: boolean
 }) {
   const { withShownBatch } = useOverviewBatch()
+  const running = useRunningIds()
   const drawn = pickedSeries(series, picked) ?? series
   const configs = configsOf(drawn)
   const lead = drawn.find(({ color }) => color === "accent")?.config
-  const batches = form === "batch" ? batchForm(everyBatch, configs) : null
+  const batches =
+    form === "batch" ? batchForm(everyBatch, configs, running) : null
   const data =
     batches ??
     (form === "tasks"
@@ -201,7 +204,7 @@ function PassRateDialog({
   series: ChartSeries[]
   kept: ReturnType<typeof usePassRate>["kept"]
 }) {
-  const { batch, isNewest } = useOverviewBatch()
+  const { batch, isNewest, skipsRunning } = useOverviewBatch()
   const [form, setForm] = useState(DEFAULT_FORM)
   const [picked, setPicked] = useState<string[] | null>(null)
 
@@ -224,7 +227,9 @@ function PassRateDialog({
     form === "batch" || !batch
       ? "Every batch"
       : isNewest
-        ? "Newest batch"
+        ? skipsRunning
+          ? "Newest finished batch"
+          : "Newest batch"
         : (batchName ?? `Batch ${shortBatchId(batch)}`)
 
   return (
