@@ -218,6 +218,7 @@ _GRADER_HEAD = 'name = "default"\n\n[[checks]]\nname = "c"\nrequired = true\n'
         ('type = "test_truth"\nframework = "pytest"\ncmd = "  "\n', "'cmd'"),
         ('type = "test_truth"\ncmd = "pytest"\n', "'framework'"),
         ('type = "test_truth"\nframework = "pytst"\ncmd = "pytest"\n', "'framework'"),
+        ('type = "own_tests"\nframework = "pytest"\ncmd = "pytest"\n', "'test_paths'"),
         ('type = "output"\nregex = "("\n', "'regex'"),
         ('type = "command"\ncmd = "true"\nstdout_regex = "["\n', "'stdout_regex'"),
         ('type = "diff_guard"\nimmutable_paths = "tests/**"\n', "'immutable_paths'"),

@@ -43,6 +43,7 @@ _NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\Z")
 _DEFAULT_LAYERS: dict[str, str] = {
     "diff_guard": "behavior",
     "test_truth": "outcome",
+    "own_tests": "outcome",
     "command": "outcome",
     "ael": "outcome",
     "exec": "outcome",
@@ -55,6 +56,8 @@ _DEFAULT_LAYERS: dict[str, str] = {
 _DEFAULT_NEEDS_WORKSPACE: dict[str, bool] = {
     "diff_guard": False,
     "test_truth": True,
+    # It rebuilds its own copies, without the overlay that the shared workspace holds.
+    "own_tests": False,
     "command": True,
     "ael": True,
     "exec": False,
@@ -80,6 +83,7 @@ _CHECK_OPTIONS: dict[str, frozenset[str]] = {
         }
     ),
     "test_truth": frozenset({"cmd", "framework", "allow_skipped", "allow_todo", "min_passed"}),
+    "own_tests": frozenset({"cmd", "framework", "test_paths"}),
     "command": frozenset(
         {"cmd", "expect_exit", "stdout_contains", "stdout_regex", "stderr_not_contains"}
     ),
@@ -906,7 +910,7 @@ def _task_fields_the_checks_read(grader: GraderSpec, task: TaskSpec) -> dict[str
         # here: its files are hashed by content, wherever the folder lies.
         return {key: value for key, value in task.to_dict().items() if key != "overlay"}
     read: dict[str, Any] = {}
-    if "diff_guard" in check_types and task.immutable_paths:
+    if check_types & {"diff_guard", "own_tests"} and task.immutable_paths:
         read["immutable_paths"] = list(task.immutable_paths)
     if "decision_model" in check_types:
         read["prompt"] = task.prompt

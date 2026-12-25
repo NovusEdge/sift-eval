@@ -9,6 +9,7 @@ import {
   Scale,
   ShieldCheck,
   Terminal,
+  TestTubes,
   TextQuote,
 } from "lucide-react"
 
@@ -18,6 +19,7 @@ import { cn } from "@/lib/utils"
 const CHECK_TYPES = new Map<string, { Icon: LucideIcon; label: string }>([
   ["command", { Icon: Terminal, label: "command" }],
   ["test_truth", { Icon: FlaskConical, label: "tests" }],
+  ["own_tests", { Icon: TestTubes, label: "own tests" }],
   ["diff_guard", { Icon: FileDiff, label: "diff guard" }],
   ["overlay_guard", { Icon: EyeOff, label: "overlay guard" }],
   ["eval_guard", { Icon: FolderLock, label: "eval guard" }],

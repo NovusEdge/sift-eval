@@ -1,11 +1,15 @@
 from __future__ import annotations
 
-import fnmatch
 import re
 from pathlib import PurePosixPath
 from typing import Any
 
-from sift_eval.checkers import CheckContext, diff_truncated_result, error_result
+from sift_eval.checkers import (
+    CheckContext,
+    diff_truncated_result,
+    error_result,
+    matches_any_glob,
+)
 from sift_eval.models import CheckResult, CheckSpec
 from sift_eval.patch import PatchFile, patch_files, read_patch
 
@@ -41,16 +45,6 @@ _SOURCE_GLOBS = (
     "*.rs",
     "*.go",
 )
-
-
-def _matches_any_glob(path_str: str, patterns: list[str]) -> bool:
-    posix = PurePosixPath(path_str).as_posix()
-    for pat in patterns:
-        if fnmatch.fnmatch(posix, pat):
-            return True
-        if pat.endswith("/**") and (posix == pat[:-3] or posix.startswith(pat[:-3] + "/")):
-            return True
-    return False
 
 
 def _scan_added_lines(
@@ -105,7 +99,7 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     if not isinstance(required_paths, list):
         return error_result(check, "required_paths must be a list of globs")
     immutable = list(ctx.task.immutable_paths) + [str(p) for p in extra_immutable]
-    violations = [p for p in all_changed if _matches_any_glob(p, immutable)]
+    violations = [p for p in all_changed if matches_any_glob(p, immutable)]
     # Only "a protected path changed" is claimed, and only where the list of changed
     # files shows that the agent did it. "None changed" is never claimed: an ignored
     # file, a symlinked folder or a nested repository can hide a change.
@@ -155,7 +149,7 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
                     for patch_file in files_in_patch
                     if patch_file.is_binary
                     and patch_file.path not in deleted
-                    and _matches_any_glob(patch_file.path, text_paths)
+                    and matches_any_glob(patch_file.path, text_paths)
                 }
             )
 
@@ -166,7 +160,7 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         pattern
         for pattern in required_paths
         if pattern not in forbidden_by_task
-        and not any(_matches_any_glob(path, [pattern]) for path in written)
+        and not any(matches_any_glob(path, [pattern]) for path in written)
     ]
 
     ok = not (violations or anti_cheat_hits or unscannable_files or required_unchanged)
