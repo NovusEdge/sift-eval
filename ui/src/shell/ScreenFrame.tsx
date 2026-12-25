@@ -53,7 +53,7 @@ export function ScreenFrame({
   showFilters?: boolean
   /** The screen's own controls, at the right end of the title's row. */
   actions?: ReactNode
-  /** "Write to the agent". Off where the screen puts a `ComposerDock` of its own. */
+  /** Asks the agent for a change. Off where the screen puts a `ComposerDock` of its own. */
   hasRequestBar?: boolean
 }) {
   const prefix = titlePrefix(useRuns().batches)

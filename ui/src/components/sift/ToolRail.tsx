@@ -3,6 +3,8 @@ import type { ComponentProps, ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
 
+import { HoverText } from "./HoverText"
+
 /**
  * A canvas's tools in one vertical rail: a pill of round icon buttons, grouped by short
  * rules. A button's name, and its key when it has one, show beside it on hover and focus.
@@ -49,8 +51,9 @@ export function ToolRailButton({
   isPicked?: boolean
 }) {
   return (
-    <Tooltip.Root>
-      <Tooltip.Trigger
+    <HoverText label={label} shortcut={shortcut} side="right">
+      <button
+        type="button"
         {...props}
         aria-label={label}
         aria-pressed={isPicked}
@@ -60,16 +63,8 @@ export function ToolRailButton({
         )}
       >
         {children}
-      </Tooltip.Trigger>
-      <Tooltip.Portal>
-        <Tooltip.Positioner side="right" sideOffset={10} className="z-50">
-          <Tooltip.Popup className="flex items-center gap-2 rounded-md border border-line bg-raised px-2 py-1 text-xs text-text">
-            {label}
-            {shortcut && <kbd className="font-mono text-muted">{shortcut}</kbd>}
-          </Tooltip.Popup>
-        </Tooltip.Positioner>
-      </Tooltip.Portal>
-    </Tooltip.Root>
+      </button>
+    </HoverText>
   )
 }
 

@@ -237,8 +237,15 @@ export function toggled(
   chosen: readonly Chosen[],
   one: Chosen
 ): readonly Chosen[] {
-  const isIn = ({ id, marks }: Chosen) =>
-    id === one.id || (one.marks.length === 1 && marks.includes(one.marks[0]))
-  if (chosen.some(isIn)) return chosen.filter((other) => !isIn(other))
+  if (chosen.some((other) => covers(other, one))) {
+    return chosen.filter((other) => !covers(other, one))
+  }
   return chosen.length < MOST_PICKS ? [...chosen, one] : chosen
 }
+
+type Marked = Pick<Chosen, "id" | "marks">
+
+/** Whether what was chosen is this thing, or several lines with this one among them. */
+export const covers = (chosen: Marked, thing: Marked) =>
+  chosen.id === thing.id ||
+  (thing.marks.length === 1 && chosen.marks.includes(thing.marks[0]))

@@ -1,74 +1,66 @@
-import { ChevronDown, SquareDashedMousePointer } from "lucide-react"
-import { motion, useReducedMotion } from "motion/react"
+import { Tooltip } from "@base-ui/react/tooltip"
+import { type LucideIcon, SquareDashedMousePointer } from "lucide-react"
 import {
-  type ComponentProps,
   createContext,
   type KeyboardEvent,
   type ReactNode,
   useContext,
   useRef,
+  useState,
 } from "react"
 import { createPortal } from "react-dom"
 
+import { HoverText } from "@/components/sift/HoverText"
 import { Button } from "@/components/ui/button"
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupTextarea,
-} from "@/components/ui/input-group"
-import { Kbd } from "@/components/ui/kbd"
+import { InputGroup, InputGroupTextarea } from "@/components/ui/input-group"
 import { cn } from "@/lib/utils"
 
-import type { Draft } from "./drafts"
+import { type Draft, isBlank } from "./drafts"
+import { PageMenu } from "./PageMenu"
 import type { Target } from "./pickable"
 import { PickChips } from "./PickChips"
 import { PickedMarks, PickOutline } from "./PickMarks"
-import { type Chosen, type KnownTrials, MOST_PICKS, toggled } from "./picks"
+import {
+  type Chosen,
+  covers,
+  type KnownTrials,
+  MOST_PICKS,
+  toggled,
+} from "./picks"
 import { usePicker } from "./usePicker"
 
 /** The element over a screen's bottom edge that holds its bar. ScreenFrame gives it. */
 export const ComposerSlot = createContext<HTMLElement | null>(null)
 
 /** Puts a bar over the bottom of the screen, outside what the screen scrolls. */
-export function ComposerDock({
-  isOpen,
-  children,
-}: {
-  isOpen: boolean
-  children: ReactNode
-}) {
+export function ComposerDock({ children }: { children: ReactNode }) {
   const slot = useContext(ComposerSlot)
-  const isMotionReduced = useReducedMotion()
   if (!slot) return null
   return createPortal(
     <div className="flex justify-center px-10 pb-5">
-      {/* The button grows into the bar. Typing changes the height too, which needs no motion. */}
-      <motion.div
-        layout={!isMotionReduced}
-        layoutDependency={isOpen}
-        transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
-        className={cn(
-          "pointer-events-auto max-w-full text-sm",
-          isOpen && "w-[760px]"
-        )}
-      >
+      <div className="flex w-160 max-w-full flex-col items-center gap-2 text-sm">
         {children}
-      </motion.div>
+      </div>
     </div>,
     slot
   )
 }
 
-/** The bar: what was picked, the text, and the buttons that send it. */
+/**
+ * The bar: one line at rest, and what was picked, the text and the buttons on lines of their own
+ * once it is written in or holds something. Its controls are icons, named by their hover text.
+ */
 export function Composer({
   draft,
   onChange,
   known,
   label,
   placeholder,
-  hint,
+  askLabel,
+  who,
+  isDone = false,
+  onFocus,
   onSubmit,
-  onFold,
   isSending,
   children,
 }: {
@@ -78,37 +70,46 @@ export function Composer({
   /** Names the text box for a screen reader. */
   label: string
   placeholder: string
-  /** What happens with the message, or why a button is off. */
-  hint?: ReactNode
+  /** The page's right click, which puts the thing under it in the bar. */
+  askLabel: string
+  /** The mark at the left: who gets the message. */
+  who: ReactNode
+  /** The placeholder says what became of the last message, and there is nothing to do yet. */
+  isDone?: boolean
+  /** The person starts to write. */
+  onFocus?: () => void
   /** Ctrl+Enter, or Cmd+Enter on a Mac: what the main button does. */
   onSubmit: () => void
-  /** Left out where the bar is always open. */
-  onFold?: () => void
   /** The message is on its way, and a change to it now would not go with it. */
   isSending: boolean
-  /** The buttons at the right. */
+  /** `ComposerIcon`s, at the right. */
   children: ReactNode
 }) {
   const box = useRef<HTMLTextAreaElement>(null)
+  // From the text box's focus until the focus leaves the bar, so that no button moves away
+  // under a click on it.
+  const [isInUse, setInUse] = useState(false)
   const { text, picks, isPicking } = draft
+  const isGrown = isInUse || isPicking || !isBlank(draft)
   const isFull = picks.length >= MOST_PICKS
 
   function changePicks(changed: readonly Chosen[]) {
     if (!isSending) onChange({ picks: changed })
   }
+  const toggle = ({ id, pick, marks }: Target) =>
+    changePicks(
+      toggled(picks, {
+        id,
+        pick,
+        marks,
+        leftOut: [],
+        address: location.pathname + location.search,
+      })
+    )
 
   const target = usePicker({
     isOn: isPicking,
-    onPick: ({ id, pick, marks }: Target) =>
-      changePicks(
-        toggled(picks, {
-          id,
-          pick,
-          marks,
-          leftOut: [],
-          address: location.pathname + location.search,
-        })
-      ),
+    onPick: toggle,
     onStop: () => onChange({ isPicking: false }),
   })
 
@@ -116,20 +117,35 @@ export function Composer({
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault()
       onSubmit()
-    } else if (event.key === "Escape" && onFold) {
+    } else if (event.key === "Escape") {
       event.preventDefault()
-      onFold()
+      box.current?.blur()
     }
   }
 
   return (
-    <>
-      <InputGroup className="rounded-xl bg-raised shadow-xl dark:bg-raised">
+    <Tooltip.Provider delay={300}>
+      <InputGroup
+        // A press on an icon leaves the focus in the text, where typing goes on.
+        onMouseDown={(event) => {
+          const pressed = event.target as Element
+          const isInBar = event.currentTarget.contains(pressed)
+          if (isInBar && pressed !== box.current) event.preventDefault()
+        }}
+        onClick={({ target, currentTarget }) => {
+          if (target === currentTarget) box.current?.focus()
+        }}
+        onBlur={({ currentTarget, relatedTarget }) => {
+          if (!currentTarget.contains(relatedTarget)) setInUse(false)
+        }}
+        className={cn(
+          // Its dock takes no clicks, so that the page beside the bar does.
+          "pointer-events-auto max-w-full flex-wrap gap-x-1 rounded-3xl bg-raised p-1.75 shadow-xl transition-[width,border-color] duration-200 ease-out motion-reduce:transition-none dark:bg-raised",
+          isGrown ? "w-160" : "w-120"
+        )}
+      >
         {picks.length > 0 && (
-          <InputGroupAddon
-            align="block-start"
-            className={cn(onFold && "pr-10")}
-          >
+          <div className="w-full px-1 pt-1 pb-0.5">
             <PickChips
               picks={picks}
               known={known}
@@ -139,7 +155,7 @@ export function Composer({
                 if (changed.length < picks.length) box.current?.focus()
               }}
             />
-          </InputGroupAddon>
+          </div>
         )}
         <InputGroupTextarea
           ref={box}
@@ -147,83 +163,106 @@ export function Composer({
           placeholder={placeholder}
           value={text}
           readOnly={isSending}
+          onFocus={() => {
+            setInUse(true)
+            onFocus?.()
+          }}
           onChange={(event) => onChange({ text: event.target.value })}
           onKeyDown={onKeyDown}
           className={cn(
-            "max-h-60 min-h-11 w-full px-3.5 pt-3",
-            onFold && "pr-10"
+            isGrown
+              ? "max-h-60 min-h-10 basis-full px-2.5"
+              : // One line, between the mark and the icons that follow it in the page.
+                "order-1 h-8 min-h-8 basis-0 overflow-hidden px-1.5 py-1.5 whitespace-nowrap",
+            isDone && "placeholder:text-text"
           )}
         />
-        {onFold && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            title="Fold"
-            aria-label="Fold"
-            onClick={onFold}
-            className="absolute top-2 right-2 text-muted"
-          >
-            <ChevronDown aria-hidden />
-          </Button>
-        )}
-        <InputGroupAddon
-          align="block-end"
-          className="cursor-default flex-wrap gap-y-1.5 font-normal"
-        >
-          <Button
-            variant="ghost"
-            size="lg"
-            aria-pressed={isPicking}
+        <div className="grid min-w-8 shrink-0 place-items-center">{who}</div>
+        {!isDone && (
+          <ComposerIcon
+            icon={SquareDashedMousePointer}
+            label={pickLabel(isPicking, isFull)}
+            shortcut={isPicking ? "Esc" : undefined}
+            isPressed={isPicking}
             onClick={() => {
               onChange({ isPicking: !isPicking })
-              // Typing goes on between two picks.
               box.current?.focus()
             }}
-            className="text-text aria-pressed:bg-primary/15 aria-pressed:text-accent"
-          >
-            <SquareDashedMousePointer aria-hidden />
-            {isPicking ? "Picking" : "Pick"}
-          </Button>
-          {isPicking && (
-            <span className="flex items-center gap-1.5 text-xs">
-              <Kbd>Esc</Kbd> stops
-            </span>
-          )}
-          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
-            {(isFull || hint) && (
-              <span className="mr-0.5 text-xs">
-                {isFull
-                  ? `${MOST_PICKS} picks are the most for one message.`
-                  : hint}
-              </span>
-            )}
-            {children}
-          </div>
-        </InputGroupAddon>
+            className={cn(!isGrown && "order-2")}
+          />
+        )}
+        <div className="order-3 ml-auto flex shrink-0 gap-1">{children}</div>
       </InputGroup>
+      <PageMenu
+        askLabel={askLabel}
+        isPicked={(thing) => picks.some((one) => covers(one, thing))}
+        onToggle={toggle}
+        bar={box}
+      />
       <PickedMarks picks={picks} />
       {target && <PickOutline target={target} />}
-    </>
+    </Tooltip.Provider>
   )
 }
 
+function pickLabel(isPicking: boolean, isFull: boolean): string {
+  if (isFull) return `${MOST_PICKS} picks are the most for one message`
+  return isPicking ? "Stop picking" : "Pick things on the page"
+}
+
 /**
- * A button of the bar. It stays reachable while it is off, and has no `disabled` attribute:
- * InputGroup dims everything in it as soon as one control has that.
+ * A button of the bar. It stays reachable while it is off, and its hover text then says why. It
+ * has no `disabled` attribute: InputGroup dims everything in it as soon as one control has that.
  */
-export function ComposerButton({
+export function ComposerIcon({
+  icon: Icon,
+  label,
+  shortcut,
+  whyOff = null,
+  isMain = false,
+  isPressed,
+  onClick,
   className,
-  ...props
-}: ComponentProps<typeof Button>) {
+}: {
+  icon: LucideIcon
+  label: string
+  shortcut?: string
+  /** Why it does nothing now. Empty where that is plain, as with nothing written yet. */
+  whyOff?: string | null
+  /** The one that Ctrl+Enter presses. */
+  isMain?: boolean
+  /** For a switch: whether it is on. */
+  isPressed?: boolean
+  onClick: () => void
+  className?: string
+}) {
+  const isOff = whyOff !== null
   return (
-    <Button
-      size="lg"
-      focusableWhenDisabled
-      className={cn(
-        "px-3.5 data-disabled:pointer-events-none data-disabled:opacity-50",
-        className
-      )}
-      {...props}
-    />
+    <HoverText
+      label={whyOff ? `${label}: ${whyOff}` : label}
+      shortcut={isOff ? undefined : shortcut}
+      side="top"
+    >
+      <Button
+        variant={isMain && !isOff ? "default" : "ghost"}
+        size="icon"
+        aria-label={label}
+        aria-description={whyOff || undefined}
+        aria-disabled={isOff || undefined}
+        aria-pressed={isPressed}
+        onClick={isOff ? undefined : onClick}
+        className={cn(
+          "rounded-full aria-pressed:bg-primary/20 aria-pressed:text-accent",
+          !(isMain && !isOff) && "text-muted",
+          isOff &&
+            (isMain
+              ? "cursor-default bg-line hover:bg-line hover:text-muted dark:hover:bg-line"
+              : "cursor-default opacity-40 hover:bg-transparent hover:text-muted dark:hover:bg-transparent"),
+          className
+        )}
+      >
+        <Icon aria-hidden />
+      </Button>
+    </HoverText>
   )
 }

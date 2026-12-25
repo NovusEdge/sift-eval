@@ -1,9 +1,4 @@
-import {
-  ApiError,
-  type Proposal,
-  type ProposalAnswer,
-  type RegradeScope,
-} from "@/lib/api"
+import { ApiError, type Proposal, type ProposalAnswer } from "@/lib/api"
 import { agentNames } from "@/lib/data/agentName"
 
 import { isClosed, STATE_LABELS } from "./proposalList"
@@ -133,9 +128,4 @@ export function savingFailure(
     text: (error.code && REFUSALS[error.code]) ?? message,
     tone: "error",
   }
-}
-
-export function needsConfirmation(scope: RegradeScope | null): boolean {
-  if (!scope) return true
-  return scope.commands.length > 0 || scope.judge_checks.length > 0
 }
