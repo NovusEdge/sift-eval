@@ -75,33 +75,28 @@ def test_trace_recorder_events_and_usage_summary():
 
 
 def test_timeout_kills_process_group(tmp_path: Path):
-    pid_file = tmp_path / "child.pid"
+    child = (
+        "import pathlib, time\n"
+        "while True:\n"
+        "    pathlib.Path('beat').write_text(str(time.monotonic()))\n"
+        "    time.sleep(0.05)\n"
+    )
     script = (
-        "import pathlib, subprocess, sys, time\n"
-        f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
-        f"pathlib.Path({str(pid_file)!r}).write_text(str(p.pid))\n"
+        "import subprocess, sys, time\n"
+        f"subprocess.Popen([sys.executable, '-c', {child!r}])\n"
         "time.sleep(60)\n"
     )
     res = run_process(
         [sys.executable, "-c", script],
         cwd=tmp_path,
-        timeout_secs=0.4,
+        timeout_secs=1.5,
         grace_secs=0.2,
     )
     assert res.timed_out is True
     assert res.exit_code != 0
-    child_pid = int(pid_file.read_text().strip())
-    # Give kernel a brief moment to reap the killed child process
-    deadline = time.monotonic() + 1.0
-    alive = True
-    while time.monotonic() < deadline:
-        try:
-            os.kill(child_pid, 0)
-        except ProcessLookupError:
-            alive = False
-            break
-        time.sleep(0.05)
-    assert alive is False
+    last = (tmp_path / "beat").read_text()
+    time.sleep(0.3)
+    assert (tmp_path / "beat").read_text() == last
 
 
 @pytest.mark.skipif(os.name == "nt", reason="process groups are POSIX")

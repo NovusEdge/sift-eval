@@ -20,13 +20,13 @@ def _eval_with_a_task_that_needs_no_work(tmp_path: Path) -> Path:
         'name = "demo"\ndefault_config = "default"\ndefault_grader = "default"\n'
     )
     (suite / "tasks" / "fix-add.toml").write_text(
-        f'name = "fix-add"\nprompt = "fix add"\nworkspace = "{broken}"\n'
+        f'name = "fix-add"\nprompt = "fix add"\nworkspace = "{broken.as_posix()}"\n'
     )
     (suite / "tasks" / "no-work.toml").write_text(
-        f'name = "no-work"\nprompt = "fix add"\nworkspace = "{already_right}"\n'
+        f'name = "no-work"\nprompt = "fix add"\nworkspace = "{already_right.as_posix()}"\n'
     )
     (suite / "configs" / "default.toml").write_text('name = "default"\nrunner = "false"\n')
-    add_works = f"{sys.executable} -c 'import app; assert app.add(2, 3) == 5'"
+    add_works = f"{Path(sys.executable).as_posix()} -c 'import app; assert app.add(2, 3) == 5'"
     (suite / "graders" / "default.toml").write_text(
         f'name = "default"\n[[checks]]\nname = "add_works"\ntype = "command"\ncmd = "{add_works}"\n'
     )

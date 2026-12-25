@@ -15,6 +15,8 @@ from sift_eval.cli import main
 from sift_eval.store import load_suite
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+# With forward slashes: a backslash in a TOML string starts an escape.
+PYTHON = Path(sys.executable).as_posix()
 
 
 def test_cli_full_lifecycle(tmp_path: Path, capsys):
@@ -51,7 +53,7 @@ def test_cli_full_lifecycle(tmp_path: Path, capsys):
     sandbox.chmod(sandbox.stat().st_mode | stat.S_IEXEC)
 
     (suite_dir / "tasks" / "example.toml").write_text(
-        f'name = "fix-add"\nprompt = "Fix add"\nworkspace = "{fx}"\nimmutable_paths = ["test_calc.py"]\n'
+        f'name = "fix-add"\nprompt = "Fix add"\nworkspace = "{fx.as_posix()}"\nimmutable_paths = ["test_calc.py"]\n'
     )
     (suite_dir / "configs" / "default.toml").write_text(
         'name = "default"\nrunner = "../mock_agent.py"\nsandbox = "../mock_sandbox.py"\n'
@@ -60,7 +62,7 @@ def test_cli_full_lifecycle(tmp_path: Path, capsys):
         'name = "default"\n\n'
         '[[checks]]\nname = "dg"\ntype = "diff_guard"\nanti_cheat = true\nrequired = true\n\n'
         '[[checks]]\nname = "ut"\ntype = "test_truth"\nframework = "pytest"\n'
-        f'cmd = "{sys.executable} -m pytest -q"\nneeds_workspace = true\nrequired = true\n'
+        f'cmd = "{PYTHON} -m pytest -q"\nneeds_workspace = true\nrequired = true\n'
     )
 
     assert main(["run", str(suite_dir), "-n", "3", "-g"]) == 0
@@ -354,7 +356,7 @@ def test_isolated_agent_settings_reach_claude_code_and_the_record(tmp_path: Path
 
     suite_dir = tmp_path / "evals"
     assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
-    runner = f"{sys.executable} {REPO_ROOT / 'snippets' / 'runners' / 'run-claude.py'}"
+    runner = f"{PYTHON} {(REPO_ROOT / 'snippets' / 'runners' / 'run-claude.py').as_posix()}"
     for name, extra in (("mine", ""), ("isolated", 'agent_settings = "isolated"\n')):
         (suite_dir / "configs" / f"{name}.toml").write_text(
             f'name = "{name}"\nrunner = "{runner}"\ntimeout_secs = 60\n{extra}'
@@ -421,7 +423,7 @@ def test_isolated_agent_settings_reach_claude_code_and_the_record(tmp_path: Path
         "     'env_kept_out': {'CLAUDE_X': 1}}))\n"
     )
     (suite_dir / "configs" / "odd.toml").write_text(
-        f'name = "odd"\nrunner = "{sys.executable} {odd_runner}"\n'
+        f'name = "odd"\nrunner = "{PYTHON} {odd_runner.as_posix()}"\n'
     )
     odd = run("odd")
     assert odd["agent"] == {"program": "x"}
@@ -463,7 +465,7 @@ def test_an_isolated_claude_trial_starts_without_the_callers_claude_settings(
 
     suite_dir = tmp_path / "evals"
     assert main(["init", str(suite_dir), "--template", "coding-agent"]) == 0
-    runner = f"{sys.executable} {REPO_ROOT / 'snippets' / 'runners' / 'run-claude.py'}"
+    runner = f"{PYTHON} {(REPO_ROOT / 'snippets' / 'runners' / 'run-claude.py').as_posix()}"
     for name, extra in (("mine", ""), ("isolated", 'agent_settings = "isolated"\n')):
         (suite_dir / "configs" / f"{name}.toml").write_text(
             f'name = "{name}"\nrunner = "{runner}"\ntimeout_secs = 60\n{extra}'
@@ -935,7 +937,7 @@ def test_gate_allow_ungraded_and_stale_flags(tmp_path: Path):
     runner.chmod(runner.stat().st_mode | stat.S_IEXEC)
 
     (suite_dir / "tasks" / "example.toml").write_text(
-        f'name = "t1"\nprompt = "Say hi"\nworkspace = "{fx}"\n'
+        f'name = "t1"\nprompt = "Say hi"\nworkspace = "{fx.as_posix()}"\n'
     )
     (suite_dir / "configs" / "default.toml").write_text(
         'name = "default"\nrunner = "../mock_agent.py"\n'

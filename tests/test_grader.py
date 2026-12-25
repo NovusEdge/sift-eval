@@ -1087,6 +1087,7 @@ def test_a_grading_keeps_what_a_checker_wrote_and_leaves_other_graders_artifacts
     assert not (rdir / "grades.found").exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no FIFO")
 def test_a_fifo_left_as_the_lock_file_does_not_hold_the_next_grading(tmp_path: Path):
     rdir, run = _make_run(tmp_path, output="done")
     os.mkfifo(rdir / ".grades.lock")
