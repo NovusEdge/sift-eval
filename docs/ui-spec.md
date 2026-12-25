@@ -94,6 +94,7 @@ A batch that `sift run` is working on, as `batches/progress` reports it. The pag
 - A batch that stopped, and was last heard from less than 24 hours ago, has a still moon, a grey track with no edge, "stopped at 31 of 48", the time it was last heard from and a dismiss button. Dismissed batches stay dismissed in that browser.
 - A bar the page saw running reads "finished · 40 of 40 · 12m 3s" for 8 seconds after its batch ends, then goes. A batch that had ended when the page loaded has no bar.
 - At most three running batches have a bar, newest first, then "2 more running". At most three stopped ones have one.
+- With more than one bar, only the lead shows: the newest running batch, or the newest batch when none runs. A button at its end gives the number of the others ("+2"), says what they are in its hover text ("Also: 2 stopped"), and opens them under the lead. The browser keeps whether they are open.
 - In a narrow window the time left goes first, then the elapsed time. A long name is cut with an ellipsis and given in full in the title. The bar never scrolls sideways.
 - While a batch of the open eval runs, its moon in the sidebar works and the tab's title starts with the count, "(18/40) Overview · sift". An eval's card on the home shows a working moon and the count in place of its line about failing tasks. With several batches running, the count is the sum of them.
 - The figures of every screen are read again as trials are saved and graded. A screen keeps what it shows until the new answer is there, with its focus, scroll position, page and open dialog.
