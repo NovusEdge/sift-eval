@@ -6,7 +6,7 @@ The [README](../README.md#quickstart) installs sift and runs the scaffolded eval
 
 Start `sift serve` on a folder that holds evals, empty or not, and press "New eval". It asks for a name, a template and an agent, and writes what `sift init` writes into a new folder there. It never writes over an existing one. A server started on a single eval has no such button.
 
-"Another folder…" in the form takes a path the server does not serve yet. sift [remembers it](cli.md#remembered-folders) and serves it every time from then on, so the evals of several projects open together. `sift folders add PATH` does the same from the terminal.
+The open-folder button in the form ("Another folder") takes a path the server does not serve yet. sift [remembers it](cli.md#remembered-folders) and serves it every time from then on, so the evals of several projects open together. `sift folders add PATH` does the same from the terminal.
 
 ## Selfcheck
 
