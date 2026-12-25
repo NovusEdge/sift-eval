@@ -288,7 +288,7 @@ The changed verdicts do not say whether a check is right. In a test on 399 saved
 
 ### A check that runs a command is tried first
 
-A new grader's commands and judges run after you accepted it, or earlier when you allow a try. The permission is for the revision you read. `sift serve` only records it, and the agent's `sift mcp` process does the run, on the examples and sift's picks.
+A new grader's commands and judges run after you accepted it, or earlier when you allow a try. The permission is for the revision you read. `sift serve` only records it, and the agent's `sift mcp` process does the run, on the examples, sift's picks, and the known runs that no preview could tell about.
 
 Each trial is copied to a temporary folder without its grades and graded there, because a command can write to the trial's folder. The whole grader runs, since its commands share one workspace. Only the answers of the checks without a preview are kept: `overlay_guard` and `eval_guard` compare paths, and the copy has another one.
 

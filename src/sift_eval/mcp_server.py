@@ -88,7 +88,8 @@ request. The trials picked there are good examples. When a request needs no chan
 says why.
 5. Read look_at, examples and per_task in the answer. Revise with proposal_id until each \
 example is right and no task fails that should not. An example you got wrong stays: change \
-the check, not the example.
+the check, not the example. known_runs has the trials with a confirmed right answer that the \
+change would turn wrong: revise, or say in the reason why that answer is no longer right.
 6. Call read_proposal with wait=true, again and again, until the person has answered. A check \
 under not_run has no answers yet: when the person allows it, call try_on_examples, and read its \
 answer like that of propose_change. After an acceptance, call regrade until nothing remains. \
@@ -191,11 +192,12 @@ def _shown_proposal(suite: SuiteSpec, proposal: Proposal, session_id: str) -> di
     preview, evidence, answers = latest.preview, latest.evidence, proposal.answers_on(latest)
     examples = shown_examples(suite, latest.examples, latest.dropped_examples, answers)
     picks = {pick.key for pick in evidence.picks}
-    shown: dict[str, Any] = {
+    known = proposal.known_on(latest)
+    shown:dict[str, Any] = {
         "proposal_id": proposal.id,
         "state": proposal.state,
         "revision": len(proposal.revisions),
-        "look_at": look_at(evidence, examples, answers),
+        "look_at": look_at(evidence, examples, answers, known),
         "diffs": {change.path: _diff(change) for change in latest.files},
         "sentence": latest.sentence,
         "title": latest.title,
@@ -213,6 +215,7 @@ def _shown_proposal(suite: SuiteSpec, proposal: Proposal, session_id: str) -> di
         "per_task": [count.model_dump() for count in evidence.per_task],
         "not_counted": evidence.not_reached,
         "not_run": evidence.not_run,
+        "known_runs": [effect.model_dump() for effect in known if effect.effect != "none"],
         "preview": {
             **preview.model_dump(exclude={"changes", "graded_changes"}),
             **_shown_changes(preview.changes),

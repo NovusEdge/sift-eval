@@ -31,6 +31,7 @@ export const revision = (
     per_task: [],
     picks: [],
   },
+  known: [],
   look_at: [],
   ...changes,
 })

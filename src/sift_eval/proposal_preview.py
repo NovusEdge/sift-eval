@@ -71,7 +71,7 @@ def _what_decides_the_answer(check: CheckSpec) -> str:
     return json.dumps(settings, sort_keys=True)
 
 
-def _checks_with_a_command(grader: GraderSpec) -> list[str]:
+def checks_with_a_command(grader: GraderSpec) -> list[str]:
     return [
         _what_decides_the_answer(check)
         for check in grader.checks
@@ -105,7 +105,7 @@ def _why_not_possible(checks_to_run: list[CheckSpec], old: GraderSpec, new: Grad
         does = why_not_run(check)
         if does:
             return f"{check.name!r} is new or changed, and {does}, which no preview does."
-    if _checks_with_a_command(old) != _checks_with_a_command(new):
+    if checks_with_a_command(old) != checks_with_a_command(new):
         return (
             "A check that runs a command was removed or moved. Those checks share one "
             "workspace, so the ones after it could answer differently."
@@ -114,9 +114,18 @@ def _why_not_possible(checks_to_run: list[CheckSpec], old: GraderSpec, new: Grad
 
 
 def answer_unsaved(
-    suite: SuiteSpec, grader_name: str, check: CheckSpec, run_dir: Path, run: RunRecord
+    suite: SuiteSpec,
+    grader_name: str,
+    check: CheckSpec,
+    run_dir: Path,
+    run: RunRecord,
+    *,
+    copied_from: Path | None = None,
 ) -> CheckResult:
-    """The answer of a check that `why_not_run` has nothing against. Nothing is written."""
+    """The answer of a check that `why_not_run` has nothing against. Nothing is written.
+
+    `copied_from` is where the trial lay, when `run_dir` is a copy of it.
+    """
     context = CheckContext(
         run_dir=run_dir,
         run=run,
@@ -124,6 +133,7 @@ def answer_unsaved(
         # These types write no log, so nothing is made in the artifacts folder.
         grade_artifacts_dir=run_dir / "grades" / grader_name / "artifacts",
         suite_dir=suite.root_dir,
+        copied_from=copied_from,
     )
     try:
         return run_builtin_check(check, context)
