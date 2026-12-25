@@ -4,9 +4,13 @@ import { CheckIcon } from "@/components/sift/CheckIcon"
 import { formatDayTime } from "@/components/sift/format"
 import { ModelName, ProgramName } from "@/components/sift/ModelName"
 import { VerdictMark } from "@/components/sift/VerdictMark"
-import type { CheckResult, RunRecord, TrialDetail } from "@/lib/api"
+import type {
+  CheckResult,
+  GradeRecord,
+  RunRecord,
+  TrialDetail,
+} from "@/lib/api"
 import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
-import { formatCost } from "@/lib/data/cost"
 import { cn } from "@/lib/utils"
 import { OverlayCallList } from "@/screens/failures/OverlayCallList"
 import { overlayCalls } from "@/screens/failures/overlayCalls"
@@ -20,6 +24,13 @@ import { formatDuration, VERDICT_TEXT } from "@/screens/failures/trialText"
 import { Warning } from "@/screens/failures/Warning"
 import { useEvalData } from "@/shell/evalData"
 
+import { loadedOf } from "./agentLoaded"
+import { AgentLoaded } from "./AgentLoaded"
+import { CheckLine } from "./CheckFacts"
+import { checkFacts } from "./gradedVerdict"
+import { RunCost } from "./RunCost"
+import { VerdictProof } from "./VerdictProof"
+
 /** What decided the trial, how each check came out, and what ran. */
 export function TrialRail({ detail }: { detail: TrialDetail }) {
   const { run, grade } = detail
@@ -32,13 +43,14 @@ export function TrialRail({ detail }: { detail: TrialDetail }) {
   ]
   return (
     <>
-      <div className="flex items-center gap-3">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3">
         <span aria-hidden className="flex">
           <VerdictMark verdict={verdict} />
         </span>
         <h2 className="text-2xl font-medium first-letter:uppercase">
           {VERDICT_TEXT[verdict]}
         </h2>
+        <VerdictProof detail={detail} className="col-start-2" />
       </div>
       {reason && <Reason reason={reason} checks={grade?.checks ?? []} />}
       {warnings.length > 0 && (
@@ -50,7 +62,8 @@ export function TrialRail({ detail }: { detail: TrialDetail }) {
           ))}
         </ul>
       )}
-      <Checks checks={grade?.checks ?? []} reason={reason} />
+      {/* Keyed so a step to another trial starts with every row folded. */}
+      <Checks key={run.trial_id} grade={grade} reason={reason} />
       <Facts run={run} />
     </>
   )
@@ -109,12 +122,14 @@ function Reason({
 }
 
 function Checks({
-  checks,
+  grade,
   reason,
 }: {
-  checks: CheckResult[]
+  grade: GradeRecord | null
   reason: VerdictReason | null
 }) {
+  const checks = grade?.checks ?? []
+  const hasOpeners = checks.some((check) => checkFacts(grade, check).length > 0)
   if (checks.length === 0) {
     return <p className="font-mono text-muted">no checks ran</p>
   }
@@ -129,7 +144,14 @@ function Checks({
         const isDecider = reason?.isCheck && reason.title === name
         return (
           <li key={name} className="flex flex-col gap-1">
-            <div className="flex items-center gap-2.5">
+            <CheckLine
+              grade={grade}
+              check={check}
+              hasOpeners={hasOpeners}
+              result={
+                counted || wasSkipped ? outcome : `${outcome} · not counted`
+              }
+            >
               <span
                 aria-hidden
                 className={cn("flex", !counted && "opacity-50")}
@@ -150,10 +172,7 @@ function Checks({
               >
                 {name}
               </span>
-              <span className="ml-auto text-xs whitespace-nowrap text-muted">
-                {counted || wasSkipped ? outcome : `${outcome} · not counted`}
-              </span>
-            </div>
+            </CheckLine>
             {!isDecider &&
               (calls ? (
                 <OverlayCallList
@@ -176,20 +195,13 @@ function Checks({
 
 function Facts({ run }: { run: RunRecord }) {
   const model = run.agent?.model || run.model
-  const cost = run.usage?.cost_usd ?? null
+  const loaded = loadedOf(run)
   const batchStart = useBatchStart(run.batch_id)
   return (
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-line pt-4">
       <Fact name="Time">{formatDuration(run.duration_ms)}</Fact>
       <Fact name="Cost">
-        {cost === null ? (
-          <>
-            <span aria-hidden>?</span>
-            <span className="sr-only">not recorded</span>
-          </>
-        ) : (
-          formatCost(cost)
-        )}
+        <RunCost usage={run.usage} />
       </Fact>
       <Fact name="Agent" detail={run.agent_id}>
         <span className="flex flex-wrap items-center gap-2">
@@ -197,8 +209,17 @@ function Facts({ run }: { run: RunRecord }) {
           {/* Without a program, "not recorded" already stands for both. */}
           {run.agent?.version ?? (run.agent?.program ? "?" : null)}
         </span>
+        <span className="block text-xs text-muted">
+          {run.agent?.settings ?? "?"} settings
+        </span>
       </Fact>
       <Fact name="Model">{model ? <ModelName model={model} /> : "?"}</Fact>
+      {loaded && (
+        <Fact name="Loaded">
+          {/* Keyed so a step to another trial starts folded. */}
+          <AgentLoaded key={run.trial_id} loaded={loaded} />
+        </Fact>
+      )}
       <Fact name="Experiment">{run.experiment ?? UNTRACKED}</Fact>
       {/* The id in full, as `sift report --batch` takes it. */}
       <Fact

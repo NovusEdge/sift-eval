@@ -161,11 +161,11 @@ The header has the task, the config, the walk and the way back:
 
 The rail, in order:
 
-- The verdict.
+- The verdict, and under its word how well founded it is, from the graded verdict: "checked · from record", "judged · by check", "unobserved · accepted", or "cannot tell · from record". Each grade says what it means on hover. Where the graded verdict differs from the verdict shown, the line says so ("record fail · judged"). A trial with no graded verdict has no line.
 - The check that decided it, with its note. When the agent itself failed (crashed, timed out, diff not captured), that is the reason shown, with the run's error and exit code, and any failed check named after it. A passed trial has no reason box.
 - A warning for each gap of the record (no steps, diff not captured or truncated, timed out), for a stale grade (the grader changed since), and for each warning the run recorded.
-- The checks, each with its outcome and note. An uncounted one is dimmed and says "not counted".
-- Time, cost, agent program with its version and agent id, model, experiment, and the batch's start and id.
+- The checks, each with its result and note. An uncounted one is dimmed and says "not counted". One whose own answer is checked is marked "checked"; a judged answer has no mark. A line opens on the outcome, its kind (wanted, forbidden or watched), the answer, the proof, the score and the check's metrics. A line the grade holds none of these for does not open.
+- Time; cost, with whether the agent program or the config's prices gave it, over the input, output and cached tokens; agent program with its version, settings (user or isolated) and agent id; model; what the agent had loaded, where the program reports it, as counts of plugins, MCP servers, skills and hooks run that open the names (8 of a list, the rest behind "N more"); experiment; and the batch's start and id.
 
 The column has four sections:
 
