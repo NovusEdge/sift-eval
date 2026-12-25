@@ -63,7 +63,7 @@ export function ToolRailButton({
       </Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Positioner side="right" sideOffset={10} className="z-50">
-          <Tooltip.Popup className="flex items-center gap-2 rounded-sm border border-line bg-raised px-2 py-1 text-xs text-text">
+          <Tooltip.Popup className="flex items-center gap-2 rounded-md border border-line bg-raised px-2 py-1 text-xs text-text">
             {label}
             {shortcut && <kbd className="font-mono text-muted">{shortcut}</kbd>}
           </Tooltip.Popup>

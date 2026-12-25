@@ -143,7 +143,7 @@ function BuilderForm({
       </div>
       <section
         aria-label="Preview"
-        className="flex min-h-0 min-w-0 flex-col gap-4 rounded-sm border border-line p-6"
+        className="flex min-h-0 min-w-0 flex-col gap-4 rounded-xl border border-line p-6"
       >
         {/* A screen reader still needs it there, since the preview below is inert. */}
         <div role="status" className={cn(showsOwnName && "sr-only")}>
@@ -300,7 +300,7 @@ function Option({
       onPointerEnter={() => onHoverChange(true)}
       onPointerLeave={() => onHoverChange(false)}
       className={cn(
-        "flex cursor-pointer items-center gap-2 rounded-sm border border-line px-2.5 py-1.5 outline-ring has-focus-visible:outline-2",
+        "flex cursor-pointer items-center gap-2 rounded-lg border border-line px-2.5 py-1.5 outline-ring has-focus-visible:outline-2",
         isChosen && "border-accent bg-raised",
         reasonAgainst && "cursor-not-allowed border-dashed text-muted"
       )}

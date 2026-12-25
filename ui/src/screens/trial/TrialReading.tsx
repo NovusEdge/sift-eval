@@ -122,7 +122,7 @@ const Note = ({ children }: { children: ReactNode }) => (
 )
 
 const Box = ({ children }: { children: ReactNode }) => (
-  <div className="rounded-sm border border-line px-3 py-2 text-xs leading-5">
+  <div className="rounded-lg border border-line px-3 py-2 text-xs leading-5">
     {children}
   </div>
 )

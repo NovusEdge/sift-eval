@@ -12,7 +12,13 @@ export function SplitLine({
   className?: string
 }) {
   return (
-    <span aria-hidden className={cn("flex h-2 gap-px bg-line", className)}>
+    <span
+      aria-hidden
+      className={cn(
+        "flex h-2 gap-px overflow-hidden rounded-xs bg-line",
+        className
+      )}
+    >
       {parts.map(
         ({ outcome, count, color }) =>
           count > 0 && (

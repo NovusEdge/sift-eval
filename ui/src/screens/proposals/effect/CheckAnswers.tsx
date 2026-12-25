@@ -55,7 +55,7 @@ export function CheckAnswers({ revision }: { revision: ProposalRevision }) {
 
 function Signs({ lines }: { lines: string[] }) {
   return (
-    <div className="rounded-sm border border-line bg-raised px-4 pt-3 pb-3.5">
+    <div className="rounded-xl border border-line bg-raised px-4 pt-3 pb-3.5">
       <p className="mb-2 flex items-center gap-2.5 font-medium">
         <CircleAlert aria-hidden className="size-4 shrink-0 text-undecided" />
         {signsTitle(lines.length)}
@@ -81,7 +81,7 @@ function Examples({
 }) {
   const namesChecks = new Set(examples.map((example) => example.check)).size > 1
   return (
-    <div role="table" className="rounded-sm border border-line">
+    <div role="table" className="rounded-xl border border-line">
       <div
         role="row"
         className={cn(EXAMPLE_COLUMNS, "py-2 text-xs text-muted")}

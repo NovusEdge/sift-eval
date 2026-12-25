@@ -59,7 +59,7 @@ export function AgentLine({ isCompact }: { isCompact: boolean }) {
 
   return (
     <Popover.Root open={isOpen} onOpenChange={setOpen}>
-      <Popover.Trigger className="flex h-8 max-w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-sm border border-line bg-raised px-2.5 text-sm outline-ring focus-visible:outline-2">
+      <Popover.Trigger className="flex h-8 max-w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border border-line bg-raised px-2.5 text-sm outline-ring focus-visible:outline-2">
         <AgentMoon isWorking={isWorking} />
         <span className="font-medium whitespace-nowrap">{name}</span>
         {!isCompact && (
@@ -70,7 +70,7 @@ export function AgentLine({ isCompact }: { isCompact: boolean }) {
         <Popover.Positioner sideOffset={8} align="end" className="z-50">
           <Popover.Popup
             aria-label="Connected agents"
-            className="flex max-h-(--available-height) w-95 max-w-(--available-width) flex-col divide-y divide-line overflow-y-auto rounded-sm border border-line bg-raised text-sm text-text shadow-lg outline-none"
+            className="flex max-h-(--available-height) w-95 max-w-(--available-width) flex-col divide-y divide-line overflow-y-auto rounded-xl border border-line bg-raised text-sm text-text shadow-lg outline-none"
           >
             {shown.map((agent) => (
               <AgentSection

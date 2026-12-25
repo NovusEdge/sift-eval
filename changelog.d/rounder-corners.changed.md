@@ -1,0 +1,1 @@
+- The web UI has rounder corners, sized by role: small on marks and tags, larger on buttons and fields, and largest on cards, menus and dialogs.

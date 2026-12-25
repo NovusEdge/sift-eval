@@ -63,7 +63,7 @@ export function EvalSwitcher({
       <ComboboxPrimitive.Trigger
         aria-label={`Eval: ${current}. Switch eval`}
         title={current}
-        className="flex w-full cursor-pointer items-center gap-2 overflow-hidden rounded-sm border border-line px-[5px] py-1.5 text-left outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring data-popup-open:border-accent data-popup-open:bg-raised"
+        className="flex w-full cursor-pointer items-center gap-2 overflow-hidden rounded-lg border border-line px-[5px] py-1.5 text-left outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring data-popup-open:border-accent data-popup-open:bg-raised"
       >
         {mark}
         <span
@@ -96,7 +96,7 @@ export function EvalSwitcher({
               <ComboboxItem
                 key={HOME}
                 value={item}
-                className="mt-1 gap-3 border-t border-line px-2.5 py-2.5"
+                className="mt-1 gap-3 rounded-t-none border-t border-line px-2.5 py-2.5"
               >
                 <LayoutGrid aria-hidden className="text-muted" />
                 All evals

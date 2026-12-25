@@ -9,7 +9,7 @@ export function MenuPopup(props: ComponentProps<typeof ContextMenu.Popup>) {
     <ContextMenu.Portal>
       <ContextMenu.Positioner className="z-50">
         <ContextMenu.Popup
-          className="flex max-h-(--available-height) min-w-52 flex-col overflow-y-auto rounded-md border border-line bg-raised p-1.5 text-sm text-text shadow-lg shadow-black/30 outline-none"
+          className="flex max-h-(--available-height) min-w-52 flex-col overflow-y-auto rounded-xl border border-line bg-raised p-1.5 text-sm text-text shadow-lg shadow-black/30 outline-none"
           {...props}
         />
       </ContextMenu.Positioner>
@@ -19,7 +19,7 @@ export function MenuPopup(props: ComponentProps<typeof ContextMenu.Popup>) {
 
 /** The row every item and submenu trigger of a menu shares. */
 export const MENU_ROW =
-  "flex cursor-pointer items-center gap-2.5 rounded-sm px-2.5 py-1.5 outline-none data-highlighted:bg-line data-disabled:cursor-default data-disabled:text-muted"
+  "flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 outline-none data-highlighted:bg-line data-disabled:cursor-default data-disabled:text-muted"
 
 export function MenuItem({
   icon: Icon,
@@ -86,7 +86,7 @@ export function MenuStep({
       aria-label={label}
       title={label}
       closeOnClick={false}
-      className="flex size-7 cursor-pointer items-center justify-center rounded-sm bg-surface outline-none data-highlighted:bg-line data-disabled:cursor-default data-disabled:opacity-35"
+      className="flex size-7 cursor-pointer items-center justify-center rounded-md bg-surface outline-none data-highlighted:bg-line data-disabled:cursor-default data-disabled:opacity-35"
       {...props}
     >
       <Icon aria-hidden className="size-4" />

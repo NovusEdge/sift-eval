@@ -29,7 +29,7 @@ export type DialogSources = {
 }
 
 const ROW =
-  "w-full cursor-pointer items-center gap-x-3 rounded-sm py-1 text-left outline-ring hover:bg-raised focus-visible:outline-2"
+  "w-full cursor-pointer items-center gap-x-3 rounded-md py-1 text-left outline-ring hover:bg-raised focus-visible:outline-2"
 const PASS_COLUMNS = "grid grid-cols-[minmax(0,21ch)_7ch_minmax(0,1fr)]"
 /** A narrow card has the name on a line of its own, over the two bars. */
 const BAR_COLUMNS =

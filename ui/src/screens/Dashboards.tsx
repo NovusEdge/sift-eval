@@ -283,7 +283,7 @@ function DashboardBoard({
         title="Add a tile"
         aria-label="Add a tile"
         onClick={() => openBuilder({ tileId: null, origin: addRef.current })}
-        className="flex h-16 shrink-0 cursor-pointer items-center justify-center rounded-sm border border-dashed border-line text-muted outline-ring hover:bg-raised hover:text-text focus-visible:outline-2"
+        className="flex h-16 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-dashed border-line text-muted outline-ring hover:bg-raised hover:text-text focus-visible:outline-2"
       >
         <Plus aria-hidden className="size-5" />
       </button>
@@ -395,7 +395,7 @@ function NoticeBar({
             "sr-only top-0"
       }
     >
-      <div className="flex items-center gap-3 rounded-sm border border-line bg-raised py-2 pr-2 pl-4 text-sm">
+      <div className="flex items-center gap-3 rounded-xl border border-line bg-raised py-2 pr-2 pl-4 text-sm">
         <div role="status">
           {notice?.text && <p>{notice.text}</p>}
           {isRefused && <p>{NOT_SAVED}</p>}

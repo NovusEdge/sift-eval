@@ -90,7 +90,7 @@ function Reason({
     <section
       aria-label="What decided the verdict"
       className={cn(
-        "flex flex-col gap-2 rounded-sm border px-4 py-3",
+        "flex flex-col gap-2 rounded-xl border px-4 py-3",
         REASON_TINT[verdict] ?? "border-line"
       )}
     >

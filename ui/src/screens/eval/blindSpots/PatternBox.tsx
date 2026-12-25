@@ -96,7 +96,7 @@ export function PatternBox({
           autoCapitalize="off"
           autoComplete="off"
           className={cn(
-            "h-9 w-80 rounded-sm border border-line bg-transparent px-3 font-mono outline-ring",
+            "h-9 w-80 rounded-lg border border-line bg-transparent px-3 font-mono outline-ring",
             "placeholder:text-muted focus-visible:outline-1 disabled:opacity-50",
             refusal && "border-undecided outline-undecided"
           )}

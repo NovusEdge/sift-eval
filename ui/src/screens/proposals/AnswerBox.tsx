@@ -63,7 +63,7 @@ export function AnswerBox({
           setMissing(null)
           onTextChange(event.target.value)
         }}
-        className="max-h-60 min-h-22 rounded-sm"
+        className="max-h-60 min-h-22"
       />
       <div className="flex flex-wrap gap-2">
         {button("accept", "Accept", "default")}

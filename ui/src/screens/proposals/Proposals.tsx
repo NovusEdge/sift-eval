@@ -60,7 +60,7 @@ function NoProposals() {
   const path =
     evals.find((entry) => entry.name === evalName)?.path ?? "/path/to/evals"
   return (
-    <div className="rounded-sm border border-dashed border-line px-6 py-7 text-sm">
+    <div className="rounded-xl border border-dashed border-line px-6 py-7 text-sm">
       <p className="font-medium">No proposals yet</p>
       <p className="mt-1 max-w-2xl text-muted">
         An agent with sift's tools can propose a change to a grader. You accept

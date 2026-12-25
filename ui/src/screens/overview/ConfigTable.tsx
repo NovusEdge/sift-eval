@@ -118,7 +118,7 @@ export function ConfigTable({
   return (
     <section
       aria-label="Configs"
-      className="@container min-w-0 rounded-sm border border-line bg-surface text-sm"
+      className="@container min-w-0 overflow-clip rounded-xl border border-line bg-surface text-sm"
     >
       {/* One string per group: prettier's class sorting joins some of these without a space. */}
       <Table
@@ -583,7 +583,7 @@ function Outcomes({
       <span className="flex items-center gap-2">
         <span
           aria-hidden
-          className="flex h-1.5 w-10 shrink-0 gap-px @min-[1160px]:w-20"
+          className="flex h-1.5 w-10 shrink-0 gap-px overflow-hidden rounded-[2.4px] @min-[1160px]:w-20"
         >
           {passed > 0 && (
             <span className="bg-pass" style={{ flexGrow: passed / decided }} />

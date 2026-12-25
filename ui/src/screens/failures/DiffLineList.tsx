@@ -35,7 +35,7 @@ export function DiffLineList({
         role="region"
         aria-label={label}
         tabIndex={0}
-        className="[scrollbar-width:thin] overflow-x-auto rounded-sm border border-line py-2 font-mono text-xs leading-5 outline-ring focus-visible:outline-2"
+        className="[scrollbar-width:thin] overflow-x-auto rounded-xl border border-line py-2 font-mono text-xs leading-5 outline-ring focus-visible:outline-2"
       >
         <pre className="w-max min-w-full font-mono">
           {shown.map(({ kind, text }, index) => (

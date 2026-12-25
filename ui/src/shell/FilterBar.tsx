@@ -108,7 +108,7 @@ export function FilterBar() {
             <Popover.Positioner sideOffset={8} align="start" className="z-50">
               <Popover.Popup
                 aria-label="More filters"
-                className="flex flex-col items-start gap-3 rounded-sm border border-line bg-surface p-3 text-sm text-text outline-none"
+                className="flex flex-col items-start gap-3 rounded-xl border border-line bg-surface p-3 text-sm text-text outline-none"
               >
                 {!isAgentOutside && choice("agent")}
                 {!areDatesOutside && (

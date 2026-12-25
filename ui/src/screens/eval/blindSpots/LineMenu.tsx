@@ -139,7 +139,7 @@ function CheckedBySubmenu({ checks, problem, disabled, onPick }: CheckChoice) {
                 ref={searchRef}
                 aria-label="Which check looks at this?"
                 placeholder="Which check looks at this?"
-                className="m-1 w-64 shrink-0 rounded-sm border border-line px-2 py-1 outline-ring placeholder:text-muted focus-visible:outline-1"
+                className="m-1 w-64 shrink-0 rounded-md border border-line px-2 py-1 outline-ring placeholder:text-muted focus-visible:outline-1"
               />
               <Menu.Empty>
                 <p className="px-3 py-1.5 text-muted">No match</p>

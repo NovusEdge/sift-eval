@@ -459,7 +459,7 @@ function Tasks({ own }: { own: TrialListItem[] }) {
             <Link
               to="/failures"
               filters={withShownBatch({ config, task })}
-              className="flex items-center gap-3 rounded-sm py-1 hover:bg-raised"
+              className="flex items-center gap-3 rounded-md py-1 hover:bg-raised"
             >
               <span title={task} className="min-w-0 flex-1 truncate font-mono">
                 {task}

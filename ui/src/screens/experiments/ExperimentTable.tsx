@@ -39,7 +39,7 @@ export function ExperimentTable({ groups }: { groups: ExperimentGroup[] }) {
   const onPage = [...groupBy(paged.rows, ({ group }) => group.name)]
 
   return (
-    <div className="rounded-sm border border-line bg-surface">
+    <div className="overflow-clip rounded-xl border border-line bg-surface">
       <Table className="font-mono [&_td:first-child]:pl-6 [&_td:last-child]:pr-6 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
         <TableHeader>
           <TableRow className="hover:bg-transparent">

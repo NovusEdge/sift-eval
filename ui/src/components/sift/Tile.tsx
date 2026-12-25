@@ -32,7 +32,7 @@ export function Tile({
     <section
       ref={ref}
       className={cn(
-        "flex min-h-0 min-w-0 flex-col gap-4 rounded-sm border border-line bg-surface p-6 text-sm",
+        "flex min-h-0 min-w-0 flex-col gap-4 rounded-xl border border-line bg-surface p-6 text-sm",
         className
       )}
     >

@@ -14,7 +14,7 @@
   }
   .skeleton--line:where(.fui-skeleton, .fui-skeleton *) { --h: 10px; }
   .skeleton--circle:where(.fui-skeleton, .fui-skeleton *) { --h: var(--w); border-radius: 50%; }
-  .skeleton--block:where(.fui-skeleton, .fui-skeleton *) { border-radius: var(--radius); }
+  .skeleton--block:where(.fui-skeleton, .fui-skeleton *) { border-radius: var(--radius-xl); }   /* a card's: most blocks stand for one */
   .skeleton > canvas:where(.fui-skeleton, .fui-skeleton *) { position: absolute; inset: 0; width: 100%; height: 100%; }
 
   /* ---------- Loading → loaded ---------- */
