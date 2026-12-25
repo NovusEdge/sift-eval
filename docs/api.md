@@ -75,6 +75,7 @@ An entry's `error` names a problem with that eval, and the other entries are lis
 | `GET /api/evals/<name>/trials` | `{"trials": [...]}`, newest first. Filters: `task`, `config`, `config_slug`, `verdict`, `status`, `batch`, `experiment`, `agent`, `since`, `until` |
 | `GET /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>` | One trial with its diff, output, trace, grade and reviews, and `stale`: true when the grader or the task's hidden tests changed after the grade was made |
 | `POST /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>/annotate` | Saves a review |
+| `PUT /api/evals/<name>/batches/<batch_id>/name` | Sets or clears a [batch's name](#batch-names) |
 | `GET /api/evals/<name>/undecided` | The undecided list, as `sift report --undecided --json`. Filters: `task`, `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until`. With `decided=1`, each task also has `decided` |
 | `GET /api/evals/<name>/undecided/grades` | The same list with `verdicts` on each task and each line. Same filters, and `decided=1` |
 | `GET /api/evals/<name>/undecided/evidence?task=<task>&behaviour=<behaviour>` | The newest trials of the task that show the behaviour, with what each shows of it. `limit` sets how many, 5 by default and at most 50. Filters: `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
@@ -82,6 +83,12 @@ An entry's `error` names a problem with that eval, and the other entries are lis
 | `POST /api/evals/<name>/decisions` | Saves a decision and returns it as saved |
 | `POST /api/evals/<name>/decisions/coverage` | For the decision in the body, the undecided lines it would cover: `{"covered": [{"task", "behaviour", "trials"}]}`. Saves nothing |
 | `POST /api/evals/<name>/decisions/remove` | Removes a saved decision |
+
+## Batch names
+
+The body is `{"name": "nightly"}`, and `null` or an empty string clears the name. The answer is `{"batch_id": "...", "name": "nightly"}`, with `name` `null` after a clear. The name is trimmed and follows the rules of [`sift run --name`](design.md#batch-names). Of two writes the later one stands. It is a write, so the [rules for writes](#refused-requests) apply.
+
+The summary carries `batch_names` (by batch id), and each listed trial and the trial itself carry `batch_name` beside the batch id.
 
 ## Decisions
 
@@ -228,6 +235,10 @@ An error is a JSON body with a message and a `code` that does not change between
 | `trial_not_found` | 404 | No saved trial at that task, config and id |
 | `trial_being_graded` | 409 | A review was sent while `sift grade` is grading the trial; send it again afterwards |
 | `decision_not_found` | 404 | `decisions/remove` names a decision the JSON file does not hold |
+| `invalid_batch_name` | 400 | The name breaks the [rules for a batch's name](design.md#batch-names) |
+| `batch_not_found` | 404 | No saved trial of the eval has that batch id |
+| `batch_busy` | 409 | Another process held the batch records for 10 seconds; send it again |
+| `batch_unreadable` | 500 | The batch's record is not a JSON object; the message names the file |
 | `proposal_not_found` | 404 | The eval has no proposal with that id |
 | `proposal_conflict` | 409 | The proposal, or the file it changes, is not in the state the request took it to be; read it again |
 | `proposal_unreadable` | 500 | The proposal's file cannot be read as one; the message names the file |

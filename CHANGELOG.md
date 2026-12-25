@@ -5,6 +5,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ## [Unreleased]
 
 ### Added
+- A batch can have a name: `sift run --name NAME`, or a rename in the web UI's batch picker and on the trial screen. Reports, `sift inspect`, the routes of `sift serve` and the UI show it beside the batch id. See [docs/design.md](docs/design.md#batch-names).
 - `sift mcp [path ...]` gives a coding agent tools over the Model Context Protocol: it reads reports, trials and unchecked behaviours, and proposes a change to a grader with the verdicts it would change. Only a person can accept a proposal. `fastmcp` and `platformdirs` are now installed with sift. See [docs/cli.md](docs/cli.md#connecting-an-agent).
 - `sift serve` has routes to read an agent's proposals and to comment on, send back, accept or reject them, `GET /api/agents` for the agents connected through `sift mcp`, and `GET /api/events`, a stream that tells an open page when either changed. `GET /api/evals` gained `open_proposals`. The web UI does not show any of this yet. See [docs/api.md](docs/api.md#proposals).
 - `sift run` warns about a trial whose agent had the tools of `sift mcp`, with which it could read the graders.

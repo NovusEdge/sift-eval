@@ -63,6 +63,12 @@ A trace saved by an earlier sift keeps its turn numbers and its doubled Codex ca
 
 Both fields are `null` on runs saved before sift recorded them.
 
+### Batch names
+
+A batch can have a name, given with `sift run --name` or in the web UI. It is kept in `runs/<suite>/<batch_id>.batch.json`, a JSON object with `batch_id` and `name`, and not in `run.json`, so a rename never rewrites a trial. Keys this version of sift does not know are kept when the record is written. A batch without a record has no name. A call that has no trial left to run writes none.
+
+A name is at most 80 characters on one line, trimmed, without control or invisible characters; an emoji that needs a variation selector or a joiner is refused for that reason. Names need not be unique, and no command takes a name where it takes a batch id. A rename is made under `runs/<suite>/.batches.lock`, and of two writes the later one stands. A record that holds a name sift would refuse, or cannot be read, is shown as no name.
+
 An agent run is slow and costs money; a grader is a few checks and maybe one judge call. When the two are coupled, every edit to a check pays for the agent again. When they are separate, you can rewrite a rubric, add a hidden test or swap the judge model and run `sift grade --regrade` over trials you already paid for.
 
 The cost is that the trial directory must hold everything a grader could ever need. That is why sift records the diff against a verified baseline rather than keeping the workspace around.

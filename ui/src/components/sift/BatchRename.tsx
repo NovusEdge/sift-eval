@@ -1,5 +1,6 @@
 import { Pencil } from "lucide-react"
 import {
+  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
   useEffect,
@@ -67,9 +68,20 @@ export function BatchRename({
     }
   }
 
+  // The picker's popup sends focus that lands in its list to the search box, and its list
+  // takes Enter for the highlighted batch. Neither may reach it from these controls.
+  const keepFocus = (event: FocusEvent) => event.stopPropagation()
+
   if (!isEditing) {
     return (
-      <span className="flex min-w-0 items-center gap-1">
+      <span
+        className="flex min-w-0 items-center gap-1"
+        onFocus={keepFocus}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ")
+            event.stopPropagation()
+        }}
+      >
         {children}
         <Button
           ref={buttonRef}
@@ -86,7 +98,10 @@ export function BatchRename({
     )
   }
   return (
-    <span className="flex w-full min-w-0 flex-col gap-1 p-0.5">
+    <span
+      className="flex w-full min-w-0 flex-col gap-1 p-0.5"
+      onFocus={keepFocus}
+    >
       <Input
         autoFocus
         aria-label="Batch name"
