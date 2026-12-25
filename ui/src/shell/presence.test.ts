@@ -2,7 +2,7 @@ import { expect, it } from "vitest"
 
 import type { AgentCall } from "@/lib/api"
 
-import { presenceOf } from "./presence"
+import { agentColors, presenceOf } from "./presence"
 
 const call = (tool: string, about: AgentCall["about"]): AgentCall => ({
   at: "2026-12-25T17:10:44Z",
@@ -54,4 +54,17 @@ it("names the proposal a call is about, and nothing for a call about no thing", 
     proposalId: null,
     near: [],
   })
+})
+
+it("gives each agent its own colour, kept while the earlier agents stay", () => {
+  const first = { id: "9-a", started_at: "2026-12-25T10:00:00Z" }
+  const second = { id: "1-b", started_at: "2026-12-25T10:05:00Z" }
+  const third = { id: "5-c", started_at: "2026-12-25T10:09:00Z" }
+  const colors = agentColors([third, first, second])
+  expect(new Set(colors.values()).size).toBe(3)
+  expect(colors.get(first.id)).toBe("var(--color-accent)")
+  // The last to connect leaves, and the two before it keep theirs.
+  const after = agentColors([second, first])
+  expect(after.get(first.id)).toBe(colors.get(first.id))
+  expect(after.get(second.id)).toBe(colors.get(second.id))
 })

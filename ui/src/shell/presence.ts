@@ -3,7 +3,7 @@ import type { AgentCall } from "@/lib/api"
 
 /**
  * An attribute of the part of a tagged thing that an agent's frame goes round, where the
- * whole thing has no box to speak of. The frame then carries no face.
+ * whole thing has no box to speak of. The frame then carries no flag.
  */
 export const PRESENCE_BOX = "data-presence-box"
 
@@ -15,6 +15,34 @@ export type Presence = {
   proposalId: string | null
   /** The tags of what the thing belongs to: a trial's task and config. */
   near: string[]
+}
+
+// The verdict colours are left out: a frame in one would read as a pass or a failure.
+const AGENT_COLORS = [
+  "--color-accent",
+  "--color-series-cyan",
+  "--color-series-pink",
+  "--color-series-silver",
+]
+
+/**
+ * A colour for each agent on an eval, by the order they connected in, so that two agents'
+ * frames can be told apart. An agent keeps its colour while those that connected before it
+ * stay. A fifth agent gets the first one's colour again.
+ */
+export function agentColors(
+  agents: readonly { id: string; started_at: string }[]
+): Map<string, string> {
+  const inOrder = [...agents].sort(
+    (a, b) =>
+      a.started_at.localeCompare(b.started_at) || a.id.localeCompare(b.id)
+  )
+  return new Map(
+    inOrder.map(({ id }, index) => [
+      id,
+      `var(${AGENT_COLORS[index % AGENT_COLORS.length]})`,
+    ])
+  )
 }
 
 /** `about` holds only what the call named, so any key can be missing. */

@@ -175,9 +175,6 @@ importers:
       '@fontsource-variable/geist-mono':
         specifier: ^5.3.1
         version: 5.3.1
-      '@paper-design/shaders-react':
-        specifier: 0.0.84
-        version: 0.0.84(@types/react@19.3.4)(react@19.3.1)
       '@tailwindcss/vite':
         specifier: ^4
         version: 4.3.5(vite@8.4.5(@types/node@24.19.5)(jiti@2.7.0))
@@ -611,18 +608,6 @@ packages:
 
   '@oxc-project/types@0.163.0':
     resolution: {integrity: sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w==}
-
-  '@paper-design/shaders-react@0.0.84':
-    resolution: {integrity: sha512-Lq7OsitcVnDpZAFzZN3SPWYI9vfuQFsj9o7vmHPWDOLOmiwTFYyGOx7+yngc9+M2zjohn5nNME/SVdbXLIxVrw==}
-    peerDependencies:
-      '@types/react': ^18 || ^19
-      react: ^18 || ^19
-    peerDependenciesMeta:
-      '@types/react':
-        optional: true
-
-  '@paper-design/shaders@0.0.84':
-    resolution: {integrity: sha512-Ujcxv+nMB6Mvp7Ew3fRWU/QtEXSxR4KOZTKrgMkVV7Q66EEuDlhpFasbMcmIs9Qd2mzfnIGDxpYCTS0Q1gdQxA==}
 
   '@redocly/ajv@8.11.2':
     resolution: {integrity: sha512-io1JpnwtIcvojV7QKDUSIuMN/ikdOUd1ReEnUnMKGfDVridQZ31J0MmIuqwuRjWDZfmvr+Q0MqCcfHM2gTivOg==}
@@ -3324,15 +3309,6 @@ snapshots:
   '@opentelemetry/api@1.9.1': {}
 
   '@oxc-project/types@0.163.0': {}
-
-  '@paper-design/shaders-react@0.0.84(@types/react@19.3.4)(react@19.3.1)':
-    dependencies:
-      '@paper-design/shaders': 0.0.84
-      react: 19.3.1
-    optionalDependencies:
-      '@types/react': 19.3.4
-
-  '@paper-design/shaders@0.0.84': {}
 
   '@redocly/ajv@8.11.2':
     dependencies:
