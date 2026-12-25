@@ -4,7 +4,14 @@ December 2026. This note describes where sift is headed and how much of it exist
 
 ## The loop
 
-The goal is to make evals iterative. A person states what they want an agent to do. A separate agent turns that intent into an eval. Sift lists what the runs did that no check reads, such as a tool that was called or a file that was changed. A person decides each line: add a check for it, or ignore it. Nobody reviews single trials. Each round reuses the trials already run.
+The goal is to make evals iterative. What changes from round to round is the eval, not the agent under test. A person rarely knows everything "the agent did the right thing" means before seeing what agents do, so the eval starts from a rough intent and each round makes it more exact.
+
+A person states what they want an agent to do. A separate agent turns that intent into an eval. Two things then show where the eval falls short:
+
+- **Undecided behaviours.** Sift lists what the runs did that no check reads, such as a tool that was called or a file that was changed. A person decides each line: add a check for it, or ignore it.
+- **A trial judged wrong.** A person who comes across a trial with the wrong verdict says why, and the reason becomes a check. The list cannot show this case: a patch that hardcodes the expected value changes the same file as a real fix.
+
+The second is optional. Nobody has to review single trials for the loop to work. Each round reuses the trials already run.
 
 ```mermaid
 flowchart LR
@@ -15,11 +22,14 @@ flowchart LR
     grades["Grades"]
     uncovered["Behaviours no check reads<br/>listed by sift"]
     decide["A person decides each line"]
+    wrong["A person says why a trial<br/>was judged wrong (optional)"]
 
     intent --> shaper --> eval
     eval -->|"sift run"| trials
     trials -->|"sift grade"| grades --> uncovered --> decide
+    grades -.-> wrong
     decide -->|"add a check, or ignore"| shaper
+    wrong -.->|"add or fix a check"| shaper
     eval -.->|"sift grade --regrade<br/>no new agent runs"| grades
 ```
 
