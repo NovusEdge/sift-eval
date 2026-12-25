@@ -90,6 +90,16 @@ A wrong command line, such as a flag that does not exist, is reported by the arg
 
 A reader that closes the pipe early, as `head` does, ends the command with exit code 141 and no message.
 
+### Stopping a command
+
+Ctrl-C, SIGTERM or SIGHUP stops `sift run`, `sift grade` and `sift selfcheck`. No queued trial or check starts. The agents and checks that are running get SIGTERM and 5 seconds to end, and SIGKILL after that. sift then prints `sift run: stopped by SIGINT` on stderr and ends by the same signal, which a shell reports as 130, 143 or 129. With `--json`, nothing is printed on stdout.
+
+Finished trials are kept. A trial that was stopped has no `run.json` and does not count as a failure, so the same `sift run` command later runs only what is missing.
+
+A second signal, sent at least a second after the first, kills the running commands at once. A sandbox wrapper may then leave its container behind.
+
+SIGKILL gives sift no chance to stop anything: its agents go on until they end by themselves. On Windows, Ctrl-C and Ctrl-Break do what is described here, and ending the process from outside is like SIGKILL.
+
 ## The installed sift
 
 `sift update` and `sift info` act on the sift that is installed, not on an eval. No other `sift` command checks for a published build.

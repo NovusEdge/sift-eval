@@ -12,7 +12,6 @@ import time
 import traceback
 from collections import Counter
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -46,7 +45,7 @@ from sift_eval.models import (
 )
 from sift_eval.outside_workspace import WARNING_PREFIX as OUTSIDE_WORKSPACE_WARNING
 from sift_eval.outside_workspace import outside_workspace
-from sift_eval.proc import build_sandbox_argv, run_process
+from sift_eval.proc import as_they_end, build_sandbox_argv, run_process, worker_pool
 from sift_eval.store import (
     atomic_write_json,
     discover_runs,
@@ -1305,14 +1304,14 @@ def run_suite(
                 graded_count += _maybe_grade(rdir, rec, task, cfg)
                 _notify(rec)
         else:
-            with ThreadPoolExecutor(max_workers=jobs) as pool:
+            with worker_pool(jobs) as pool:
                 fut_map = {
                     pool.submit(
                         _execute_subprocess_trial, suite, task, cfg, model, slug, batch
                     ): (task, cfg)
                     for task, cfg, model, slug in schedule
                 }
-                for fut in as_completed(fut_map):
+                for fut in as_they_end(fut_map):
                     task, cfg = fut_map[fut]
                     rdir, rec = fut.result()
                     results.append((rdir, rec))
