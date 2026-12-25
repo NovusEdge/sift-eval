@@ -191,7 +191,7 @@ def wave_parts(i, wave, t, theme):
     # A negative delay puts frame n at n / FPS seconds into the loop from the start.
     frames = "".join(
         f'<path class="f{" f0" if n == 0 else ""}" d="{under_crest(wave, n / FRAMES)}" '
-        f'style="animation-delay:{(n - FRAMES) / FPS:.1f}s"/>'
+        f'style="animation-delay:{(n - FRAMES) / FPS:.2f}s"/>'
         for n in range(FRAMES)
     )
     defs = [f'<g id="w{i}">{frames}</g>']
