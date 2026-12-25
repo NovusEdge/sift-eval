@@ -227,6 +227,11 @@ def add_known_run(
                 trial_folder=trial_folder,
             )
             atomic_write_text(folder / KNOWN_FILE, text)
+            attributes = suite.root_dir / KNOWN_DIR / ".gitattributes"
+            if not attributes.exists():
+                # Git on Windows checks text out with CRLF, and `git apply` then refuses
+                # a diff.patch.
+                atomic_write_text(attributes, "* -text\n")
         except BaseException:
             remove_whatever_is_at(folder)
             raise

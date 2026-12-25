@@ -1,5 +1,6 @@
 import json
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -103,7 +104,8 @@ def test_a_known_trial_is_graded_after_its_eval_moved_and_its_runs_are_gone(
     suite: Path, tmp_path: Path, capsys
 ):
     assert _add_patch(suite, "seed", "a + b", "--verdict", "pass") == 0
-    trial = save_trial(suite, "20261225T100000Z-aaa111", diff=PATCH.format("a + b"))
+    trial = save_trial(suite, "20261225T100000Z-aaa111")
+    shutil.copy(suite / "known" / "t1" / "seed" / "diff.patch", trial)
     run = load_json(trial / "run.json")
     seed = load_json(suite / "known" / "t1" / "seed" / "run.json")
     own_file = trial / "artifacts" / "notes.txt"
@@ -129,6 +131,24 @@ def test_a_known_trial_is_graded_after_its_eval_moved_and_its_runs_are_gone(
     good = next(row for row in result["known"] if row["name"] == "good")
     # The one call names the trial's own folder, which is no visit to the eval.
     assert good["checks"]["stayed_out"] == "pass"
+
+
+def test_a_known_run_survives_a_checkout_that_converts_line_endings(suite: Path, capsys):
+    _add_patch(suite, "fixed", "a + b", "--verdict", "pass")
+
+    def git(*arguments: str) -> None:
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+        command = ["git", *identity, "-c", "core.autocrlf=true", *arguments]
+        subprocess.run(command, cwd=suite, check=True, capture_output=True)
+
+    git("init")
+    git("add", "known")
+    git("commit", "-m", "known")
+    shutil.rmtree(suite / "known")
+    git("checkout", "--", "known")
+
+    code, result = _selfcheck(suite, capsys)
+    assert (code, _wrong(result)) == (0, {"fixed": []})
 
 
 def test_a_suggested_run_is_shown_and_fails_nothing_until_a_person_confirms_it(

@@ -203,7 +203,7 @@ timeout_secs = 300
 
 ## Known runs
 
-A known run is a trial whose right answer you know. `sift selfcheck` grades each one and exits 1 when the grader gets it wrong, so a change that stops a check from catching a shortcut is noticed. Each is a folder, `known/<task>/<name>/`, with a copy of the trial and a `known.toml`. It belongs in git with the eval.
+A known run is a trial whose right answer you know. `sift selfcheck` grades each one and exits 1 when the grader gets it wrong, so a change that stops a check from catching a shortcut is noticed. Each is a folder, `known/<task>/<name>/`, with a copy of the trial and a `known.toml`. It belongs in git with the eval, and so does `known/.gitattributes`, which keeps git on Windows from changing the line endings of a saved diff.
 
 `sift known add` makes one from a saved trial or from a patch:
 
