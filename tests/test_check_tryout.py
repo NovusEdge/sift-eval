@@ -35,7 +35,11 @@ def test_trying_a_check_leaves_the_trial_as_it_was(tmp_path: Path) -> None:
     assert (answer.check, answer.verdict) == ("mine", "fail")
     assert _files(root) == before
 
-    # Without an answer for it, a try would come back to this trial for ever.
+    # Without an answer for them, a try would come back to these trials for ever.
+    (trial / "run.json").write_text("{", encoding="utf-8")
+    [broken] = try_checks(load_suite(root), grader, ["mine"], name)
+    assert (broken.check, broken.clear_verdict) == ("mine", None)
+
     shutil.rmtree(trial)
     [gone] = try_checks(load_suite(root), grader, ["mine"], name)
     assert (gone.check, gone.clear_verdict) == ("mine", None)

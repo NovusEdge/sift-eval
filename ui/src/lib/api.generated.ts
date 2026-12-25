@@ -1139,6 +1139,17 @@ export interface components {
       /** Trial Id */
       trial_id: string
     }
+    /** JudgeCheck */
+    JudgeCheck: {
+      /** Check */
+      check: string
+      /** Endpoint */
+      endpoint: string | null
+      /** Model */
+      model: string
+      /** Provider */
+      provider: string
+    }
     /** LeadConfig */
     LeadConfig: {
       /**
@@ -1354,7 +1365,7 @@ export interface components {
       /** Commands */
       commands: components["schemas"]["CheckCommand"][]
       /** Judge Checks */
-      judge_checks: string[]
+      judge_checks: components["schemas"]["JudgeCheck"][]
       /** Trials */
       trials: number
     }

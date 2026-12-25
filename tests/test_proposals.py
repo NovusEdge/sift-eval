@@ -11,7 +11,7 @@ import pytest
 from small_eval import GRADER, make_eval, save_trial
 
 from sift_eval import proposals
-from sift_eval.check_answers import Answer, Example, outcome
+from sift_eval.check_answers import Answer, Example, look_at, outcome, shown_examples
 from sift_eval.grader import grade_suite
 from sift_eval.proposals import (
     Proposal,
@@ -261,6 +261,39 @@ def test_an_example_left_out_of_a_revision_is_still_asked_about(root: Path) -> N
     assert outcome(awkward, second.evidence.answers) == "wrong"
     # The same trial with the other answer expected is not the example that was named.
     assert third.dropped_examples == [awkward]
+
+
+def test_renaming_a_check_does_not_hide_where_it_was_wrong(root: Path) -> None:
+    save_trial(root, "20261225T100000Z-aaa111", output="ok")
+    grade_suite(load_suite(root))
+    awkward = _named("pass")
+    renamed = STRICTER.replace("says_done", "ends_well")
+    first = _propose(root, examples=[awkward])
+    [_, second] = _propose(root, renamed, proposal_id=first.id).revisions
+    assert second.dropped_examples == [awkward]
+    shown = shown_examples(load_suite(root), [], [awkward], second.evidence.answers)
+    [line] = [said for said in look_at(second.evidence, shown) if awkward.trial_id in said]
+    assert "says_done" in line
+
+    # Named again for the check that took its place, it is not left out.
+    again = _named("pass", check="ends_well")
+    third = _propose(root, renamed, proposal_id=first.id, examples=[again]).revisions[-1]
+    assert third.dropped_examples == []
+
+
+def test_text_an_agent_wrote_in_its_trace_keeps_no_one_from_answering(root: Path) -> None:
+    # JSON can hold half a character pair, and no UTF-8 text can.
+    path = f"{root.as_posix()}/graders/caf\ud83d.toml"
+    call = {"type": "tool_call", "name": "Read", "turn": 1, "id": "1", "args": {"file_path": path}}
+    trial = save_trial(root, "20261225T100000Z-aaa111", trace=[call])
+    run_file = trial / "run.json"
+    atomic_write_json(run_file, {**load_json(run_file), "suite_dir": str(root)})
+    grade_suite(load_suite(root))
+    guard = GRADER + '\n[[checks]]\nname = "guard"\ntype = "eval_guard"\n'
+    proposal = _propose(root, guard)
+    [answer] = proposal.revisions[0].evidence.answers
+    assert "caf" in answer.notes
+    assert _accept(root, proposal).state == "accepted"
 
 
 @pytest.mark.parametrize(

@@ -384,7 +384,11 @@ def _require_examples_that_show_something(
 def _dropped_examples(
     earlier: Sequence[Revision], examples: Sequence[Example], changed: Collection[str]
 ) -> list[Example]:
-    """What `earlier` revisions named and this one does not, about a check it still changes."""
+    """What `earlier` revisions named and this one does not.
+
+    An example of a check that is gone stays too, unless the same trial is named with the same
+    answer for another one. A new name is no way to hide where a check was wrong.
+    """
 
     def named(example: Example) -> tuple[object, ...]:
         # With the answer, so that turning it around is no way to make an example right.
@@ -392,7 +396,13 @@ def _dropped_examples(
 
     before = {named(example): example for revision in earlier for example in revision.examples}
     now = {named(example) for example in examples}
-    return [e for name, e in before.items() if name not in now and e.check in changed]
+    asked = {(example.key, example.expected) for example in examples}
+    return [
+        example
+        for name, example in before.items()
+        if name not in now
+        and (example.check in changed or (example.key, example.expected) not in asked)
+    ]
 
 
 def propose_change(

@@ -62,8 +62,10 @@ def test_a_check_is_counted_per_task_and_asked_about_each_example(tmp_path: Path
     [count] = found.per_task
     assert (count.check, count.task, count.trials, count.fails) == ("says_done", "t1", 2, 1)
     assert (count.passing, count.passing_failed) == (2, 1)
-    # The trial whose verdict turns, which the person is shown whoever named it.
-    assert [pick.trial_id for pick in found.picks] == [NEW_TRIAL]
+    # The only trial whose verdict turns. Named by the agent, it is shown already.
+    assert found.picks == []
+    unnamed = _evidence(root, old, examples[:1])
+    assert [pick.trial_id for pick in unnamed.picks] == [NEW_TRIAL]
 
 
 def test_a_check_with_a_command_is_not_run_and_names_trials_to_try(tmp_path: Path) -> None:

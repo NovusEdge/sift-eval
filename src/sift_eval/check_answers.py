@@ -8,7 +8,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from sift_eval.models import CheckResult, GraderSpec, RunRecord, SuiteSpec
 from sift_eval.proposal_preview import Preview, answer_unsaved, changed_checks, why_not_run
@@ -51,6 +51,13 @@ class Answer(TrialName):
     notes: str
     cut_off: bool = False
     """It failed because the saved diff is not whole, which says nothing about the check."""
+
+    @field_validator("notes")
+    @classmethod
+    def _can_be_saved(cls, notes: str) -> str:
+        # They can quote a trace, whose JSON can hold half a character pair. A revision with
+        # one has no digest, and without that nobody can answer the proposal.
+        return notes.encode("utf-8", "replace").decode("utf-8")
 
     @property
     def clear_verdict(self) -> str | None:
@@ -146,6 +153,7 @@ def shown_examples(
 def look_at(evidence: Evidence, examples: Iterable[ShownExample]) -> list[str]:
     """What in these answers points to a check that does not do what it is for."""
     lines = []
+    counted = " counted before the time was over" if evidence.not_reached else ""
     by_check: dict[str, list[TaskCount]] = defaultdict(list)
     for count in evidence.per_task:
         by_check[count.check].append(count)
@@ -159,12 +167,11 @@ def look_at(evidence: Evidence, examples: Iterable[ShownExample]) -> list[str]:
             )
         elif name in evidence.new_checks and passing and not any(c.passing_failed for c in counts):
             lines.append(
-                f"The check {name!r} fails none of the trials that pass today ({passing}), so "
-                "it changes no verdict."
+                f"The check {name!r} fails none of the trials that pass today ({passing}{counted})."
             )
         lines += [
             f"The check {name!r} fails every trial of {count.task} that passes today "
-            f"({count.passing_failed} of {count.passing})."
+            f"({count.passing_failed} of {count.passing}{counted})."
             for count in counts
             if count.passing and count.passing_failed == count.passing
         ]
@@ -174,6 +181,11 @@ def look_at(evidence: Evidence, examples: Iterable[ShownExample]) -> list[str]:
             lines.append(
                 f"The check {example.check!r} answers {example.verdict} on {trial}, where "
                 f"{example.expected} is expected."
+            )
+        elif example.dropped and example.verdict is None and example.check not in evidence.not_run:
+            lines.append(
+                f"An earlier revision expected {example.expected} of {example.check!r} on {trial}. "
+                "This one has no new or changed check of that name, or the trial is gone."
             )
         for reviewer, verdict in example.reviews.items():
             if verdict in ("pass", "fail") and verdict != example.expected:
@@ -256,7 +268,8 @@ def gather_evidence(
         name = TrialName(
             task=change.task, config_slug=change.config_slug, trial_id=change.trial_id
         )
-        newest_changed.setdefault(change.task, name)
+        if name.key not in named:
+            newest_changed.setdefault(change.task, name)
     picked = newest_passing if preview.not_possible else newest_changed
     found.picks = list(picked.values())[:MOST_PICKS]
 

@@ -1908,6 +1908,41 @@
         "title": "HumanReviewTrial",
         "type": "object"
       },
+      "JudgeCheck": {
+        "properties": {
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check",
+          "provider",
+          "model",
+          "endpoint"
+        ],
+        "title": "JudgeCheck",
+        "type": "object"
+      },
       "LeadConfig": {
         "additionalProperties": false,
         "properties": {
@@ -2426,7 +2461,7 @@
           },
           "judge_checks": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/JudgeCheck"
             },
             "title": "Judge Checks",
             "type": "array"

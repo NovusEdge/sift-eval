@@ -10,9 +10,25 @@ from pathlib import Path
 from sift_eval import proposals
 from sift_eval.check_answers import Answer, TrialName, answer_from
 from sift_eval.grader import grade_trial
-from sift_eval.models import GraderSpec, RunRecord, SuiteSpec
-from sift_eval.saved_trials import TrialNotFoundError, find_trial_dir
+from sift_eval.models import GradeRecord, GraderSpec, RunRecord, SuiteSpec
+from sift_eval.saved_trials import TrialAddressError, TrialNotFoundError, find_trial_dir
 from sift_eval.store import load_json
+
+
+def _graded_copy(suite: SuiteSpec, grader: GraderSpec, saved: Path) -> GradeRecord:
+    with tempfile.TemporaryDirectory(prefix="sift-try-", ignore_cleanup_errors=True) as folder:
+        copy = Path(folder) / saved.name
+        shutil.copytree(
+            saved,
+            copy,
+            symlinks=True,
+            ignore=lambda at, _: {"grades"} if Path(at) == saved else set(),
+        )
+        # The copy of a read-only folder is read-only, and the grade is written in it.
+        copy.chmod(0o700)
+        run = RunRecord.from_dict(load_json(copy / "run.json"))
+        grade, _ = grade_trial(suite, grader, copy, run, all_checks=True)
+    return grade
 
 
 def try_checks(
@@ -30,18 +46,13 @@ def try_checks(
 
     try:
         saved = find_trial_dir(suite, *trial.key)
-    except TrialNotFoundError:
+    except (TrialAddressError, TrialNotFoundError):
         return [no_answer(name, "The trial is gone") for name in names]
-    with tempfile.TemporaryDirectory(prefix="sift-try-", ignore_cleanup_errors=True) as folder:
-        copy = Path(folder) / saved.name
-        shutil.copytree(
-            saved,
-            copy,
-            symlinks=True,
-            ignore=lambda at, _: {"grades"} if Path(at) == saved else set(),
-        )
-        run = RunRecord.from_dict(load_json(copy / "run.json"))
-        grade, _ = grade_trial(suite, grader, copy, run, all_checks=True)
+    try:
+        grade = _graded_copy(suite, grader, saved)
+    except Exception as exc:  # noqa: BLE001
+        # Raised, it would end every later call too, since each starts with the same trial.
+        return [no_answer(name, f"The trial could not be graded: {exc}") for name in names]
     results = {result.name: result for result in grade.checks}
     return [
         answer_from(trial, results[name])
