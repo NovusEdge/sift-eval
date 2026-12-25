@@ -17,7 +17,7 @@ export function EvalMoon({
       <Moon
         key={settings.mode}
         size={size}
-        state={isWorking ? "thinking" : "idle"}
+        state={isWorking ? "searching" : "idle"}
         label="eval"
       />
     </span>

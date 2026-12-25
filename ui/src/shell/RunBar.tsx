@@ -72,7 +72,9 @@ const MOON: Record<
   BatchProgress["state"],
   { state: MoonState; label: string }
 > = {
-  running: { state: "thinking", label: "Running" },
+  // Not "thinking": its shadow covers the whole face for part of each cycle, and at this
+  // size the mark is then gone.
+  running: { state: "searching", label: "Running" },
   stopped: { state: "idle", label: "Stopped" },
   finished: { state: "done", label: "Finished" },
 }
