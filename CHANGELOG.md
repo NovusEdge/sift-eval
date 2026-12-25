@@ -5,6 +5,8 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `sift mcp [path ...]` gives a coding agent tools over the Model Context Protocol: it reads reports, trials and unchecked behaviours, and proposes a change to a grader with the verdicts it would change. Only a person can accept a proposal, and `sift serve` does not show proposals yet. `fastmcp` and `platformdirs` are now installed with sift. See [docs/cli.md](docs/cli.md#connecting-an-agent).
+- `sift run` warns about a trial whose agent had the tools of `sift mcp`, with which it could read the graders.
 - The trial screen's steps show `exit N` for a command that exited non-zero, a Time column where the trace records how long calls ran, and in an open row when the call was made. A saved trial gets these fields from `sift reparse`.
 - `trace.jsonl` records, where the agent program prints them, when each event happened (`at`), how long a call ran (`ms`, pi and opencode) and what a shell command returned (`exit_code`; Claude Code states it for failed commands only, and Codex prints no times). `sift reparse` adds them to trials saved earlier and, as for any changed trace, marks their grades stale; run `sift grade --regrade` after. See [docs/design.md](docs/design.md).
 - The web UI opens on a home with a card for each eval when `sift serve` was started on several, and the eval's name in the sidebar switches between them. Each screen's address starts with `/e/<name>`; an older address goes to the eval when one is served. `GET /api/evals` gained `project`, `lead`, `worst_task` and `tasks_failing_every_time`. See [api.md](docs/api.md#web-ui).
