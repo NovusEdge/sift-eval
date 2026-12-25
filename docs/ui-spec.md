@@ -1,6 +1,6 @@
 # sift UI: design spec
 
-The web UI for the sift evals one server is started on. It reads the review server (`sift serve`) and writes through it the decisions made on the Blind spots tab of Eval, its own settings, and a new eval. `docs/ui-discussion.md` holds the history behind each decision; this file is what gets built.
+The web UI for the sift evals one server is started on. It reads the review server (`sift serve`) and writes through it the decisions made on Blind spots, the person's answers to an agent's proposals, its own settings, and a new eval. `docs/ui-discussion.md` holds the history behind each decision; this file is what gets built.
 
 ## Scope
 
@@ -8,7 +8,7 @@ Version 1 covers each eval `sift serve` finds, one at a time.
 
 | In | Out, and why |
 |---|---|
-| Home, new eval, eval switcher, Overview, Failures, Trial, Eval with Blind spots, Agents, Experiments, Settings, Dashboards | Editing tasks or checks, starting a run, cross-eval views |
+| Home, new eval, eval switcher, Overview, Failures, Trial, Eval with Blind spots and Proposals, Agents, Experiments, Settings, Dashboards | Editing tasks or checks, starting a run, cross-eval views |
 | Expanded chart dialog, trust marks, step strip | Running batches: sift records only a batch's name at start |
 | Loading and empty state for every screen | Decisions for single tasks: made in the hand-edited file |
 | | Search, sounds, step graph with subagents, saving human reviews |
@@ -62,6 +62,8 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 ## Shell
 
 - A left sidebar, 232px expanded and 72px collapsed. Top: the sift logo (mark alone when collapsed), which links to Overview. Then the eval's name beside a 28px moon (the switcher when several evals are served, see Home and switcher), then Overview, Dashboards, Failures, Eval, Agents, Experiments.
+- Eval holds three rows of its own: Checks and tasks, Blind spots with the number of behaviours to decide under the filters, and Proposals with the number that wait for the person. Both numbers are amber and show only when above zero. The rows are open on Eval's own screens, where the open one has the raised fill and Eval has the text colour without a fill. On every other screen they are folded, and Eval carries the number of waiting proposals. Collapsed, the icon has an amber dot when a proposal waits, and hover or keyboard focus opens the three rows beside it.
+- The connected agent's line, at the right end of the title's row on every screen: a moon, the agent's name and what it does now ("reading trial patch-item · codex-low"). Next to a screen's own button only the moon and the name show. Two agents read "2 agents" and the time of the last action; with none connected there is no line. A click opens the agent's last actions, each linked to the trial, check or proposal it was about. The names and actions come from `/api/agents`, which holds the calls made through `sift mcp`.
 - At the bottom, in this order: "Star on GitHub", a link to the repository that opens in a new tab; the mode switch, named after the mode a click changes to; Settings; the collapse control. Each shows its icon alone when collapsed.
 - The star beside the GitHub mark fills and twinkles once shortly after the page loads, and again on hover and focus. It never loops, and does not move under reduced motion. No star count is fetched: the UI calls no outside service.
 - A filter bar in the header of every screen but Settings: batch, experiment, config, task, then "More", which holds the agent filter and the two dates. A filter under More that has a value is shown in the bar, so nothing set is hidden; it moves there when More closes. It has a row of its own under the screen's title, aligned with the content's left edge, and wraps on a narrow window. A screen's own controls sit at the right end of the title's row. It lives in the URL query, so a link carries it. The config filter means exactly one config: it is sent as `config_slug`, so `fast` does not include `fast@model`. A batch is listed by its start time (UTC) and short id.
@@ -74,9 +76,9 @@ An eval's name is always in the address: `/e/<name>/<screen>`, with Overview at 
 
 ## Home and switcher
 
-The home has a card for each eval, the last run first: a moon, the name, the time of its last run, and the folder the eval belongs to; the lead config (chosen as Overview chooses it) with its model, its pass rate in large type, a warning mark when its grades are stale, and a sparkline of its pass rate in each batch on a scale of 0 to 100%; the counts of configs, tasks and trials; and how many tasks fail every time, else the task with the highest share of failed trials. The whole card is one link to the eval's Overview. An eval that could not be loaded shows its error and is no link. One with no trials says "Next: write tasks" and gives the guide file for an agent: the end of its path, with the whole path on hover and in the copy. The sidebar there has no screens and no Settings.
+The home has a card for each eval, the last run first: a moon, the name, the time of its last run, and the folder the eval belongs to; the lead config (chosen as Overview chooses it) with its model, its pass rate in large type, a warning mark when its grades are stale, and a sparkline of its pass rate in each batch on a scale of 0 to 100%; the counts of configs, tasks and trials; and how many tasks fail every time, else the task with the highest share of failed trials. A card whose eval has waiting proposals says how many, as a link to them. The rest of the card is one link to the eval's Overview. An eval that could not be loaded shows its error and is no link. One with no trials says "Next: write tasks" and gives the guide file for an agent: the end of its path, with the whole path on hover and in the copy. The sidebar there has no screens and no Settings.
 
-The switcher is the eval's name in the sidebar, with its folder under it; collapsed, the moon alone. It opens a list of the evals with a search field: a mark, the name, the folder, the last run and the lead's pass rate, the current eval ticked, and last "All evals". The arrow keys move, Enter goes, Escape closes and the focus returns to the name. A switch keeps the screen, except that a trial goes to Failures. With one eval served and none to create, the name is plain text.
+The switcher is the eval's name in the sidebar, with its folder under it; collapsed, the moon alone. It opens a list of the evals with a search field: a mark, the name, the folder, the last run and the lead's pass rate, the current eval ticked, and last "All evals". The arrow keys move, Enter goes, Escape closes and the focus returns to the name. A switch keeps the screen, except that a trial goes to Failures and a proposal to the list of proposals. With one eval served and none to create, the name is plain text.
 
 ## New eval
 
@@ -198,7 +200,7 @@ An id with no trial says "Trial not found" with the way back.
 
 ### Eval
 
-Two tabs, each with its own address: Checks and tasks at `/eval` and Blind spots at `/eval/blind-spots`. They are links under the filter bar, and both keep the title "Eval" and the sidebar's Eval entry. The Blind spots tab carries the number of behaviours to decide under the filters, in amber, when it is above zero and known.
+Three screens, each a row under Eval in the sidebar and titled with that row's name: Checks and tasks at `/eval`, Blind spots at `/eval/blind-spots` and Proposals at `/eval/proposals`.
 
 Checks and tasks:
 
@@ -212,7 +214,7 @@ Checks and tasks:
 - "Open in canvas", at the right of the title's row, leads to `/eval/canvas`, which shows the same checks on a canvas. "Back to table" leads back. It is kept until an eval can be sketched on the canvas.
 - Read only. The definition comes from `/api/evals/<name>/definition`, the counts from the summary and the trial list.
 
-Canvas (`/eval/canvas`, under the Checks and tasks tab):
+Canvas (`/eval/canvas`, where the sidebar marks Checks and tasks):
 
 - When there are behaviours to decide, a small amber pill under the agent's run ("14 behaviours no check reads"), joined to it by a dashed line, leads to Blind spots. It moves with the run stage and is not part of the saved arrangement.
 - A canvas of what a trial goes through, left to right: the tasks and configs, the agent's run, the default grader's checks in run order, and the verdict. It pans on a drag and zooms on a scroll. A stage moves on a drag; where the stages are put is kept per eval, and one button puts them back. Its tools are a rail at the middle of the left edge (`ToolRail`: a pill of round icon buttons in groups, each with its name on hover and focus): zoom in, zoom out and fit to the window; put the stages back; full screen. Full screen draws the canvas over the whole window, the tasks drawer still opens above it, and Escape or the same button leaves it. Fit starts the row to the right of the rail, so a row too wide for the window is cut at its end and not under the tools. The canvas shows no library attribution. The connections are the eval's and cannot be changed, but their lines follow the stages: a line joins the sides of two stages that face each other, and the lines from the required checks to the verdict share one run above every stage between them.
@@ -222,7 +224,7 @@ Canvas (`/eval/canvas`, under the Checks and tasks tab):
 
 ### Blind spots
 
-A tab of Eval at `/eval/blind-spots`: the behaviours of saved trials that no decision covers. A person settles each one: a check of the eval already looks at it, or it is ignored.
+At `/eval/blind-spots`: the behaviours of saved trials that no decision covers. A person settles each one: a check of the eval already looks at it, or it is ignored.
 
 List:
 
@@ -281,6 +283,25 @@ States:
 - Empty: no trials, no trials under these filters, or nothing left to decide. The last keeps the progress figure, the incomplete records and Decided on the screen.
 - A server that refuses writes (code `remote_writes_off`) shows this at the first refused save: a line under the header with the server's message, and the settle and undo controls, ticking and the pattern box included, are off until the screen is opened again. Such a server also refuses the pattern box's coverage request, whose message shows under the field. The list and evidence keep working.
 - A decisions file that cannot be read (code `decisions_invalid`) stops the list from loading. The screen shows the server's message, which names the file and the entry. The file is corrected by hand, and the screen loads again when the window regains focus.
+
+### Proposals
+
+At `/eval/proposals`: the changes to the eval that an agent proposed through `sift mcp`. The filters do not apply. The list and the page follow the server's changes without a reload.
+
+List:
+
+- Three groups with their counts: Waiting for you, Sent back to the agent, Closed. A row has the agent's reason, the file, the agent's name, the age and the revision, and at the right the effect on the saved verdicts: "75 pass to fail" over "of 399 trials compared", "No verdict changes", or "Effect not known". A closed row says how it ended.
+- With no proposals the screen gives the commands that connect Claude Code and Codex. Files that cannot be read are named above the list.
+
+A proposal's page, at `/eval/proposals/<id>`, has two columns from a window of 1280px, and one below that:
+
+- Left, 380px: the sentence of the intent it quotes, the reason, the comments, and the answer: a text box with Accept, Send back, Reject and Comment only. The box stays at the window's bottom while the page scrolls. Send back and Comment only need text.
+- Right: the effect, one row per task with changed verdicts, each opening to its trials; how the new check answers the agent's examples, with what suggests that the check is wrong; and the diff.
+- Accept asks first when grading again runs a command or calls a model. The dialog gives the number of trials, every command in full, the models and who starts it.
+- A check that runs a command or calls a model has no known effect before it runs. The page shows what a try would run and has "Allow the try", which lets the agent grade a few trials without saving a grade.
+- After an accept the page shows the regrade: the command to start it, then its progress, then the trials whose verdict changed beside what the preview expected.
+- An answer counts only for the revision on the page. When a newer one arrives, the page says so and offers it, and every answer but a comment waits until it is shown. Typed text is never lost to it.
+- With no agent connected, comments it has not received come with a prompt to paste into the agent.
 
 ### Agents
 

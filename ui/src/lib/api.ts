@@ -68,6 +68,23 @@ export type DecisionList = Schemas["DecisionList"]
 /** What a decision would take off the undecided list, a row for each task and behaviour. */
 export type DecisionCoverage = Schemas["DecisionCoverage"]
 
+export type ProposalEntry = Schemas["ProposalEntry"]
+export type ProposalList = Schemas["ProposalList"]
+export type Proposal = Schemas["ProposalDetail"]
+export type ProposalState = Proposal["state"]
+export type ProposalRevision = Schemas["ShownRevision"]
+export type ProposalExample = Schemas["ShownExample"]
+export type ProposalPreview = Schemas["Preview"]
+export type ProposalEvidence = Schemas["Evidence"]
+export type VerdictChange = Schemas["VerdictChange"]
+export type RegradeScope = Schemas["RegradeScope"]
+export type RegradeProgress = Schemas["RegradeProgress"]
+/** An agent that works through `sift mcp`, with its last calls, the oldest first. */
+export type ConnectedAgent = Schemas["AgentActivity"]
+export type AgentCall = Schemas["ToolCall"]
+/** What `/api/events` names: the kind of thing to read again. */
+export type ChangeKind = Schemas["Change"]["changed"][number]
+
 /** A grade file written by something else than sift can add its own verdict names. */
 export type VerdictCounts = Record<TrialVerdict, number> &
   Record<string, number>
@@ -283,6 +300,42 @@ export async function removeDecision(decision: Decision): Promise<void> {
   }
   const { behaviour, match, tasks } = decision
   await postJson(evalRoute("decisions/remove"), { behaviour, match, tasks })
+}
+
+/** The sample data has no proposals and no agents. */
+export async function fetchProposals(): Promise<ProposalList> {
+  if (usesFixtures()) return { proposals: [], unreadable: [] }
+  return requestJson<ProposalList>(evalRoute("proposals"))
+}
+
+export function fetchProposal(id: string): Promise<Proposal> {
+  return requestJson<Proposal>(proposalRoute(id))
+}
+
+/** "try" allows the checks' commands and models on a few trials, and saves no grade. */
+export type ProposalAnswer = "accept" | "send-back" | "reject" | "try"
+
+/** `digest` is that of the revision on the screen: the server refuses one to an older text. */
+export function answerProposal(
+  id: string,
+  answer: ProposalAnswer,
+  body: { digest: string; text: string }
+): Promise<Proposal> {
+  return postJson<Proposal>(proposalRoute(id, answer), body)
+}
+
+export function commentOnProposal(id: string, text: string): Promise<Proposal> {
+  return postJson<Proposal>(proposalRoute(id, "comment"), { text })
+}
+
+function proposalRoute(id: string, answer?: string): string {
+  const route = `proposals/${encodeURIComponent(id)}`
+  return evalRoute(answer ? `${route}/${answer}` : route)
+}
+
+export async function fetchConnectedAgents(): Promise<ConnectedAgent[]> {
+  if (usesFixtures()) return []
+  return (await requestJson<Schemas["AgentList"]>("/api/agents")).agents
 }
 
 /** An empty `name` clears the batch's name. */

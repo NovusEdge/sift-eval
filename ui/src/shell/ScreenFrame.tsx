@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef } from "react"
 
 import { SCREEN_SCROLLER, useReturnToPlace } from "@/lib/returnPlace"
 
+import { AgentLine } from "./AgentLine"
 import { FilterBar } from "./FilterBar"
 
 /** Both from `useApi`: an error means one thing with data and another without, so neither comes alone. */
@@ -22,7 +23,8 @@ export function ScreenFrame({
   showFilters = true,
   actions,
   titleAside,
-  tabs,
+  back,
+  belowTitle,
   documentTitle = title,
   headingContext,
   ...states
@@ -37,8 +39,10 @@ export function ScreenFrame({
   documentTitle?: string
   /** Controls of what the title names, beside it. */
   titleAside?: ReactNode
-  /** Links between those addresses, under the filters. */
-  tabs?: ReactNode
+  /** A link to the screen this one belongs to, above the title. */
+  back?: ReactNode
+  /** Facts about what the title names, under it. */
+  belowTitle?: ReactNode
   /** Off where no filter could change what is shown. */
   showFilters?: boolean
   /** The screen's own controls, at the right end of the title's row. */
@@ -66,6 +70,7 @@ export function ScreenFrame({
       className="relative flex h-svh flex-col overflow-y-auto px-10 pt-7 pb-10"
     >
       <header className="mb-6 flex flex-col gap-4">
+        {back}
         <div className="flex min-h-9 flex-wrap items-center justify-between gap-4">
           <div className="flex min-w-0 flex-wrap items-center gap-4">
             <h1
@@ -80,10 +85,13 @@ export function ScreenFrame({
             </h1>
             {titleAside}
           </div>
-          <div className="flex flex-wrap items-center gap-4">{actions}</div>
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            {actions}
+            <AgentLine isCompact={Boolean(actions)} />
+          </div>
         </div>
+        {belowTitle}
         {showFilters && <FilterBar />}
-        {tabs}
       </header>
       <ScreenBody {...states} />
     </section>

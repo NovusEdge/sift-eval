@@ -6,11 +6,13 @@ import {
   ApiError,
   type EvalEntry,
   type EvalList,
+  fetchConnectedAgents,
   fetchEvalList,
   fetchSummary,
   fetchTrials,
 } from "@/lib/api"
 import { redirectFrom } from "@/lib/data/evalList"
+import { useLiveApi } from "@/lib/live"
 import {
   evalIn,
   findingIn,
@@ -27,13 +29,21 @@ import { type ApiState, useApi } from "@/lib/useApi"
 import { Agents } from "@/screens/Agents"
 import { Dashboards } from "@/screens/Dashboards"
 import { Eval } from "@/screens/Eval"
+import {
+  UndecidedContext,
+  useUndecidedReport,
+} from "@/screens/eval/blindSpots/useUndecidedReport"
 import { Experiments } from "@/screens/Experiments"
 import { Failures } from "@/screens/Failures"
 import { Home } from "@/screens/Home"
 import { Overview } from "@/screens/Overview"
+import { ProposalScreen } from "@/screens/proposals/ProposalScreen"
+import { Proposals } from "@/screens/proposals/Proposals"
 import { Settings } from "@/screens/Settings"
 import { TrialScreen } from "@/screens/trial/TrialScreen"
+import { AgentsContext } from "@/shell/connectedAgents"
 import { EvalDataContext } from "@/shell/evalData"
+import { evalLeafOf } from "@/shell/evalLeaves"
 import { ScreenErrorBoundary } from "@/shell/ScreenErrorBoundary"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 import { Sidebar } from "@/shell/Sidebar"
@@ -45,7 +55,9 @@ type Evals = ApiState<EvalList> & {
 export function App() {
   const evalName = evalIn(usePathname())
   const { settings } = useSettings()
-  const evals = useApi(() => fetchEvalList(), [], { refetchOnFocus: true })
+  // Live, for the number of proposals that wait on each eval.
+  const evals = useLiveApi(() => fetchEvalList(), [], "proposals")
+  const agents = useLiveApi(() => fetchConnectedAgents(), [], "agents")
 
   // The home shows figures, which are older than the visit to an eval.
   const refreshEvals = useEffectEvent(() => {
@@ -58,11 +70,15 @@ export function App() {
 
   return (
     <ThemeProvider theme={settings.theme} mode={settings.mode}>
-      {evalName === null ? (
-        <OutsideEvals evals={evals} />
-      ) : (
-        <EvalApp evalName={evalName} evals={evals} />
-      )}
+      <AgentsContext
+        value={{ agents: agents.data ?? [], evals: evals.data?.evals ?? [] }}
+      >
+        {evalName === null ? (
+          <OutsideEvals evals={evals} />
+        ) : (
+          <EvalApp evalName={evalName} evals={evals} />
+        )}
+      </AgentsContext>
       {import.meta.env.DEV && <Agentation endpoint="http://localhost:4747" />}
     </ThemeProvider>
   )
@@ -106,6 +122,10 @@ function EvalApp({ evalName, evals }: { evalName: string; evals: Evals }) {
   })
   useSettingsFiles(summary.data?.suite)
   const entry = evals.data?.evals.find((listed) => listed.name === evalName)
+  const undecided = useUndecidedReport(
+    evalName,
+    evalLeafOf(route.screen) !== null
+  )
 
   const isUnknown =
     !summary.data &&
@@ -115,15 +135,17 @@ function EvalApp({ evalName, evals }: { evalName: string; evals: Evals }) {
 
   return (
     <EvalDataContext value={{ summary, trials, entry }}>
-      <div className="flex">
-        <Sidebar list={evals.data ?? undefined} />
-        {/* The sidebar stays through a switch, so the switcher keeps focus. */}
-        <main key={evalName} className="min-w-0 flex-1">
-          <ScreenErrorBoundary address={location.pathname + search}>
-            <Screen route={route} search={search} />
-          </ScreenErrorBoundary>
-        </main>
-      </div>
+      <UndecidedContext value={undecided}>
+        <div className="flex">
+          <Sidebar list={evals.data ?? undefined} />
+          {/* The sidebar stays through a switch, so the switcher keeps focus. */}
+          <main key={evalName} className="min-w-0 flex-1">
+            <ScreenErrorBoundary address={location.pathname + search}>
+              <Screen route={route} search={search} />
+            </ScreenErrorBoundary>
+          </main>
+        </div>
+      </UndecidedContext>
     </EvalDataContext>
   )
 }
@@ -171,6 +193,10 @@ function Screen({ route, search }: { route: Route; search: string }) {
     case "eval-canvas":
     case "blind-spots":
       return <Eval view={route.screen} />
+    case "proposals":
+      return <Proposals />
+    case "proposal":
+      return <ProposalScreen key={route.id} id={route.id} />
     case "agents":
       return <Agents />
     case "experiments":

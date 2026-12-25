@@ -46,12 +46,12 @@ import {
   type DecisionChoice,
   useDecisionActions,
 } from "./blindSpots/useDecisionActions"
-import type { useUndecidedReport } from "./blindSpots/useUndecidedReport"
+import type { Undecided } from "./blindSpots/useUndecidedReport"
 
 export function BlindSpots({
   report: undecided,
   filters: serverFilters,
-}: ReturnType<typeof useUndecidedReport>) {
+}: Undecided) {
   const decisions = useApi(fetchDecisions, [], { refetchOnFocus: true })
   const filtersKey = JSON.stringify(serverFilters)
   const actions = useDecisionActions(undecided, decisions, filtersKey)

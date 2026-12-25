@@ -15,6 +15,7 @@ const SCREEN_BY_PATH = {
   "/eval": "eval",
   "/eval/canvas": "eval-canvas",
   "/eval/blind-spots": "blind-spots",
+  "/eval/proposals": "proposals",
   "/agents": "agents",
   "/experiments": "experiments",
   "/dashboards": "dashboards",
@@ -26,6 +27,7 @@ export type ScreenPath = keyof typeof SCREEN_BY_PATH
 export type Route =
   | { screen: (typeof SCREEN_BY_PATH)[ScreenPath] }
   | { screen: "trial"; task: string; configSlug: string; trialId: string }
+  | { screen: "proposal"; id: string }
   | { screen: "not-found" }
 
 const NOT_FOUND: Route = { screen: "not-found" }
@@ -78,8 +80,11 @@ export function matchRoute(pathname: string): Route {
   const trial = path.match(
     /^(?:\/failures)?\/trial\/([^/]+)\/([^/]+)\/([^/]+)$/
   )
-  if (!trial) return NOT_FOUND
+  const proposal = path.match(/^\/eval\/proposals\/([^/]+)$/)
   try {
+    if (proposal)
+      return { screen: "proposal", id: decodeURIComponent(proposal[1]) }
+    if (!trial) return NOT_FOUND
     const [task, configSlug, trialId] = trial.slice(1).map(decodeURIComponent)
     return { screen: "trial", task, configSlug, trialId }
   } catch {
@@ -96,6 +101,9 @@ export function trialPath(
   const segments = [task, configSlug, trialId].map(encodeURIComponent)
   return `/trial/${segments.join("/")}`
 }
+
+export const proposalPath = (id: string) =>
+  `/eval/proposals/${encodeURIComponent(id)}`
 
 /** Names the finding whose trials a trial's previous and next walk. */
 const FINDING_PARAM = "finding"

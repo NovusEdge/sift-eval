@@ -678,6 +678,21 @@ export interface components {
       /** Uncertain */
       uncertain: number
     }
+    /** ComparedTask */
+    ComparedTask: {
+      /**
+       * Compared
+       * @default 0
+       */
+      compared: number
+      /**
+       * Passing
+       * @default 0
+       */
+      passing: number
+      /** Task */
+      task: string
+    }
     /** Comparison */
     Comparison: {
       /** A */
@@ -1349,6 +1364,11 @@ export interface components {
        */
       not_reached: number
       /**
+       * Per Task
+       * @default []
+       */
+      per_task: components["schemas"]["ComparedTask"][]
+      /**
        * Stale
        * @default 0
        */
@@ -1387,10 +1407,25 @@ export interface components {
     ProposalEntry: {
       /** Agent */
       agent: string
+      /**
+       * Compared
+       * @description Saved trials that the preview covers
+       */
+      compared: number
       /** Created At */
       created_at: string
+      /**
+       * Fail To Pass
+       * @description Of the verdict changes
+       */
+      fail_to_pass: number
       /** Id */
       id: string
+      /**
+       * Pass To Fail
+       * @description Of the verdict changes
+       */
+      pass_to_fail: number
       /** Paths */
       paths: string[]
       /** Reason */
@@ -1402,6 +1437,11 @@ export interface components {
        * @enum {string}
        */
       state: "open" | "sent_back" | "accepted" | "rejected" | "withdrawn"
+      /**
+       * Updated At
+       * @description When its last revision, comment or answer came
+       */
+      updated_at: string
       /**
        * Verdict Changes
        * @description Null when no preview was possible

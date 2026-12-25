@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
@@ -31,8 +32,12 @@ _PROPOSAL = "/{proposal_id:segment}"
 
 
 def _whole_file_diff(change: FileChange) -> str:
-    # Split at "\n" only, so that a change of the last line's end shows.
-    old, new = change.base_text.split("\n"), change.new_text.split("\n")
+    old_text, new_text = change.base_text, change.new_text
+    # The end of the last line would show as an empty line after it. It stays when only one
+    # of the two has it, so that the difference shows.
+    if old_text.endswith("\n") and new_text.endswith("\n"):
+        old_text, new_text = old_text[:-1], new_text[:-1]
+    old, new = old_text.split("\n"), new_text.split("\n")
     lines = difflib.unified_diff(
         old, new, change.path, change.path, n=max(len(old), len(new)), lineterm=""
     )
@@ -142,23 +147,29 @@ def _answered(request: Request, body: bytes, answer: Callable[..., Proposal]) ->
     return _shown(suite, proposal)
 
 
-@proposal_router.get("",response_model=models.ProposalList)
+def _entry(proposal: Proposal) -> models.ProposalEntry:
+    latest = proposal.revisions[-1]
+    changes = Counter((change.before, change.after) for change in latest.preview.changes)
+    return models.ProposalEntry(
+        id=proposal.id,
+        created_at=proposal.created_at,
+        updated_at=max([latest.created_at, *(entry.at for entry in proposal.thread)]),
+        agent=proposal.agent,
+        state=proposal.state,
+        reason=latest.reason,
+        paths=[change.path for change in latest.files],
+        revisions=len(proposal.revisions),
+        compared=latest.preview.compared,
+        verdict_changes=None if latest.preview.not_possible else changes.total(),
+        pass_to_fail=changes["pass", "fail"],
+        fail_to_pass=changes["fail", "pass"],
+    )
+
+
+@proposal_router.get("", response_model=models.ProposalList)
 def list_proposals(request: Request) -> Response:
     found, unreadable = proposals.list_proposals(_load_eval(request))
-    entries = [
-        models.ProposalEntry(
-            id=proposal.id,
-            created_at=proposal.created_at,
-            agent=proposal.agent,
-            state=proposal.state,
-            reason=latest.reason,
-            paths=[change.path for change in latest.files],
-            revisions=len(proposal.revisions),
-            verdict_changes=None if latest.preview.not_possible else len(latest.preview.changes),
-        )
-        for proposal in found
-        for latest in proposal.revisions[-1:]
-    ]
+    entries = [_entry(proposal) for proposal in found]
     return _json_reply(
         models.ProposalList(proposals=entries, unreadable=unreadable).model_dump()
     )

@@ -99,7 +99,7 @@ export function isFirstRun(
 }
 
 /** A path with a space would reach a command as two. */
-const argument = (path: string) => (/\s/.test(path) ? `"${path}"` : path)
+export const argument = (path: string) => (/\s/.test(path) ? `"${path}"` : path)
 
 /** What a person runs, or hands to an agent, for an eval that has no trials yet. */
 export function firstRunCommands({
