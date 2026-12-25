@@ -1,0 +1,23 @@
+name: Nightly
+
+# macOS runs here and not on pull requests: GitHub's macOS runners stay queued until the
+# job is cancelled, which marked runs red whose other jobs had all passed.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+      - name: Run pytest
+        run: uv run --group dev pytest -v

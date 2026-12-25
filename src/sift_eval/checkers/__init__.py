@@ -29,6 +29,8 @@ class CheckContext:
     config_env: Mapping[str, str] | None = None
     # The eval folder the trial is graded from, which may not be where it ran.
     suite_dir: Path | None = None
+    # Where the trial is kept, when `run_dir` is a copy of it. The trace has these paths.
+    copied_from: Path | None = None
     # Filled by `save_check_log`: each log of this check that could not be saved, with why.
     unsaved_logs: list[str] = field(default_factory=list)
 
