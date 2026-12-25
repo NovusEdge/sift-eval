@@ -138,11 +138,16 @@ function Row({ batch }: { batch: BatchRow }) {
       <TableCell>
         <Link
           {...destination}
-          aria-label={`${when} UTC, ${batchLabel(batch.id)}: open in Failures`}
-          className="rounded-sm outline-ring focus-visible:outline-2 focus-visible:outline-offset-4"
+          aria-label={`${when} UTC, ${batchLabel(batch.id, batch.name)}: open in Failures`}
+          title={batch.name}
+          className={cn(
+            "rounded-sm outline-ring focus-visible:outline-2 focus-visible:outline-offset-4",
+            batch.name && "block max-w-56 truncate"
+          )}
         >
-          {when}
+          {batch.name ?? when}
         </Link>
+        {batch.name && <span className="text-xs text-muted">{when}</span>}
       </TableCell>
       <TableCell title={batch.id}>{shortBatchId(batch.id)}</TableCell>
       <Figures batch={batch} />

@@ -284,6 +284,7 @@ export function fixtureSummary(filters: SummaryFilters = {}): Summary {
   const taskNames = TASKS.map((task) => task.name).sort()
   return {
     suite: SUITE,
+    batch_names: {},
     grader: GRADER,
     k: 1,
     incomplete_dirs: 0,
@@ -478,6 +479,7 @@ function writeDetail(plan: TrialPlan): TrialDetail {
     plan.batch === 0 && TASKS_CHANGED_AFTER_FIRST_BATCH.includes(task.name)
 
   return {
+    batch_name: null,
     run: {
       schema_version: 1,
       sift_version: SIFT_VERSION,
@@ -795,6 +797,7 @@ function listItem(detail: TrialDetail): TrialListItem {
     config_slug: run.config_slug,
     trial_id: run.trial_id,
     batch_id: run.batch_id,
+    batch_name: null,
     experiment: run.experiment,
     agent_id: run.agent_id,
     status: run.status,

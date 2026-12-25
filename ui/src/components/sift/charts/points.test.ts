@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
 
+import { groupByBatch } from "@/lib/data/batches"
+import { testTrial } from "@/lib/data/testTrial"
+
+import { batchOption } from "../format"
 import { bridgeGaps, labelStep, pointAfterKey, startLabels } from "./points"
 
 describe("startLabels", () => {
@@ -28,6 +32,40 @@ describe("startLabels", () => {
       "Dec 24, 02:17:24 UTC",
       "Dec 24, 02:18 UTC",
     ])
+  })
+})
+
+describe("startLabels of named batches", () => {
+  it("gives the time only to names that read alike once cut", () => {
+    const at = (name: string | undefined, day: number) => ({
+      name,
+      startedAt: `2026-12-0${day}T09:00:00Z`,
+    })
+    expect(
+      startLabels([
+        at("before the fix", 1),
+        at(undefined, 2),
+        at("nightly regression A", 3),
+        at("nightly regression B", 4),
+      ])
+    ).toEqual([
+      "before the fix",
+      "Dec 2",
+      "nightly regress… Dec 3",
+      "nightly regress… Dec 4",
+    ])
+  })
+})
+
+describe("batchOption", () => {
+  // The picker's search matches the label, so the name has to be in it.
+  it("leads the label with the name", () => {
+    const [named, unnamed] = [
+      testTrial({ batch_id: "x-abc", batch_name: "nightly" }),
+      testTrial({ batch_id: "x-def" }),
+    ].map((trial) => batchOption(groupByBatch([trial])[0]))
+    expect(named.label).toBe("nightly · Dec 1, 10:00 UTC · abc")
+    expect(unnamed.label).toBe("Dec 1, 10:00 UTC · def")
   })
 })
 

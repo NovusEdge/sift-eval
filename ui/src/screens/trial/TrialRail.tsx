@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 
+import { BatchRename } from "@/components/sift/BatchRename"
 import { CheckIcon } from "@/components/sift/CheckIcon"
 import { formatDayTime } from "@/components/sift/format"
 import { ModelName, ProgramName } from "@/components/sift/ModelName"
@@ -51,7 +52,7 @@ export function TrialRail({ detail }: { detail: TrialDetail }) {
         </ul>
       )}
       <Checks checks={grade?.checks ?? []} reason={reason} />
-      <Facts run={run} />
+      <Facts run={run} batchName={detail.batch_name ?? undefined} />
     </>
   )
 }
@@ -174,7 +175,7 @@ function Checks({
   )
 }
 
-function Facts({ run }: { run: RunRecord }) {
+function Facts({ run, batchName }: { run: RunRecord; batchName?: string }) {
   const model = run.agent?.model || run.model
   const cost = run.usage?.cost_usd ?? null
   const batchStart = useBatchStart(run.batch_id)
@@ -200,14 +201,48 @@ function Facts({ run }: { run: RunRecord }) {
       </Fact>
       <Fact name="Model">{model ? <ModelName model={model} /> : "?"}</Fact>
       <Fact name="Experiment">{run.experiment ?? UNTRACKED}</Fact>
-      {/* The id in full, as `sift report --batch` takes it. */}
-      <Fact
-        name="Batch"
-        detail={batchStart ? (run.batch_id ?? undefined) : undefined}
-      >
-        {batchStart ? formatDayTime(batchStart) : (run.batch_id ?? UNTRACKED)}
-      </Fact>
+      <BatchFact
+        batchId={run.batch_id}
+        name={batchName}
+        startedAt={batchStart}
+      />
     </dl>
+  )
+}
+
+function BatchFact({
+  batchId,
+  name,
+  startedAt,
+}: {
+  batchId: string | null
+  name?: string
+  startedAt?: string
+}) {
+  if (batchId === null) return <Fact name="Batch">{UNTRACKED}</Fact>
+  const time = startedAt && formatDayTime(startedAt)
+  return (
+    <>
+      <dt className="text-muted">Batch</dt>
+      <dd className="min-w-0 font-mono wrap-anywhere">
+        <BatchRename key={batchId} batchId={batchId} name={name}>
+          {name ? (
+            <span title={name} className="truncate">
+              {name}
+            </span>
+          ) : (
+            <span>{time ?? batchId}</span>
+          )}
+        </BatchRename>
+        {name && time && (
+          <span className="block text-xs text-muted">{time}</span>
+        )}
+        {/* The id in full, as `sift report --batch` takes it. */}
+        {(name || time) && (
+          <span className="block text-xs text-muted">{batchId}</span>
+        )}
+      </dd>
+    </>
   )
 }
 

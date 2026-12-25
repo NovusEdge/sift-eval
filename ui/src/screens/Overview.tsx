@@ -195,9 +195,9 @@ function OverviewContent({
 }
 
 function Sentence({ trials }: { trials: TrialListItem[] }) {
-  const { lead, outcomes } = overviewSentence(trials)
+  const { lead, cutName, outcomes } = overviewSentence(trials)
   return (
-    <p className="text-base">
+    <p className="text-base" title={cutName}>
       {lead}
       {outcomes.map(({ verdict, text }) => (
         <span key={verdict}>

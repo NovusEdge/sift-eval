@@ -64,10 +64,19 @@ export function TrialCard({
         <p className="text-muted">
           {trial.config_slug} · repeat {repeat}
         </p>
-        <p className="text-muted">
-          {formatDayTime(trial.started_at)} ·{" "}
-          {batchLabel(trial.batch_id ?? UNTRACKED)}
-        </p>
+        {trial.batch_name ? (
+          <p className="flex items-baseline gap-1.5 text-muted">
+            <span title={trial.batch_name} className="truncate text-text">
+              {trial.batch_name}
+            </span>
+            <span className="shrink-0">{formatDayTime(trial.started_at)}</span>
+          </p>
+        ) : (
+          <p className="text-muted">
+            {formatDayTime(trial.started_at)} ·{" "}
+            {batchLabel(trial.batch_id ?? UNTRACKED)}
+          </p>
+        )}
         <p className="text-muted">
           {formatDuration(trial.duration_ms)} ·{" "}
           {cost_usd === null ? "cost not recorded" : formatCost(cost_usd)}

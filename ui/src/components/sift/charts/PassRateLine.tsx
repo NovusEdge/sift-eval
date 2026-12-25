@@ -16,7 +16,7 @@ import { YAxis } from "@/components/dither-kit/y-axis"
 import type { SeriesPoint } from "@/lib/data/series"
 import { isTooFewGraded } from "@/lib/data/trust"
 
-import { batchLabel, formatDay } from "../format"
+import { BatchCaption } from "../BatchCaption"
 import { reasonText } from "../reasonText"
 import { type Measure, PASS_RATE } from "./measure"
 import {
@@ -430,7 +430,7 @@ function CrosshairTooltip({
   const { hoverIndex, xCenter, plot, margins, seedOf, ready } = useChart()
   const activeIndex = hoverIndex ?? focusedIndex
   if (activeIndex === null || !ready || !points[activeIndex]) return null
-  const { startedAt, batchId, configs } = points[activeIndex]
+  const { startedAt, batchId, name, configs } = points[activeIndex]
   const isWarned = (config: string) => {
     const own = configs[config]
     return own !== undefined && hasTooFewBehind(own.trials, measure)
@@ -444,7 +444,7 @@ function CrosshairTooltip({
       className="grid-cols-[1fr_auto_auto]"
     >
       <span className="col-span-3 text-xs text-muted">
-        {formatDay(startedAt)} · {batchLabel(batchId)}
+        <BatchCaption batchId={batchId} name={name} startedAt={startedAt} />
       </span>
       {series.map(({ config, shape, isDotted }) => {
         const own = configs[config]
