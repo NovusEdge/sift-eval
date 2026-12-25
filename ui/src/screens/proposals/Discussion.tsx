@@ -46,6 +46,13 @@ export function AgentText({
           >
             {part.text}
           </Link>
+        ) : part.isCode ? (
+          <code
+            key={index}
+            className="rounded-sm bg-line/60 px-1 py-0.5 font-mono text-[0.85em]"
+          >
+            {part.text}
+          </code>
         ) : (
           part.text
         )

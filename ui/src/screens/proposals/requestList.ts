@@ -90,6 +90,10 @@ export function requestOutcome(
   }
 }
 
+/** Every request as a conversation reads: the oldest first. */
+export const inOrderAsked = (requests: readonly AgentRequest[]) =>
+  requests.toSorted((a, b) => a.created_at.localeCompare(b.created_at))
+
 /** The open requests, the newest first. */
 export const openRequests = (requests: readonly AgentRequest[]) =>
   requests

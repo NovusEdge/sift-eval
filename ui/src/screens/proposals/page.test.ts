@@ -268,4 +268,17 @@ describe("reasonParts", () => {
       { text: ", not 20261224T000000Z-aaaaaa, copies." },
     ])
   })
+
+  it("marks what an agent put between backticks, and links an id it put there", () => {
+    const text =
+      "`discount` fails `docs` in `20261224T143440Z-fbaccc`. A lone ` stays."
+    expect(reasonParts(text, [trial])).toEqual([
+      { text: "discount", isCode: true },
+      { text: " fails " },
+      { text: "docs", isCode: true },
+      { text: " in " },
+      { text: trial.trial_id, trial },
+      { text: ". A lone ` stays." },
+    ])
+  })
 })
