@@ -49,6 +49,10 @@ from sift_eval.verdict import STOPPED_NORMALLY
 
 _T = TypeVar("_T")
 
+# An eval's trials with a known right answer: known/<task>/<name>/known.toml.
+KNOWN_DIR = "known"
+KNOWN_FILE = "known.toml"
+
 _NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\Z")
 _DEFAULT_LAYERS: dict[str, str] = {
     "diff_guard": "behavior",

@@ -9,7 +9,7 @@ Working notes on what sift still needs before a person can trust an eval that an
 | 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Built, except three smaller parts |
 | 2 | A reviewer and a judge do not see the intent | [Intent where trials are judged](#2-intent-where-trials-are-judged) | | Built for judges, not for reviewers |
 | 3 | An agent can propose only a change to one grader file | [Proposals for hidden tests and tasks](#3-proposals-for-hidden-tests-and-tasks) | 1 | Proposed |
-| 4 | Nothing says when an eval is good enough to stop | [Stop rule](#4-stop-rule) | 1 | Rule settled in [formalism.md](formalism.md#6-refinement-and-the-loop), command proposed |
+| 4 | Nothing says when an eval is good enough to stop | [Stop rule](#4-stop-rule) | 1 | Rule settled in [formalism.md](formalism.md#6-refinement-and-the-loop), batches save what it needs, command proposed |
 | 5 | A trial that could reach its hidden tests looks like any other | [Hidden tests without a sandbox](#5-hidden-tests-without-a-sandbox) | | Proposed |
 | 6 | A judge's probabilities are not checked | [Judge calibration](#6-judge-calibration) | 1, and labels | Waits for data |
 | 7 | `why.md` calls sift one small package | [Wording](#7-wording) | | Proposed |
@@ -81,7 +81,7 @@ max_unknown = 0.1
 
 With 30 trials in the first round, at most 12% of further trials would show something undecided, at 95% confidence. The command prints that figure, and says that it does not bound how often a verdict is wrong.
 
-**What has to be recorded first.** Condition 1 cannot be answered from today's files. A batch has to save, when it starts, a hash of the grader, the decisions and the known runs. The bound also depends on how many rounds were tried, so each check of a fresh batch has to be counted. Neither can be added to a batch afterwards.
+**What has to be recorded first.** Condition 1 needs to know what the eval was when a batch started. A batch now saves that, as [hashes](design.md#batch-progress) of the grader, the decisions and the known runs. Batches from before cannot get them, so `--ready` has to answer "not known" for those. The bound also depends on how many rounds were tried, so each check of a fresh batch has to be counted. That is not built.
 
 ## 5. Hidden tests without a sandbox
 

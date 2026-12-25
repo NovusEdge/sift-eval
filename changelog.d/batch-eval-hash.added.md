@@ -1,0 +1,1 @@
+- A batch's record keeps hashes of the graders, decisions and known runs it started with, so that a later sift can tell whether the eval changed after the batch. See [docs/design.md](docs/design.md#batch-progress).
