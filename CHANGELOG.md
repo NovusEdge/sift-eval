@@ -22,6 +22,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - `sift serve` serves the packaged web UI when started on a folder of evals or on several paths, not only on one eval.
 - `sift serve` runs on FastAPI and uvicorn, which are now installed with sift. Other commands do not load them. With `--no-deps`, `sift serve` exits 2 and names the two packages. The routes and their answers are unchanged, except that a method other than `GET`, `POST` or `PUT` gets a JSON body with the code `unsupported_method` in place of an HTML page.
 - `sift validate` also reports an `output` check whose `contains` or `not_contains` is neither a string nor a list, and a `diff_guard` check whose `extra_patterns` or `allow_patterns` is not a list or holds a pattern that does not compile. Each of these ended a grading with a Python error.
+- `sift validate` reports a `diff_guard` check that has `extra_patterns`, `allow_patterns` or `text_paths` and does not set `anti_cheat`. Those settings are read only with `anti_cheat = true`, so such a check passed whatever its patterns said. An eval with one now fails `sift validate`, and a CI step that runs it can turn red. Set `anti_cheat = true` to use the patterns, or `anti_cheat = false` to keep them switched off.
 
 ### Fixed
 - On Windows, `sift grade --regrade` could end with `PermissionError` when a report or an open page read a grade at the moment it was replaced. It now waits up to 2 seconds for the reader.
