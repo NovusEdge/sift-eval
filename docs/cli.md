@@ -7,7 +7,7 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift init [dir] [--template coding-agent\|python-agent] [--agent NAME] [--force]` | Scaffold a suite, named after its folder. `--agent claude\|codex\|pi\|opencode`, repeatable, also writes `runners/run-NAME.py` and `configs/NAME.toml`, and makes the first one the default config. Coding-agent template only. Also writes `AGENTS.md`, the text of `sift guide`; an `AGENTS.md` that sift did not write is never overwritten, and neither is an `intent.md` |
 | `sift runner add NAME <eval-dir> [--force]` | Write the same two files into an existing eval. Exits 2 if either exists and `--force` is not given |
 | `sift runner list` | The bundled runners |
-| `sift run <suite> [-c CONFIG] [-t TASK] [-m MODEL] [-n N] [-j JOBS] [-g [GRADER]] [--experiment NAME] [--json]` | Run trials until each task and config has `N`, optionally grading each one. `--experiment` saves a name on every trial the call starts, and `N` then counts only trials with that name |
+| `sift run <suite> [-c CONFIG] [-t TASK] [-m MODEL] [-n N] [-j JOBS] [-g [GRADER]] [--experiment NAME] [--name NAME] [--json]` | Run trials until each task and config has `N`, optionally grading each one. `--experiment` saves a name on every trial the call starts, and `N` then counts only trials with that name. `--name` labels this call's [batch](design.md#batch-names) |
 | `sift grade <suite> [-g GRADER] [-c CONFIG] [-t TASK] [--regrade] [--all-checks] [-j JOBS] [--json]` | Grade saved trials; `--regrade` replaces existing grades; `--all-checks` also runs judge checks on trials a required check already failed |
 | `sift report <suite> [-g GRADER] [--by-task] [--k K] [--uncertain] [--disagreements] [--undecided] [--batch ID] [--experiment NAME] [--agent ID] [--compare per-task\|pooled\|none] [--json\|--md]` | Pass rates with a 95% interval, whether each pair of configs can be [told apart](design.md#intervals-and-comparisons), `pass@k` and `pass^k`, cost per successful task, p50/p95 duration, agreement with human reviews |
 | `sift selfcheck <suite> [-c CONFIG] [-g GRADER] [-t TASK] [--json]` | Grade, for each task, a trial in which the agent did nothing, and exit 1 unless every task fails it. A task that passes has checks that hold before any work is done, so it measures nothing. No agent is started, no trial is saved, and judge checks are skipped as in `sift grade`. The checks run in `CONFIG`'s sandbox, and a warning on stderr (`warnings` with `--json`) names each check that sets `use_sandbox = false` and so runs outside it |
@@ -17,7 +17,8 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift gate <suite> [--min-pass-rate R] [--min-trials N] [--baseline FILE] [--max-regression R] [--json] ...` | Exit 1 if a CI threshold is not met |
 | `sift inspect <trial_dir> [--grader GRADER] [--json]` | Print one trial and its grades |
 | `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders, by a judge model over saved trials; no agent runs. The judge is served by Ollama on this machine unless `--provider` says otherwise. Exits 1 when no pair was judged |
-| `sift serve [path ...] [--host HOST] [--port PORT] [-g GRADER] [--allow-remote-writes]` | Local web UI and JSON API for diffs, traces and human review. A path is an eval or a folder of evals; [api.md](api.md) lists the routes. Needs `fastapi` and `uvicorn`, which are installed with sift; an install with `--no-deps` exits 2 and names them |
+| `sift serve [path ...] [--host HOST] [--port PORT] [-g GRADER] [--allow-remote-writes]` | Local web UI and JSON API for diffs, traces and human review. A path is an eval or a folder of evals; [api.md](api.md) lists the routes. Needs `fastapi`, `uvicorn` and `platformdirs`, which are installed with sift; an install with `--no-deps` exits 2 and names them |
+| `sift mcp [path ...]` | [Give an agent sift's tools](#connecting-an-agent), over the Model Context Protocol on stdin and stdout. The paths are those of `sift serve`. Needs `fastmcp`, which is installed with sift; an install with `--no-deps` exits 2 and names it |
 | `sift update [--check] [--from SOURCE] [--json]` | [Update the installed sift](#the-installed-sift) to the published build of `main`. No eval is touched |
 | `sift info [--json]` | Show how the [installed sift](#the-installed-sift) was installed |
 
@@ -29,12 +30,12 @@ With `rich` and `rich-argparse` installed, as they are by default, the plain `re
 
 | Command | Keys |
 |---|---|
-| `run --json` | `batch_id` (the id saved on every trial this call started), `warnings` (what holds for the whole call, such as hidden tests an unsandboxed agent can read, workspaces created next to the eval, trials that wrote outside their workspace, or checks that set `use_sandbox = false` under a config with a sandbox; also printed on stderr), `experiment`, `executed`, `ok`, `agent_error`, `infra_error`, `graded`, and `trials`: a list of `dir`, `task`, `config`, `status` |
+| `run --json` | `batch_id` (the id saved on every trial this call started), `batch_name` (or `null`), `warnings` (what holds for the whole call, such as hidden tests an unsandboxed agent can read, workspaces created next to the eval, trials that wrote outside their workspace, or checks that set `use_sandbox = false` under a config with a sandbox; also printed on stderr), `experiment`, `executed`, `ok`, `agent_error`, `infra_error`, `graded`, and `trials`: a list of `dir`, `task`, `config`, `status` |
 | `grade --json` | `warnings` (the checks that set `use_sandbox = false` under a config with a sandbox; also printed on stderr), `graded`, `current`, `stale`, `infra_skipped`, and `grades`: a list of `dir`, `verdict` for every trial it looked at, including grades that were already current or stale. Trials counted in `infra_skipped` are not listed |
 | `selfcheck --json` | `ok` (every task failed the trial in which nothing changed), `config`, `grader`, `warnings` (the checks that set `use_sandbox = false` under a config with a sandbox), and `tasks`: a list of `task`, `verdict` (`fail` is the good one; `null` when the trial could not be graded, with the reason in `error`) and `checks` (check name to its verdict) |
 | `reparse --json` | `dry_run`, `parser_revision`, `counts` (`rewritten`, `unchanged`, `skipped`) and `trials`, each with `task`, `config_slug`, `trial_id`, `result`, and `reason` for a skipped one or `events_before`, `events_after` and `kept_as` for the others |
 | `gate --json` | `passed`, `config`, `reasons`. Printed on stdout for a failure too; without `--json` a failure goes to stderr |
-| `report --json` | Per config, next to the rates: `agent_env` (a list of `names` and `trials`: how many trials started with each set of agent-program variables), `cost_runs` (`reported` and `total`: how many of the trials that ran reported a cost, so a missing `cpst_usd` can be told from a free run), `agents` (agent id to `program`, `version`, `model`, `trials`), `batches` and `experiments` (id or name to a trial count), and `agent_settings` (`user` or `isolated` to a trial count, see [Agent settings](design.md#agent-settings)). Trials with no batch, no experiment or no reported settings are counted under `untracked`. `checks` maps each check to its `layer`, `ran`, `fail`, `uncertain` and `error` trial counts, `failed_trials`, and to `tasks` with the same five counts per task. `fail` counts every trial the check failed, and `failed_trials` those of them that were graded fail: a trial graded error can hold a failed check, so only `failed_trials` gives the check's share of the failed trials. A check that ran after a required check had already failed the trial is left out of `checks`; the pass shares under `layers` include it. `pass_interval` (`low`, `high`, `level`) is the exact interval for `pooled_pass_rate`, or `null` with no graded trial. At the top level, `all_passed` is true when at least one trial passed and none was graded fail, uncertain or error, and `comparisons` has one item per pair of configs: `a`, `b`, `method` (the `--compare` mode), `p_value`, `separated` (p below 0.05), `better` (a config, or `null` when not separated), and the counts used, `tasks_compared`, `a_higher` and `b_higher` for `per-task` or `a_pass`, `a_not_pass`, `b_pass` and `b_not_pass` for `pooled`. It is empty with one config or `--compare none` |
+| `report --json` | Per config, next to the rates: `agent_env` (a list of `names` and `trials`: how many trials started with each set of agent-program variables), `cost_runs` (`reported` and `total`: how many of the trials that ran reported a cost, so a missing `cpst_usd` can be told from a free run), `agents` (agent id to `program`, `version`, `model`, `trials`), `batches` and `experiments` (id or name to a trial count), and `agent_settings` (`user` or `isolated` to a trial count, see [Agent settings](design.md#agent-settings)). Trials with no batch, no experiment or no reported settings are counted under `untracked`. At the top level, `batch_names` maps the id of each named batch in the report to its name; the text report lists the same names above its table. `inspect --json` has `batch_name`. `checks` maps each check to its `layer`, `ran`, `fail`, `uncertain` and `error` trial counts, `failed_trials`, and to `tasks` with the same five counts per task. `fail` counts every trial the check failed, and `failed_trials` those of them that were graded fail: a trial graded error can hold a failed check, so only `failed_trials` gives the check's share of the failed trials. A check that ran after a required check had already failed the trial is left out of `checks`; the pass shares under `layers` include it. `pass_interval` (`low`, `high`, `level`) is the exact interval for `pooled_pass_rate`, or `null` with no graded trial. At the top level, `all_passed` is true when at least one trial passed and none was graded fail, uncertain or error, and `comparisons` has one item per pair of configs: `a`, `b`, `method` (the `--compare` mode), `p_value`, `separated` (p below 0.05), `better` (a config, or `null` when not separated), and the counts used, `tasks_compared`, `a_higher` and `b_higher` for `per-task` or `a_pass`, `a_not_pass`, `b_pass` and `b_not_pass` for `pooled`. It is empty with one config or `--compare none` |
 | `inspect --json` | `run` (the contents of `run.json` plus `agent_id`), `trace` (every event, where the text form shows the first 30), `grades` keyed by grader |
 | `validate --json` | `ok` (false when any problem is an error) and `problems`: a list of `severity` (`error` or `warning`), `file` (relative to the eval folder) and `message` |
 
@@ -118,6 +119,7 @@ On Windows, uv cannot replace a sift that is running. `sift update` downloads an
 | error | A key a check does not read, a key at the top of a grader that sift does not read, an outcome no check observes, and whatever else stops a grader loading |
 | error | A check type sift does not have, with the nearest one it has |
 | error | A check that cannot run as written: `cmd` or `framework` missing, a regex that does not compile, or a grader with no checks |
+| error | A `diff_guard` check with `extra_patterns`, `allow_patterns` or `text_paths` and no `anti_cheat`, since these are read only with `anti_cheat = true`. `anti_cheat = false` switches them off without an error |
 | error | A key of the wrong type, such as a string where a list belongs, or a `trace_parser` sift does not have |
 | error | An eval with no task |
 | error | Two tasks, configs or graders with one name |
@@ -206,6 +208,45 @@ The list shows only what the record holds:
 - Tool names are whatever the agent program prints.
 
 `--json` prints the same data: `tasks` (each with `trials` and `undecided`), `unused_decisions` (`null` under `-t` or `-c`), `stale_decisions` (each skipped entry's `behaviour`, its `check`, the `tasks` it is limited to, empty for all tasks, and `gone`, which says what it names that the eval lacks, such as `check no_delete` or `task t1`), `incomplete_dirs`, `custom_ignore_globs` and `decisions_file`. `--undecided` cannot be combined with `--uncertain`, `--disagreements`, `--md` or `--by-task`.
+
+## Connecting an agent
+
+`sift mcp` lets a coding agent read an eval's results and propose changes to its graders. Register it once, with an absolute path, because clients start their servers from different folders:
+
+```bash
+claude mcp add sift -- sift mcp /path/to/evals
+codex mcp add sift -- sift mcp /path/to/evals
+```
+
+| Tool | Does |
+|---|---|
+| `list_evals` | The evals served, with their pass rates |
+| `read_eval` | Tasks, configs, intent, proposals, and each grader's checks and file text |
+| `read_report` | Rates, counts, failed checks and tasks passed per config, or one config in full |
+| `list_trials` | Saved trials by task, config, verdict, status or batch, newest first, in pages |
+| `read_trial` | One trial's record and check results. The diff, trace, output and check logs come in parts |
+| `list_unchecked` | Behaviours no check or decision covers. With a behaviour named, the trials that show it |
+| `list_check_types` | What each check type looks at, its settings, and whether a proposal with one comes with a preview |
+| `propose_change` | A new [proposal](reference.md#proposals), or a new revision of one. It can carry the person's `sentence` and up to 10 `examples`: trials with the answer each should get. The reply says which examples the check gets wrong, how many trials of each task it fails, and the verdicts that would change |
+| `read_proposal` | Its state, preview and comments. With `wait`, returns when the person answers |
+| `reply_to_proposal` | Adds a comment, or withdraws the proposal |
+| `try_on_examples` | Runs the checks that have no preview on the examples and on trials sift picked, once the person has allowed it for this revision. No saved grade changes |
+| `regrade` | Grades the saved trials again with an accepted grader, and reports the verdicts that changed |
+
+No tool accepts a proposal, starts a trial, or changes a file of the eval other than those in `proposals/`. A grader's checks can run commands. `regrade` runs those of an accepted grader, and `try_on_examples` those of a proposal that the person allowed to be tried.
+
+`sift serve` has [routes](api.md#proposals) with which a person reads and answers proposals. The web UI has no screen for them yet; it is planned in [issue 196](https://github.com/NovusEdge/sift-eval/issues/196).
+
+Codex asks before each `regrade`, and `codex exec` refuses it, until `~/.codex/config.toml` allows it:
+
+```toml
+[mcp_servers.sift.tools.regrade]
+approval_mode = "approve"
+```
+
+Some clients start a server with only a few of your environment variables. `regrade` and `try_on_examples` refuse to start when a `decision_model` check names a variable the server lacks. They cannot tell for a `command` check, so give the server what your checks need: `claude mcp add` and `codex mcp add` both take `--env NAME=value`.
+
+An agent under test must not have these tools, because it could read the graders and earlier trials. `sift mcp` exits 2 when it is started inside a trial's workspace or saved folder, and `sift run` warns about a trial whose agent had a server named `sift` or called one of the tools. Neither stops an agent that starts the server from another folder.
 
 ## What `sift gate` checks
 

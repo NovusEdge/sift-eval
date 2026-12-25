@@ -1,6 +1,6 @@
 # sift UI: design spec
 
-The web UI for the sift evals one server is started on. It reads the review server (`sift serve`) and writes one thing through it: the decisions made on the Blind spots tab of Eval. `docs/ui-discussion.md` holds the history behind each decision; this file is what gets built.
+The web UI for the sift evals one server is started on. It reads the review server (`sift serve`) and writes through it the decisions made on the Blind spots tab of Eval, its own settings, and a new eval. `docs/ui-discussion.md` holds the history behind each decision; this file is what gets built.
 
 ## Scope
 
@@ -8,8 +8,8 @@ Version 1 covers each eval `sift serve` finds, one at a time.
 
 | In | Out, and why |
 |---|---|
-| Home, eval switcher, Overview, Failures, Trial, Eval with Blind spots, Agents, Experiments, Settings, Dashboards | Creating an eval, cross-eval views |
-| Expanded chart dialog, trust marks, step strip | Running batches: sift writes no batch record at start |
+| Home, new eval, eval switcher, Overview, Failures, Trial, Eval with Blind spots, Agents, Experiments, Settings, Dashboards | Editing tasks or checks, starting a run, cross-eval views |
+| Expanded chart dialog, trust marks, step strip | Running batches: sift records only a batch's name at start |
 | Loading and empty state for every screen | Decisions for single tasks: made in the hand-edited file |
 | | Search, sounds, step graph with subagents, saving human reviews |
 
@@ -65,23 +65,34 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 - At the bottom, in this order: "Star on GitHub", a link to the repository that opens in a new tab; the mode switch, named after the mode a click changes to; Settings; the collapse control. Each shows its icon alone when collapsed.
 - The star beside the GitHub mark fills and twinkles once shortly after the page loads, and again on hover and focus. It never loops, and does not move under reduced motion. No star count is fetched: the UI calls no outside service.
 - A filter bar in the header of every screen but Settings: batch, experiment, config, task, then "More", which holds the agent filter and the two dates. A filter under More that has a value is shown in the bar, so nothing set is hidden; it moves there when More closes. It has a row of its own under the screen's title, aligned with the content's left edge, and wraps on a narrow window. A screen's own controls sit at the right end of the title's row. It lives in the URL query, so a link carries it. The config filter means exactly one config: it is sent as `config_slug`, so `fast` does not include `fast@model`. A batch is listed by its start time (UTC) and short id.
+- A named batch shows its name first, wherever a batch is shown or picked, with the time or short id as the quiet second part; a batch without one looks as above, and no "?" stands for a missing name. A long name is cut with an ellipsis and given in full in the title. A chart's batch axis is labelled with the name, cut to 16 characters. The picker's search matches names. Each batch's row in the picker, and the Batch fact on the trial screen, has a pencil that turns the name into a text field in place: Enter saves, Escape cancels, an empty field clears the name, the server's refusal shows under the field, and focus returns to the pencil.
 - Dates go to the server as `since` and `until` on the summary, the trial list and the undecided routes, so every figure follows the date filter.
 
 ## Addresses
 
-An eval's name is always in the address: `/e/<name>/<screen>`, with Overview at `/e/<name>`. `/` is the home when several evals are served, and goes to the eval when one is. An address without the prefix, such as `/failures?config=a`, goes to the same screen of the one eval served, filters kept, and to the home when several are. A name the server does not have shows "No eval named x" and a link to the home. Going to another eval or to the home drops the filters.
+An eval's name is always in the address: `/e/<name>/<screen>`, with Overview at `/e/<name>`. `/` is the home when several evals are served or a new one can be created, and goes to the eval when one is served and none can be. An address without the prefix, such as `/failures?config=a`, goes to the same screen of the one eval served, filters kept, and to the home when several are. A name the server does not have shows "No eval named x" and a link to the home. Going to another eval or to the home drops the filters.
 
 ## Home and switcher
 
-The home has a card for each eval, the last run first: a moon, the name, the time of its last run, and the folder the eval belongs to; the lead config (chosen as Overview chooses it) with its model, its pass rate in large type, a warning mark when its grades are stale, and a sparkline of its pass rate in each batch on a scale of 0 to 100%; the counts of configs, tasks and trials; and how many tasks fail every time, else the task with the highest share of failed trials. The whole card is one link to the eval's Overview. An eval that could not be loaded shows its error and is no link. One with no trials shows the `sift run` command for it. The sidebar there has no screens and no Settings.
+The home has a card for each eval, the last run first: a moon, the name, the time of its last run, and the folder the eval belongs to; the lead config (chosen as Overview chooses it) with its model, its pass rate in large type, a warning mark when its grades are stale, and a sparkline of its pass rate in each batch on a scale of 0 to 100%; the counts of configs, tasks and trials; and how many tasks fail every time, else the task with the highest share of failed trials. The whole card is one link to the eval's Overview. An eval that could not be loaded shows its error and is no link. One with no trials says "Next: write tasks" and gives the guide file for an agent: the end of its path, with the whole path on hover and in the copy. The sidebar there has no screens and no Settings.
 
-The switcher is the eval's name in the sidebar, with its folder under it; collapsed, the moon alone. It opens a list of the evals with a search field: a mark, the name, the folder, the last run and the lead's pass rate, the current eval ticked, and last "All evals". The arrow keys move, Enter goes, Escape closes and the focus returns to the name. A switch keeps the screen, except that a trial goes to Failures. With one eval served the name is plain text.
+The switcher is the eval's name in the sidebar, with its folder under it; collapsed, the moon alone. It opens a list of the evals with a search field: a mark, the name, the folder, the last run and the lead's pass rate, the current eval ticked, and last "All evals". The arrow keys move, Enter goes, Escape closes and the focus returns to the name. A switch keeps the screen, except that a trial goes to Failures. With one eval served and none to create, the name is plain text.
+
+## New eval
+
+The server can create an eval in a served path that is a folder of evals; a server started on a single eval has none, and shows no button. Where it can, the home has a "New eval" button in its header, and with no evals the same button is the main action, over the folder's path.
+
+The button opens a dialog: name, template ("Coding agent", "Python agent", one line each), agent (coding agent only), and the folder's path with the name on it, a select when several folders are offered. The name is checked while typed against the server's rules, and against the names of the evals listed; the server's refusal is shown under the field, and any other failure under the form with its reason. The dialog stays open while it creates. On success the UI opens the new eval's Overview.
+
+Beside the form, under 900px below it, is Fabric Kit's Folder, open: one paper for each file the current choices write, and the name on its front. The list is `ui/src/lib/data/initFiles.json`, which a Python test compares with what is written. The vendored component differs from the published one where its comments say so.
 
 ## Screens
 
 ### Overview
 
-The screen opens on the newest batch. Under the filters is one sentence about what is shown, and at its right a "charts" / "table" switch, kept for each eval (see Settings). "charts" is the four cards below, "table" the table of configs.
+An eval with no trials shows three steps and no filters: "Write tasks" with the task count and the guide file (no tick, since a starter task cannot be told from a written one), "Run" with its command, and "Read results" with `sift report`. Each command or path has a copy button.
+
+With trials, the screen opens on the newest batch. Under the filters is one sentence about what is shown, and at its right a "charts" / "table" switch, kept for each eval (see Settings). "charts" is the four cards below, "table" the table of configs.
 
 - The batch picker leads the filter bar. With no `batch` in the address it reads "Newest batch · <time> · <short id>" and the screen shows the newest batch among the trials the other filters let through. It offers that entry, "All batches" (`batch=all` in the address, which no other screen filters by) and every batch. A link out of the screen from a chart, a radar or a config's dialog carries the batch looked at. Trials of no batch are shown when no trial has one, and with "All batches". Other screens have no default batch.
 - The sentence: "Batch 6f148c ran 6 configs on 11 tasks: 88 trials, 38 passed, 50 failed." With several batches it starts "4 batches ran", and undecided trials, grading errors and trials without a grade are added when there are any.
@@ -155,21 +166,24 @@ A screen for one trial at `/e/<name>/trial/<task>/<config>/<trial id>`. Two colu
 
 The header has the task, the config, the walk and the way back:
 
-- Previous and next go through a cell's repeats, then the next cell of By task, or through a finding's trials when the screen was opened by its "Open N trials". The counter is the trial's repeat in its cell, or during a finding's walk its place in the finding's trials ("2 / 19"), and is left out until those are known. A step replaces the history entry, so one Back leaves the trials, and a reload keeps the trial and the walk.
+- Previous, the counter and next all go through one set of trials: a finding's trials when the screen was opened by its "Open N trials", and otherwise the repeats of the trial's task and config that the filters let through. Previous is off on the first and next on the last. The counter is the trial's place in the set ("2 / 19"), and is left out until the set is known.
+- The counter is a button, with an up-down mark, that opens the set: a row for each trial with its verdict mark, task, config with the maker's mark (and the repeat number where the set has several trials of that task and config), the reason it did not pass, time and cost. The current trial is marked. A set of one has no button: the counter is plain text. The list stays inside the content area, clear of the sidebar. A set of more than 10 has a search field that filters by task, config or reason; typing shows it in a shorter one. The arrow keys move, Enter opens the trial, Escape closes and the focus returns to the button. The first 200 rows are drawn, and the current trial in its place when it is past them; the list then ends "first 200 · search to narrow"; a search looks through the whole set.
+- The reason is the server's: the name of the deciding check, or "timed out", "diff not captured", "agent crashed", "run failed" or "grader failed", as the reason box in the rail has it. It is empty for a pass and "?" when the record says nothing.
+- A step or a pick replaces the history entry, so one Back leaves the trials, and a reload keeps the trial and the set.
 - The way back is named after the screen the trial was opened from, and is Failures when none is known. It and the browser's Back return that screen with its filters, its scroll position and its focused control. A dialog that was open there, and what had been expanded or picked on the screen, is not restored.
 - The heading takes the focus when the screen opens.
 
 The rail, in order:
 
-- The verdict.
+- The verdict, and under its word how well founded it is, from the graded verdict: "checked · from record", "judged · by check", "unobserved · accepted", or "cannot tell · from record". Each grade says what it means on hover. Where the graded verdict differs from the verdict shown, the line says so ("record fail · judged"). A trial with no graded verdict has no line.
 - The check that decided it, with its note. When the agent itself failed (crashed, timed out, diff not captured), that is the reason shown, with the run's error and exit code, and any failed check named after it. A passed trial has no reason box.
 - A warning for each gap of the record (no steps, diff not captured or truncated, timed out), for a stale grade (the grader changed since), and for each warning the run recorded.
-- The checks, each with its outcome and note. An uncounted one is dimmed and says "not counted".
-- Time, cost, agent program with its version and agent id, model, experiment, and the batch's start and id.
+- The checks, each with its result and note. An uncounted one is dimmed and says "not counted". One whose own answer is checked is marked "checked"; a judged answer has no mark. A line opens on the outcome, its kind (wanted, forbidden or watched), the answer, the proof, the score and the check's metrics. A line the grade holds none of these for does not open.
+- Time; cost, with whether the agent program or the config's prices gave it, over the input, output and cached tokens; agent program with its version, settings (user or isolated) and agent id; model; what the agent had loaded, where the program reports it, as counts of plugins, MCP servers, skills and hooks run that open the names (8 of a list, the rest behind "N more"); experiment; and the batch's start and id.
 
 The column has four sections:
 
-- Steps: a table of turn, tool, target and status, a line per tool call, with what the model said between the turns, cut at two lines. A call the agent's own checks failed it for is in the fail colour with the check's name. A file change shows its lines added and removed. A row opens in place when it has output or a diff, or when its line does not show its target whole: the whole command or path, the diff of each file at the last step that changed it, and the output's first three lines with the rest behind "N more lines". The arrow keys move between rows and Enter opens and closes one. No trace records how long a call took or its exit code.
+- Steps: a table of turn, tool, target and status, a line per tool call, with what the model said between the turns, cut at two lines. A call the agent's own checks failed it for is in the fail colour with the check's name. A file change shows its lines added and removed. A row opens in place when it has output or a diff, or when its line does not show its target whole: the whole command or path, the diff of each file at the last step that changed it, and the output's first three lines with the rest behind "N more lines". The arrow keys move between rows and Enter opens and closes one. A command that exited non-zero shows `exit N` for its status, in the fail colour when the agent program also called the call failed and muted when it did not. A Time column says how long each call ran; it is drawn only when the trace records that for some step, which pi and opencode traces do. An open row says when the call was made, from the trial's first event, with the date and time on hover. A field the trace lacks is left blank.
 - Diff: a part per file, closed past 2,000 lines in all.
 - Output: the agent's output and its stderr.
 - Prompt.
@@ -180,16 +194,27 @@ An id with no trial says "Trial not found" with the way back.
 
 ### Eval
 
-Two tabs, each with its own address: Lifecycle at `/eval` and Blind spots at `/eval/blind-spots`. They are links under the filter bar, and both keep the title "Eval" and the sidebar's Eval entry. The Blind spots tab carries the number of behaviours to decide under the filters, in amber, when it is above zero and known.
+Two tabs, each with its own address: Checks and tasks at `/eval` and Blind spots at `/eval/blind-spots`. They are links under the filter bar, and both keep the title "Eval" and the sidebar's Eval entry. The Blind spots tab carries the number of behaviours to decide under the filters, in amber, when it is above zero and known.
 
-Lifecycle:
+Checks and tasks:
+
+- One line names the default grader and counts its checks ("Grader default · 6 checks in order"), then lists the other graders if the eval has any. Nothing on it can be picked.
+- Two columns: Checks, 400px, then Tasks. Where the content is narrower than 896px (a window of about 1200px with the sidebar open) they stack, checks first. The screen scrolls as one; neither column scrolls on its own.
+- Checks is an ordered list joined by a line. Each has its number, its name, a `required` tag (hover: a fail settles the verdict), what it runs and what it looks at ("runs hidden tests · looks at the result"), and at the right the failed trials out of the trials it ran on ("54 of 431"), with the fail mark when any failed. Undecided trials and grading errors are counted under that figure when there are any. A check that no trial has a result from says "no results", and "?" stands where the counts are not known.
+- Checks that observe one declared outcome are bracketed at the left, with the outcome's name and kind (wanted, forbidden or watched) once above them. They keep their own numbers and counts, and the list stays in run order, so checks of one outcome that do not follow each other get a bracket each. A check that observes an outcome alone shows nothing extra.
+- Tasks is a table: task, tags, pass rate (a bar, the percentage and "19 of 40", passed out of graded trials), and a chevron that opens the prompt under the row. A click on the row does the same. A rate that shaky trials could change carries the trust mark (see Trust marks). The worst pass rate comes first, and a task with no graded trial comes last with "?". The table is in pages of 25, with a choice of 10 or 50 that is kept, drawn as on Blind spots.
+- The heading counts the tasks and says how many have hidden tests. When only some do, a lock marks each of those.
+- The filters change every count and rate. All checks and all tasks stay listed.
+- "Open in canvas", at the right of the title's row, leads to `/eval/canvas`, which shows the same checks on a canvas. "Back to table" leads back. It is kept until an eval can be sketched on the canvas.
+- Read only. The definition comes from `/api/evals/<name>/definition`, the counts from the summary and the trial list.
+
+Canvas (`/eval/canvas`, under the Checks and tasks tab):
 
 - When there are behaviours to decide, a small amber pill under the agent's run ("14 behaviours no check reads"), joined to it by a dashed line, leads to Blind spots. It moves with the run stage and is not part of the saved arrangement.
 - A canvas of what a trial goes through, left to right: the tasks and configs, the agent's run, the default grader's checks in run order, and the verdict. It pans on a drag and zooms on a scroll. A stage moves on a drag; where the stages are put is kept per eval, and one button puts them back. Its tools are a rail at the middle of the left edge (`ToolRail`: a pill of round icon buttons in groups, each with its name on hover and focus): zoom in, zoom out and fit to the window; put the stages back; full screen. Full screen draws the canvas over the whole window, the tasks drawer still opens above it, and Escape or the same button leaves it. Fit starts the row to the right of the rail, so a row too wide for the window is cut at its end and not under the tools. The canvas shows no library attribution. The connections are the eval's and cannot be changed, but their lines follow the stages: a line joins the sides of two stages that face each other, and the lines from the required checks to the verdict share one run above every stage between them.
 - A check shows a symbol for its type, a mark if it is required, and how many trials it failed. A required check has a second, dashed line to the verdict, because its fail settles the verdict.
 - The run shows the trial count and the runs that ended in an agent or infra error. The verdict shows the graded trials by verdict, and the ungraded ones apart. Both follow the filters.
 - The task list is in a drawer that opens from the tasks stage or the header: name, tags, whether it has hidden tests; the prompt opens on a click.
-- Read only. The definition comes from `/api/evals/<name>/definition`, the counts from the summary and the trial list.
 
 ### Blind spots
 
@@ -366,7 +391,8 @@ Every source but `/api/evals` is under `/api/evals/<name>/`.
 
 | Need | Source |
 |---|---|
-| The evals, and what a card and the switcher show | `/api/evals` |
+| The evals, what a card and the switcher show, the folders that take a new eval | `/api/evals` |
+| Creating an eval | `POST /api/evals` |
 | Pass rates, counts, per-task and per-check tallies | `summary`, filtered by `batch`, `experiment`, `agent` |
 | Trials with verdict, cost, start time, batch, experiment, agent | `trials` |
 | One trial: checks, diff, trace, run record | `trial/<task>/<config>/<trial>` |

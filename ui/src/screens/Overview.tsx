@@ -12,6 +12,7 @@ import {
 } from "@/lib/api"
 import { type CardPlace, useCardLayout, useOverviewView } from "@/lib/cardViews"
 import { startTimeRange } from "@/lib/data/dateRange"
+import { isFirstRun } from "@/lib/data/newEval"
 import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
 import { useFilters } from "@/lib/filters"
 import { combineAnswers, useApi } from "@/lib/useApi"
@@ -24,6 +25,7 @@ import { CostTile, PassRateTile } from "./overview/ChartTiles"
 import { ChecksCard } from "./overview/ChecksCard"
 import { DEFAULT_SORT, type Sort } from "./overview/configRows"
 import { ConfigTable } from "./overview/ConfigTable"
+import { FirstRun } from "./overview/FirstRun"
 import { overviewSentence } from "./overview/sentence"
 import { TasksCard } from "./overview/TasksCard"
 import { useConfigFigures } from "./overview/useConfigFigures"
@@ -43,7 +45,7 @@ const VIEWS = [{ id: "charts" }, { id: "table" }] as const
 
 export function Overview() {
   // The summary only says which trials are stale or undecided, and no filter changes that.
-  const { summary, trials: evalTrials } = useEvalData()
+  const { summary, trials: evalTrials, entry } = useEvalData()
   const { filters } = useFilters()
   const { batch } = useOverviewBatch()
   const { from, to, ...namedFilters } = filters
@@ -71,6 +73,15 @@ export function Overview() {
         : trials.data,
     [trials.data, batch]
   )
+
+  // No filter could change what an eval with no trials at all shows.
+  if (entry && isFirstRun(evalTrials.data)) {
+    return (
+      <ScreenFrame title="Overview" showFilters={false}>
+        <FirstRun entry={entry} />
+      </ScreenFrame>
+    )
+  }
 
   return (
     <ScreenFrame
@@ -195,9 +206,9 @@ function OverviewContent({
 }
 
 function Sentence({ trials }: { trials: TrialListItem[] }) {
-  const { lead, outcomes } = overviewSentence(trials)
+  const { lead, cutName, outcomes } = overviewSentence(trials)
   return (
-    <p className="text-base">
+    <p className="text-base" title={cutName}>
       {lead}
       {outcomes.map(({ verdict, text }) => (
         <span key={verdict}>

@@ -3,7 +3,13 @@ import { expect, it } from "vitest"
 import type { TrialDetail, TrialVerdict } from "@/lib/api"
 import { fixtureTrial, fixtureTrials } from "@/lib/fixtures"
 
-import { diffState, recordWarnings, verdictReason } from "./trialRecord"
+import reasonCases from "./reasonCases.json"
+import {
+  diffState,
+  recordWarnings,
+  shortReason,
+  verdictReason,
+} from "./trialRecord"
 
 const details = fixtureTrials().map((trial) => {
   const detail = fixtureTrial(trial.task, trial.config_slug, trial.trial_id)
@@ -112,4 +118,15 @@ it("tells a diff that was never taken from one with no changes", () => {
   ])
   // Nothing was lost, so there is nothing to warn about.
   expect(recordWarnings(infraError)).toEqual(recordWarnings(unchanged))
+})
+
+// The same table is read by tests/test_saved_trials.py, for the server's `reason`.
+it.each(reasonCases)("gives the list's reason: $name", (trialCase) => {
+  const { run, grade, reason } = trialCase as unknown as Pick<
+    TrialDetail,
+    "run" | "grade"
+  > & { reason: string | null }
+  // The table leaves out what only the box's "required" mark reads.
+  const graded = grade && { ...grade, hash_inputs: {} }
+  expect(shortReason({ run, grade: graded })).toBe(reason)
 })

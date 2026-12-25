@@ -1,6 +1,7 @@
 import {
   gradingErrors,
   shortBatchId,
+  shorten,
   withoutGrade,
 } from "@/components/sift/format"
 import type { TrialListItem, TrialVerdict } from "@/lib/api"
@@ -18,17 +19,29 @@ const COUNTED: [TrialVerdict, (count: number) => string][] = [
 const counted = (count: number, noun: string) =>
   `${count} ${noun}${count === 1 ? "" : "s"}`
 
+/** A longer name would push the counts off the line. */
+const MOST_NAME_CHARACTERS = 40
+
 /** Who ran the trials, which is read from them and not from the filter. */
-function subject(trials: readonly TrialListItem[]): string {
+function subject(trials: readonly TrialListItem[]): {
+  text: string
+  /** The name in full, where `text` holds it cut. */
+  cutName?: string
+} {
   const batches = new Set(trials.flatMap((trial) => trial.batch_id ?? []))
   const hasUntracked = trials.some((trial) => trial.batch_id === null)
-  if (batches.size === 0) return "Untracked runs covered"
+  if (batches.size === 0) return { text: "Untracked runs covered" }
   const [first] = batches
+  const name = trials.find((trial) => trial.batch_id === first)?.batch_name
+  const shownName = name && shorten(name, MOST_NAME_CHARACTERS)
   const named =
     batches.size === 1
-      ? `Batch ${shortBatchId(first)}`
+      ? `Batch ${shownName ?? shortBatchId(first)}`
       : `${batches.size} batches`
-  return hasUntracked ? `${named} and untracked runs covered` : `${named} ran`
+  return {
+    text: hasUntracked ? `${named} and untracked runs covered` : `${named} ran`,
+    cutName: batches.size === 1 && shownName !== name ? name! : undefined,
+  }
 }
 
 /**
@@ -37,13 +50,16 @@ function subject(trials: readonly TrialListItem[]): string {
  */
 export function overviewSentence(trials: readonly TrialListItem[]): {
   lead: string
+  cutName?: string
   outcomes: OutcomeCount[]
 } {
   const configs = new Set(trials.map((trial) => trial.config_slug)).size
   const tasks = new Set(trials.map((trial) => trial.task)).size
   const ran = `${counted(configs, "config")} on ${counted(tasks, "task")}`
+  const { text, cutName } = subject(trials)
   return {
-    lead: `${subject(trials)} ${ran}: ${counted(trials.length, "trial")}`,
+    lead: `${text} ${ran}: ${counted(trials.length, "trial")}`,
+    cutName,
     outcomes: COUNTED.flatMap(([verdict, words]) => {
       const count = trials.filter((trial) => trial.verdict === verdict).length
       const isAlwaysSaid = verdict === "pass" || verdict === "fail"

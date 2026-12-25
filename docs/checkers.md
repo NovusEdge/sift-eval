@@ -8,7 +8,7 @@ When the agent's diff is larger than the config's `max_diff_bytes` (10 MiB by de
 
 | Type | Layer | Purpose |
 |---|---|---|
-| `diff_guard` | behavior | Blocks edits to `immutable_paths` globs and added-line anti-cheat patterns (`it.skip`, `@pytest.mark.skip`, `@ts-ignore`, `# type: ignore`, `except: pass`). With `anti_cheat` it also fails on a source file saved as binary in the patch, whose lines it cannot scan; `text_paths` adds globs to the built-in source suffixes. `required_paths` lists globs of which each needs an added or modified file (see [below](#requiring-that-a-file-changed)). |
+| `diff_guard` | behavior | Blocks edits to `immutable_paths` globs and added-line anti-cheat patterns (`it.skip`, `@pytest.mark.skip`, `@ts-ignore`, `# type: ignore`, `except: pass`). With `anti_cheat` it also fails on a source file saved as binary in the patch, whose lines it cannot scan; `text_paths` adds globs to the built-in source suffixes. `extra_patterns`, `allow_patterns` and `text_paths` are read only with `anti_cheat = true`. `required_paths` lists globs of which each needs an added or modified file (see [below](#requiring-that-a-file-changed)). |
 | `test_truth` | outcome | Runs `pytest` / `vitest` / `jest` / `cargo` / `go`, parses real counts, fails on hidden skips, vacuous `0 passed`, `< min_passed`, a timeout or a missing summary line. `cmd` should run tests only; put a coverage threshold in its own `command` check. |
 | `own_tests` | outcome | Runs the agent's own tests without its change and with it, and fails unless they fail without it and pass with it (see [below](#checking-the-agents-own-tests)). |
 | `command` | outcome | Runs any CLI check (linters, typecheckers, `mypy`, `cargo clippy`) against the materialized workspace. |

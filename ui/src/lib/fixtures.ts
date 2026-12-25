@@ -18,6 +18,7 @@ import type {
   TrialListItem,
   UncertainTrial,
 } from "./api"
+import { shortReason } from "../screens/failures/trialRecord"
 
 export const SUITE = "my-coding-eval"
 export const GRADER = "default"
@@ -264,10 +265,14 @@ export function fixtureEvals(): EvalEntry[] {
       task_count: null,
       trial_count: null,
       last_run_at: null,
+      grader: null,
       pass_rates: null,
       lead: null,
       worst_task: null,
       tasks_failing_every_time: null,
+      open_proposals: null,
+      guide_path: null,
+      run_script_path: null,
     },
   ]
 }
@@ -282,12 +287,15 @@ export function fixtureSummary(filters: SummaryFilters = {}): Summary {
   const taskNames = TASKS.map((task) => task.name).sort()
   return {
     suite: SUITE,
+    batch_names: {},
     grader: GRADER,
     k: 1,
     incomplete_dirs: 0,
     expected_tasks: taskNames,
     tasks: taskNames,
     configs,
+    comparisons: [],
+    all_passed: details.every((d) => d.grade?.verdict === "pass"),
     uncertain_trials: details
       .filter((d) => d.grade?.verdict === "uncertain")
       .map(uncertainTrial),
@@ -359,6 +367,15 @@ export function fixtureDefinition(evalName: string): EvalDefinition | null {
           type,
           layer,
           required,
+        })),
+        outcomes: [
+          "stopped_normally",
+          ...CHECKS.map((check) => check.name),
+        ].map((name) => ({
+          name,
+          kind: "wanted" as const,
+          unobserved: false,
+          checks: name === "stopped_normally" ? [] : [name],
         })),
       },
     ],
@@ -465,6 +482,7 @@ function writeDetail(plan: TrialPlan): TrialDetail {
     plan.batch === 0 && TASKS_CHANGED_AFTER_FIRST_BATCH.includes(task.name)
 
   return {
+    batch_name: null,
     run: {
       schema_version: 1,
       sift_version: SIFT_VERSION,
@@ -473,6 +491,7 @@ function writeDetail(plan: TrialPlan): TrialDetail {
       batch_id: recordId(batchStart, "batch"),
       experiment: batch.experiment,
       suite: SUITE,
+      suite_dir: "/home/dev/evals/fixtures/shop",
       task: task.name,
       config: config.name,
       config_slug: config.name,
@@ -501,6 +520,10 @@ function writeDetail(plan: TrialPlan): TrialDetail {
         timeout_secs: TIMEOUT_SECS,
       },
       warnings: [],
+      env_kept_out: [],
+      agent_env: [],
+      trace_written_by: SIFT_VERSION,
+      trace_from: null,
     },
     grade: {
       schema_version: 1,
@@ -515,6 +538,7 @@ function writeDetail(plan: TrialPlan): TrialDetail {
         overlay_files: {},
       },
       verdict: plan.verdict,
+      graded_verdict: null,
       graded_at: isoSeconds(new Date(finishedAt.getTime() + 20_000)),
       run_status: status,
       checks,
@@ -776,10 +800,12 @@ function listItem(detail: TrialDetail): TrialListItem {
     config_slug: run.config_slug,
     trial_id: run.trial_id,
     batch_id: run.batch_id,
+    batch_name: null,
     experiment: run.experiment,
     agent_id: run.agent_id,
     status: run.status,
     verdict: grade?.verdict ?? "ungraded",
+    reason: shortReason(detail),
     duration_ms: run.duration_ms,
     cost_usd: run.usage?.cost_usd ?? null,
     started_at: run.started_at,
@@ -819,6 +845,13 @@ function configReport(details: TrialDetail[]): ConfigReport {
     pooled_pass_rate: passed / details.length,
     "pass@1": suitePassRate,
     "pass^1": suitePassRate,
+    graded_verdicts: {},
+    pass_interval: null,
+    pass_range: null,
+    cost_runs: { reported: costs.length, total: details.length },
+    agent_settings: {},
+    agent_env: [],
+    read_by_an_earlier_parser: 0,
     cpst_usd:
       costs.length > 0 && passed > 0
         ? costs.reduce((a, b) => a + b, 0) / passed

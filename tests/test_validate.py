@@ -221,6 +221,14 @@ _GRADER_HEAD = 'name = "default"\n\n[[checks]]\nname = "c"\nrequired = true\n'
         ('type = "own_tests"\nframework = "pytest"\ncmd = "pytest"\n', "'test_paths'"),
         ('type = "output"\nregex = "("\n', "'regex'"),
         ('type = "command"\ncmd = "true"\nstdout_regex = "["\n', "'stdout_regex'"),
+        ('type = "output"\ncontains = 5\n', "'contains'"),
+        (
+            'type = "diff_guard"\nanti_cheat = true\nextra_patterns = ["ok", "("]\n',
+            "'extra_patterns'",
+        ),
+        ('type = "diff_guard"\nanti_cheat = true\nallow_patterns = "TODO"\n', "'allow_patterns'"),
+        ('type = "diff_guard"\nextra_patterns = ["ok"]\n', "anti_cheat = true"),
+        ('type = "diff_guard"\ntext_paths = ["*.sql"]\n', "anti_cheat = true"),
         ('type = "diff_guard"\nimmutable_paths = "tests/**"\n', "'immutable_paths'"),
         ('type = "diff_guard"\nrequired_paths = "tests/**"\n', "'required_paths'"),
         ('type = "my_own"\n', "my_own"),
@@ -235,6 +243,24 @@ def test_a_check_that_cannot_run_as_written_is_an_error(check, named, suite: Pat
     assert code == 1
     (message,) = _problems(result, "graders/default.toml")
     assert named in message
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        'anti_cheat = true\nextra_patterns = ["ok"]\n',
+        'anti_cheat = false\nextra_patterns = ["ok"]\n',
+        "extra_patterns = []\n",
+    ],
+    ids=["scanned", "switched_off_on_purpose", "empty"],
+)
+def test_patterns_that_are_read_or_switched_off_are_no_problem(options, suite: Path, capsys):
+    (suite / "graders" / "default.toml").write_text(
+        _GRADER_HEAD + 'type = "diff_guard"\n' + options
+    )
+    _append(suite / "tasks" / "example.toml", 'workspace = "."\n')
+
+    assert _validate(capsys, suite) == (0, {"ok": True, "problems": []})
 
 
 def test_a_registered_check_type_is_left_alone(

@@ -1,4 +1,5 @@
 import { Skeleton } from "@/components/fabricui/skeleton"
+import { buttonVariants } from "@/components/ui/button"
 import {
   type EvalDefinition,
   fetchDefinition,
@@ -7,7 +8,9 @@ import {
 } from "@/lib/api"
 import { startTimeRange } from "@/lib/data/dateRange"
 import { useFilters } from "@/lib/filters"
+import { Link } from "@/lib/route"
 import { type ApiState, useApi } from "@/lib/useApi"
+import { cn } from "@/lib/utils"
 import { useEvalData } from "@/shell/evalData"
 import { ScreenBody, ScreenFrame } from "@/shell/ScreenFrame"
 
@@ -24,20 +27,52 @@ export function Eval({ view }: { view: EvalView }) {
       title="Eval"
       documentTitle={view === "blind-spots" ? "Blind spots" : "Eval"}
       tabs={<EvalViews view={view} toDecide={undecided.toDecide} />}
+      actions={view !== "blind-spots" && <CanvasSwitch view={view} />}
     >
       {view === "blind-spots" ? (
         <BlindSpots {...undecided} />
       ) : (
-        <LifecycleView toDecide={undecided.toDecide} />
+        <LifecycleView
+          isCanvas={view === "eval-canvas"}
+          toDecide={undecided.toDecide}
+        />
       )}
     </ScreenFrame>
   )
 }
 
-function LifecycleView({ toDecide }: { toDecide: number | null }) {
+function CanvasSwitch({ view }: { view: "eval" | "eval-canvas" }) {
+  const isCanvas = view === "eval-canvas"
+  return (
+    <Link
+      to={isCanvas ? "/eval" : "/eval/canvas"}
+      // The variant's own border cannot be seen on the light surface.
+      className={cn(
+        buttonVariants({ variant: "outline", size: "sm" }),
+        "border-line"
+      )}
+    >
+      {isCanvas ? "Back to table" : "Open in canvas"}
+    </Link>
+  )
+}
+
+function LifecycleView({
+  isCanvas,
+  toDecide,
+}: {
+  isCanvas: boolean
+  toDecide: number | null
+}) {
   const { summary } = useEvalData()
   if (summary.data) {
-    return <NamedEval evalName={summary.data.suite} toDecide={toDecide} />
+    return (
+      <NamedEval
+        evalName={summary.data.suite}
+        isCanvas={isCanvas}
+        toDecide={toDecide}
+      />
+    )
   }
   return (
     <ScreenBody
@@ -50,9 +85,11 @@ function LifecycleView({ toDecide }: { toDecide: number | null }) {
 
 function NamedEval({
   evalName,
+  isCanvas,
   toDecide,
 }: {
   evalName: string
+  isCanvas: boolean
   toDecide: number | null
 }) {
   const definition = useApi(() => fetchDefinition(evalName), [evalName], {
@@ -78,6 +115,7 @@ function NamedEval({
           definition={definition.data}
           summary={counts}
           trials={trials}
+          isCanvas={isCanvas}
           toDecide={toDecide}
         />
       )}

@@ -9,6 +9,7 @@ from itertools import combinations
 from typing import Any
 
 from sift_eval.adapters.trace_parsers import PARSER_REVISION
+from sift_eval.batches import batch_names
 from sift_eval.models import (
     ISOLATED_SETTINGS,
     USER_SETTINGS,
@@ -21,6 +22,7 @@ from sift_eval.stats import clopper_pearson, fisher_exact, sign_test
 from sift_eval.store import (
     compute_grader_hash,
     discover_runs,
+    is_drawn,
     read_grade,
     read_human_annotations,
 )
@@ -94,14 +96,19 @@ def _new_check_tally() -> dict[str, int]:
 
 
 def current_grader_hash(
-    suite: SuiteSpec, grader_spec: GraderSpec, task_name: str, task_snapshot: dict[str, Any]
+    suite: SuiteSpec,
+    grader_spec: GraderSpec,
+    task_name: str,
+    task_snapshot: dict[str, Any],
+    *,
+    version: str | None = None,
 ) -> str:
     """The hash a grade of this task would carry if it were made now. A saved grade with
     another hash is stale: the grader, the task's hidden tests or a part of the task file
     that a check reads changed since."""
     # A task that is gone from the eval is graded as its trials saved it.
     task = suite.tasks.get(task_name) or TaskSpec.from_snapshot(task_name, task_snapshot)
-    digest, _ = compute_grader_hash(grader_spec, task=task)
+    digest, _ = compute_grader_hash(grader_spec, task=task, version=version)
     return digest
 
 
@@ -417,8 +424,14 @@ def build_report(
             "tasks": task_metrics,
         }
 
+    listed = {batch for report in config_reports.values() for batch in report["batches"]}
     return {
         "suite": suite.name,
+        "batch_names": {
+            batch: name
+            for batch, name in sorted(batch_names(suite.runs_dir / suite.name).items())
+            if batch in listed
+        },
         "grader": grader_name,
         "k": k,
         "incomplete_dirs": incomplete_dirs,
@@ -540,20 +553,13 @@ def _fmt_cost(val: float | None) -> str:
     return f"${val:.4f}" if val is not None else "N/A"
 
 
-# Characters that str.isprintable accepts and a terminal draws as nothing or as a blank:
-# the rest of Unicode's Default_Ignorable_Code_Point, and the blank braille pattern.
-_DRAWN_AS_NOTHING = frozenset(
-    [0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0]
-    + [*range(0x180B, 0x1810), *range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0)])
-
-
 def escape_unprintable(text: str) -> str:
     """Escape newlines, terminal control codes, bidi overrides and characters that are
     drawn as nothing, keeping readable non-ASCII. Two different names then never print
     alike because one holds a character that cannot be seen."""
     return "".join(
         c
-        if c.isprintable() and c not in '"\\' and ord(c) not in _DRAWN_AS_NOTHING
+        if is_drawn(c) and c not in '"\\'
         else json.dumps(c)[1:-1]
         for c in text
     )
@@ -692,6 +698,8 @@ def report_tables(
             "variables (CLAUDE*, ANTHROPIC_*, CODEX_*, OPENAI_*), which can change how an "
             "agent behaves; `sift inspect` lists a trial's and --json lists them per config"
         )
+    for batch_id, name in report.get("batch_names", {}).items():
+        lines.append(f"Batch {batch_id}: {name}")
     for slug, c in report.get("configs", {}).items():
         cost_runs = c.get("cost_runs", {"reported": 0, "total": 0})
         if cost_runs["reported"] < cost_runs["total"]:

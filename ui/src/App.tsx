@@ -5,13 +5,14 @@ import { ThemeProvider } from "@/components/theme-provider"
 import {
   ApiError,
   type EvalEntry,
-  fetchEvals,
+  type EvalList,
+  fetchEvalList,
   fetchSummary,
   fetchTrials,
 } from "@/lib/api"
+import { redirectFrom } from "@/lib/data/evalList"
 import {
   evalIn,
-  evalPath,
   findingIn,
   Link,
   navigate,
@@ -37,12 +38,14 @@ import { ScreenErrorBoundary } from "@/shell/ScreenErrorBoundary"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 import { Sidebar } from "@/shell/Sidebar"
 
-type Evals = ApiState<EvalEntry[]>
+type Evals = ApiState<EvalList> & {
+  refetch: (change?: (list: EvalList) => EvalList) => void
+}
 
 export function App() {
   const evalName = evalIn(usePathname())
   const { settings } = useSettings()
-  const evals = useApi(() => fetchEvals(), [], { refetchOnFocus: true })
+  const evals = useApi(() => fetchEvalList(), [], { refetchOnFocus: true })
 
   // The home shows figures, which are older than the visit to an eval.
   const refreshEvals = useEffectEvent(() => {
@@ -69,6 +72,9 @@ export function App() {
 function OutsideEvals({ evals }: { evals: Evals }) {
   const pathname = usePathname()
   const redirect = redirectFrom(pathname, evals.data)
+  // The new eval goes into the list at once: its first screen reads its entry there.
+  const addEval = (entry: EvalEntry) =>
+    evals.refetch((list) => ({ ...list, evals: [...list.evals, entry] }))
 
   useEffect(() => {
     if (redirect === null) return
@@ -82,24 +88,10 @@ function OutsideEvals({ evals }: { evals: Evals }) {
     <div className="flex">
       <Sidebar />
       <main className="min-w-0 flex-1">
-        <Home evals={evals} />
+        <Home evals={evals} onCreated={addEval} />
       </main>
     </div>
   )
-}
-
-/**
- * Where an address without an eval goes: into the eval when one is served, at the same
- * screen, and to the home when several are. Null where it stays.
- */
-function redirectFrom(
-  pathname: string,
-  evals: EvalEntry[] | null
-): string | null {
-  if (!evals) return null
-  const only = evals.length === 1 ? evals[0].name : null
-  if (only !== null) return evalPath(only, pathname)
-  return pathname === "/" ? null : "/"
 }
 
 function EvalApp({ evalName, evals }: { evalName: string; evals: Evals }) {
@@ -113,6 +105,7 @@ function EvalApp({ evalName, evals }: { evalName: string; evals: Evals }) {
     refetchOnFocus: true,
   })
   useSettingsFiles(summary.data?.suite)
+  const entry = evals.data?.evals.find((listed) => listed.name === evalName)
 
   const isUnknown =
     !summary.data &&
@@ -121,9 +114,9 @@ function EvalApp({ evalName, evals }: { evalName: string; evals: Evals }) {
   if (isUnknown) return <UnknownEval evalName={evalName} />
 
   return (
-    <EvalDataContext value={{ summary, trials }}>
+    <EvalDataContext value={{ summary, trials, entry }}>
       <div className="flex">
-        <Sidebar evals={evals.data ?? undefined} />
+        <Sidebar list={evals.data ?? undefined} />
         {/* The sidebar stays through a switch, so the switcher keeps focus. */}
         <main key={evalName} className="min-w-0 flex-1">
           <ScreenErrorBoundary address={location.pathname + search}>
@@ -175,6 +168,7 @@ function Screen({ route, search }: { route: Route; search: string }) {
         />
       )
     case "eval":
+    case "eval-canvas":
     case "blind-spots":
       return <Eval view={route.screen} />
     case "agents":

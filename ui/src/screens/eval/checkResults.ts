@@ -4,8 +4,16 @@ import type {
   Summary,
   TrialListItem,
 } from "@/lib/api"
+import { groupBy } from "@/lib/data/groupBy"
 import { matchesConfig } from "@/lib/data/matchesConfig"
 import { isGraded } from "@/lib/data/passRate"
+
+/** What `CheckResults.ran` counts, as the hover text of "of N". */
+export const RAN_ON =
+  "Trials this check ran on, without those where an earlier required check had failed or could not be graded"
+
+export const REQUIRED_MEANING =
+  "Required: failing this check settles the verdict"
 
 /** Trials by what the check said about them. */
 export type CheckResults = {
@@ -47,6 +55,38 @@ export function checkChain(
   })
 }
 
+export type OutcomeBracket = {
+  name: string
+  kind: string
+  isFirst: boolean
+  isLast: boolean
+}
+
+/**
+ * For each check in run order, its place among neighbours that observe the same outcome, or
+ * null where it observes one alone. A grader can put such checks apart, and each run of them
+ * then has a bracket of its own.
+ */
+export function outcomeBrackets({
+  checks,
+  outcomes,
+}: GraderDefinition): (OutcomeBracket | null)[] {
+  const shared = outcomes.filter((outcome) => outcome.checks.length > 1)
+  const observed = checks.map(({ name }) =>
+    shared.find((outcome) => outcome.checks.includes(name))
+  )
+  return observed.map((outcome, index) =>
+    outcome
+      ? {
+          name: outcome.name,
+          kind: outcome.kind,
+          isFirst: observed[index - 1] !== outcome,
+          isLast: observed[index + 1] !== outcome,
+        }
+      : null
+  )
+}
+
 export type RunCounts = {
   trials: number
   agentErrors: number
@@ -77,6 +117,30 @@ export function verdictResults(
     errors: withVerdict("error"),
     ungraded: withVerdict("ungraded"),
   }
+}
+
+export type TaskRate = {
+  passed: number
+  /** Errored and ungraded trials are in no pass rate, so they are not counted. */
+  graded: number
+}
+
+/** The tasks worst first, ties in the eval's order, and those with no graded trial last. */
+export function tasksByPassRate<Task extends { name: string }>(
+  tasks: readonly Task[],
+  trials: readonly TrialListItem[]
+): { task: Task; rate: TaskRate }[] {
+  const byTask = groupBy(trials.filter(isGraded), (trial) => trial.task)
+  // Above every share, and finite so that two of them differ by 0 and keep their order.
+  const share = ({ passed, graded }: TaskRate) =>
+    graded === 0 ? 2 : passed / graded
+  return tasks
+    .map((task) => {
+      const own = byTask.get(task.name) ?? []
+      const passed = own.filter((trial) => trial.verdict === "pass").length
+      return { task, rate: { passed, graded: own.length } }
+    })
+    .sort((a, b) => share(a.rate) - share(b.rate))
 }
 
 function addUp(tallies: CheckTally[]): CheckResults {

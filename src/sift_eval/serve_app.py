@@ -6,57 +6,84 @@ must start without it.
 
 from __future__ import annotations
 
-import json
 import mimetypes
 import urllib.parse
-from collections.abc import Mapping
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends, FastAPI, Request, Response
+from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
-from starlette.convertors import Convertor, register_url_convertor
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 # `serve._packaged_ui_dir` is looked up on the module at each request, so that a test
 # can put its own UI in place of it.
+from sift_eval import api_models as models
 from sift_eval import serve
-from sift_eval.metrics import build_report, current_grader_hash
-from sift_eval.models import VALID_HUMAN_VERDICTS, RunRecord, SuiteSpec
-from sift_eval.patch import read_patch
+from sift_eval.batches import (
+    BatchNameRefusedError,
+    BatchRecordBusyError,
+    BatchRecordUnreadableError,
+    checked_name,
+    save_batch_name,
+)
+from sift_eval.eval_folders import (
+    creatable_folders,
+    eval_definition,
+    eval_list_entry,
+    find_eval_folders,
+)
+from sift_eval.live_routes import live_router
+from sift_eval.metrics import build_report
+from sift_eval.models import VALID_HUMAN_VERDICTS, SuiteSpec
+from sift_eval.new_eval import NewEvalError, create_eval
+from sift_eval.proposal_routes import proposal_router
+from sift_eval.proposals import (
+    ProposalConflictError,
+    ProposalNotFoundError,
+    ProposalRefusedError,
+    ProposalUnreadableError,
+)
+from sift_eval.saved_trials import (
+    TrialAddressError,
+    TrialNotFoundError,
+    find_trial_dir,
+    list_trials,
+    read_text_if_exists,
+    trial_diff,
+    trial_record,
+)
 from sift_eval.serve import (
-    _DEFAULT_ERROR_CODES,
     _DEFAULT_EVIDENCE_TRIALS,
-    _LOAD_ERRORS,
-    _MAX_BODY_BYTES,
     _MAX_EVIDENCE_TRIALS,
     _REVIEW_SAVE_WAIT_SECS,
     _UI_CONTENT_TYPES,
     _ApiError,
     _config_filters,
-    _eval_definition,
-    _eval_list_entry,
-    _find_eval_folders,
     _is_loopback_host,
     _query_flag,
     _query_time,
     _query_value,
-    _read_text_if_exists,
     _render_dashboard_html,
-    _resolve_trial_dir,
-    _TrialFiguresCache,
     _ui_file,
-    _validate_trial_segments,
+)
+from sift_eval.serve_http import (
+    ServeState,
+    _Body,
+    _error_reply,
+    _json_object,
+    _json_reply,
+    _load_eval,
+    _load_eval_and_grader,
+    _param,
+    _query,
+    _reply,
+    _state,
 )
 from sift_eval.store import (
     _validate_name,
     atomic_write_json,
     discover_runs,
-    load_suite,
-    read_grade,
-    read_human_annotations,
     read_trace_jsonl,
     trial_grades_lock,
     utc_now_iso,
@@ -83,68 +110,11 @@ from sift_eval.undecided import (
     described_decision,
     load_decisions,
     parse_decision,
-    record_gaps,
     remove_saved_decision,
     save_decision,
     saved_decisions_path,
 )
 from sift_eval.user_config import user_config_dir
-
-
-@dataclass(frozen=True)
-class ServeState:
-    """What a server was started with, and what it keeps between requests."""
-
-    served_paths: list[Path]
-    single_eval_dir: Path | None
-    """Set when the server was started on exactly one eval. Only then do the routes
-    without an eval name, and the built-in page that calls them, exist. Decided once at
-    start: a route that appeared or vanished as evals came and went would break an open
-    page."""
-    grader: str | None
-    bound_to_loopback: bool
-    accepts_writes: bool
-    # Lives as long as the server. Handlers run in several threads: each reads or stores
-    # one whole entry, so two may work out the same figures, and nothing is lost by that.
-    trial_figures_cache: _TrialFiguresCache
-
-
-# Answers.
-
-
-def _reply(
-    status: int,
-    content_type: str,
-    payload: bytes,
-    *,
-    no_store: bool = False,
-    etag: str | None = None,
-    extra_headers: Mapping[str, str] | None = None,
-) -> Response:
-    headers = [("Content-Type", content_type), ("Content-Length", str(len(payload)))]
-    if no_store:
-        headers.append(("Cache-Control", "no-store"))
-    if etag is not None:
-        headers.append(("ETag", f'"{etag}"'))
-    headers.extend((extra_headers or {}).items())
-    response = Response(payload, status_code=status)
-    # Set whole, because Starlette's own header handling writes every name in lower case.
-    response.raw_headers = [(name.encode(), value.encode("latin-1")) for name, value in headers]
-    return response
-
-
-def _json_reply(data: Any, status: int = 200, *, etag: str | None = None) -> Response:
-    payload = json.dumps(data, indent=2, sort_keys=True).encode("utf-8")
-    return _reply(status, "application/json; charset=utf-8", payload, no_store=True, etag=etag)
-
-
-def _error_reply(
-    status: int, message: str, code: str | None = None, *, etag: str | None = None
-) -> Response:
-    return _json_reply(
-        {"error": message, "code": code or _DEFAULT_ERROR_CODES[status]}, status, etag=etag
-    )
-
 
 # The request guard, and the reading of the request target.
 
@@ -198,26 +168,6 @@ def _route_path(segments: list[str]) -> str:
     would match before it. `_param` undoes this."""
     escaped = (s.replace("%", "%25").replace("/", "%2F").replace("\n", "%0A") for s in segments)
     return "/" + "/".join(escaped)
-
-
-def _param(request: Request, name: str) -> str:
-    return urllib.parse.unquote(request.path_params[name])
-
-
-class _AnySegment(Convertor[str]):
-    """One path segment, the empty one included, so that a handler refuses an empty name
-    with the same error as any other bad name."""
-
-    regex = "[^/]*"
-
-    def convert(self, value: str) -> str:
-        return value
-
-    def to_string(self, value: str) -> str:
-        return value
-
-
-register_url_convertor("segment", _AnySegment())
 
 
 class _Guard:
@@ -280,100 +230,24 @@ def _unmatched(request: Request) -> _ApiError:
     return _ApiError(404, "not_found", "Not found")
 
 
+_PROPOSAL_ERRORS: dict[type[Exception], tuple[int, str]] = {
+    ProposalConflictError: (409, "proposal_conflict"),
+    ProposalNotFoundError: (404, "proposal_not_found"),
+    ProposalRefusedError: (400, "invalid_request"),
+    ProposalUnreadableError: (500, "proposal_unreadable"),
+}
+
+
 async def _handle_error(request: Request, exc: Exception) -> Response:
     # The router raises HTTPException for a path or method it has no route for.
     if isinstance(exc, HTTPException):
         exc = _unmatched(request)
     if isinstance(exc, _ApiError):
         return _error_reply(exc.status, str(exc), exc.code)
+    if type(exc) in _PROPOSAL_ERRORS:
+        status, code = _PROPOSAL_ERRORS[type(exc)]
+        return _error_reply(status, str(exc), code)
     return _error_reply(400, str(exc), "invalid_request")
-
-
-# What a handler reads from its request.
-
-
-def _state(request: Request) -> ServeState:
-    return request.app.state.serve
-
-
-def _query(request: Request) -> dict[str, list[str]]:
-    return request.scope["sift.query"]
-
-
-def _load_eval(request: Request) -> SuiteSpec:
-    """The eval a request addresses: by name, or the one the server was started on."""
-    state = _state(request)
-    if "eval_name" not in request.path_params:
-        if state.single_eval_dir is None:
-            raise _ApiError(
-                404,
-                "not_found",
-                "This route exists only when the server is started on one eval. "
-                "List the evals at /api/evals and use /api/evals/<name>/...",
-            )
-        eval_dir = state.single_eval_dir
-    else:
-        eval_name = _param(request, "eval_name")
-        matches = [f for f in _find_eval_folders(state.served_paths) if f.name == eval_name]
-        if not matches:
-            raise _ApiError(404, "eval_not_found", f"No eval named {eval_name!r}")
-        if matches[0].error is not None:
-            raise _ApiError(409, "eval_name_shared", matches[0].error)
-        eval_dir = matches[0].path
-    try:
-        return load_suite(eval_dir)
-    except _LOAD_ERRORS as exc:
-        raise _ApiError(500, "eval_invalid", f"Cannot load {eval_dir}: {exc}") from exc
-
-
-def _load_eval_and_grader(request: Request) -> tuple[SuiteSpec, str]:
-    """For the routes that read grades, which are the only ones that look at `?grader=`."""
-    suite = _load_eval(request)
-    requested = _query_value(_query(request), "grader")
-    if requested is None:
-        return suite, _state(request).grader or suite.default_grader
-    # The name becomes part of a path under the trial's folder, so only a grader the
-    # eval defines is accepted from a request.
-    if requested not in suite.graders:
-        raise _ApiError(400, "unknown_grader", f"Eval has no grader named {requested!r}")
-    return suite, requested
-
-
-def _content_length(request: Request) -> int:
-    try:
-        return int(request.headers.get("content-length", ""))
-    except ValueError:
-        return -1
-
-
-async def _read_body(request: Request) -> bytes:
-    """The body, when its stated length is one a handler accepts.
-
-    Read on the event loop, so that a client that sends it slowly holds no handler thread.
-    """
-    if 0 <= _content_length(request) <= _MAX_BODY_BYTES:
-        return await request.body()
-    return b""
-
-
-_Body = Annotated[bytes, Depends(_read_body)]
-
-
-def _json_object(request: Request, body: bytes) -> dict[str, Any]:
-    """The request's body as a JSON object. Raises _ApiError for any other body."""
-    content_length = _content_length(request)
-    if content_length < 0:
-        raise _ApiError(400, "invalid_request", "Missing or invalid Content-Length header")
-    if content_length > _MAX_BODY_BYTES:
-        raise _ApiError(413, "body_too_large", "Request body exceeds 64KB limit")
-    try:
-        data = json.loads(body.decode("utf-8"))
-    # ValueError also covers a number with more digits than Python will convert.
-    except (ValueError, RecursionError) as exc:
-        raise _ApiError(400, "invalid_request", f"Malformed JSON body: {exc}") from exc
-    if not isinstance(data, dict):
-        raise _ApiError(400, "invalid_request", "Expected JSON object body")
-    return data
 
 
 # Settings routes.
@@ -427,22 +301,54 @@ def _put_document(request: Request, body: bytes, path: Path) -> Response:
 server_router = APIRouter()
 
 
-@server_router.get("/api/evals")
+@server_router.get("/api/evals", response_model=models.EvalList)
 def list_evals(request: Request) -> Response:
     state = _state(request)
     entries = [
-        _eval_list_entry(folder, state.grader, state.trial_figures_cache)
-        for folder in _find_eval_folders(state.served_paths)
+        eval_list_entry(folder, state.grader, state.trial_figures_cache)
+        for folder in find_eval_folders(state.served_paths)
     ]
-    return _json_reply({"evals": entries})
+    folders = [str(path) for path in creatable_folders(state.served_paths)]
+    return _json_reply({"evals": entries, "new_eval_folders": folders})
 
 
-@server_router.get("/api/preferences")
+@server_router.post(
+    "/api/evals", response_model=models.EvalListEntry, openapi_extra=models.NEW_EVAL_BODY
+)
+def post_eval(request: Request, body: _Body) -> Response:
+    state = _state(request)
+    data = _json_object(request, body)
+    name, template, folder, agent = (
+        data.get(key) for key in ("name", "template", "folder", "agent")
+    )
+    if not all(isinstance(value, str) for value in (name, template, folder)) or not isinstance(
+        agent, str | None
+    ):
+        raise _ApiError(
+            400,
+            "invalid_request",
+            "Expected 'name', 'template' and 'folder', and optionally 'agent'",
+        )
+    try:
+        created = create_eval(
+            state.served_paths, folder=folder, name=name, template=template, agent=agent
+        )
+    except NewEvalError as exc:
+        raise _ApiError(exc.status, exc.code, str(exc)) from exc
+    # `create_eval` has made it under a served folder, so the list has it.
+    listed = find_eval_folders(state.served_paths)
+    entry = next(found for found in listed if found.path == created.resolve())
+    return _json_reply(eval_list_entry(entry, state.grader, state.trial_figures_cache))
+
+
+@server_router.get("/api/preferences", response_model=dict[str, Any])
 def get_preferences() -> Response:
     return _get_document(_preferences_path())
 
 
-@server_router.put("/api/preferences")
+@server_router.put(
+    "/api/preferences", response_model=models.Saved, openapi_extra=models.DOCUMENT_BODY
+)
 def put_preferences(request: Request, body: _Body) -> Response:
     return _put_document(request, body, _preferences_path())
 
@@ -453,22 +359,22 @@ def put_preferences(request: Request, body: _Body) -> Response:
 eval_router = APIRouter()
 
 
-@eval_router.get("/settings")
+@eval_router.get("/settings", response_model=dict[str, Any])
 def get_settings(request: Request) -> Response:
     return _get_document(_load_eval(request).root_dir / SETTINGS_FILE_NAME)
 
 
-@eval_router.put("/settings")
+@eval_router.put("/settings", response_model=models.Saved, openapi_extra=models.DOCUMENT_BODY)
 def put_settings(request: Request, body: _Body) -> Response:
     return _put_document(request, body, _load_eval(request).root_dir / SETTINGS_FILE_NAME)
 
 
-@eval_router.get("/definition")
+@eval_router.get("/definition", response_model=models.EvalDefinition)
 def get_definition(request: Request) -> Response:
-    return _json_reply(_eval_definition(_load_eval(request)))
+    return _json_reply(eval_definition(_load_eval(request)))
 
 
-@eval_router.get("/summary")
+@eval_router.get("/summary", response_model=models.Summary)
 def get_summary(request: Request) -> Response:
     suite, grader_name = _load_eval_and_grader(request)
     query = _query(request)
@@ -496,18 +402,17 @@ def get_summary(request: Request) -> Response:
     )
 
 
-@eval_router.get("/trials")
-def list_trials(request: Request) -> Response:
+@eval_router.get("/trials", response_model=models.TrialList)
+def get_trials(request: Request) -> Response:
     suite, grader_name = _load_eval_and_grader(request)
     query = _query(request)
-    task_filter = _query_value(query, "task")
-    verdict_filter = _query_value(query, "verdict")
-    status_filter = _query_value(query, "status")
-
-    runs, _ = discover_runs(
-        suite.runs_dir,
-        suite.name,
-        tasks=[task_filter] if task_filter else None,
+    task = _query_value(query, "task")
+    trials = list_trials(
+        suite,
+        grader_name,
+        status=_query_value(query, "status"),
+        verdict=_query_value(query, "verdict"),
+        tasks=[task] if task else None,
         **_config_filters(query),
         batch=_query_value(query, "batch"),
         experiment=_query_value(query, "experiment"),
@@ -515,46 +420,8 @@ def list_trials(request: Request) -> Response:
         since=_query_time(query, "since"),
         until=_query_time(query, "until"),
     )
-
-    items: list[dict[str, Any]] = []
-    for trial_dir, run in runs:
-        if status_filter is not None and run.status != status_filter:
-            continue
-        grade = read_grade(trial_dir, grader_name) if run.status != "infra_error" else None
-        verdict = grade.verdict if grade is not None else "ungraded"
-        if verdict_filter is not None and verdict != verdict_filter:
-            continue
-        raw_cost = (run.usage or {}).get("cost_usd")
-        cost_usd = (
-            float(raw_cost)
-            if isinstance(raw_cost, (int, float)) and not isinstance(raw_cost, bool)
-            else None
-        )
-        items.append(
-            {
-                "task": run.task,
-                "config": run.config,
-                "config_slug": run.config_slug,
-                "trial_id": run.trial_id,
-                "batch_id": run.batch_id,
-                "experiment": run.experiment,
-                "agent_id": run.agent_id,
-                "status": run.status,
-                "verdict": verdict,
-                "duration_ms": run.duration_ms,
-                "cost_usd": cost_usd,
-                "started_at": run.started_at,
-                "human_annotations_count": len(read_human_annotations(trial_dir)),
-                "record_gaps": record_gaps(trial_dir, run),
-            }
-        )
-
-    items.sort(
-        key=lambda it: (it["started_at"], it["task"], it["config_slug"], it["trial_id"]),
-        reverse=True,
-    )
     # The named route wraps the list so that fields can be added beside it.
-    return _json_reply({"trials": items} if "eval_name" in request.path_params else items)
+    return _json_reply({"trials": trials} if "eval_name" in request.path_params else trials)
 
 
 # Undecided behaviours.
@@ -583,17 +450,17 @@ def _undecided_report(request: Request, *, with_verdicts: bool) -> Response:
     return _json_reply(report)
 
 
-@eval_router.get("/undecided")
+@eval_router.get("/undecided", response_model=models.UndecidedReport)
 def get_undecided(request: Request) -> Response:
     return _undecided_report(request, with_verdicts=False)
 
 
-@eval_router.get("/undecided/grades")
+@eval_router.get("/undecided/grades", response_model=models.UndecidedReport)
 def get_undecided_grades(request: Request) -> Response:
     return _undecided_report(request, with_verdicts=True)
 
 
-@eval_router.get("/undecided/evidence")
+@eval_router.get("/undecided/evidence", response_model=models.BehaviourEvidence)
 def get_evidence(request: Request) -> Response:
     suite, grader_name = _load_eval_and_grader(request)
     query = _query(request)
@@ -633,7 +500,7 @@ def _decision_in_body(
         raise _ApiError(400, "invalid_request", str(exc)) from exc
 
 
-@eval_router.get("/decisions")
+@eval_router.get("/decisions", response_model=models.DecisionList)
 def list_decisions(request: Request) -> Response:
     suite, grader_name = _load_eval_and_grader(request)
     try:
@@ -655,7 +522,9 @@ def list_decisions(request: Request) -> Response:
     )
 
 
-@eval_router.post("/decisions")
+@eval_router.post(
+    "/decisions", response_model=models.Decision, openapi_extra=models.DECISION_BODY
+)
 def post_decision(request: Request, body: _Body) -> Response:
     suite, grader_name = _load_eval_and_grader(request)
     decision = _decision_in_body(request, body, suite, grader_name)
@@ -666,7 +535,11 @@ def post_decision(request: Request, body: _Body) -> Response:
     return _json_reply(decision_entry(saved))
 
 
-@eval_router.post("/decisions/coverage")
+@eval_router.post(
+    "/decisions/coverage",
+    response_model=models.DecisionCoverage,
+    openapi_extra=models.DECISION_BODY,
+)
 def post_decision_coverage(request: Request, body: _Body) -> Response:
     """What saving the decision in the body would take off the undecided list. Saves nothing."""
     suite, grader_name = _load_eval_and_grader(request)
@@ -685,7 +558,9 @@ def post_decision_coverage(request: Request, body: _Body) -> Response:
     return _json_reply({"covered": covered})
 
 
-@eval_router.post("/decisions/remove")
+@eval_router.post(
+    "/decisions/remove", response_model=models.Removed, openapi_extra=models.REMOVAL_BODY
+)
 def post_decision_removal(request: Request, body: _Body) -> Response:
     suite, grader_name = _load_eval_and_grader(request)
     data = _json_object(request, body)
@@ -715,74 +590,84 @@ def post_decision_removal(request: Request, body: _Body) -> Response:
     return _json_reply({"removed": True})
 
 
+# Batch names.
+
+
+@eval_router.put(
+    "/batches/{batch_id:segment}/name",
+    response_model=models.BatchName,
+    openapi_extra=models.BATCH_NAME_BODY,
+)
+def put_batch_name(request: Request, body: _Body) -> Response:
+    suite = _load_eval(request)
+    data = _json_object(request, body)
+    batch_id = _param(request, "batch_id")
+    text = data.get("name")
+    # A body without the field is a mistake, not a request to clear the name.
+    if "name" not in data or not isinstance(text, str | None):
+        raise _ApiError(400, "invalid_request", "Field 'name' must be a string or null")
+    try:
+        name = checked_name(text or "")
+    except BatchNameRefusedError as exc:
+        raise _ApiError(400, "invalid_batch_name", str(exc)) from exc
+    try:
+        _validate_name(batch_id, "batch")
+    except ValueError as exc:
+        raise _ApiError(400, "invalid_request", str(exc)) from exc
+    if not discover_runs(suite.runs_dir, suite.name, batch=batch_id)[0]:
+        raise _ApiError(404, "batch_not_found", f"No saved trial is of batch {batch_id!r}")
+    try:
+        save_batch_name(suite.runs_dir / suite.name, batch_id, name)
+    except BatchRecordBusyError as exc:
+        raise _ApiError(409, "batch_busy", str(exc)) from exc
+    except BatchRecordUnreadableError as exc:
+        raise _ApiError(500, "batch_unreadable", str(exc)) from exc
+    return _json_reply({"batch_id": batch_id, "name": name})
+
+
 # One trial.
 
 _TRIAL_PATH = "/trial/{task:segment}/{config_slug:segment}/{trial_id:segment}"
 
 
-def _trial_segments(request: Request) -> tuple[str, str, str]:
+def _trial_dir(request: Request, suite: SuiteSpec) -> Path:
     try:
-        return _validate_trial_segments(
+        return find_trial_dir(
+            suite,
             _param(request, "task"),
             _param(request, "config_slug"),
             _param(request, "trial_id"),
         )
-    except ValueError as exc:
+    except TrialNotFoundError as exc:
+        raise _ApiError(404, "trial_not_found", str(exc)) from exc
+    except TrialAddressError as exc:
         raise _ApiError(400, "invalid_request", str(exc)) from exc
 
 
-def _trial_dir(suite: SuiteSpec, segments: tuple[str, str, str]) -> Path:
-    try:
-        return _resolve_trial_dir(suite.runs_dir, suite.name, *segments)
-    except ValueError as exc:
-        raise _ApiError(400, "invalid_request", str(exc)) from exc
-
-
-@eval_router.get(_TRIAL_PATH)
+@eval_router.get(_TRIAL_PATH, response_model=models.TrialDetail)
 def get_trial(request: Request) -> Response:
     suite, grader_name = _load_eval_and_grader(request)
-    trial_dir = _trial_dir(suite, _trial_segments(request))
-
-    run_json = trial_dir / "run.json"
-    if not run_json.is_file():
-        raise _ApiError(404, "trial_not_found", "Trial not found")
-
-    run = RunRecord.from_dict(json.loads(run_json.read_text(encoding="utf-8")))
-    grade = read_grade(trial_dir, grader_name) if run.status != "infra_error" else None
-    grader_spec = suite.graders.get(grader_name)
-    is_stale = (
-        grade is not None
-        and grader_spec is not None
-        and grade.grader_hash
-        != current_grader_hash(suite, grader_spec, run.task, run.task_snapshot)
-    )
-
-    patch_path = trial_dir / "diff.patch"
+    trial_dir = _trial_dir(request, suite)
     return _json_reply(
         {
-            "run": {**run.to_dict(), "agent_id": run.agent_id},
-            "grade": grade.to_dict() if grade is not None else None,
-            "stale": is_stale,
-            # read_patch keeps a carriage return inside a line from becoming a line break,
-            # which a diff viewer would show as lines the agent never changed.
-            "diff": read_patch(patch_path) if patch_path.is_file() else "",
-            "output": _read_text_if_exists(trial_dir / "output.txt"),
-            "stderr": _read_text_if_exists(trial_dir / "stderr.txt"),
+            **trial_record(suite, grader_name, trial_dir),
+            "diff": trial_diff(trial_dir),
+            "output": read_text_if_exists(trial_dir / "output.txt"),
+            "stderr": read_text_if_exists(trial_dir / "stderr.txt"),
             "trace": read_trace_jsonl(trial_dir / "trace.jsonl"),
-            "human_annotations": read_human_annotations(trial_dir),
         }
     )
 
 
-@eval_router.post(_TRIAL_PATH + "/annotate")
+@eval_router.post(
+    _TRIAL_PATH + "/annotate",
+    response_model=models.HumanAnnotation,
+    openapi_extra=models.REVIEW_BODY,
+)
 def post_annotation(request: Request, body: _Body) -> Response:
     suite = _load_eval(request)
-    segments = _trial_segments(request)
     data = _json_object(request, body)
-    trial_dir = _trial_dir(suite, segments)
-
-    if not (trial_dir / "run.json").is_file():
-        raise _ApiError(404, "trial_not_found", "Trial not found")
+    trial_dir = _trial_dir(request, suite)
 
     reviewer_raw = data.get("reviewer")
     if not isinstance(reviewer_raw, str):
@@ -870,6 +755,9 @@ def build_app(state: ServeState) -> FastAPI:
         docs_url=None,
         redoc_url=None,
         redirect_slashes=False,
+        # The names the schema's operations, and so the generated types, go by.
+        generate_unique_id_function=lambda route: route.name,
+        responses={"4XX": {"model": models.ErrorAnswer}, "5XX": {"model": models.ErrorAnswer}},
         # A request names the eval and the trial read, and none of that may leave the
         # machine because the environment configures an OpenTelemetry exporter.
         telemetry={
@@ -881,10 +769,13 @@ def build_app(state: ServeState) -> FastAPI:
     )
     app.state.serve = state
     app.add_middleware(_Guard, state=state)
-    for error in (_ApiError, HTTPException, RequestValidationError):
+    for error in (_ApiError, HTTPException, RequestValidationError, *_PROPOSAL_ERRORS):
         app.add_exception_handler(error, _handle_error)
     app.include_router(server_router)
+    app.include_router(live_router)
+    app.include_router(proposal_router, prefix="/api/evals/{eval_name:segment}/proposals")
     app.include_router(eval_router, prefix="/api/evals/{eval_name:segment}")
-    app.include_router(eval_router, prefix="/api")
-    app.include_router(page_router)
+    # The same routes without the eval's name: the schema describes the named ones.
+    app.include_router(eval_router, prefix="/api", include_in_schema=False)
+    app.include_router(page_router, include_in_schema=False)
     return app

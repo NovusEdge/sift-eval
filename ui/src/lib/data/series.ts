@@ -5,6 +5,7 @@ import { isGraded, suitePassRate } from "./passRate"
 
 export type SeriesPoint = {
   batchId: string
+  name?: string
   startedAt: string
   /** Keyed by config slug. A config with no graded trial in the batch is absent. */
   configs: Record<string, { rate: number; trials: number }>
@@ -29,7 +30,8 @@ export function passRateSeries(
         const rate = suitePassRate(own)
         if (rate !== null) configs[config] = { rate, trials: own.length }
       }
-      return { batchId: batch.id, startedAt: batch.startedAt, configs }
+      const { id: batchId, name, startedAt } = batch
+      return { batchId, name, startedAt, configs }
     })
     .filter(hasValue)
 }

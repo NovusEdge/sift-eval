@@ -8,12 +8,15 @@ import os
 import sys
 import tempfile
 import traceback
+from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
 from sift_eval import __version__, install, pretty
 from sift_eval.agent_runners import AGENTS, add_runner, runner_paths
+from sift_eval.batches import batch_name
+from sift_eval.eval_folders import GUIDE_FILE
 from sift_eval.grader import grade_suite
 from sift_eval.metrics import (
     COMPARE_MODES,
@@ -152,7 +155,6 @@ _PYTHON_TEMPLATE: dict[str, str] = {
 }
 
 
-_GUIDE_FILE = "AGENTS.md"
 _GUIDE_WRITTEN_BY = "<!-- Written by sift "
 
 
@@ -183,23 +185,34 @@ def _cmd_guide(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_init(args: argparse.Namespace) -> int:
-    agents = list(dict.fromkeys(args.agent or []))
-    if agents and args.template != "coding-agent":
+def init_eval(
+    target_dir: Path,
+    template: str,
+    agents: Sequence[str],
+    *,
+    force: bool = False,
+    eval_name: str | None = None,
+    say: Callable[[str], object] = print,
+) -> None:
+    """Write a new eval into `target_dir`: what `sift init` and the server's new eval make.
+
+    `say` gets one line for each file, written or left.
+    """
+    if agents and template != "coding-agent":
         raise ValueError("--agent needs the coding-agent template")
-    target_dir = Path(args.dir).resolve()
-    files = _PYTHON_TEMPLATE if args.template == "python-agent" else _CODING_TEMPLATE
+    files = _PYTHON_TEMPLATE if template == "python-agent" else _CODING_TEMPLATE
     # Named after its folder, so that two evals scaffolded side by side differ: `sift
     # serve` cannot address two evals that share a name.
-    try:
-        eval_name = _validate_name(target_dir.name, "eval")
-    except ValueError:
-        eval_name = _DEFAULT_EVAL_NAMES[args.template]
+    if eval_name is None:
+        try:
+            eval_name = _validate_name(target_dir.name, "eval")
+        except ValueError:
+            eval_name = _DEFAULT_EVAL_NAMES[template]
     for rel, content in files.items():
         dest = target_dir / rel
         # The intent is the person's own writing, and no other file can restore it.
-        if dest.exists() and (not args.force or rel == INTENT_FILE):
-            print(f"skip existing {dest}")
+        if dest.exists() and (not force or rel == INTENT_FILE):
+            say(f"skip existing {dest}")
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         if agents and rel == "eval.toml":
@@ -207,19 +220,24 @@ def _cmd_init(args: argparse.Namespace) -> int:
                 'default_config = "default"', f'default_config = "{agents[0]}"'
             )
         dest.write_text(content.replace(_EVAL_NAME_SLOT, eval_name), encoding="utf-8")
-        print(f"wrote {dest}")
-    guide = target_dir / _GUIDE_FILE
+        say(f"wrote {dest}")
+    guide = target_dir / GUIDE_FILE
     # A person may keep their own AGENTS.md in this folder, and --force is about the files
     # of the eval. Only a copy sift wrote is refreshed.
     # A link to a missing file does not "exist", and writing to it would create its target.
     is_present = guide.exists() or guide.is_symlink()
-    if is_present and not (args.force and _is_guide_sift_wrote(guide)):
-        print(f"skip existing {guide}")
+    if is_present and not (force and _is_guide_sift_wrote(guide)):
+        say(f"skip existing {guide}")
     else:
         guide.write_text(_guide_file_text(), encoding="utf-8")
-        print(f"wrote {guide}")
+        say(f"wrote {guide}")
     for agent in agents:
-        add_runner(agent, target_dir, force=args.force)
+        add_runner(agent, target_dir, force=force, say=say)
+
+
+def _cmd_init(args: argparse.Namespace) -> int:
+    agents = list(dict.fromkeys(args.agent or []))
+    init_eval(Path(args.dir).resolve(), args.template, agents, force=args.force)
     return 0
 
 
@@ -259,6 +277,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             runs_dir=args.runs_dir,
             on_progress=on_progress,
             experiment=args.experiment,
+            name=args.name,
         )
     # On stderr, as the docs promise for warnings, so --json stays one object on stdout.
     for warning in summary.warnings:
@@ -267,6 +286,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         _print_json(
             {
                 "batch_id": summary.batch_id,
+                "batch_name": summary.batch_name,
                 "warnings": summary.warnings,
                 "experiment": args.experiment,
                 "executed": summary.executed,
@@ -283,7 +303,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
     elif console is not None:
         pretty.print_run_summary(console, summary)
     else:
-        print(" ".join(f"{name}={value}" for name, value in pretty.run_summary_fields(summary)))
+        fields = pretty.run_summary_fields(summary)
+        _print_encodable(" ".join(f"{name}={value}" for name, value in fields) + "\n")
     return 1 if summary.infra_error > 0 else 0
 
 
@@ -394,7 +415,8 @@ def _cmd_report(args: argparse.Namespace) -> int:
         return 0
     console = None if args.md else pretty.console_for(sys.stdout)
     if console is None:
-        print(format_report_text(rep, by_task=args.by_task, markdown=args.md), end="")
+        # A batch's name is any text a person typed.
+        _print_encodable(format_report_text(rep, by_task=args.by_task, markdown=args.md))
         return 0
     pretty.print_report(console, *report_tables(rep, by_task=args.by_task))
     return 0
@@ -542,6 +564,7 @@ def _inspect_payload(trial_dir: Path, run: RunRecord, grader: str | None) -> dic
         print(f"Warning: trace.jsonl has {bad_lines} unreadable line(s); they are left out.", file=sys.stderr)
     return {
         "run": {**run.to_dict(), "agent_id": run.agent_id},
+        "batch_name": batch_name(trial_dir.parents[2], run.batch_id),
         "trace": trace,
         "grades": {name: grade.to_dict() for name, grade in grades.items() if grade is not None},
     }
@@ -608,6 +631,9 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         f"Agent id: {run.agent_id}  batch: {run.batch_id or UNTRACKED}"
         f"  experiment: {run.experiment or UNTRACKED}"
     )
+    # trial_dir is <runs>/<suite>/<task>/<config>/<trial>.
+    if (name := batch_name(trial_dir.parents[2], run.batch_id)) is not None:
+        _print_encodable(f"Batch name: {name}\n")
     print(f"Status: {run.status} (exit={run.exit_code}, timed_out={run.timed_out}, duration={run.duration_ms}ms)")
     if run.error:
         print(f"Error: {run.error}")
@@ -707,6 +733,18 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         )
         return 1
     return 0
+
+
+def _cmd_mcp(args: argparse.Namespace) -> int:
+    # Imported here: it takes about a second to load, and only this command needs fastmcp.
+    try:
+        from sift_eval.mcp_server import serve_mcp
+    except ImportError as exc:
+        # An OSError for the same reason as in serve.py: one line, and no traceback.
+        raise OSError(
+            f"needs fastmcp ({exc}). Install it beside sift: pip install fastmcp"
+        ) from exc
+    return serve_mcp([Path(path) for path in args.paths] or [Path.cwd()])
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
@@ -913,6 +951,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--experiment",
         default=None,
         help="A name saved on every trial this call starts; reuse it to group several calls",
+    )
+    p_run.add_argument(
+        "--name",
+        default=None,
+        help="A label for this call's batch, shown in reports and the UI, where it can be changed",
     )
     p_run.add_argument("--json", action="store_true", help="Print counts and each trial's directory as JSON")
     p_run.set_defaults(func=_cmd_run)
@@ -1239,6 +1282,17 @@ def build_parser() -> argparse.ArgumentParser:
         "Without it such a server is read-only.",
     )
     p_srv.set_defaults(func=_cmd_serve)
+
+    p_mcp = sub.add_parser(
+        "mcp", help="Serve an eval's tools to an agent, over MCP on standard input and output"
+    )
+    p_mcp.add_argument(
+        "paths",
+        nargs="*",
+        metavar="path",
+        help="An eval, or a folder whose children are evals. Default: the current folder.",
+    )
+    p_mcp.set_defaults(func=_cmd_mcp)
 
     for subparser in sub.choices.values():
         subparser.formatter_class = formatter

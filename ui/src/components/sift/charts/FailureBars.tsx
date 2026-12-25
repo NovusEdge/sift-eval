@@ -15,6 +15,7 @@ import { YAxis } from "@/components/dither-kit/y-axis"
 import type { TrialListItem } from "@/lib/api"
 import type { SeriesPoint } from "@/lib/data/series"
 
+import { BatchCaption } from "../BatchCaption"
 import { batchLabel, formatDay, formatPercent } from "../format"
 import { BatchAxis, type ChartSeries } from "./PassRateLine"
 import { pointAfterKey, startLabels } from "./points"
@@ -210,7 +211,11 @@ function BatchReadout({
       className="grid-cols-[1fr_auto_auto]"
     >
       <span className="col-span-3 text-xs text-muted">
-        {formatDay(batch.startedAt)} · {batchLabel(batch.batchId)}
+        <BatchCaption
+          batchId={batch.batchId}
+          name={batch.name}
+          startedAt={batch.startedAt}
+        />
       </span>
       {series.map(({ config, shape, isDotted }) => {
         const own = batch.ran[config]
@@ -296,7 +301,11 @@ function BarButtons({
           LEAST_TARGET_HEIGHT,
           floor - chart.y(own.failed!) + SHAPE_LIFT * 2
         )
-        const label = `${config} trials of ${labels[index]}, ${batchLabel(batch.batchId)}: ${describe(own)}`
+        // The axis label of a named batch is its name, possibly cut.
+        const batchText = batch.name
+          ? `${batch.name}, ${formatDay(batch.startedAt)}`
+          : `${labels[index]}, ${batchLabel(batch.batchId)}`
+        const label = `${config} trials of ${batchText}: ${describe(own)}`
         const style = {
           left: chart.margins.left + x - width * 0.08,
           width: width / 0.84,

@@ -343,7 +343,9 @@ function LastBatchSummary({
           {lastBatchSentence(suitePassRate(first.trials)!, null)}
           {warning && <TrustMark {...warning} label="first batch" />}
         </p>
-        <p className="font-mono text-xs text-muted">{stamp(first)}</p>
+        <div className="font-mono text-xs text-muted">
+          <Stamp batch={first} />
+        </div>
       </>
     )
   }
@@ -374,15 +376,34 @@ function LastBatchSummary({
         </span>
       </p>
       <div className="font-mono text-xs tracking-tight whitespace-nowrap text-muted">
-        <p>{stamp(batch)}</p>
-        <p>before: {stamp(previous)}</p>
+        <Stamp batch={batch} />
+        <Stamp batch={previous} prefix="before: " />
       </div>
     </>
   )
 }
 
-const stamp = ({ startedAt, id }: Batch) =>
-  `${formatDayTime(startedAt)} · ${shortBatchId(id)}`
+function Stamp({
+  batch: { id, name, startedAt },
+  prefix = "",
+}: {
+  batch: Batch
+  prefix?: string
+}) {
+  const when = `${formatDayTime(startedAt)} · ${shortBatchId(id)}`
+  if (!name) return <p>{`${prefix}${when}`}</p>
+  return (
+    <>
+      <p className="flex max-w-80 gap-1">
+        {prefix && <span className="shrink-0">{prefix}</span>}
+        <span title={name} className="truncate text-text">
+          {name}
+        </span>
+      </p>
+      <p>{when}</p>
+    </>
+  )
+}
 
 function CostAndRuns({
   own,

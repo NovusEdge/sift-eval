@@ -1,5 +1,11 @@
 packages: []
 
+# openapi-typescript 7.13.0 declares TypeScript 5 only. It generates the API types
+# under 6, and `pnpm gen:api` runs in CI.
+peerDependencyRules:
+  allowedVersions:
+    "openapi-typescript>typescript": "6"
+
 allowBuilds:
   better-sqlite3: true
   esbuild: true

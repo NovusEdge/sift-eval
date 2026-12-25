@@ -36,6 +36,9 @@ def _machine_kept_out_of_tests(tmp_path_factory: pytest.TempPathFactory, monkeyp
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))  # what Path.home() reads on Windows
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    # platformdirs asks Windows for the cache folder and reads no variable but this one.
+    monkeypatch.setenv("WIN_PD_OVERRIDE_LOCAL_APPDATA", str(home / "AppData" / "Local"))
     for name in list(os.environ):
         if name.startswith(_CREDENTIAL_PREFIXES) or name.endswith(_CREDENTIAL_SUFFIXES):
             monkeypatch.delenv(name)

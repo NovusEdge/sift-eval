@@ -161,7 +161,7 @@ const StripRow = memo(function StripRow({
               >
                 <button
                   type="button"
-                  aria-label={`Open ${trial.task} with ${config}, ${repeatOf.get(trial.trial_id)}, ${trial.batch_id ? batchLabel(trial.batch_id) : "no batch"}, ${formatDay(trial.started_at)}: ${VERDICT_LABEL[trial.verdict]}`}
+                  aria-label={`Open ${trial.task} with ${config}, ${repeatOf.get(trial.trial_id)}, ${trial.batch_id ? batchLabel(trial.batch_id, trial.batch_name) : "no batch"}, ${formatDay(trial.started_at)}: ${VERDICT_LABEL[trial.verdict]}`}
                   tabIndex={tabIndexOf(trial.trial_id)}
                   onClick={() =>
                     navigate(trialPath(trial.task, config, trial.trial_id))

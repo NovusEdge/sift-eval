@@ -24,6 +24,7 @@ from sift_eval.adapters.trace_parsers import (
     reported_setup,
     resolve_parser,
 )
+from sift_eval.batches import checked_name, save_batch_name
 from sift_eval.grader import checks_outside_sandbox_warning, grade_run
 from sift_eval.models import (
     EX_TEMPFAIL,
@@ -48,6 +49,7 @@ from sift_eval.store import (
     atomic_write_json,
     discover_runs,
     load_suite,
+    load_trace,
     make_config_slug,
     make_trial_id,
     read_trace_jsonl,
@@ -74,6 +76,7 @@ class RunSummary:
     graded: int
     runs: list[tuple[Path, RunRecord]]
     batch_id: str | None = None
+    batch_name: str | None = None
     # What the person should know about the whole call, as opposed to one trial.
     warnings: list[str] = field(default_factory=list)
 
@@ -285,6 +288,47 @@ def _worked_outside_warning(trials: Sequence[tuple[Path, RunRecord]]) -> str | N
     return (
         f"{len(outside)} trial(s) wrote or ran commands outside their workspace, which their "
         f"diff does not show; see `sift inspect` on {', '.join(outside)}"
+    )
+
+
+# As sift_eval.mcp_server has them, which is not imported here: it loads FastMCP.
+SIFT_TOOL_NAMES = {
+    "list_check_types",
+    "list_evals",
+    "list_trials",
+    "list_unchecked",
+    "propose_change",
+    "read_eval",
+    "read_proposal",
+    "read_report",
+    "read_trial",
+    "regrade",
+    "reply_to_proposal",
+    "try_on_examples",
+}
+
+
+def sift_tools_warning(trials: Sequence[tuple[Path, RunRecord]]) -> str | None:
+    """An agent under test that has sift's tools can read the graders and earlier trials.
+
+    Clients put a server's name before a tool's, as in `mcp__sift__read_eval` and
+    `sift_read_eval`. The person chose that name, so only the end is compared.
+    """
+    with_tools = []
+    for trial_dir, run in trials:
+        servers = ((run.agent or {}).get("loaded") or {}).get("mcp_servers") or []
+        events, _ = load_trace(trial_dir / "trace.jsonl")
+        called = (str(e.get("name", "")) for e in events if e.get("type") == "tool_call")
+        if "sift" in servers or any(
+            name.endswith(f"_{tool}") for name in called for tool in SIFT_TOOL_NAMES
+        ):
+            with_tools.append(str(trial_dir))
+    if not with_tools:
+        return None
+    return (
+        f"{len(with_tools)} trial(s) had the tools of `sift mcp`, with which an agent can read "
+        "graders and earlier trials: remove that server from the settings and the repository "
+        f"the agent under test uses; see {', '.join(with_tools)}"
     )
 
 
@@ -1103,17 +1147,21 @@ def run_suite(
     target: Callable[[dict[str, Any], TrialContext], Any] | None = None,
     on_progress: Callable[[int, int, RunRecord | None], None] | None = None,
     experiment: str | None = None,
+    name: str | None = None,
 ) -> RunSummary:
     """Run every scheduled trial and return a summary.
 
     Every trial started by one call gets the same ``batch_id``, and ``experiment``
-    when one is given: a name for the work that can span several calls.
+    when one is given: a name for the work that can span several calls. ``name`` is a
+    label for this call's batch alone, which can be changed later.
 
     ``on_progress(done, total, record)`` is called once before the first trial,
     with ``done`` 0 and ``record`` None, and once after each trial finishes.
     """
     if config is not None and configs is not None:
         raise ValueError("Pass either 'config' or 'configs', not both")
+    # Before anything is loaded or run: a refused name must not cost a trial.
+    batch_label = checked_name(name or "")
     suite = load_suite(
         Path(suite_dir),
         runs_dir_override=Path(runs_dir) if runs_dir is not None else None,
@@ -1158,6 +1206,11 @@ def run_suite(
     # A batch id has the same shape as a trial id: a UTC timestamp and a random suffix.
     batch = _Batch(batch_id=make_trial_id(), experiment=(experiment or "").strip() or None)
     schedule = _build_schedule(suite, selected_tasks, pairs, n=n, experiment=batch.experiment)
+    if not schedule:
+        # No trial will carry this batch's id, so there is nothing to name.
+        batch_label = None
+    elif batch_label is not None:
+        save_batch_name(suite.runs_dir / suite.name, batch.batch_id, batch_label)
     results: list[tuple[Path, RunRecord]] = []
     graded_count = 0
     finished = 0
@@ -1238,6 +1291,7 @@ def run_suite(
         graded=graded_count,
         runs=results,
         batch_id=batch.batch_id,
+        batch_name=batch_label,
         warnings=[
             warning
             for warning in [
@@ -1249,6 +1303,7 @@ def run_suite(
                 ),
                 _workspace_location_warning(suite.root_dir, selected_tasks, selected_configs),
                 _worked_outside_warning(results),
+                sift_tools_warning(results),
                 checks_outside_sandbox_warning(grader_to_warn_about, selected_configs)
                 if grader_to_warn_about is not None
                 else None,

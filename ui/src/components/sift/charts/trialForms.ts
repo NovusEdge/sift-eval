@@ -13,6 +13,7 @@ export type BatchOutcome = {
 
 export type FailureBatch = {
   batchId: string
+  name?: string
   startedAt: string
   /** Only the configs that ran in the batch. */
   ran: Record<string, BatchOutcome>
@@ -27,7 +28,7 @@ export function failureBatches(
   const trialsOf = new Map(
     groupByBatch(trials).map((batch) => [batch.id, batch.trials])
   )
-  return points.flatMap(({ batchId, startedAt }) => {
+  return points.flatMap(({ batchId, name, startedAt }) => {
     const ran: FailureBatch["ran"] = {}
     for (const config of configs) {
       const own = (trialsOf.get(batchId) ?? []).filter(
@@ -42,7 +43,9 @@ export function failureBatches(
         graded: own.filter(isGraded).length,
       }
     }
-    return Object.keys(ran).length > 0 ? [{ batchId, startedAt, ran }] : []
+    return Object.keys(ran).length > 0
+      ? [{ batchId, name, startedAt, ran }]
+      : []
   })
 }
 

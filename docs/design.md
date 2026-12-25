@@ -75,6 +75,12 @@ A trace saved by an earlier sift keeps its turn numbers and its doubled Codex ca
 
 Both fields are `null` on runs saved before sift recorded them.
 
+### Batch names
+
+A batch can have a name, given with `sift run --name` or in the web UI. It is kept in `runs/<suite>/<batch_id>.batch.json`, a JSON object with `batch_id` and `name`, and not in `run.json`, so a rename never rewrites a trial. Keys this version of sift does not know are kept when the record is written. A batch without a record has no name. A call that has no trial left to run writes none.
+
+A name is at most 80 characters on one line, trimmed, without control or invisible characters; an emoji that needs a variation selector or a joiner is refused for that reason. Names need not be unique, and no command takes a name where it takes a batch id. A rename is made under `runs/<suite>/.batches.lock`, and of two writes the later one stands. A record that holds a name sift would refuse, or cannot be read, is shown as no name.
+
 An agent run is slow and costs money; a grader is a few checks and maybe one judge call. When the two are coupled, every edit to a check pays for the agent again. When they are separate, you can rewrite a rubric, add a hidden test or swap the judge model and run `sift grade --regrade` over trials you already paid for.
 
 The cost is that the trial directory must hold everything a grader could ever need. That is why sift records the diff against a verified baseline rather than keeping the workspace around.
@@ -222,6 +228,29 @@ Only a sandbox that does not mount the eval folder keeps it unread.
 Every `grade.json` stores a `grader_hash`: a SHA-256 over the resolved grader spec, the sift version, the contents of every `exec` checker script it calls, a manifest of the task's overlay files, and the parts of the task file that a check reads: `immutable_paths` for `diff_guard` and `own_tests`, `prompt` and `expected` for `decision_model`, and the whole task for an `exec` checker, which gets it in `SIFT_TASK_JSON`. If any of those change, the stored grade no longer matches and `sift grade` reports it as stale instead of reusing it. `sift gate` counts stale grades against `--allow-stale` (default 0) and fails when there are more.
 
 Without this, editing a checker script would leave old grades looking current, and a gate could pass on results the current grader never produced.
+
+## A proposed grader is previewed without running anything
+
+A [proposal](reference.md#proposals) says which saved verdicts it would change before anyone accepts it. An agent wrote the text, so working that out runs no command and calls no model.
+
+For each saved trial, a check that is the same in both graders keeps its saved answer. A new or changed check is run when its type only reads the trial's files: `diff_guard`, `trajectory`, `output`, `overlay_guard` and `eval_guard`. The answers are then combined as in a grading, into the verdict and the graded verdict, which a change to `[outcomes]` can move alone. A check that stops with an exception on a saved trial makes the proposal refused.
+
+There is no preview, and the proposal says why, when only a real grading could tell:
+
+- A new or changed check runs a command, calls a judge, or needs the trial's workspace.
+- A check that runs a command was removed or moved. These checks share one workspace, so a build step that is gone can change what the tests after it answer.
+
+Some trials are left out and counted: one whose saved grade is not by the grader as it is now, and one where a judge that was skipped would count. A trial graded by the same grader under another version of sift is compared and counted apart, because sift's own checks can differ between versions. On an eval with 433 graded trials a preview takes under a second. It starts no trial after its time limit, but it cannot stop a regular expression that is already running.
+
+Accepting a proposal changes the grader's file and no grade. The trials are graded again after that.
+
+The changed verdicts do not say whether a check is right. In a test on 399 saved trials, one check gave the right answer on both trials it was written for and failed all 26 passing trials of another task. So the check is also run on examples the agent names with the answer each should get, on one trial per task that sift picks, and on every trial for a count per task. An example that came out wrong stays visible when a later revision leaves it out.
+
+### A check that runs a command is tried first
+
+A new grader's commands and judges run after the person accepted it, or earlier when the person allows a try. The permission is for the revision they read. `sift serve` only records it, and the agent's `sift mcp` process does the run, on the examples and sift's picks.
+
+Each trial is copied to a temporary folder without its grades and graded there, because a command can write to the trial's folder. The whole grader runs, since its commands share one workspace. Only the answers of the checks without a preview are kept: `overlay_guard` and `eval_guard` compare paths, and the copy has another one.
 
 ## Cheap checks run first and can stop the pipeline
 
@@ -393,9 +422,11 @@ Such a trial says nothing about the agent, because no model took part in it. The
 
 To run, grade and report, `sift_eval` uses only the Python 3.11 standard library: `tomllib` for configs, `urllib` for judge calls. Heavy tools stay outside as commands. Test runners, linters and `ael` are invoked by the `test_truth`, `own_tests`, `command` and `ael` checkers. Docker, Incus, Daytona and Nix sit behind small wrapper scripts in `snippets/sandboxes/`.
 
-The package installs four dependencies, and every import of them is guarded. `rich` and `rich-argparse` are for terminal styling: they are used only on a terminal, all of the code that uses them is in `pretty.py`, and an install with `--no-deps` prints plain text. The `pretty` extra from earlier versions is now empty and kept so old install commands still work.
+The package names seven dependencies, and no command that runs, grades or reports needs one of them. `rich` and `rich-argparse` are for terminal styling: they are used only on a terminal, all of the code that uses them is in `pretty.py`, and an install with `--no-deps` prints plain text. The `pretty` extra from earlier versions is now empty and kept so old install commands still work.
 
-`fastapi` and `uvicorn` run `sift serve`, and only it imports them, so no other command loads them or needs them. Without them `sift serve` says what to install and exits 2. FastAPI was chosen over the standard library's `http.server` because typed request and response models give an OpenAPI schema, from which the UI's API types can be generated; [issue 179](https://github.com/NovusEdge/sift-eval/issues/179) has the alternatives that were set aside. Neither package takes its `standard` extra, which would add compiled packages; `pydantic-core`, which FastAPI needs, is the one compiled dependency. FastAPI's OpenTelemetry support is switched off, so an exporter configured in the environment receives nothing about the trials that are read.
+`fastapi` and `uvicorn` run `sift serve`, and only it imports them, so no other command loads them or needs them. Without them `sift serve` says what to install and exits 2. FastAPI was chosen over the standard library's `http.server` because typed request and response models give an OpenAPI schema, from which the UI's API types can be generated; [issue 179](https://github.com/NovusEdge/sift-eval/issues/179) has the alternatives that were set aside. Neither package takes its `standard` extra, which would add packages sift does not use. FastAPI's OpenTelemetry support is switched off, so an exporter configured in the environment receives nothing about the trials that are read. `pydantic` is also named as a dependency of its own, because the proposal files are read and checked with its models.
+
+`fastmcp` runs `sift mcp`, and only it imports it. With it an install has about 65 packages, several of them compiled, such as `cryptography`; all have wheels for Linux, macOS and Windows. It was chosen over the official `mcp` SDK alone because its middleware wraps every tool call: recording what an agent does and handing it the person's comments are each written once and not in ten tools. `platformdirs` finds the cache folder in which a running server says which agent it serves.
 
 An optional `trajectory` extra installs `atif` with its pydantic models, and needs Python 3.12 or later. With it, a trial run by Claude Code, Codex, pi or opencode also gets `trajectory.atif.jsonl`, an [ATIF 2.0](https://github.com/harbor-framework/atif) file converted from what the program printed. All of the code that uses the package is in `trajectory_file.py`.
 

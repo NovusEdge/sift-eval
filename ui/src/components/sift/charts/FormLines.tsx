@@ -21,7 +21,7 @@ import { YAxis } from "@/components/dither-kit/y-axis"
 import { groupBy } from "@/lib/data/groupBy"
 import { cn } from "@/lib/utils"
 
-import { formatPercent } from "../format"
+import { formatPercent, shorten } from "../format"
 import { type ChartSeries, Fill } from "./PassRateLine"
 import {
   type FormData,
@@ -59,9 +59,6 @@ type Label = {
 
 /** What the canvas fills: the lead's range where there is one, else the area under it. */
 const FillContext = createContext<{ lead?: string; band?: Band[] }>({})
-
-const shorten = (text: string, most: number) =>
-  text.length <= most ? text : `${text.slice(0, Math.max(most - 1, 1))}…`
 
 const lastIndexOf = (values: (number | null)[]) =>
   values.findLastIndex((value) => value !== null)

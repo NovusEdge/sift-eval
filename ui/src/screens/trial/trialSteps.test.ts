@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { TraceEvent, TrialDetail } from "@/lib/api"
 
-import { trialSteps } from "./trialSteps"
+import { formatStepDuration, trialSteps } from "./trialSteps"
 
 const call = (
   id: string,
@@ -35,6 +35,22 @@ function detailOf(
 const diffOf = (path: string) =>
   `diff --git a/${path} b/${path}\n@@ -1 +1 @@\n-a\n+b\n`
 
+describe("formatStepDuration", () => {
+  it("shows a decimal from 1s to under 10s, and never 10.0s", () => {
+    const times = [28, 999, 1000, 1700, 9949, 9950, 10_000, 64_000]
+    expect(times.map(formatStepDuration)).toEqual([
+      "28ms",
+      "999ms",
+      "1.0s",
+      "1.7s",
+      "9.9s",
+      "10s",
+      "10s",
+      "1m 4s",
+    ])
+  })
+})
+
 describe("trialSteps", () => {
   it("joins a call with its result, and leaves one without a result unsettled", () => {
     const { steps } = trialSteps(
@@ -47,6 +63,31 @@ describe("trialSteps", () => {
     expect(steps.map((s) => [s.target, s.status, s.output])).toEqual([
       ["ls", null, ""],
       ["false", "failed", "exit 1"],
+    ])
+  })
+
+  it("carries a step's duration, exit code and time, each only where recorded", () => {
+    const recorded = (event: TraceEvent, facts: object) =>
+      ({ ...event, ...facts }) as TraceEvent
+    const at = (second: string) => `2026-12-25T10:00:${second}Z`
+    const { steps } = trialSteps(
+      detailOf([
+        recorded(
+          { type: "message", role: "assistant", content: "", turn: 1 },
+          { at: at("00.000") }
+        ),
+        recorded(call("1", "bash"), { at: at("01.500") }),
+        recorded(result("1", ""), { ms: 28, exit_code: 0 }),
+        call("2", "bash"),
+        recorded(result("2", ""), { at: at("05.000"), exit_code: 1 }),
+        call("3", "bash"),
+        result("3", ""),
+      ])
+    )
+    expect(steps.map((s) => [s.ms, s.exitCode, s.sinceStartMs])).toEqual([
+      [28, 0, 1500],
+      [null, 1, 5000],
+      [null, null, null],
     ])
   })
 
