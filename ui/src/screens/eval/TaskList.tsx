@@ -1,7 +1,11 @@
 import { Pager } from "@/components/sift/Pager"
 import { usePaged } from "@/components/sift/paging"
 import type { TaskDefinition, TrialListItem } from "@/lib/api"
+import { groupBy } from "@/lib/data/groupBy"
+import { rateWarning } from "@/lib/data/trust"
 import { useFilters } from "@/lib/filters"
+import { useSettings } from "@/lib/settings"
+import { useEvalData } from "@/shell/evalData"
 
 import { tasksByPassRate } from "./checkResults"
 import { TaskTable } from "./TaskTable"
@@ -16,6 +20,17 @@ export function TaskList({
   trials: TrialListItem[] | null
 }) {
   const { filters } = useFilters()
+  // The unfiltered summary, as on Overview: no filter changes which trials are stale.
+  const { summary } = useEvalData()
+  const threshold = useSettings().settings.regressionThreshold / 100
+  // Errored trials too: a stale one could be a pass or a fail when graded again.
+  const trialsOfTask = groupBy(trials ?? [], (trial) => trial.task)
+  const warningFor = (name: string) =>
+    summary.data &&
+    rateWarning(trialsOfTask.get(name) ?? [], summary.data, {
+      threshold,
+      comparedWith: null,
+    })
   const sorted = tasksByPassRate(tasks, trials ?? [])
   const paged = usePaged(sorted, "evalTasks", JSON.stringify(filters))
   const hidden = tasks.filter((task) => task.has_hidden_tests).length
@@ -47,7 +62,12 @@ export function TaskList({
           rates={{
             of:
               trials &&
-              new Map(sorted.map(({ task, rate }) => [task.name, rate])),
+              new Map(
+                sorted.map(({ task, rate }) => [
+                  task.name,
+                  { ...rate, warning: warningFor(task.name) },
+                ])
+              ),
             marksHiddenTests: isMixed,
           }}
         />

@@ -5,7 +5,9 @@ import { formatPercent } from "@/components/sift/format"
 import { ShareBar } from "@/components/sift/ShareBar"
 import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Tag } from "@/components/sift/Tag"
+import { TrustMark } from "@/components/sift/TrustMark"
 import type { TaskDefinition } from "@/lib/api"
+import type { TrustWarning } from "@/lib/data/trust"
 import { cn } from "@/lib/utils"
 
 import type { TaskRate } from "./checkResults"
@@ -49,9 +51,11 @@ export function TaskTable({
   )
 }
 
+type MarkedRate = TaskRate & { warning: TrustWarning | null }
+
 type Rates = {
   /** Null until the trials have loaded, and stays so if they fail to. */
-  of: ReadonlyMap<string, TaskRate> | null
+  of: ReadonlyMap<string, MarkedRate> | null
   /** Off where every task has hidden tests or none has, which the heading says once. */
   marksHiddenTests: boolean
 }
@@ -153,7 +157,7 @@ function TaskRows({
   )
 }
 
-function PassRateCell({ rate }: { rate: TaskRate | undefined }) {
+function PassRateCell({ rate }: { rate: MarkedRate | undefined }) {
   const share = rate?.graded ? rate.passed / rate.graded : null
   return (
     <span className="flex items-center gap-2 font-mono text-xs whitespace-nowrap">
@@ -166,6 +170,12 @@ function PassRateCell({ rate }: { rate: TaskRate | undefined }) {
       {rate && (
         <span className="min-w-20 text-muted">
           {rate.passed} of {rate.graded}
+        </span>
+      )}
+      {rate?.warning && (
+        // The row opens on a click, and the popover's clicks bubble here too.
+        <span onClick={(event) => event.stopPropagation()} className="flex">
+          <TrustMark {...rate.warning} label="pass rate" />
         </span>
       )}
     </span>
