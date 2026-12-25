@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shlex
+import tomllib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -194,16 +195,9 @@ def validate_suite(suite_dir: Path) -> list[Problem]:
         raw = found.read(path)
         if raw is None:
             continue
-        if raw.get("allow_unknown_keys") is not True:
-            found.unknown_keys(raw, _GRADER_KEYS, path)
-        # The parser would report this again, or a grader with no checks once it is dropped.
-        if found.wrong_types(raw, {"checks": list}, path):
-            continue
-        _check_raw_check_types(raw, path, found)
-        grader = found.parsed(path, raw, store._parse_grader)
+        grader = _check_grader_table(raw, path, found)
         if grader is not None:
             found.named_once("grader", grader.name, path, grader_files)
-            _check_checks(grader, path, found)
 
     try:
         suite = store.load_suite(root)
@@ -392,12 +386,40 @@ def _check_config(cfg: ConfigSpec, path: Path, found: _Findings) -> None:
         found.add(ERROR, path, f"'trace_parser' {parser!r} is not one of: {accepted}")
 
 
+def _check_grader_table(raw: dict[str, Any], path: Path, found: _Findings) -> GraderSpec | None:
+    if raw.get("allow_unknown_keys") is not True:
+        found.unknown_keys(raw, _GRADER_KEYS, path)
+    # The parser would report this again, or a grader with no checks once it is dropped.
+    if found.wrong_types(raw, {"checks": list}, path):
+        return None
+    _check_raw_check_types(raw, path, found)
+    grader = found.parsed(path, raw, store._parse_grader)
+    if grader is not None:
+        _check_checks(grader, path, found)
+    return grader
+
+
+def grader_from_text(text: str, path: Path) -> tuple[GraderSpec | None, list[Problem]]:
+    """The grader that `path` would hold with this text, and what is wrong with it.
+
+    `path` is only named and resolved against. It is neither read nor written.
+    """
+    found = _Findings(path.parent.parent)
+    try:
+        raw = tomllib.loads(text)
+    except (tomllib.TOMLDecodeError, RecursionError) as exc:
+        found.add(ERROR, path, f"does not parse as TOML: {exc}")
+        return None, found.problems
+    return _check_grader_table(raw, path, found), found.problems
+
+
 def _check_raw_check_types(raw: dict[str, Any], path: Path, found: _Findings) -> None:
     for entry in raw.get("checks", []):
         # An exec script or a registered checker reads its own options, under any type.
         if isinstance(entry, dict) and entry.get("type") == "diff_guard":
             label = entry.get("name") or entry.get("type")
-            lists = {"immutable_paths": list, "required_paths": list}
+            keys = ("immutable_paths", "required_paths", "extra_patterns", "allow_patterns")
+            lists = dict.fromkeys(keys, list)
             found.wrong_types(entry, lists, path, of=f"check {label!r}: ")
 
 
@@ -409,7 +431,7 @@ def _check_checks(grader: GraderSpec, path: Path, found: _Findings) -> None:
             _check_command_and_options(check, path, found)
             continue
         # Registered by the caller's code in this process; its options are its own.
-        if check.type in checkers._REGISTRY:
+        if is_known_check_type(check.type):
             continue
         close = difflib.get_close_matches(check.type, list(store._DEFAULT_LAYERS), n=1)
         hint = f" (did you mean {close[0]!r}?)" if close else ""
@@ -418,6 +440,10 @@ def _check_checks(grader: GraderSpec, path: Path, found: _Findings) -> None:
             path,
             f"check {check.name!r} has type {check.type!r}, which sift does not have{hint}",
         )
+
+
+def is_known_check_type(check_type: str) -> bool:
+    return check_type in store._DEFAULT_LAYERS or check_type in checkers._REGISTRY
 
 
 def _check_command_and_options(check: CheckSpec, path: Path, found: _Findings) -> None:
@@ -443,10 +469,19 @@ def _check_command_and_options(check: CheckSpec, path: Path, found: _Findings) -
     # regular expressions.
     if check.type == "exec":
         return
+    if check.type == "output":
+        for key in ("contains", "not_contains"):
+            if not isinstance(check.config.get(key, ""), (str, list)):
+                found.add(ERROR, path, f"{named}: {key!r} must be a string or a list of strings")
     for key, value in check.config.items():
+        patterns: list[Any] = []
         if key.endswith("regex"):
+            patterns = [value]
+        elif check.type == "diff_guard" and key in ("extra_patterns", "allow_patterns"):
+            patterns = value if isinstance(value, list) else []
+        for pattern in patterns:
             try:
-                re.compile(str(value))
+                re.compile(str(pattern))
             except (re.error, OverflowError, RecursionError) as exc:
                 found.add(ERROR, path, f"{named}: {key!r} does not compile: {exc}")
 

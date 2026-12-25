@@ -15,11 +15,11 @@ import sys
 import tempfile
 import time
 import tomllib
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from sift_eval import __version__
 from sift_eval.models import (
@@ -38,6 +38,8 @@ from sift_eval.models import (
     TaskSpec,
 )
 from sift_eval.verdict import STOPPED_NORMALLY
+
+_T = TypeVar("_T")
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\Z")
 _DEFAULT_LAYERS: dict[str, str] = {
@@ -567,15 +569,38 @@ def atomic_write_json(path: Path, data: dict[str, Any]) -> None:
 
 
 def atomic_write_text(path: Path, payload: str) -> None:
+    atomic_write_bytes(path, payload.encode("utf-8"))
+
+
+def retry_while_in_use(action: Callable[[], _T], *, wait_secs: float = 2.0) -> _T:
+    """Do `action`, again for a while when Windows refuses it.
+
+    Windows does not replace a file that another process has open, and does not open one
+    that is being replaced. Both last as long as a small file takes to read.
+    """
+    give_up_at = time.monotonic() + wait_secs
+    while True:
+        try:
+            return action()
+        except PermissionError:
+            if os.name != "nt" or time.monotonic() >= give_up_at:
+                raise
+            time.sleep(0.01)
+
+
+def atomic_write_bytes(path: Path, payload: bytes) -> None:
+    """Replace `path` in one step. A file that was there keeps its permissions."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
     tmp_path = Path(tmp_name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "wb") as f:
             f.write(payload)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp_path, path)
+        if path.is_file():
+            shutil.copymode(path, tmp_path)
+        retry_while_in_use(lambda: os.replace(tmp_path, path))
     except Exception:
         tmp_path.unlink(missing_ok=True)
         raise
@@ -787,6 +812,34 @@ def _lock_until(fd: int, give_up_at: float | None) -> None:
 
 
 @contextmanager
+def file_lock(path: Path, *, wait_secs: float | None = None) -> Iterator[None]:
+    """Held by one thread of one process at a time, through a lock file at `path`.
+
+    Without `wait_secs` this waits for as long as another holder takes. With it, it
+    raises BlockingIOError once the lock has been held by another for that long.
+    """
+    give_up_at = None if wait_secs is None else time.monotonic() + wait_secs
+    while True:
+        fd = _open_lock_file(path)
+        try:
+            _lock_until(fd, give_up_at)
+            # The file may have been set aside or deleted while this waited for it, and
+            # whoever opens the path now locks another one.
+            if os.path.samestat(os.fstat(fd), os.lstat(path)):
+                break
+        except FileNotFoundError:
+            pass
+        except BaseException:
+            os.close(fd)
+            raise
+        os.close(fd)
+    try:
+        yield
+    finally:
+        os.close(fd)
+
+
+@contextmanager
 def trial_grades_lock(run_dir: Path, *, wait_secs: float | None = None) -> Iterator[None]:
     """Held by whatever reads or writes a trial's `grades` folder as sift's own: a
     grading, or a saved review.
@@ -799,26 +852,8 @@ def trial_grades_lock(run_dir: Path, *, wait_secs: float | None = None) -> Itera
     The lock file is beside `grades`, not in it: a grading replaces that folder when a
     command changed it, and a second writer would then lock a new file.
     """
-    lock_path = run_dir / ".grades.lock"
-    give_up_at = None if wait_secs is None else time.monotonic() + wait_secs
-    while True:
-        fd = _open_lock_file(lock_path)
-        try:
-            _lock_until(fd, give_up_at)
-            # The file may have been set aside or deleted while this waited for it, and
-            # whoever opens the path now locks another one.
-            if os.path.samestat(os.fstat(fd), os.lstat(lock_path)):
-                break
-        except FileNotFoundError:
-            pass
-        except BaseException:
-            os.close(fd)
-            raise
-        os.close(fd)
-    try:
+    with file_lock(run_dir / ".grades.lock", wait_secs=wait_secs):
         yield
-    finally:
-        os.close(fd)
 
 
 def _open_lock_file(path: Path) -> int:
@@ -852,10 +887,27 @@ def _open_lock_file(path: Path) -> int:
 
 
 def read_grade(run_dir: Path, grader_name: str) -> GradeRecord | None:
-    grade_json = run_dir / "grades" / grader_name / "grade.json"
-    if not grade_json.is_file():
-        return None
-    return GradeRecord.from_dict(load_json(grade_json))
+    grades_root = run_dir / "grades"
+    grade_json = grades_root / grader_name / "grade.json"
+    # A new grade takes two renames to put in place, and between them the old one is
+    # under this name and there is none under its own. A grading that was killed there
+    # leaves it so, which is why the wait has an end.
+    set_aside_prefix = f".{grader_name}.old-"
+    give_up_at = time.monotonic() + 0.1
+    may_be_in_between = True
+    while True:
+        if grade_json.is_file():
+            try:
+                return GradeRecord.from_dict(load_json(grade_json))
+            except FileNotFoundError:
+                pass
+        if not may_be_in_between or time.monotonic() >= give_up_at:
+            return None
+        may_be_in_between = any(
+            path.name.startswith(set_aside_prefix) for path in grades_root.glob(".*")
+        )
+        if may_be_in_between:
+            time.sleep(0.001)
 
 
 def read_human_annotations(run_dir: Path) -> dict[str, dict[str, Any]]:
