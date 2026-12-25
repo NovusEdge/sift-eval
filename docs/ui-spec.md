@@ -8,7 +8,7 @@ Version 1 covers each eval `sift serve` finds, one at a time.
 
 | In | Out, and why |
 |---|---|
-| Home, eval switcher, Overview, Failures, Trial panel, Eval with Blind spots, Agents, Experiments, Settings, Dashboards | Creating an eval, cross-eval views |
+| Home, eval switcher, Overview, Failures, Trial, Eval with Blind spots, Agents, Experiments, Settings, Dashboards | Creating an eval, cross-eval views |
 | Expanded chart dialog, trust marks, step strip | Running batches: sift writes no batch record at start |
 | Loading and empty state for every screen | Decisions for single tasks: made in the hand-edited file |
 | | Search, sounds, step graph with subagents, saving human reviews |
@@ -144,23 +144,39 @@ The screen scrolls as one column: Findings, then By task, then By check and Cons
   - Order: most trials not passed first, then no verdict, task and config, check and cell findings, then by name. The first 6 show, with "Show N more".
   - Under the list, a line counts the passes of the tasks that no row names. With failures and no finding it reads "No finding for the N failed trials; the table below shows where they are.". With no finding, no failed trial and some not passed it reads "Nothing failed. N trials did not pass or fail.", and when every trial passed the 100% above takes its place.
   - The marks are grouped by config, in run order, up to the newest 20 of a config, with the earlier ones counted as `+N`. A mark opens its trial. Each strip is one tab stop: Left, Right, Home and End move inside it. Hovering a mark, or moving keyboard focus to it, shows a card with the trial's verdict, run status, task, config, repeat, start, batch, duration, cost, agent and record gaps, then its checks, failed and undecided first. The checks are fetched once per trial, only after the card has been open for a moment; there is no card on touch.
-  - "Open N trials" opens the first of them, and the panel's previous and next then go through those trials only. The address names the finding (`finding=`), and previous and next are off until the finding's trials are known.
+  - "Open N trials" opens the first of them, and the trial screen's previous and next then go through those trials only. The address names the finding (`finding=`), and previous and next are off until the finding's trials are known.
 - By task: a table of tasks against configs, worst task first. A cell reads passed over graded trials, or "no verdict N" when none of its N trials was graded. A click opens its first trial that did not pass, or its first trial when all passed. Each config's header carries its count of failed trials. The task column stays in place while the table scrolls sideways. The cells are one tab stop, and the arrow keys, Home and End move between them.
 - By check: a ranked list, one line per check, the most failed first, with a rule between lines. The name is at the left, then the count of trials it failed and its share of the failed trials under the filters. Both figures count the trials the check failed that were graded as failed (`failed_trials` in the summary). A trial it failed that an error in grading left without a verdict is named in the line's hover text and is in neither figure. A trial counts under each check it failed, so the shares can add up to more than 100%. A check with no failed trial shows a dash for its share. Undecided trials follow the count in amber ("2 + 11"). The lines start at the top of the tile. The tile prints no footnote; the Dashboards "By check" chart keeps its one. Only checks that counted toward the verdict are tallied, so a check that ran after a required check had already failed the trial adds nothing. The lines do not open trials in v1: no route lists the trials a check failed.
 - Consistency: per config, tasks that always fail against tasks that sometimes fail, as two bars, expanded as on a dashboard with the groups always fail and sometimes fail. A click on either of a config's bars sets the config filter. The other configs stay in the tile, greyed, and a second click clears the filter.
 
-### Trial panel
+### Trial
 
-A 560px panel over the Failures screen, with its own URL. In order:
+A screen for one trial at `/e/<name>/trial/<task>/<config>/<trial id>`. Two columns that scroll on their own: a rail with what was decided, and a column with what happened. Under 1100px the rail is above the column.
 
-- Task, config, a counter, previous and next. They go through a cell's repeats, then the next cell of By task, or through a finding's trials when the panel was opened by its "Open N trials". The counter is the trial's repeat in its cell, or during a finding's walk its place in the finding's trials ("2 / 19"), and is left out until those are known. Closing returns the focus to what opened the panel: a finding's "Open N trials" or a cell of By task.
-- Verdict, duration, cost.
-- The check that decided the verdict, with its note.
-- When the agent itself failed (crashed, timed out, diff not captured), that is the reason shown, with the run's error and exit code, and any failed check named after it.
-- A warning when the record is incomplete (no steps, diff not captured, timed out) or the grade is stale (the grader changed since).
-- Agent, model, experiment, batch.
-- Folds: Checks (uncounted ones dimmed), Diff, Steps, Output (the agent's output and stderr), Prompt.
-- The Steps fold shows a strip without being opened: one bar per tool call, by kind (read, edit, command, failed command). Codex traces hold commands only.
+The header has the task, the config, the walk and the way back:
+
+- Previous and next go through a cell's repeats, then the next cell of By task, or through a finding's trials when the screen was opened by its "Open N trials". The counter is the trial's repeat in its cell, or during a finding's walk its place in the finding's trials ("2 / 19"), and is left out until those are known. A step replaces the history entry, so one Back leaves the trials, and a reload keeps the trial and the walk.
+- The way back is named after the screen the trial was opened from, and is Failures when none is known. It and the browser's Back return that screen with its filters, its scroll position and its focused control. A dialog that was open there, and what had been expanded or picked on the screen, is not restored.
+- The heading takes the focus when the screen opens.
+
+The rail, in order:
+
+- The verdict.
+- The check that decided it, with its note. When the agent itself failed (crashed, timed out, diff not captured), that is the reason shown, with the run's error and exit code, and any failed check named after it. A passed trial has no reason box.
+- A warning for each gap of the record (no steps, diff not captured or truncated, timed out), for a stale grade (the grader changed since), and for each warning the run recorded.
+- The checks, each with its outcome and note. An uncounted one is dimmed and says "not counted".
+- Time, cost, agent program with its version and agent id, model, experiment, and the batch's start and id.
+
+The column has four sections:
+
+- Steps: a table of turn, tool, target and status, a line per tool call, with what the model said between the turns, cut at two lines. A call the agent's own checks failed it for is in the fail colour with the check's name. A file change shows its lines added and removed. A row opens in place when it has output or a diff, or when its line does not show its target whole: the whole command or path, the diff of each file at the last step that changed it, and the output's first three lines with the rest behind "N more lines". The arrow keys move between rows and Enter opens and closes one. No trace records how long a call took or its exit code.
+- Diff: a part per file, closed past 2,000 lines in all.
+- Output: the agent's output and its stderr.
+- Prompt.
+
+A long text is drawn up to 500 lines or 50,000 characters and says how much is left out. A path inside the trial's workspace is shown relative to it. For a trial saved before sift recorded the workspace's path, the workspace is the folder in which the calls changed the most files of the diff, and paths are left as they are when that does not settle it. Codex's empty `exec` calls, which wrap the calls beside them, are not steps.
+
+An id with no trial says "Trial not found" with the way back.
 
 ### Eval
 
@@ -247,7 +263,7 @@ Each agent that ran trials on this eval: program, version, model, config, the 12
 - One toolbar holds the search, the filters and the list or grid switch. The header has no filters on this screen. In list mode the toolbar is the top row of the table's card; in grid mode it sits above the cards.
 - Search keeps the agents whose program, version, model, config name or id contains the text, ignoring case. It is not part of the URL.
 - Each agent has dither-kit's avatar, drawn from its id, so the same agent always looks the same. The kit picks the hue from the id too.
-- A model shows its maker's mark, with the maker's name on hover: the maker is read from the model's own name (`gemini-3.8-flash`) or else from the part of the id nearest it that names a company (`nebius/zai-org/GLM-5.4`), so never from a host in front. The host is the id's first part, and only when it is one the UI knows (Nebius, opencode, OpenRouter) or the id has three or more parts. Claude and Gemini models show the Claude and Gemini marks. Only the model's own name is printed, the id's last part; the whole id is on hover and read out, and search on Agents matches it. A maker without a mark file has none, and is named in the hover text. Marks are in their brand colours; one that is a single dark shape (OpenAI, Anthropic, xAI, Z.ai) takes the text's colour. The trial panel does the same.
+- A model shows its maker's mark, with the maker's name on hover: the maker is read from the model's own name (`gemini-3.8-flash`) or else from the part of the id nearest it that names a company (`nebius/zai-org/GLM-5.4`), so never from a host in front. The host is the id's first part, and only when it is one the UI knows (Nebius, opencode, OpenRouter) or the id has three or more parts. Claude and Gemini models show the Claude and Gemini marks. Only the model's own name is printed, the id's last part; the whole id is on hover and read out, and search on Agents matches it. A maker without a mark file has none, and is named in the hover text. Marks are in their brand colours; one that is a single dark shape (OpenAI, Anthropic, xAI, Z.ai) takes the text's colour. The trial screen does the same.
 - An agent program with a mark of its own shows it in place of its name, with the name on hover: Claude's for `claude`, OpenAI's for `codex`, Gemini's for `gemini`. Another program, or one not recorded, prints its name behind the mark of its model's maker. The model after it on the same line then has no mark of its own where it would repeat the program's. A config's name has one mark before it, that of the agent of its newest trial under the filters, on config tiles, in the Consistency list and in the cost scatter's readout; the plot's own labels have none.
 
 ### Experiments
@@ -322,7 +338,7 @@ Every chart tile opens in a dialog over the dimmed screen: time range (7d, 30d, 
 A number gets a warning mark only when shaky trials could change the conclusion, or when it is a change that compares different tasks.
 
 - Shaky trials are stale ones, undecided ones, and graded ones whose record gap could change the verdict (`record_gaps` on the trial list: timed out, diff truncated, diff capture failed). Each trial counts once.
-- "No steps recorded" is not shaky: a runner without step recording gives every trial that gap, which would put a 0 to 100% range on every rate. A check that needs steps (a trajectory check, or a judge check given the step summary) grades such a trial as an error, which is in no pass rate. The trial panel still shows the gap.
+- "No steps recorded" is not shaky: a runner without step recording gives every trial that gap, which would put a 0 to 100% range on every rate. A check that needs steps (a trajectory check, or a judge check given the step summary) grades such a trial as an error, which is in no pass rate. The trial screen still shows the gap.
 - Ungraded and errored trials are in no pass rate, so their gaps move no range. A stale trial is the exception: it is shaky whatever its old grade was, an error included, because a new grade could be a pass or a fail.
 - The range runs from the pass rate if every shaky trial failed to the pass rate if every one passed.
 - Mark the rate when the range is wider than the threshold.
@@ -339,7 +355,7 @@ A bare figure: the mean of `cost_usd` over trials that have one, shown in US dol
 
 ## Motion and states
 
-- The chart dialog grows from its tile, the trial panel slides in from the right, the sidebar collapses by width. Under reduced motion each switches instantly.
+- The chart dialog grows from its tile, the sidebar collapses by width. Under reduced motion each switches instantly.
 - Every screen has a loading state built from Skeleton in the shape of its content, an empty state that says what is missing, and an error state that shows the server's message.
 - When a refresh fails after figures have loaded, the screen keeps them and says so in a line under its header, with the server's message.
 - A screen that fails to draw shows a message in its place; the sidebar stays usable.

@@ -1,4 +1,6 @@
-import { type ReactNode, useEffect } from "react"
+import { type ReactNode, useEffect, useRef } from "react"
+
+import { SCREEN_SCROLLER, useReturnToPlace } from "@/lib/returnPlace"
 
 import { FilterBar } from "./FilterBar"
 
@@ -22,9 +24,15 @@ export function ScreenFrame({
   titleAside,
   tabs,
   documentTitle = title,
+  headingContext,
   ...states
 }: ScreenStates & {
   title: string
+  /**
+   * Read before the title, such as "Trial of". A screen that passes it is one a person was
+   * sent to, so its heading takes the focus and a screen reader says where they are.
+   */
+  headingContext?: string
   /** For the browser tab, where one screen has several addresses. */
   documentTitle?: string
   /** Controls of what the title names, beside it. */
@@ -40,17 +48,36 @@ export function ScreenFrame({
     document.title = `${documentTitle} · sift`
   }, [documentTitle])
 
+  const scroller = useRef<HTMLElement>(null)
+  useReturnToPlace(scroller, !states.loading)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const takesFocus = headingContext !== undefined
+  useEffect(() => {
+    if (takesFocus) heading.current?.focus({ preventScroll: true })
+  }, [takesFocus])
+
   return (
     // Without `relative`, absolutely positioned content below the fold, such as sr-only text,
     // is placed against the page and gives it a second scrollbar.
     <section
+      ref={scroller}
+      {...{ [SCREEN_SCROLLER]: true }}
       aria-label={title}
       className="relative flex h-svh flex-col overflow-y-auto px-10 pt-7 pb-10"
     >
       <header className="mb-6 flex flex-col gap-4">
         <div className="flex min-h-9 flex-wrap items-center justify-between gap-4">
           <div className="flex min-w-0 flex-wrap items-center gap-4">
-            <h1 className="text-2xl font-medium">{title}</h1>
+            <h1
+              ref={heading}
+              tabIndex={takesFocus ? -1 : undefined}
+              // No ring: the heading is no control, and a screen opened by its address
+              // would show one around its title.
+              className="text-2xl font-medium wrap-anywhere outline-none"
+            >
+              {takesFocus && <span className="sr-only">{headingContext} </span>}
+              {title}
+            </h1>
             {titleAside}
           </div>
           <div className="flex flex-wrap items-center gap-4">{actions}</div>
