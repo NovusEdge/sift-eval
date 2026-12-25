@@ -288,6 +288,12 @@ def _parse_config(raw: dict[str, Any], source_path: Path) -> ConfigSpec:
             f"agent_settings in {source_path} must be {USER_SETTINGS!r} or "
             f"{ISOLATED_SETTINGS!r}, not {agent_settings!r}"
         )
+    max_cost_usd = raw.get("max_cost_usd")
+    if max_cost_usd is not None and not (_is_a_price(max_cost_usd) and max_cost_usd > 0):
+        raise ValueError(
+            f"max_cost_usd in {source_path} must be a number of US dollars above 0, "
+            f"not {max_cost_usd!r}"
+        )
     ignore = raw.get("ignore_globs")
     ignore_globs = (
         tuple(str(g) for g in ignore) if ignore is not None else DEFAULT_IGNORE_GLOBS
@@ -307,6 +313,7 @@ def _parse_config(raw: dict[str, Any], source_path: Path) -> ConfigSpec:
         agent_settings=agent_settings,
         env={str(k): str(v) for k, v in raw.get("env", {}).items()},
         prices=_load_prices(raw.get("prices"), source_path),
+        max_cost_usd=float(max_cost_usd) if max_cost_usd is not None else None,
         source_path=source_path,
     )
 

@@ -234,6 +234,10 @@ def main() -> int:
     if not codex_bin:
         print("codex not found on PATH", file=sys.stderr)
         return EX_TEMPFAIL
+    if os.environ.get("SIFT_MAX_COST_USD"):
+        # Codex prints its token counts once, when the turn is over.
+        print("run-codex.py cannot stop Codex at a cost: remove max_cost_usd", file=sys.stderr)
+        return EX_TEMPFAIL
 
     env = dict(os.environ)
     if env.get("SIFT_AGENT_SETTINGS") != "isolated":

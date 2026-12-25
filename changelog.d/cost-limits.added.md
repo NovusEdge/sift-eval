@@ -1,0 +1,1 @@
+- A trial and a run can have a limit in US dollars. `max_cost_usd` in a config stops the agent at the step that reaches it, with `run-opencode.py` and `run-claude.py`; the other two runners refuse it. `sift run --max-cost-usd USD` starts no trial that could bring the call above the limit. See [docs/reference.md](docs/reference.md#config).

@@ -18,6 +18,10 @@ skills in ~/.agents/skills and ~/.claude/skills included. The workspace's own st
 The saved login is linked in. HOME stays, and so do the settings of git, uv and the other
 tools the agent runs. A provider that only the person's opencode.json defines is missing:
 define it in OPENCODE_CONFIG_CONTENT under [env] in the config.
+
+With SIFT_MAX_COST_USD (max_cost_usd in the config) opencode is stopped after the step that
+reaches that many US dollars. opencode prints no cost for the steps of a subagent, so deny
+the `task` tool in OPENCODE_CONFIG_CONTENT when the limit has to hold.
 """
 
 from __future__ import annotations
@@ -35,6 +39,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 EX_TEMPFAIL = 75
+EXIT_COST_LIMIT = 1
 # The OPENCODE_ variables of the calling shell that an isolated start keeps, from the names
 # in opencode 1.18.33. The others change what the agent does.
 _OPENCODE_ENV_A_TRIAL_NEEDS = frozenset(
@@ -221,8 +226,52 @@ def _write_agent_json(program: str, binary: str, settings: str, env_kept_out: li
         pass
 
 
+class _CostWatch:
+    """Adds up what opencode says each step cost, and says when to stop."""
+
+    def __init__(self, limit_usd: float | None) -> None:
+        self.limit_usd = limit_usd
+        self.spent_usd = 0.0
+        self.has_unpriced_step = False
+
+    def must_stop_after(self, line: str) -> bool:
+        if self.limit_usd is None or '"step_finish"' not in line:
+            return False
+        try:
+            event = json.loads(line)
+        except (ValueError, RecursionError):
+            return False
+        # A tool's output can hold the same text, inside an event of another type.
+        if not isinstance(event, dict) or event.get("type") != "step_finish":
+            return False
+        part = event.get("part")
+        part = part if isinstance(part, dict) else {}
+        cost = part.get("cost")
+        tokens = part.get("tokens")
+        if isinstance(cost, int | float) and cost > 0:
+            self.spent_usd += cost
+        elif isinstance(tokens, dict) and (tokens.get("input") or tokens.get("output")):
+            # opencode prints 0 for a model it has no price for.
+            self.has_unpriced_step = True
+        return self.has_unpriced_step or self.spent_usd >= self.limit_usd
+
+
+def _stop_agent(proc: subprocess.Popen[str]) -> None:
+    if os.name == "nt":
+        # terminate() would end only the npm .cmd shim and leave opencode running.
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, check=False
+        )
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
 def _run_passing_output_on(
-    args: list[str], prompt: str, env: dict[str, str] | None = None
+    args: list[str], prompt: str, env: dict[str, str], watch: _CostWatch
 ) -> subprocess.CompletedProcess[str]:
     """Run the agent with the prompt on stdin, and pass on what it prints as it prints it.
 
@@ -231,7 +280,7 @@ def _run_passing_output_on(
     """
     # The prompt goes on stdin: on Windows the CLI is an npm .cmd shim, and cmd.exe
     # re-parses argv, so quotes, % or & in a prompt would be mangled or executed.
-    agent_env = _without_sift_variables(os.environ if env is None else env)
+    agent_env = _without_sift_variables(env)
     proc = subprocess.Popen(
         args,
         stdin=subprocess.PIPE,
@@ -243,6 +292,7 @@ def _run_passing_output_on(
         env=agent_env,
     )
     printed: dict[str, list[str]] = {"stdout": [], "stderr": []}
+    is_stopped = threading.Event()
 
     def pass_on(name: str) -> None:
         ours = getattr(sys, name)
@@ -250,6 +300,9 @@ def _run_passing_output_on(
             printed[name].append(line)
             ours.write(line)
             ours.flush()
+            if name == "stdout" and not is_stopped.is_set() and watch.must_stop_after(line):
+                is_stopped.set()
+                _stop_agent(proc)
 
     # Daemon threads, so a stop signal ends the runner while the agent still holds a pipe.
     readers = [threading.Thread(target=pass_on, args=(name,), daemon=True) for name in printed]
@@ -261,7 +314,10 @@ def _run_passing_output_on(
     except OSError:
         pass  # The agent exited without reading its prompt; its exit code says why.
     for reader in readers:
-        reader.join()
+        # A command that a stopped agent had started can hold the pipe open for good.
+        while reader.is_alive() and not is_stopped.is_set():
+            reader.join(timeout=0.5)
+        reader.join(timeout=5)
     return subprocess.CompletedProcess(
         args, proc.wait(), "".join(printed["stdout"]), "".join(printed["stderr"])
     )
@@ -327,8 +383,23 @@ def _run_opencode(opencode_bin: str, prompt: str, env: dict[str, str]) -> int:
     if effort:
         args.extend(["--variant", effort])
 
-    res = _run_passing_output_on(args, prompt, env)
+    limit = os.environ.get("SIFT_MAX_COST_USD", "").strip()
+    watch = _CostWatch(float(limit) if limit else None)
+    res = _run_passing_output_on(args, prompt, env, watch)
 
+    if watch.has_unpriced_step:
+        print(
+            f"opencode has no price for the model {model or '(its default)'}, so max_cost_usd "
+            "cannot be kept. Give the model a cost in OPENCODE_CONFIG_CONTENT under [env]",
+            file=sys.stderr,
+        )
+        return EX_TEMPFAIL
+    if watch.limit_usd is not None and watch.spent_usd >= watch.limit_usd:
+        print(
+            f"stopped at the cost limit of ${watch.limit_usd:g}: spent ${watch.spent_usd:.4g}",
+            file=sys.stderr,
+        )
+        return EXIT_COST_LIMIT
     if res.returncode != 0:
         # A rejected command's own text must not read as a provider failure.
         own_stderr = "\n".join(
