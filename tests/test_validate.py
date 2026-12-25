@@ -221,6 +221,7 @@ _GRADER_HEAD = 'name = "default"\n\n[[checks]]\nname = "c"\nrequired = true\n'
         ('type = "output"\nregex = "("\n', "'regex'"),
         ('type = "command"\ncmd = "true"\nstdout_regex = "["\n', "'stdout_regex'"),
         ('type = "diff_guard"\nimmutable_paths = "tests/**"\n', "'immutable_paths'"),
+        ('type = "diff_guard"\nrequired_paths = "tests/**"\n', "'required_paths'"),
         ('type = "my_own"\n', "my_own"),
     ],
 )
