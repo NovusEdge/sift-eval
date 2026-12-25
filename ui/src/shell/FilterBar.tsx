@@ -99,7 +99,7 @@ export function FilterBar() {
         >
           <Popover.Trigger
             render={<Button variant="ghost" />}
-            className="font-normal text-muted"
+            className="rounded-full font-normal text-muted"
           >
             More
             <ChevronDown aria-hidden />
@@ -123,6 +123,7 @@ export function FilterBar() {
         <Button
           variant="secondary"
           size="icon-sm"
+          className="rounded-full"
           title="Clear filters"
           aria-label="Clear filters"
           onClick={clearFilters}
@@ -209,7 +210,10 @@ function FilterChoice({
         // More than the entry that stands for no value.
         disabled={items.length <= 1}
         render={<Button variant="outline" />}
-        className={cn("font-normal", isWritten ? "text-text" : "text-muted")}
+        className={cn(
+          "rounded-full font-normal",
+          isWritten ? "text-text" : "text-muted"
+        )}
       >
         <span
           className={cn(

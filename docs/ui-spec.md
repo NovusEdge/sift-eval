@@ -56,12 +56,13 @@ The verdict and series colours are fixed within a mode, the same in both presets
   |---|---|---|
   | `rounded-xs` | 3px | A verdict mark, the ends of a bar |
   | `rounded-sm` | 4px | The focus outline around a text link |
-  | `rounded-md` | 6px | A tag, a 24px button, a row that lights up in a list or menu, a one-line tooltip |
+  | `rounded-md` | 6px | A 24px button, a row that lights up in a list or menu, a one-line tooltip |
   | `rounded-lg` | 8px | A control (button, field, select, sidebar row), a box inside a card or dialog, a chart's readout |
   | `rounded-xl` | 12px | A card, a menu, a popover |
   | `rounded-2xl` | 16px | A dialog |
+  | `rounded-full` | pill | A tag, a filter, a switch between views; also dots, step numbers and the tool rail |
 
-  `rounded-full` is for dots, step numbers, the tool rail and the canvas's blind-spots link. Square on purpose: the marks and bars drawn pixel by pixel in a chart, the cells of a strip where each stands for one task or trial, and the tasks drawer, which touches the window's edges. A card whose rows run to its edges has `overflow-clip`, so that a lit row does not cover its corners.
+  Square on purpose: the marks and bars drawn pixel by pixel in a chart, the cells of a strip where each stands for one task or trial, and the tasks drawer, which touches the window's edges. A card whose rows run to its edges has `overflow-clip`, so that a lit row does not cover its corners.
 - Green, red and amber mean pass, fail and undecided, plus the change arrows and warning marks. Nothing else uses them, and the accent is never one of them. The one exception is a diff, where added lines are green and removed lines red beside their `+` and `-`.
 - A verdict differs by shape as well as colour: a filled square failed, a hollow square undecided, a small dot passed. The squares' corners stay at 3px, or a small one would read as a dot.
 - Little text. A symbol stands alone where its meaning is obvious, and always carries a hover title and a screen-reader name.
