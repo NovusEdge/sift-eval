@@ -1,0 +1,1 @@
+- A file of a task's overlay takes its path from whatever the agent left there. When the agent had made a folder with the name of a hidden test file, the test was copied into that folder and not to its own path. When it had made a file with the name of a hidden folder, grading stopped with an error.

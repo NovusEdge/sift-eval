@@ -600,6 +600,13 @@ def materialize_for_grading(
                                 f"overlay target traverses symlink: {rel.as_posix()}"
                             )
                     dst_file = ws_path / rel
+                    # The agent can leave a file where the overlay has a folder, or a folder
+                    # where it has a file. Copied into that folder, a hidden test is not run.
+                    for folder in rel.parents:
+                        if (ws_path / folder).is_file():
+                            (ws_path / folder).unlink()
+                    if dst_file.is_dir():
+                        remove_folder(dst_file)
                     dst_file.parent.mkdir(parents=True, exist_ok=True)
                     if not dst_file.parent.resolve().is_relative_to(ws_root):
                         raise MaterializeError(
