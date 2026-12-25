@@ -24,7 +24,9 @@ export function requestOutcome(
   switch (request.state) {
     case "asked":
       return {
-        basis: agents.length ? whoIsNext(request, agents) : "No agent is connected",
+        basis: agents.length
+          ? whoIsNext(request, agents)
+          : "No agent is connected",
       }
     case "taken": {
       const { program } = agentNames(request.agent ?? "")

@@ -193,7 +193,11 @@ function Column({
                   onClick={() => onOpenRequest(card.id)}
                   className={cardClass(!isOpenRequest(card.request))}
                 >
-                  <RequestFace request={card.request} agents={agents} now={now} />
+                  <RequestFace
+                    request={card.request}
+                    agents={agents}
+                    now={now}
+                  />
                 </button>
               )}
             </motion.li>
