@@ -112,7 +112,7 @@ The screen opens on the newest batch. Under the filters is one sentence about wh
   - the last batch as a sentence ("38%, down 13 from 51%", "100%, the same as the batch before" or "First graded batch: 100%"), with its warning marks, and the time and batch id of it and of the one before. The change in points, here and wherever a change is shown, is the difference of the two printed percentages
   - average and total cost, trials and batches
   - pass rate by batch, as a line with a time range, the previous batch as a dashed line, and a click on a point that opens its trials
-  - the radar by task (see Dashboards) for this config, over the lead's when this is not the lead. Where the two have fewer than 3 tasks in common the lead is left off. With fewer than 3 tasks of the config's own, its radar is drawn alone over every task under the filters, a ring on those it did not run; with fewer than 3 tasks under the filters, a sentence says a radar needs that many. A click on a spoke opens Failures for that task and config
+  - the radar by task for this config alone, over every task under the filters, with a ring on those it did not run; with fewer than 3 tasks under the filters, a sentence says a radar needs that many. A click on a spoke opens Failures for that task and config
   - "Trials per task", one line per task with the lowest share of its trials passed first, then by name: the task, one bar split into passed and failed trials (undecided, errored and ungraded trials leave the track empty), and "N of M passed". A line opens Failures under that task and config. The section has no key line and draws no mark per trial
   - each agent that ran the config: program, version, model and trial count
   - links to Failures, Experiments and Agents that set the config filter and keep the others
@@ -229,7 +229,7 @@ States:
 
 ### Agents
 
-Each agent that ran trials on this eval: program, version, model, config, the 12-character id, pass rate with change, trial count. A row or card opens Overview filtered to that agent.
+Each agent that ran trials on this eval: program, version, model, config, the 12-character id, pass rate with change, trial count. A row or card opens the config dialog (see Overview) for the agent's config, grown from the row or card, and the screen stays on Agents. An agent that ran under several configs opens its first.
 
 - Two modes, list (the default) and grid. The choice is kept.
 - List is a table with one row per agent. Grid is one card per agent, with the pass rate as the large figure.

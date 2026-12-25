@@ -3,9 +3,7 @@ import { type ReactNode, type RefObject, useMemo } from "react"
 import { AgentAvatar } from "@/components/sift/AgentAvatar"
 import { changeInPoints } from "@/components/sift/changeInPoints"
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
-import { leadSeries } from "@/components/sift/charts/leadSeries"
-import { MIN_SPOKES, radarConfigs } from "@/components/sift/charts/radarData"
-import { RadarView } from "@/components/sift/charts/RadarView"
+import { MIN_SPOKES } from "@/components/sift/charts/radarData"
 import { TaskRadar } from "@/components/sift/charts/TaskRadar"
 import {
   formatDayTime,
@@ -207,10 +205,7 @@ function PassRateByBatch({
   )
 }
 
-/**
- * The config's radar over the lead's. A config with too few tasks of its own for that shape
- * is drawn alone over every task, so that the dialog always has its radar.
- */
+/** The config's own radar over every task under the filters, a ring on those it did not run. */
 function ByTask({
   config,
   trials,
@@ -220,35 +215,18 @@ function ByTask({
   trials: TrialListItem[]
   series: ChartSeries[]
 }) {
-  const lead = leadSeries(series)?.config ?? config
   const { withShownBatch } = useOverviewBatch()
-  // This config first, so that where the two share too few tasks it is the lead that goes.
-  const { drawn, skipped } = radarConfigs(
-    trials,
-    [...new Set([config, lead])],
-    2
-  )
   const openTask = (task: string) =>
     navigate("/failures", { filters: withShownBatch({ task, config }) })
   return (
     <Section title="By task" span="half">
       <div className="h-80">
-        {drawn.includes(config) ? (
-          <RadarView
-            trials={trials}
-            drawable={series.filter((entry) => drawn.includes(entry.config))}
-            drawn={drawn}
-            skipped={skipped}
-            onTaskOpen={openTask}
-          />
-        ) : (
-          <OwnRadar
-            series={series.find((entry) => entry.config === config)}
-            config={config}
-            trials={trials}
-            onTaskOpen={openTask}
-          />
-        )}
+        <OwnRadar
+          series={series.find((entry) => entry.config === config)}
+          config={config}
+          trials={trials}
+          onTaskOpen={openTask}
+        />
       </div>
     </Section>
   )
@@ -485,7 +463,6 @@ function Tasks({ own }: { own: TrialListItem[] }) {
   )
 }
 
-/** One bar split by count. Decoration: the words beside it carry the numbers. */
 function Agents({ own, summary }: { own: TrialListItem[]; summary: Summary }) {
   return (
     <ul className="flex flex-col gap-2">
