@@ -19,7 +19,7 @@ from sift_eval.grader import (
 )
 from sift_eval.metrics import current_grader_hash
 from sift_eval.models import CheckSpec, GradeRecord, GraderSpec, RunRecord, SuiteSpec
-from sift_eval.store import discover_runs, read_grade
+from sift_eval.store import discover_runs, read_grade, settings_in_hash
 
 
 class VerdictChange(BaseModel):
@@ -181,7 +181,7 @@ def regrade_progress(
         if saved.key in verdicts_before
     ]
     # As it reads in a saved grade.
-    settings = json.loads(json.dumps(grader.to_dict()))
+    settings = json.loads(json.dumps(settings_in_hash(grader)))
     # Not only the current ones: a finished regrade stays finished when a new version of
     # sift or a change of the hidden tests makes its grades stale.
     graded = [

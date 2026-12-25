@@ -976,7 +976,11 @@ def _task_fields_the_checks_read(grader: GraderSpec, task: TaskSpec) -> dict[str
     if "exec" in check_types:
         # An exec checker gets the whole task in SIFT_TASK_JSON. The overlay is left out
         # here: its files are hashed by content, wherever the folder lies.
-        return {key: value for key, value in task.to_dict().items() if key != "overlay"}
+        fields = {key: value for key, value in task.to_dict().items() if key != "overlay"}
+        if task.workspace is not None:
+            # The folder's name and the git ref, as in `shop-api@main`, without the path.
+            fields["workspace"] = Path(task.workspace).name
+        return fields
     read: dict[str, Any] = {}
     if check_types & {"diff_guard", "own_tests"} and task.immutable_paths:
         read["immutable_paths"] = list(task.immutable_paths)
@@ -985,6 +989,32 @@ def _task_fields_the_checks_read(grader: GraderSpec, task: TaskSpec) -> dict[str
         if task.expected:
             read["expected"] = task.expected
     return read
+
+
+def _exec_command(check: CheckSpec) -> list[str]:
+    """The words of an exec check's command, the script first. Empty for any other check."""
+    cmd = check.config.get("cmd") if check.type == "exec" else None
+    if not isinstance(cmd, str):
+        return []
+    try:
+        return shlex.split(cmd)
+    except ValueError:
+        return []
+
+
+def settings_in_hash(grader: GraderSpec) -> dict[str, Any]:
+    """The grader's settings as its hash has them, with a script's file name for its path.
+
+    Loading an eval makes that path a full one. In the hash it made every grade of a
+    moved, copied or cloned eval stale.
+    """
+    settings = grader.to_dict()
+    for check, saved in zip(grader.checks, settings["checks"], strict=True):
+        command = _exec_command(check)
+        if command:
+            command[0] = Path(command[0]).name
+            saved["config"] = {**check.config, "cmd": shlex.join(command)}
+    return settings
 
 
 def compute_grader_hash(
@@ -996,19 +1026,12 @@ def compute_grader_hash(
 ) -> tuple[str, dict[str, Any]]:
     if task is not None and task_overlay is None:
         task_overlay = task.overlay
+    # By check and not by file name, which scripts in two folders can share.
     exec_scripts: dict[str, str] = {}
-    for chk in grader.checks:
-        if chk.type == "exec":
-            cmd = chk.config.get("cmd")
-            if isinstance(cmd, str):
-                try:
-                    tokens = shlex.split(cmd)
-                except ValueError:
-                    continue
-                if tokens:
-                    p = Path(tokens[0])
-                    if p.is_file():
-                        exec_scripts[str(p)] = _sha256_file(p)
+    for check in grader.checks:
+        command = _exec_command(check)
+        if command and Path(command[0]).is_file():
+            exec_scripts[check.name] = _sha256_file(Path(command[0]))
 
     overlay_files: dict[str, str] = {}
     if task_overlay is not None and task_overlay.is_dir():
@@ -1018,7 +1041,7 @@ def compute_grader_hash(
                 overlay_files[rel] = _sha256_file(fpath)
 
     hash_inputs: dict[str, Any] = {
-        "grader": grader.to_dict(),
+        "grader": settings_in_hash(grader),
         "sift_version": version or __version__,
         "exec_scripts": exec_scripts,
         "overlay_files": overlay_files,
