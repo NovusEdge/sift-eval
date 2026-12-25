@@ -119,7 +119,7 @@ sift compare my-eval --config-a claude --config-b pi --provider vertex --project
 Inspect diffs, trace timelines, decision-model probability bars, and the `uncertain` review queue locally. Human annotations save atomically to `grades/_human/<reviewer>.json`:
 
 ```bash
-sift serve my-eval --port 8765
+sift serve my-eval
 ```
 
 The server refuses requests that another website's page could have sent; see [Refused requests](api.md#refused-requests).
