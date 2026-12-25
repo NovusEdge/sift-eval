@@ -12,7 +12,6 @@ import threading
 import time
 from collections.abc import Collection, Sequence
 from pathlib import Path
-from typing import Any
 
 from platformdirs import user_cache_path
 from pydantic import BaseModel, Field
@@ -26,12 +25,6 @@ _KEPT_CALLS = 50
 _LEFT_BEHIND_SECS = 24 * 3600
 
 
-def without_default(schema: dict[str, Any]) -> None:
-    """For a field that the UI's types are to have as optional: with a default in the schema,
-    their generator makes it required."""
-    schema.pop("default", None)
-
-
 class ToolCall(BaseModel):
     at: str
     tool: str
@@ -40,11 +33,9 @@ class ToolCall(BaseModel):
     times: int = Field(
         default=1,
         description="How many identical calls in a row this stands for, `at` being the latest",
-        json_schema_extra=without_default,
     )
     unchanged: int = Field(
         default=0,
-        json_schema_extra=without_default,
         description="How many of them, up to the latest, returned what the one before returned",
     )
 

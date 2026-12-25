@@ -126,6 +126,7 @@
             "title": "Agent Id"
           },
           "calls": {
+            "default": 0,
             "description": "Calls the holder has made since it took it",
             "title": "Calls",
             "type": "integer"
@@ -4519,6 +4520,7 @@
             "type": "string"
           },
           "times": {
+            "default": 1,
             "description": "How many identical calls in a row this stands for, `at` being the latest",
             "title": "Times",
             "type": "integer"
@@ -4528,6 +4530,7 @@
             "type": "string"
           },
           "unchanged": {
+            "default": 0,
             "description": "How many of them, up to the latest, returned what the one before returned",
             "title": "Unchanged",
             "type": "integer"
