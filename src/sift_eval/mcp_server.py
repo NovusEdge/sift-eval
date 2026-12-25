@@ -26,6 +26,8 @@ from pydantic import Field
 
 from sift_eval import __version__, proposals
 from sift_eval.agent_activity import REFRESH_SECS, ActivityFile, connected_agents
+from sift_eval.check_answers import Example, look_at, shown_examples
+from sift_eval.check_types import CHECK_TYPES, COMMON_SETTINGS
 from sift_eval.checkers.decision_model import missing_variables
 from sift_eval.eval_folders import (
     EvalInvalidError,
@@ -38,7 +40,8 @@ from sift_eval.eval_folders import (
     served_folders,
 )
 from sift_eval.metrics import build_report
-from sift_eval.models import GraderSpec, SuiteSpec
+from sift_eval.models import CheckSpec, GraderSpec, SuiteSpec
+from sift_eval.proposal_preview import why_not_run
 from sift_eval.proposals import FileChange, Proposal, ThreadEntry
 from sift_eval.regrading import VerdictChange, regrade_progress, regrade_trials
 from sift_eval.saved_trials import (
@@ -48,7 +51,7 @@ from sift_eval.saved_trials import (
     trial_diff,
     trial_record,
 )
-from sift_eval.store import is_trial_id, parse_time
+from sift_eval.store import _DEFAULT_NEEDS_WORKSPACE, is_trial_id, parse_time
 from sift_eval.undecided import behaviour_evidence, build_undecided
 from sift_eval.validate import INTENT_FILE
 
@@ -58,11 +61,21 @@ improve an eval: find out why trials fail and what no check looks at, then propo
 to a grader. A person reads each proposal in `sift serve` and accepts it, rejects it or \
 sends it back with a comment.
 
-Work in this order. read_report shows where trials fail. list_trials and read_trial show \
-how. list_unchecked shows what agents did that no check looks at. read_eval gives a \
-grader's text and its sha256. propose_change takes the whole new text. Then call \
-read_proposal with wait=true, again and again, until the person has answered. After an \
-acceptance, call regrade until nothing remains.
+Work in this order.
+1. Start from what the person says a good result is, in one sentence, or from a trial under \
+person_disagrees in read_report. read_report also shows where trials fail, and \
+list_unchecked what agents did that no check looks at.
+2. With list_trials and read_trial, find trials that break the sentence and trials that keep \
+it. A check runs on every task, so look at tasks the sentence is not about too.
+3. list_check_types says what a check can look at. read_eval gives a grader's text and its \
+sha256.
+4. propose_change takes the whole new text, the sentence in the person's words, and examples: \
+at least one trial the check has to fail and one it has to pass.
+5. Read look_at, examples and per_task in the answer. Revise with proposal_id until each \
+example is right and no task fails that should not. An example you got wrong stays: change \
+the check, not the example.
+6. Call read_proposal with wait=true, again and again, until the person has answered. After \
+an acceptance, call regrade until nothing remains.
 
 Change a grader only through propose_change, and never by editing its file, even when you \
 could: the person has to see the change and its effect first.
@@ -129,13 +142,30 @@ def _has_answer(proposal: Proposal) -> bool:
 
 def _shown_proposal(suite: SuiteSpec, proposal: Proposal) -> dict[str, Any]:
     latest = proposal.revisions[-1]
-    preview = latest.preview
+    preview, evidence = latest.preview, latest.evidence
+    examples = shown_examples(suite, latest.examples, latest.dropped_examples, evidence.answers)
+    picks = {pick.key for pick in evidence.picks}
     shown: dict[str, Any] = {
         "proposal_id": proposal.id,
         "state": proposal.state,
         "revision": len(proposal.revisions),
+        "look_at": look_at(evidence, examples),
         "diffs": {change.path: _diff(change) for change in latest.files},
+        "sentence": latest.sentence,
         "reason": latest.reason,
+        "examples": [
+            # A check's notes can quote the agent that was tested.
+            {**example.model_dump(exclude={"notes"}), "from_the_trial": example.notes}
+            for example in examples
+        ],
+        "picked_by_sift": [
+            {**answer.model_dump(exclude={"notes"}), "from_the_trial": answer.notes}
+            for answer in evidence.answers
+            if answer.key in picks
+        ],
+        "per_task": [count.model_dump() for count in evidence.per_task],
+        "not_counted": evidence.not_reached,
+        "not_run": evidence.not_run,
         "preview": {
             **preview.model_dump(exclude={"changes", "graded_changes"}),
             **_shown_changes(preview.changes),
@@ -555,6 +585,31 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
             }
         )
 
+    @tool(reads=True)
+    def list_check_types() -> str:
+        """What each type of check looks at, its settings, and whether a proposal with one
+        comes with a preview."""
+        types = {}
+        for name, described in CHECK_TYPES.items():
+            check = CheckSpec(name, name, "", needs_workspace=_DEFAULT_NEEDS_WORKSPACE[name])
+            reason = why_not_run(check)
+            types[name] = {
+                "looks_at": described.looks_at,
+                "settings": described.settings,
+                "preview": f"No: {reason}." if reason else True,
+            }
+        return _answer(
+            {
+                "every_check": COMMON_SETTINGS,
+                "types": types,
+                "notes": [
+                    "A proposal changes the grader's file and cannot bring a new script. A "
+                    "command check can hold a short one in cmd.",
+                    "A key that a type does not have is refused.",
+                ],
+            }
+        )
+
     @tool()
     def propose_change(
         ctx: Context,
@@ -572,6 +627,21 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
                 "and how the change catches it."
             ),
         ],
+        sentence: Annotated[
+            str | None,
+            Field(
+                description="What the person said a good result is, in their words. A revision "
+                "without it is for the same sentence."
+            ),
+        ] = None,
+        examples: Annotated[
+            list[Example],
+            Field(
+                description="Saved trials that show what a new or changed check is for: at "
+                "least one it has to fail and one it has to pass, 10 at most. `why` is one line "
+                "for the person."
+            ),
+        ] = [],  # noqa: B006
         eval_name: EvalName = None,
         proposal_id: Annotated[
             str | None, Field(description="To revise a proposal instead of making a new one.")
@@ -579,9 +649,10 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
     ) -> str:
         """Propose a change to a grader. Nothing is changed until a person accepts it.
 
-        The answer has the diff and says which saved verdicts would change. Look at both
-        before you wait: a line you did not mean to remove, or a verdict you did not mean
-        to change, is a reason to revise.
+        The answer has the diff, what the check says of each example and how many trials
+        of each task it fails, and the saved verdicts that would change. Look at them before
+        you wait. A wrong example, a task whose good trials fail, or a line you did not mean
+        to remove is a reason to revise. The person sees all of it.
         """
         suite = the_eval(eval_name)
         proposal = proposals.propose_change(
@@ -591,6 +662,8 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
             new_text=new_text,
             reason=reason,
             agent=_agent_name(ctx),
+            sentence=sentence,
+            examples=examples,
             proposal_id=proposal_id,
             preview_secs=min(30.0, wait_secs),
         )

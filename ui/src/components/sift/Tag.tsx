@@ -1,8 +1,24 @@
 import type { ReactNode } from "react"
 
-export function Tag({ children }: { children: ReactNode }) {
+import { cn } from "@/lib/utils"
+
+export function Tag({
+  children,
+  title,
+  className,
+}: {
+  children: ReactNode
+  title?: string
+  className?: string
+}) {
   return (
-    <span className="inline-flex items-center rounded-sm border border-line px-2 py-0.5 font-mono text-xs whitespace-nowrap text-muted">
+    <span
+      title={title}
+      className={cn(
+        "inline-flex items-center rounded-sm border border-line px-2 py-0.5 font-mono text-xs whitespace-nowrap text-muted",
+        className
+      )}
+    >
       {children}
     </span>
   )

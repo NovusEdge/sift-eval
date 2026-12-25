@@ -473,6 +473,16 @@ def _check_command_and_options(check: CheckSpec, path: Path, found: _Findings) -
         for key in ("contains", "not_contains"):
             if not isinstance(check.config.get(key, ""), (str, list)):
                 found.add(ERROR, path, f"{named}: {key!r} must be a string or a list of strings")
+    if check.type == "diff_guard" and "anti_cheat" not in check.config:
+        unread = [
+            key
+            for key in ("extra_patterns", "allow_patterns", "text_paths")
+            if check.config.get(key)
+        ]
+        if unread:
+            found.add(
+                ERROR, path, f"{named} reads {', '.join(unread)} only with anti_cheat = true"
+            )
     for key, value in check.config.items():
         patterns: list[Any] = []
         if key.endswith("regex"):

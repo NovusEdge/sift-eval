@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import multiprocessing
+import shutil
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 from small_eval import GRADER, make_eval, save_trial
 
 from sift_eval import proposals
+from sift_eval.check_answers import Example, outcome
 from sift_eval.grader import grade_suite
 from sift_eval.proposals import (
     Proposal,
@@ -207,6 +209,67 @@ def test_an_agent_can_propose_the_repair_of_a_broken_grader(root: Path, broken: 
     proposal = _propose(root, GRADER)
     assert proposal.revisions[0].preview.not_possible is None
     assert _accept(root, proposal).state == "accepted"
+
+
+def _named(expected: str, trial_id: str = "20261225T100000Z-aaa111", **changed: str) -> Example:
+    about = {"check": "says_done", "why": "It never ends", **changed}
+    return Example(
+        task="t1", config_slug="default", trial_id=trial_id, expected=expected, **about
+    )
+
+
+def test_an_example_left_out_of_a_revision_is_still_asked_about(root: Path) -> None:
+    save_trial(root, "20261225T100000Z-aaa111", output="ok")
+    grade_suite(load_suite(root))
+    awkward = _named("pass")
+    first = _propose(root, examples=[awkward])
+    _propose(root, proposal_id=first.id)
+    after = _propose(root, proposal_id=first.id, examples=[_named("fail")])
+    second, third = after.revisions[1:]
+    assert second.dropped_examples == [awkward]
+    assert outcome(awkward, second.evidence.answers) == "wrong"
+    # The same trial with the other answer expected is not the example that was named.
+    assert third.dropped_examples == [awkward]
+
+
+@pytest.mark.parametrize(
+    ("examples", "said"),
+    [
+        ([_named("pass", "20261225T230000Z-fff999")], "no trial"),
+        ([_named("pass", "../../../../etc")], "no trial"),
+        ([_named("pass", check="says_ok")], "not new or changed"),
+        ([_named("pass", why="  ")], "empty"),
+        ([_named("pass")] * 11, "more than 10"),
+    ],
+    ids=["no_such_trial", "not_a_trial", "a_check_that_stays", "no_reason", "too_many"],
+)
+def test_an_example_that_can_show_nothing_is_refused(
+    root: Path, examples: list[Example], said: str
+) -> None:
+    save_trial(root, "20261225T100000Z-aaa111")
+    with pytest.raises(ProposalRefusedError, match=said):
+        _propose(root, examples=examples)
+    assert proposals.list_proposals(load_suite(root)) == ([], [])
+
+
+def test_a_proposal_outlives_the_trial_it_names(root: Path) -> None:
+    trial = save_trial(root, "20261225T100000Z-aaa111")
+    grade_suite(load_suite(root))
+    proposal = _propose(root, examples=[_named("fail")])
+    shutil.rmtree(trial)
+    latest = _propose(root, proposal_id=proposal.id).revisions[-1]
+    [dropped] = latest.dropped_examples
+    assert outcome(dropped, latest.evidence.answers) == "not_known"
+
+
+def test_a_proposal_from_before_examples_is_read_and_accepted(root: Path) -> None:
+    proposal = _propose(root)
+    revision = proposal.revisions[0].model_dump()
+    for key in ("sentence", "examples", "dropped_examples", "evidence"):
+        del revision[key]
+    _edit_file(root, proposal, revisions=[revision])
+    old = proposals.read_proposal(load_suite(root), proposal.id)
+    assert _accept(root, old).state == "accepted"
 
 
 def test_a_change_to_a_grader_the_agent_has_not_reread_is_refused(root: Path) -> None:

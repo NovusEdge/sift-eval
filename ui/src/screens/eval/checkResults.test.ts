@@ -1,13 +1,62 @@
 import { expect, it } from "vitest"
 
 import type { GraderDefinition, TrialListItem } from "@/lib/api"
+import { testTrial } from "@/lib/data/testTrial"
 import {
   fixtureDefinition,
   fixtureSummary,
   fixtureTrials,
 } from "@/lib/fixtures"
 
-import { checkChain, verdictResults } from "./checkResults"
+import {
+  checkChain,
+  outcomeBrackets,
+  tasksByPassRate,
+  verdictResults,
+} from "./checkResults"
+
+it("brackets neighbours that share an outcome, and each run of them apart", () => {
+  const check = (name: string) => ({ ...grader.checks[0], name })
+  const outcome = (name: string, checks: string[]) => ({
+    name,
+    checks,
+    kind: "wanted" as const,
+    unobserved: false,
+  })
+  const brackets = outcomeBrackets({
+    name: "g",
+    checks: ["a", "b", "alone", "c"].map(check),
+    outcomes: [outcome("both", ["a", "b", "c"]), outcome("alone", ["alone"])],
+  })
+  expect(
+    brackets.map((each) => each && [each.name, each.isFirst, each.isLast])
+  ).toEqual([
+    ["both", true, false],
+    ["both", false, true],
+    null,
+    ["both", true, true],
+  ])
+})
+
+it("lists the worst task first, over graded trials only, and one without any last", () => {
+  const trial = (task: string, verdict: TrialListItem["verdict"]) =>
+    testTrial({ task, verdict })
+  const listed = tasksByPassRate(
+    [{ name: "unrun" }, { name: "easy" }, { name: "hard" }],
+    [
+      trial("easy", "pass"),
+      trial("hard", "pass"),
+      trial("hard", "uncertain"),
+      trial("hard", "error"),
+      trial("unrun", "ungraded"),
+    ]
+  )
+  expect(listed.map(({ task, rate }) => [task.name, rate])).toEqual([
+    ["hard", { passed: 1, graded: 2 }],
+    ["easy", { passed: 1, graded: 1 }],
+    ["unrun", { passed: 0, graded: 0 }],
+  ])
+})
 
 const summary = fixtureSummary()
 const grader = fixtureDefinition(summary.suite)!.graders[0]

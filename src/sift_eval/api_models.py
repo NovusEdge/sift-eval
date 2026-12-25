@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, with_config
 from typing_extensions import NotRequired, TypedDict
 
 from sift_eval.agent_activity import AgentActivity
+from sift_eval.check_answers import Evidence, ShownExample
 from sift_eval.proposal_preview import Preview
 from sift_eval.proposals import State, ThreadEntry
 from sift_eval.regrading import RegradeProgress, RegradeScope
@@ -723,9 +724,22 @@ class ShownRevision(_Answer):
     digest: str = Field(description="What an answer names, so that it is one to this text")
     created_at: str
     agent: str
+    sentence: str | None = Field(
+        description="What the person said a good result is, which the change is for"
+    )
+    sentence_in_intent: bool | None = Field(
+        description="Whether intent.md holds the sentence now. Null without one"
+    )
     reason: str
     files: list[ShownFileChange]
     preview: Preview
+    examples: list[ShownExample] = Field(
+        description="Trials the agent named, then those that only earlier revisions named"
+    )
+    evidence: Evidence
+    look_at: list[str] = Field(
+        description="What in the examples and counts points to a wrong check, a line each"
+    )
 
 
 class ProposalDetail(_Answer):

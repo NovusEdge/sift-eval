@@ -13,6 +13,7 @@ const SCREEN_BY_PATH = {
   "/": "overview",
   "/failures": "failures",
   "/eval": "eval",
+  "/eval/canvas": "eval-canvas",
   "/eval/blind-spots": "blind-spots",
   "/agents": "agents",
   "/experiments": "experiments",

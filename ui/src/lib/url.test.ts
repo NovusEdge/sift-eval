@@ -39,6 +39,10 @@ describe("matchRoute", () => {
     expect(matchRoute("/failures/")).toEqual({ screen: "failures" })
   })
 
+  it("keeps the eval's canvas in the address, for a reload", () => {
+    expect(matchRoute("/eval/canvas")).toEqual({ screen: "eval-canvas" })
+  })
+
   it("reads back a trial path whose names need escaping", () => {
     const path = trialPath("api/fix 100%", "default@gpt-5", "20261221-01")
     expect(matchRoute(path)).toEqual({

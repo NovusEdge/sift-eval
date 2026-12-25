@@ -10,17 +10,20 @@ from fastapi import APIRouter, Request, Response
 
 from sift_eval import api_models as models
 from sift_eval import proposals
+from sift_eval.check_answers import look_at, shown_examples
 from sift_eval.eval_folders import LOAD_ERRORS
 from sift_eval.models import SuiteSpec
-from sift_eval.proposals import FileChange, Proposal, ProposalConflictError
+from sift_eval.proposals import FileChange, Proposal, ProposalConflictError, Revision
 from sift_eval.regrading import (
     RegradeProgress,
     RegradeScope,
     regrade_progress,
     regrade_scope,
 )
+from sift_eval.saved_trials import read_text_if_exists
 from sift_eval.serve import _ApiError
 from sift_eval.serve_http import _Body, _json_object, _json_reply, _load_eval, _param
+from sift_eval.validate import INTENT_FILE
 
 proposal_router = APIRouter()
 
@@ -56,27 +59,44 @@ def _regrade(
         return None, None
 
 
+def _in_intent(sentence: str, intent: str) -> bool:
+    # A sentence in a file is broken into lines where the agent wrote it in one.
+    return " ".join(sentence.split()) in " ".join(intent.split())
+
+
+def _shown_revision(suite: SuiteSpec, revision: Revision, intent: str) -> models.ShownRevision:
+    examples = shown_examples(
+        suite, revision.examples, revision.dropped_examples, revision.evidence.answers
+    )
+    return models.ShownRevision(
+        digest=revision.digest,
+        created_at=revision.created_at,
+        agent=revision.agent,
+        sentence=revision.sentence,
+        sentence_in_intent=(
+            None if revision.sentence is None else _in_intent(revision.sentence, intent)
+        ),
+        reason=revision.reason,
+        files=[
+            models.ShownFileChange(path=change.path, diff=_whole_file_diff(change))
+            for change in revision.files
+        ],
+        preview=revision.preview,
+        examples=examples,
+        evidence=revision.evidence,
+        look_at=look_at(revision.evidence, examples),
+    )
+
+
 def _shown(suite: SuiteSpec, proposal: Proposal) -> Response:
     scope, progress = _regrade(suite, proposal)
+    intent = read_text_if_exists(suite.root_dir / INTENT_FILE)
     detail = models.ProposalDetail(
         id=proposal.id,
         created_at=proposal.created_at,
         agent=proposal.agent,
         state=proposal.state,
-        revisions=[
-            models.ShownRevision(
-                digest=revision.digest,
-                created_at=revision.created_at,
-                agent=revision.agent,
-                reason=revision.reason,
-                files=[
-                    models.ShownFileChange(path=change.path, diff=_whole_file_diff(change))
-                    for change in revision.files
-                ],
-                preview=revision.preview,
-            )
-            for revision in proposal.revisions
-        ],
+        revisions=[_shown_revision(suite, revision, intent) for revision in proposal.revisions],
         thread=proposal.thread,
         outdated=proposals.outdated_files(suite, proposal),
         regrade_scope=scope,

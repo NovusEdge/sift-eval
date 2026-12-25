@@ -1,13 +1,28 @@
 import { ChevronRight, Lock } from "lucide-react"
 import { Fragment, type MouseEvent, useId, useState } from "react"
 
+import { formatPercent } from "@/components/sift/format"
+import { ShareBar } from "@/components/sift/ShareBar"
 import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Tag } from "@/components/sift/Tag"
+import { TrustMark } from "@/components/sift/TrustMark"
 import type { TaskDefinition } from "@/lib/api"
+import type { TrustWarning } from "@/lib/data/trust"
 import { cn } from "@/lib/utils"
 
-/** Expects a parent that names it, such as the drawer it is shown in. */
-export function TaskTable({ tasks }: { tasks: TaskDefinition[] }) {
+import type { TaskRate } from "./checkResults"
+
+/**
+ * Expects a parent that names it, such as the drawer it is shown in. With `rates` each task
+ * shows its pass rate, and the hidden tests are a mark by the name in place of a column.
+ */
+export function TaskTable({
+  tasks,
+  rates,
+}: {
+  tasks: TaskDefinition[]
+  rates?: Rates
+}) {
   if (tasks.length === 0) {
     return <p className="text-sm text-muted">This eval defines no tasks.</p>
   }
@@ -15,9 +30,13 @@ export function TaskTable({ tasks }: { tasks: TaskDefinition[] }) {
     <table aria-label="Tasks" className="w-full text-left text-sm">
       <thead className="text-muted">
         <tr>
-          <th className="w-2/5 py-3 pr-4 font-normal">Task</th>
+          <th className={cn("py-3 pr-4 font-normal", !rates && "w-2/5")}>
+            Task
+          </th>
           <th className="py-3 pr-4 font-normal">Tags</th>
-          <th className="w-28 py-3 pr-4 font-normal">Hidden tests</th>
+          <th className={cn("py-3 pr-4 font-normal", !rates && "w-28")}>
+            {rates ? "Pass rate" : "Hidden tests"}
+          </th>
           <th className="w-6 py-3">
             <span className="sr-only">Prompt</span>
           </th>
@@ -25,17 +44,28 @@ export function TaskTable({ tasks }: { tasks: TaskDefinition[] }) {
       </thead>
       <tbody>
         {tasks.map((task) => (
-          <TaskRows key={task.name} task={task} />
+          <TaskRows key={task.name} task={task} rates={rates} />
         ))}
       </tbody>
     </table>
   )
 }
 
+type MarkedRate = TaskRate & { warning: TrustWarning | null }
+
+type Rates = {
+  /** Null until the trials have loaded, and stays so if they fail to. */
+  of: ReadonlyMap<string, MarkedRate> | null
+  /** Off where every task has hidden tests or none has, which the heading says once. */
+  marksHiddenTests: boolean
+}
+
 function TaskRows({
   task: { name, prompt, tags, has_hidden_tests: hasHiddenTests },
+  rates,
 }: {
   task: TaskDefinition
+  rates?: Rates
 }) {
   const [isOpen, setIsOpen] = useState(false)
   const promptId = useId()
@@ -61,6 +91,16 @@ function TaskRows({
           className="py-3 pr-4 font-mono font-normal wrap-anywhere"
         >
           {name}
+          {rates?.marksHiddenTests && hasHiddenTests && (
+            <span
+              role="img"
+              title={hiddenTests}
+              aria-label={hiddenTests}
+              className="ml-2 inline-flex align-middle text-muted"
+            >
+              <Lock aria-hidden className="size-4" />
+            </span>
+          )}
         </th>
         <td className="py-3 pr-4">
           <span className="flex flex-wrap gap-2">
@@ -70,18 +110,22 @@ function TaskRows({
           </span>
         </td>
         <td className="py-3 pr-4">
-          <span
-            role="img"
-            title={hiddenTests}
-            aria-label={hiddenTests}
-            className="inline-flex align-middle"
-          >
-            {hasHiddenTests ? (
-              <Lock aria-hidden className="size-4" />
-            ) : (
-              <span className="text-muted">–</span>
-            )}
-          </span>
+          {rates ? (
+            <PassRateCell rate={rates.of?.get(name)} />
+          ) : (
+            <span
+              role="img"
+              title={hiddenTests}
+              aria-label={hiddenTests}
+              className="inline-flex align-middle"
+            >
+              {hasHiddenTests ? (
+                <Lock aria-hidden className="size-4" />
+              ) : (
+                <span className="text-muted">–</span>
+              )}
+            </span>
+          )}
         </td>
         <td className="py-3">
           <SymbolButton
@@ -97,12 +141,43 @@ function TaskRows({
       {isOpen && (
         <tr id={promptId}>
           <td colSpan={4} className="pb-4">
-            <p className="max-w-3xl leading-6 wrap-anywhere whitespace-pre-wrap">
+            <p
+              className={cn(
+                // Keeps a long prompt out of the column widths, which would move on opening.
+                "max-w-3xl leading-6 wrap-anywhere whitespace-pre-wrap [contain:inline-size]",
+                rates && "max-w-none rounded-sm bg-raised p-4 font-mono text-xs"
+              )}
+            >
               {prompt}
             </p>
           </td>
         </tr>
       )}
     </Fragment>
+  )
+}
+
+function PassRateCell({ rate }: { rate: MarkedRate | undefined }) {
+  const share = rate?.graded ? rate.passed / rate.graded : null
+  return (
+    <span className="flex items-center gap-2 font-mono text-xs whitespace-nowrap">
+      <span className="w-28 min-w-12 shrink">
+        <ShareBar share={share ?? 0} color="var(--color-muted)" size="md" />
+      </span>
+      <span className="w-9 text-right">
+        {share === null ? "?" : formatPercent(share)}
+      </span>
+      {rate && (
+        <span className="min-w-20 text-muted">
+          {rate.passed} of {rate.graded}
+        </span>
+      )}
+      {rate?.warning && (
+        // The row opens on a click, and the popover's clicks bubble here too.
+        <span onClick={(event) => event.stopPropagation()} className="flex">
+          <TrustMark {...rate.warning} label="pass rate" />
+        </span>
+      )}
+    </span>
   )
 }
