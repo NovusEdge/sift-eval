@@ -88,7 +88,7 @@ A name is at most 80 characters on one line, trimmed, without control or invisib
 | Key | Holds |
 |---|---|
 | `started_at`, `ended_at` | When the call began and left. `ended_at` is `null` until it has |
-| `end` | `finished`, or `interrupted` when the call left by an exception, Ctrl-C included. `null` while it runs, and for a process that was killed |
+| `end` | `finished`, or `interrupted` when the call left by an exception or was [stopped](cli.md#stopping-a-command) by Ctrl-C, SIGTERM or SIGHUP. `null` while it runs, and for a process that SIGKILL ended |
 | `heartbeat_at` | Rewritten every 15 seconds while the call runs, so that a killed process can be told from a slow trial |
 | `jobs`, `grader` | `-j`, and the grader that `--grade` named or `null` |
 | `planned` | Per task and config slug, how many `trials` the call runs. Written before the first |

@@ -5,6 +5,7 @@ import dataclasses
 import importlib.resources
 import json
 import os
+import signal
 import sys
 import tempfile
 import traceback
@@ -30,6 +31,7 @@ from sift_eval.metrics import (
 )
 from sift_eval.models import RunRecord, SuiteSpec, UnknownNameError
 from sift_eval.pairwise import compare_configs, format_pairwise_text
+from sift_eval.proc import Stopped, end_by_signal, stopped_by_signals
 from sift_eval.remembered_folders import checked_folder, forget, remember, remembered_folders
 from sift_eval.reparse import reparse_suite
 from sift_eval.runner import run_suite
@@ -47,6 +49,9 @@ from sift_eval.trajectory_file import TRAJECTORY_FILE, trajectory_available
 from sift_eval.undecided import build_undecided, format_undecided_text
 from sift_eval.validate import ERROR, INTENT_FILE, validate_suite
 from sift_eval.verdict import describe
+
+# These start agents or checks. `sift serve` and `sift mcp` handle signals themselves.
+_STARTS_COMMANDS = {"run", "grade", "selfcheck"}
 
 _EVAL_NAME_SLOT = "<eval-name>"
 _DEFAULT_EVAL_NAMES = {"coding-agent": "my-coding-eval", "python-agent": "my-agent-eval"}
@@ -1397,7 +1402,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        code = int(args.func(args))
+        with stopped_by_signals() if args.command in _STARTS_COMMANDS else nullcontext():
+            code = int(args.func(args))
         # A short output is still in the buffer here. Flushing inside the try lets a
         # closed pipe be handled below instead of at exit.
         sys.stdout.flush()
@@ -1408,9 +1414,13 @@ def main(argv: list[str] | None = None) -> int:
         # a program stopped by a closed pipe.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 141
+    except KeyboardInterrupt as exc:
+        signum = exc.signum if isinstance(exc, Stopped) else signal.SIGINT
+        print(f"sift {args.command}: stopped by {signal.Signals(signum).name}", file=sys.stderr)
+        end_by_signal(signum)
     except Exception as exc:  # noqa: BLE001
-        # The one place a failure becomes an exit code. KeyboardInterrupt and argparse's
-        # SystemExit are not Exceptions and pass through.
+        # The one place a failure becomes an exit code. argparse's SystemExit is not an
+        # Exception and passes through.
         return _report_failure(args.command, exc, as_json=bool(getattr(args, "json", False)))
 
 

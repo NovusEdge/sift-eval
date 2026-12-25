@@ -7,7 +7,6 @@ import shutil
 import stat
 from collections import deque
 from collections.abc import Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -33,7 +32,7 @@ from sift_eval.models import (
     TaskSpec,
     UnknownNameError,
 )
-from sift_eval.proc import run_process
+from sift_eval.proc import as_they_end, run_process, worker_pool
 from sift_eval.store import (
     compute_grader_hash,
     discover_runs,
@@ -840,9 +839,9 @@ def grade_suite(
             elif action == "stale":
                 stale_detected += 1
     else:
-        with ThreadPoolExecutor(max_workers=jobs) as pool:
+        with worker_pool(jobs) as pool:
             futs = [pool.submit(_one, item) for item in to_grade]
-            for fut in as_completed(futs):
+            for fut in as_they_end(futs):
                 rdir, grade, action = fut.result()
                 out_results.append((rdir, grade))
                 if action == "graded":

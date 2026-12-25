@@ -4,6 +4,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 from sift_eval.models import SCHEMA_VERSION, RunRecord, TraceRecorder
 from sift_eval.proc import run_process
 
@@ -100,6 +102,31 @@ def test_timeout_kills_process_group(tmp_path: Path):
             break
         time.sleep(0.05)
     assert alive is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="process groups are POSIX")
+def test_an_agent_that_ignores_sigterm_does_not_outlive_its_runner(tmp_path: Path):
+    """The runner ends at once and leaves the agent, which then has nobody to wait for it."""
+    agent = (
+        "import pathlib, signal, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "while True:\n"
+        "    pathlib.Path('beat').write_text(str(time.monotonic()))\n"
+        "    time.sleep(0.05)\n"
+    )
+    runner = (
+        "import subprocess, sys, time\n"
+        f"subprocess.Popen([sys.executable, '-c', {agent!r}])\n"
+        "time.sleep(60)\n"
+    )
+    res = run_process(
+        [sys.executable, "-c", runner], cwd=tmp_path, timeout_secs=1.0, grace_secs=0.3
+    )
+    assert res.timed_out is True
+    time.sleep(0.2)
+    last = (tmp_path / "beat").read_text()
+    time.sleep(0.5)
+    assert (tmp_path / "beat").read_text() == last
 
 
 def test_background_child_does_not_time_out(tmp_path: Path):
