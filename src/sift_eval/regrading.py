@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -153,12 +154,21 @@ def regrade_progress(
         for saved in saved_grades(suite, grader)
         if saved.key in verdicts_before
     ]
+    # As it reads in a saved grade.
+    settings = json.loads(json.dumps(grader.to_dict()))
+    # Not only the current ones: a finished regrade stays finished when a new version of
+    # sift or a change of the hidden tests makes its grades stale.
+    graded = [
+        saved
+        for saved in covered
+        if saved.is_current or saved.grade.hash_inputs.get("grader") == settings
+    ]
     return RegradeProgress(
         trials=len(covered),
-        remaining=sum(not saved.is_current for saved in covered),
+        remaining=len(covered) - len(graded),
         changes=[
             saved.changed_to(verdicts_before[saved.key], saved.grade.verdict)
-            for saved in covered
-            if saved.is_current and saved.grade.verdict != verdicts_before[saved.key]
+            for saved in graded
+            if saved.grade.verdict != verdicts_before[saved.key]
         ],
     )

@@ -248,6 +248,9 @@ def list_proposals(suite: SuiteSpec) -> tuple[list[Proposal], list[str]]:
             found.append(read_proposal(suite, path.stem))
         except (ProposalUnreadableError, ProposalNotFoundError) as exc:
             unreadable.append(str(exc))
+        except ProposalConflictError as exc:
+            # Half accepted, and the lock that settling it needs is held.
+            unreadable.append(f"{path}: {exc}")
     return found, unreadable
 
 

@@ -84,7 +84,16 @@ def test_a_server_stops_while_a_page_is_open(tmp_path: Path) -> None:
 def test_only_agents_that_work_on_what_is_served_are_listed(tmp_path: Path) -> None:
     root = make_eval(tmp_path / "evals" / "orders")
     elsewhere = make_eval(tmp_path / "other" / "billing", name="billing")
-    for client, path in (("one", root), ("all", root.parent), ("elsewhere", elsewhere)):
+    linked = tmp_path / "linked"
+    linked.mkdir()
+    (linked / "orders").symlink_to(root, target_is_directory=True)
+    for client, path in (
+        ("one", root),
+        ("all", root.parent),
+        ("elsewhere", elsewhere),
+        # Its evals would be direct children of the folder, and there are none.
+        ("too far up", tmp_path),
+    ):
         agent = ActivityFile([path])
         agent.connected(client, "1")
         agent.record("read_trial", {"eval": path.name})
@@ -97,4 +106,5 @@ def test_only_agents_that_work_on_what_is_served_are_listed(tmp_path: Path) -> N
 
     assert listed(root) == {"one", "all"}
     assert listed(root.parent) == {"one", "all"}
+    assert listed(linked) == {"one", "all"}
     assert listed(elsewhere) == {"elsewhere"}

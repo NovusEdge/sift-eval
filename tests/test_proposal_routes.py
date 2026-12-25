@@ -14,7 +14,7 @@ from sift_eval import proposals
 from sift_eval.grader import grade_suite
 from sift_eval.proposals import Proposal
 from sift_eval.regrading import regrade_trials
-from sift_eval.store import load_suite
+from sift_eval.store import file_lock, load_suite
 
 STRICTER = GRADER + '\n[[checks]]\nname = "says_done"\ntype = "output"\ncontains = "done"\n'
 BASE = "/api/evals/orders/proposals"
@@ -148,6 +148,38 @@ def test_a_damaged_proposal_hides_no_other(root: Path) -> None:
         assert "20261225T090000Z-half" in listed["unreadable"][0]
         status, refused = _get(addr, f"{BASE}/20261225T090000Z-half")
         assert (status, refused["code"]) == (500, "proposal_unreadable")
+
+
+def test_a_grade_that_cannot_be_read_does_not_fail_an_answer_that_was_saved(root: Path) -> None:
+    proposal = _propose(root)
+    [grade] = root.glob("runs/**/grade.json")
+    grade.write_text("{", encoding="utf-8")
+    one = f"{BASE}/{proposal.id}"
+    with _running_server(root) as addr:
+        read = {"digest": proposal.revisions[0].digest}
+        status, accepted = _post(addr, f"{one}/accept", read)
+        assert (status, accepted["state"], accepted["regrade_scope"]) == (200, "accepted", None)
+        assert _get(addr, one)[0] == 200
+
+
+def test_an_eval_whose_proposals_are_locked_hides_no_other_eval(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_eval(root.parent / "billing", name="billing")
+    proposal = _propose(root)
+    # What a server leaves behind that was killed while it accepted the proposal.
+    file = root / "proposals" / f"{proposal.id}.json"
+    saved = json.loads(file.read_text(encoding="utf-8"))
+    saved["acceptance"] = {"started_at": "2026-12-25T10:00:00Z", "text": ""}
+    file.write_text(json.dumps(saved), encoding="utf-8")
+    monkeypatch.setattr(proposals, "_LOCK_WAIT_SECS", 0.1)
+    with (
+        file_lock(load_suite(root).runs_dir / ".proposals.lock"),
+        _running_server(root.parent) as addr,
+    ):
+        status, listed = _get(addr, "/api/evals")
+        assert (status, [entry["name"] for entry in listed["evals"]]) == (200, ["billing", "orders"])
+        assert proposal.id in _get(addr, BASE)[1]["unreadable"][0]
 
 
 def test_a_proposal_whose_grader_changed_or_is_gone_is_still_shown(root: Path) -> None:

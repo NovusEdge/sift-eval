@@ -16,6 +16,7 @@ from fastapi.sse import EventSourceResponse
 
 from sift_eval import api_models as models
 from sift_eval.agent_activity import AgentActivity, connected_agents
+from sift_eval.eval_folders import find_eval_folders
 from sift_eval.serve_http import _json_reply, _state
 
 _LOOK_EVERY_SECS = 0.5
@@ -23,41 +24,41 @@ _LOOK_EVERY_SECS = 0.5
 live_router = APIRouter()
 
 
-def _agents_on(served_paths: Sequence[Path]) -> list[AgentActivity]:
-    """The agents that serve one of these folders, one inside it or one around it."""
+def _eval_dirs(paths: Sequence[Path]) -> set[Path]:
+    return {found.path for found in find_eval_folders(paths)}
 
-    def overlaps(a: Path, b: Path) -> bool:
-        return a.is_relative_to(b) or b.is_relative_to(a)
 
+def _agents_on(eval_dirs: set[Path]) -> list[AgentActivity]:
+    """The agents whose server finds one of these evals too, from whatever folder it started."""
     return [
         agent
         for agent in connected_agents()
-        if any(overlaps(Path(own), served) for own in agent.paths for served in served_paths)
+        if eval_dirs & _eval_dirs([Path(path) for path in agent.paths])
     ]
 
 
-def _proposal_files(served_paths: Sequence[Path]) -> set[tuple[str, int, int]]:
+def _proposal_files(eval_dirs: set[Path]) -> set[tuple[str, int, int]]:
     """What a proposal shows depends on: its own file, and the grader it would change."""
     found = set()
-    for path in served_paths:
-        for pattern in ("proposals/*.json", "graders/*.toml"):
-            for file in (*path.glob(pattern), *path.glob(f"*/{pattern}")):
-                try:
-                    status = file.stat()
-                except OSError:
-                    # Removed since it was listed.
-                    continue
-                found.add((str(file), status.st_mtime_ns, status.st_size))
+    for eval_dir in eval_dirs:
+        for file in (*eval_dir.glob("proposals/*.json"), *eval_dir.glob("graders/*.toml")):
+            try:
+                status = file.stat()
+            except OSError:
+                # Removed since it was listed.
+                continue
+            found.add((str(file), status.st_mtime_ns, status.st_size))
     return found
 
 
 def _look(served_paths: Sequence[Path]) -> dict[Literal["agents", "proposals"], Any]:
-    return {"agents": _agents_on(served_paths), "proposals": _proposal_files(served_paths)}
+    eval_dirs = _eval_dirs(served_paths)
+    return {"agents": _agents_on(eval_dirs), "proposals": _proposal_files(eval_dirs)}
 
 
 @live_router.get("/api/agents", response_model=models.AgentList)
 def list_agents(request: Request) -> Response:
-    agents = _agents_on(_state(request).served_paths)
+    agents = _agents_on(_eval_dirs(_state(request).served_paths))
     return _json_reply(models.AgentList(agents=agents).model_dump())
 
 

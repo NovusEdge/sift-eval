@@ -182,8 +182,8 @@ The last five answer with the proposal as it then is:
 - `revisions`, oldest first. Each has its `digest`, `reason`, the `preview` of the verdicts it would change, and in `files` a unified `diff` of each file, with the whole file as context.
 - `thread`, the comments and answers of both sides. `delivered_at` is when an agent was given a comment, and `null` until then.
 - `outdated`, the files that changed after the last revision was written. While it names one, `accept` is refused.
-- `regrade_scope`, what grading the saved trials again would take: how many `trials`, and the `commands` and `judge_checks` it would run. It is `null` for a proposal that was rejected or withdrawn, and for an accepted one whose grader has changed since.
-- `regrade_progress`, once the agent has started to grade again: `trials`, how many are `remaining`, and the verdict `changes` so far.
+- `regrade_scope`, what grading the saved trials again would take: how many `trials`, and the `commands` and `judge_checks` it would run. It is `null` for a proposal that was rejected or withdrawn, for an accepted one whose grader has changed since, and when a saved grade cannot be read.
+- `regrade_progress`, once the agent has started to grade again: `trials`, how many are `remaining`, and the verdict `changes` so far. A finished regrade stays at 0 `remaining` when its grades become stale later. It is `null` in the cases above too.
 
 `digest` is that of the revision the person read. An answer is refused with `proposal_conflict` when the agent has sent a newer revision, or when the proposal's file was edited.
 

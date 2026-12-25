@@ -10,8 +10,9 @@ from fastapi import APIRouter, Request, Response
 
 from sift_eval import api_models as models
 from sift_eval import proposals
+from sift_eval.eval_folders import LOAD_ERRORS
 from sift_eval.models import SuiteSpec
-from sift_eval.proposals import FileChange, Proposal, ProposalConflictError, ProposalRefusedError
+from sift_eval.proposals import FileChange, Proposal, ProposalConflictError
 from sift_eval.regrading import (
     RegradeProgress,
     RegradeScope,
@@ -45,13 +46,14 @@ def _regrade(
         return None, None
     try:
         grader = proposals.proposed_grader(suite, proposal)
-    except (ProposalConflictError, ProposalRefusedError):
-        # The grader is gone, or its new text no longer loads in this version of sift.
+        scope = regrade_scope(suite, grader)
+        if proposal.verdicts_before is None:
+            return scope, None
+        return scope, regrade_progress(suite, grader, proposal.verdicts_before)
+    except (ProposalConflictError, *LOAD_ERRORS):
+        # The grader is gone, its new text no longer loads in this version of sift, or a
+        # saved grade cannot be read. An answer was saved by now and must not look failed.
         return None, None
-    scope = regrade_scope(suite, grader)
-    if proposal.verdicts_before is None:
-        return scope, None
-    return scope, regrade_progress(suite, grader, proposal.verdicts_before)
 
 
 def _shown(suite: SuiteSpec, proposal: Proposal) -> Response:
