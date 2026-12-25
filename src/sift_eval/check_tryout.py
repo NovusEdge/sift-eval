@@ -12,6 +12,7 @@ from pathlib import Path
 from sift_eval import proposals
 from sift_eval.check_answers import Answer, TrialName, answer_from
 from sift_eval.grader import grade_trial
+from sift_eval.known_effects import KnownEffect, effect_by_grading
 from sift_eval.models import GradeRecord, GraderSpec, RunRecord, SuiteSpec
 from sift_eval.saved_trials import TrialAddressError, TrialNotFoundError, find_trial_dir
 from sift_eval.store import load_json, trial_grades_lock
@@ -97,7 +98,12 @@ def try_rest(
             break
         latest = proposal.revisions[-1]
         grader = proposals.proposed_grader(suite, proposal)
-        answers = try_checks(suite, grader, latest.evidence.not_run, left[0])
-        proposals.save_tryout_answers(suite, proposal_id, latest.digest, answers)
+        asked = left[0]
+        if isinstance(asked, KnownEffect):
+            effect = effect_by_grading(suite, grader, asked)
+            proposals.save_tryout_answers(suite, proposal_id, latest.digest, known=[effect])
+        else:
+            answers = try_checks(suite, grader, latest.evidence.not_run, asked)
+            proposals.save_tryout_answers(suite, proposal_id, latest.digest, answers)
         tried += 1
     return tried

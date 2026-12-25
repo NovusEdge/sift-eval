@@ -25,6 +25,7 @@ from sift_eval.check_answers import (
     TrialName,
     gather_evidence,
 )
+from sift_eval.known_effects import KnownEffect, effects_on_known_runs
 from sift_eval.models import GraderSpec, SuiteSpec
 from sift_eval.picks import Pick
 from sift_eval.proposal_preview import (
@@ -128,13 +129,17 @@ class Revision(_Saved):
     """Those that earlier revisions named and this one does not. They are asked about too, so
     that a check cannot be made to look right by leaving out where it is wrong."""
     evidence: Evidence = Evidence()
+    known: list[KnownEffect] = []
+    """What the change does to each of the eval's known runs."""
 
     @property
     def digest(self) -> str:
         """Names all a person read before an answer. A number would not: the agent can
         edit the file, and the revision would keep its number."""
-        # Not something a person reads, and newer than saved digests.
-        read = self.model_dump_json(exclude={"agent_id"})
+        # `agent_id` is not something a person reads. Both are newer than saved digests, and
+        # a revision from before there were known runs has none.
+        left_out = {"agent_id"} if self.known else {"agent_id", "known"}
+        read = self.model_dump_json(exclude=left_out)
         return hashlib.sha256(read.encode("utf-8")).hexdigest()
 
 
@@ -189,6 +194,13 @@ class Tryout(_Saved):
     digest: str
     allowed_at: str
     answers: list[Answer] = []
+    known: list[KnownEffect] = []
+    """What grading said of the known runs that were not known."""
+
+    @property
+    def tried(self) -> set[tuple[str, ...]]:
+        """The keys of the trials and of the known runs that need no further try."""
+        return {answer.key for answer in self.answers} | {effect.key for effect in self.known}
 
 
 class Proposal(_WithId):
@@ -215,6 +227,12 @@ class Proposal(_WithId):
         """What the checks of `revision` answered, when it was written and when it was tried."""
         tryout = self.tryout_of(revision)
         return [*revision.evidence.answers, *(tryout.answers if tryout else [])]
+
+    def known_on(self, revision: Revision) -> list[KnownEffect]:
+        """What `revision` does to the known runs, by the try where there was one."""
+        tryout = self.tryout_of(revision)
+        graded = {effect.key: effect for effect in tryout.known} if tryout else {}
+        return [graded.get(effect.key, effect) for effect in revision.known]
 
 
 def is_comment(entry: ThreadEntry) -> bool:
@@ -702,6 +720,7 @@ def propose_change(
             preview,
             give_up_after=max(1.0, stop_at - time.monotonic()),
         )
+        known = effects_on_known_runs(suite, old, new)
     except CheckFailedToRunError as exc:
         raise ProposalRefusedError(f"The new text is not a working grader: {exc}") from exc
     now = utc_now_iso()
@@ -717,6 +736,7 @@ def propose_change(
         examples=list(examples),
         dropped_examples=dropped,
         evidence=evidence,
+        known=known,
     )
     requests = [asked] if asked else []
     if proposal_id is None:
@@ -914,16 +934,18 @@ def accept(
     return proposal
 
 
-def tryout_trials(revision: Revision) -> list[TrialName]:
-    """The trials to try the checks of `revision` on. None when it has no check to try."""
+def tryout_trials(revision: Revision) -> list[TrialName | KnownEffect]:
+    """The trials to try the checks of `revision` on, then the known runs that only a grading
+    can tell about. None when it has no check to try."""
     if not revision.evidence.not_run:
         return []
     wanted = [*revision.examples, *revision.dropped_examples, *revision.evidence.picks]
     by_key = {trial.key: trial for trial in wanted}
-    return [
+    trials = [
         TrialName(task=task, config_slug=config_slug, trial_id=trial_id)
         for task, config_slug, trial_id in by_key
     ]
+    return [*trials, *(effect for effect in revision.known if effect.effect == "not_known")]
 
 
 def allow_tryout(
@@ -949,8 +971,8 @@ def allow_tryout(
     return proposal
 
 
-def tryout_left(proposal: Proposal) -> list[TrialName]:
-    """The trials still to be tried. Refused unless the person allowed the last revision."""
+def tryout_left(proposal: Proposal) -> list[TrialName | KnownEffect]:
+    """What is still to be tried. Refused unless the person allowed the last revision."""
     _require_state(proposal, "open")
     latest = proposal.revisions[-1]
     tryout = proposal.tryout_of(latest)
@@ -958,20 +980,24 @@ def tryout_left(proposal: Proposal) -> list[TrialName]:
         raise ProposalConflictError(
             "The person has not allowed this revision to be tried. They do that in sift serve"
         )
-    tried = {answer.key for answer in tryout.answers}
-    return [trial for trial in tryout_trials(latest) if trial.key not in tried]
+    return [trial for trial in tryout_trials(latest) if trial.key not in tryout.tried]
 
 
 def save_tryout_answers(
-    suite: SuiteSpec, proposal_id: str, digest: str, answers: Sequence[Answer]
+    suite: SuiteSpec,
+    proposal_id: str,
+    digest: str,
+    answers: Sequence[Answer] = (),
+    known: Sequence[KnownEffect] = (),
 ) -> Proposal:
     """`digest` is that of the revision whose checks gave the answers."""
     with _changing(suite, proposal_id) as proposal:
         tryout = proposal.tryout
         if tryout is None or tryout.digest != digest:
             raise ProposalConflictError("Trying this revision is no longer allowed")
-        tried = {answer.key for answer in tryout.answers}
+        tried = tryout.tried
         tryout.answers += [answer for answer in answers if answer.key not in tried]
+        tryout.known += [effect for effect in known if effect.key not in tried]
     return proposal
 
 

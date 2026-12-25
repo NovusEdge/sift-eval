@@ -223,6 +223,7 @@ sift known add shop good --trial shop/runs/shop/fix-free-item/haiku/20261224T142
 | `suggested` | `true` when an agent added the run with `--suggest`. It is graded and shown, and fails nothing until a person removes the line |
 | `trial_folder` | Where the trial lay, for `overlay_guard` and `eval_guard`. Written by sift; a run made from a patch has none |
 
+- A [proposal](#proposals) says which known runs it would turn wrong. That is worked out without running a command, so some are not known until you allow a try. A try is offered only when a new or changed check runs a command or calls a model. If the proposal only removes such a check, run `sift selfcheck` after you accept it.
 - Name the check that has to catch a bad run. With `verdict` alone, a run that another check also fails still reads "fail" after that check has broken.
 - Keep a good run for every task. A do-nothing trial and the bad runs all have to fail, so without one a grader that fails everything looks right. `sift selfcheck` lists the tasks that have none.
 - A run made from a patch has no steps, so `trajectory`, `overlay_guard` and `eval_guard` are left out when it is graded. The other checks run.
@@ -240,10 +241,10 @@ A proposal is a change to a grader that an agent wrote and you answer. Each is o
 | `schema_version` | `1`. A file with another version, or with a key sift does not know, is reported and not changed |
 | `id`, `created_at`, `agent` | The id starts with the time. `agent` is the name and version the agent's program gave |
 | `state` | `open`, `sent_back`, `accepted`, `rejected` or `withdrawn` |
-| `revisions` | What the agent sent, oldest first. Each has a `title` of at most 80 characters, a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change. It can have the user's `sentence`, the `examples` the agent named, the `dropped_examples` that only earlier revisions named, and the `evidence`: what each new or changed check answers on saved trials ([fields](api.md#proposals)). A proposal written before sift had these four, or the title, still loads |
+| `revisions` | What the agent sent, oldest first. Each has a `title` of at most 80 characters, a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change. It can have the user's `sentence`, the `examples` the agent named, the `dropped_examples` that only earlier revisions named, and the `evidence`: what each new or changed check answers on saved trials ([fields](api.md#proposals)). `known` says what the change does to each [known run](#known-runs). A proposal written before sift had these five, or the title, still loads |
 | `thread` | The comments and answers of both sides, and the [request](#requests) that a revision answers. Each has the time an agent was given it, and the `picks` that came with it. A comment that was dealt with has `resolved`: when, by whom, in which revision and how |
 | `acceptance` | Set only while an acceptance replaces the grader: when it started and the comment given with it |
-| `tryout` | The last permission to try a revision: the revision's `digest`, `allowed_at`, and the `answers` of the checks so far |
+| `tryout` | The last permission to try a revision: the revision's `digest`, `allowed_at`, the `answers` of the checks so far, and under `known` what it found on known runs |
 | `verdicts_before` | After an acceptance, the verdicts from before the saved trials were graded again |
 
 You can accept an open proposal, send it back with a comment, or reject it. After it was sent back it waits for a new revision. The agent can withdraw it until it is answered. When a check runs a command or calls a model, you can first allow it to be tried on a few trials ([how](design.md#a-check-that-runs-a-command-is-tried-first)). Each of these four answers carries a digest of the revision that was read, and is refused when there is a newer revision or the proposal's file was edited. Accepting is also refused when the grader's file changed since the proposal was written.
