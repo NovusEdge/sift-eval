@@ -38,10 +38,15 @@ def _agents_on(eval_dirs: set[Path]) -> list[AgentActivity]:
 
 
 def _proposal_files(eval_dirs: set[Path]) -> set[tuple[str, int, int]]:
-    """What a proposal shows depends on: its own file, and the grader it would change."""
+    """What the proposals board and a proposal show depends on: their own files, the requests,
+    and the graders that a proposal would change."""
     found = set()
     for eval_dir in eval_dirs:
-        for file in (*eval_dir.glob("proposals/*.json"), *eval_dir.glob("graders/*.toml")):
+        for file in (
+            *eval_dir.glob("proposals/*.json"),
+            *eval_dir.glob("requests/*.json"),
+            *eval_dir.glob("graders/*.toml"),
+        ):
             try:
                 status = file.stat()
             except OSError:

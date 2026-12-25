@@ -1,5 +1,5 @@
 import { formatAgo } from "@/components/sift/format"
-import type { Proposal, ProposalRevision } from "@/lib/api"
+import type { PagePick, Proposal, ProposalRevision } from "@/lib/api"
 import { agentNames } from "@/lib/data/agentName"
 
 import { isClosed, STATE_LABELS } from "./proposalList"
@@ -7,6 +7,7 @@ import { isClosed, STATE_LABELS } from "./proposalList"
 type ThreadEvent = Proposal["thread"][number]["event"]
 
 const EVENT_WORDS: Record<ThreadEvent, string> = {
+  asked: "asked for a change",
   comment: "commented",
   sent_back: "sent it back",
   try_allowed: "allowed the try",
@@ -20,6 +21,7 @@ export type ShownEntry = {
   who: string
   what: string
   text: string
+  picks: PagePick[]
 }
 
 /** The thread with each revision's arrival in it, which the server keeps apart. */
@@ -32,6 +34,7 @@ export function threadEntries(
     who: agentNames(revision.agent).program,
     what: `sent revision ${index + 1} · ${formatAgo(revision.created_at, now)}`,
     text: "",
+    picks: [],
   }))
   const said = thread.map((entry) => {
     const isPerson = entry.author === "person"
@@ -45,6 +48,7 @@ export function threadEntries(
       who: isPerson ? "You" : agentNames(entry.agent ?? "").program || "Agent",
       what: words.join(" · "),
       text: entry.text,
+      picks: entry.picks,
     }
   })
   return [...sent, ...said].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
