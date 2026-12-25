@@ -47,6 +47,17 @@ def test_a_stopped_regrade_goes_on_where_it_stopped(tmp_path: Path) -> None:
     ]
     assert regrade_trials(suite, grader) == 0
 
+    # Hidden tests added later make the grades stale. The regrade was finished all the same.
+    (root / "hidden").mkdir()
+    (root / "hidden" / "test_a.py").write_text("", encoding="utf-8")
+    task = root / "tasks" / "t1.toml"
+    task.write_text(
+        task.read_text(encoding="utf-8") + 'overlay = "../hidden"\n', encoding="utf-8"
+    )
+    suite = load_suite(root)
+    assert regrade_scope(suite, grader).trials == 4
+    assert regrade_progress(suite, grader, before) == done
+
 
 def test_two_regrades_at_once_grade_no_trial_twice(tmp_path: Path) -> None:
     root, _ = _graded_eval_with_a_new_grader(tmp_path / "orders")

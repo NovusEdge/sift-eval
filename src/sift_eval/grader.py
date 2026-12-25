@@ -39,6 +39,7 @@ from sift_eval.store import (
     discover_runs,
     read_grade,
     remove_whatever_is_at,
+    retry_while_in_use,
     set_aside,
     trial_grades_lock,
     utc_now_iso,
@@ -505,20 +506,24 @@ def _unstage_artifact_paths(
 
 
 def _swap_staged_grade_dir(grades_root: Path, grader_name: str, staging_dir: Path, grade_dir: Path) -> None:
+    def rename(source: Path, target: Path) -> None:
+        # Windows does not rename a folder while another process reads a file in it.
+        retry_while_in_use(lambda: os.rename(source, target))
+
     if grade_dir.exists():
         old_dir = grades_root / f".{grader_name}.old-{secrets.token_hex(4)}"
-        os.rename(grade_dir, old_dir)
+        rename(grade_dir, old_dir)
         try:
-            os.rename(staging_dir, grade_dir)
+            rename(staging_dir, grade_dir)
         except Exception:
             try:
-                os.rename(old_dir, grade_dir)
+                rename(old_dir, grade_dir)
             except OSError:
                 pass
             raise
         shutil.rmtree(old_dir, ignore_errors=True)
     else:
-        os.rename(staging_dir, grade_dir)
+        rename(staging_dir, grade_dir)
 
 
 def grade_run(

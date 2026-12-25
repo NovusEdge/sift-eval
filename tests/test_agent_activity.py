@@ -4,14 +4,7 @@ import os
 import time
 from pathlib import Path
 
-import pytest
-
 from sift_eval.agent_activity import ActivityFile, activity_folder, connected_agents
-
-
-@pytest.fixture(autouse=True)
-def _own_cache_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
 
 
 def test_an_agent_is_listed_while_its_server_runs(tmp_path: Path) -> None:
