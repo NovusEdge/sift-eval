@@ -49,7 +49,11 @@ export const shorten = (text: string, most: number) =>
   text.length <= most ? text : `${text.slice(0, Math.max(most - 1, 1))}…`
 
 /** A batch in the picker. A search matches the whole label, so a name is found by itself. */
-export function batchOption({ id, startedAt, name }: Batch) {
+export function batchOption({
+  id,
+  startedAt,
+  name,
+}: Pick<Batch, "id" | "startedAt" | "name">) {
   const stamp = `${formatDayTime(startedAt)} · ${shortBatchId(id)}`
   return {
     value: id,

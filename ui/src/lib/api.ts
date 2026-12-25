@@ -8,6 +8,7 @@ type Schemas = components["schemas"]
 /** One eval the server offers, as `/api/evals` lists it. */
 export type EvalEntry = Schemas["EvalListEntry"]
 export type EvalList = Schemas["EvalList"]
+export type BatchProgress = Schemas["BatchProgress"]
 export type EvalTemplate = "coding-agent" | "python-agent"
 export type NewEval = {
   name: string
@@ -305,6 +306,15 @@ export async function removeDecision(decision: Decision): Promise<void> {
   }
   const { behaviour, match, tasks } = decision
   await postJson(evalRoute("decisions/remove"), { behaviour, match, tasks })
+}
+
+/** The batches of an eval that recorded their progress, newest first. */
+export async function fetchBatchProgress(
+  evalName: string
+): Promise<BatchProgress[]> {
+  if (usesFixtures()) return []
+  const url = `/api/evals/${encodeURIComponent(evalName)}/batches/progress`
+  return (await requestJson<Schemas["BatchProgressList"]>(url)).batches
 }
 
 /** The sample data has no proposals and no agents. */

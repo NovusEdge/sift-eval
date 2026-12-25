@@ -19,6 +19,7 @@ import { Moon } from "@/components/fabricui/moon"
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { type EvalList, usesFixtures } from "@/lib/api"
 import { hasHome } from "@/lib/data/evalList"
+import { runningCount } from "@/lib/data/runProgress"
 import {
   evalIn,
   Link,
@@ -41,6 +42,7 @@ import { EvalNav } from "./EvalNav"
 import { EvalSwitcher } from "./EvalSwitcher"
 import { FadingText } from "./FadingText"
 import { Logo } from "./Logo"
+import { useRuns } from "./runs"
 import { QUIET_ROW, ROW } from "./sidebarRow"
 import { StarLink } from "./StarLink"
 
@@ -203,9 +205,12 @@ function EvalName({
   )
   const current = evalIn(usePathname())
   const name = summary.data?.suite
+  const running = runningCount(useRuns().batches)
 
   let activity = "Idle"
-  if (isLoading) activity = "Loading"
+  if (running)
+    activity = `Running: ${running.finished} of ${running.planned} trials finished`
+  else if (isLoading) activity = "Loading"
   else if (failedRefetch)
     activity = `Could not refresh: ${failedRefetch.error?.message}`
 
@@ -215,7 +220,7 @@ function EvalName({
         // It caches its colours by the name of the preset, which a change of mode keeps.
         key={settings.mode}
         size={28}
-        state={isLoading ? "thinking" : "idle"}
+        state={running || isLoading ? "thinking" : "idle"}
         label={activity}
         title={isHidden && name ? `${name}: ${activity}` : activity}
       />

@@ -1,9 +1,12 @@
 import { type ReactNode, useEffect, useRef } from "react"
 
+import { titlePrefix } from "@/lib/data/runProgress"
 import { SCREEN_SCROLLER, useReturnToPlace } from "@/lib/returnPlace"
 
 import { AgentLine } from "./AgentLine"
 import { FilterBar } from "./FilterBar"
+import { RunBars } from "./RunBar"
+import { useRuns } from "./runs"
 
 /** Both from `useApi`: an error means one thing with data and another without, so neither comes alone. */
 type RequestResult =
@@ -48,9 +51,10 @@ export function ScreenFrame({
   /** The screen's own controls, at the right end of the title's row. */
   actions?: ReactNode
 }) {
+  const prefix = titlePrefix(useRuns().batches)
   useEffect(() => {
-    document.title = `${documentTitle} · sift`
-  }, [documentTitle])
+    document.title = `${prefix}${documentTitle} · sift`
+  }, [prefix, documentTitle])
 
   const scroller = useRef<HTMLElement>(null)
   useReturnToPlace(scroller, !states.loading)
@@ -92,6 +96,7 @@ export function ScreenFrame({
         </div>
         {belowTitle}
         {showFilters && <FilterBar />}
+        <RunBars />
       </header>
       <ScreenBody {...states} />
     </section>

@@ -9,7 +9,7 @@ Version 1 covers each eval `sift serve` finds, one at a time.
 | In | Out, and why |
 |---|---|
 | Home, new eval, eval switcher, Overview, Failures, Trial, Eval with Blind spots and Proposals, Agents, Experiments, Settings, Dashboards | Editing tasks or checks, starting a run, cross-eval views |
-| Expanded chart dialog, trust marks, step strip | Running batches: the server reports them (`batches/progress`), and no screen shows them yet |
+| Expanded chart dialog, trust marks, step strip, running batches | Marks for a running batch in the By task cells, on Experiments and in the batch picker; a running trial's steps |
 | Loading and empty state for every screen | Decisions for single tasks: made in the hand-edited file |
 | | Search, sounds, step graph with subagents, saving human reviews |
 
@@ -69,6 +69,21 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 - A filter bar in the header of every screen but Settings: batch, experiment, config, task, then "More", which holds the agent filter and the two dates. A filter under More that has a value is shown in the bar, so nothing set is hidden; it moves there when More closes. It has a row of its own under the screen's title, aligned with the content's left edge, and wraps on a narrow window. A screen's own controls sit at the right end of the title's row. It lives in the URL query, so a link carries it. The config filter means exactly one config: it is sent as `config_slug`, so `fast` does not include `fast@model`. A batch is listed by its start time (UTC) and short id.
 - A named batch shows its name first, wherever a batch is shown or picked, with the time or short id as the quiet second part; a batch without one looks as above, and no "?" stands for a missing name. A long name is cut with an ellipsis and given in full in the title. A chart's batch axis is labelled with the name, cut to 16 characters. The picker's search matches names. Each batch's row in the picker, and the Batch fact on the trial screen, has a pencil that turns the name into a text field in place: Enter saves, Escape cancels, an empty field clears the name, the server's refusal shows under the field, and focus returns to the pencil.
 - Dates go to the server as `since` and `until` on the summary, the trial list and the undecided routes, so every figure follows the date filter.
+
+## Running batches
+
+A batch that `sift run` is working on, as `batches/progress` reports it. The page asks again when `/api/events` names `batches` or `trials`, and every 15 seconds while a batch runs, because a killed run reports nothing.
+
+- A run bar is under the header's filters on every screen of an eval, one row for each batch: a moon, the batch's name (the picker's label when it has none), a track, and figures. With no batch to show the screen has no bar. A click on the name sets the batch filter.
+- The track shows the finished share in the accent and the trials in flight as a dithered edge after it. Nothing is printed on it. It is a progress bar to a screen reader, and hover or keyboard focus opens the counts (finished, in flight, waiting, jobs) and up to six of the trials in flight, each with its task, config and how long it has run, then "+N more".
+- A running bar has a working moon, "18 / 40", the elapsed time and, once as many trials have finished as the run has jobs, and at least 3, "about 4m left": the elapsed time per finished trial times the trials still to finish.
+- A batch that stopped, and was last heard from less than 24 hours ago, has a still moon, a grey track with no edge, "stopped at 31 of 48", the time it was last heard from and a dismiss button. Dismissed batches stay dismissed in that browser.
+- A bar the page saw running reads "finished · 40 of 40 · 12m 3s" for 8 seconds after its batch ends, then goes. A batch that had ended when the page loaded has no bar.
+- At most three running batches have a bar, newest first, then "2 more running". At most three stopped ones have one.
+- In a narrow window the time left goes first, then the elapsed time. A long name is cut with an ellipsis and given in full in the title. The bar never scrolls sideways.
+- While a batch of the open eval runs, its moon in the sidebar works and the tab's title starts with the count, "(18/40) Overview · sift". An eval's card on the home shows a working moon and the count in place of its line about failing tasks. With several batches running, the count is the sum of them.
+- The figures of every screen are read again as trials are saved and graded. A screen keeps what it shows until the new answer is there, with its focus, scroll position, page and open dialog.
+- A screen reader hears no announcement as the counts change.
 
 ## Addresses
 
@@ -438,6 +453,7 @@ Every source but `/api/evals` is under `/api/evals/<name>/`.
 | Change against the previous batch, average cost, time series | Computed in the UI from `trials` |
 | Check order, type and required mark; task prompt, tags, hidden tests | `definition` |
 | Date range | `since` and `until` on the summary and the trial list |
+| Running batches | `batches/progress`, again on `batches` and `trials` from `/api/events` |
 | Behaviours to decide and decided, with their verdicts, and incomplete records | `undecided/grades` with `decided=1`, filtered by `task`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
 | What a trial shows of a behaviour | `undecided/evidence` |
 | Decisions from both files; saving and removing one | `decisions`, `decisions/remove` |
