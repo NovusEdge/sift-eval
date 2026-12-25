@@ -129,6 +129,24 @@ def test_an_agent_that_ignores_sigterm_does_not_outlive_its_runner(tmp_path: Pat
     assert (tmp_path / "beat").read_text() == last
 
 
+def test_a_program_can_print_what_the_systems_own_encoding_lacks(tmp_path: Path):
+    # Windows gives a Python program that prints to a pipe cp1252, which has no check mark.
+    res = run_process([sys.executable, "-c", "print('passed \\u2713')"], cwd=tmp_path)
+
+    assert (res.exit_code, res.stdout.strip()) == (0, "passed \u2713"), res.stderr
+
+
+@pytest.mark.skipif(os.name != "nt", reason="npm and its like are .cmd files on Windows only")
+def test_a_command_on_path_can_be_a_cmd_file(tmp_path: Path):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "runtests.cmd").write_text("@echo started %1\n")
+    env = dict(os.environ, PATH=f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+
+    res = run_process(["runtests", "unit"], cwd=tmp_path, env=env)
+
+    assert res.stdout.strip() == "started unit"
+
+
 def test_background_child_does_not_time_out(tmp_path: Path):
     res = run_process(
         ["sh", "-c", "sleep 30 & echo done"],
