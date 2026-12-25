@@ -493,7 +493,10 @@ function keepFocusOnResult(mark: HTMLElement | null) {
   }
 }
 
-/** A square outlined in the accent for a running trial, dashed for one still to start. */
+/**
+ * A square filled with the accent for a running trial, hollow and dashed for one still to
+ * start. At this size an outline in another colour does not tell the two apart.
+ */
 function RunMark({ isRunning }: { isRunning: boolean }) {
   return (
     <span
@@ -501,7 +504,7 @@ function RunMark({ isRunning }: { isRunning: boolean }) {
       className={cn(
         "inline-block size-2 shrink-0 border",
         isRunning
-          ? "border-accent motion-safe:animate-pulse"
+          ? "border-primary bg-primary motion-safe:animate-pulse"
           : "border-dashed border-muted"
       )}
     />
