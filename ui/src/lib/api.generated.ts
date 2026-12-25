@@ -2232,6 +2232,11 @@ export interface components {
     }
     /** ShownRevision */
     ShownRevision: {
+      /**
+       * Adds Sentence To Intent
+       * @description Whether the revision changes intent.md so that it holds the sentence
+       */
+      adds_sentence_to_intent: boolean
       /** Agent */
       agent: string
       /**

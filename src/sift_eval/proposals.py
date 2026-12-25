@@ -11,10 +11,11 @@ import json
 import time
 from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from sift_eval.agent_activity import connected_agents, has_left
 from sift_eval.check_answers import (
@@ -25,6 +26,7 @@ from sift_eval.check_answers import (
     TrialName,
     gather_evidence,
 )
+from sift_eval.intent import INTENT_FILE, tasks_with_intent
 from sift_eval.kept_examples import KeptExamples, keep_examples
 from sift_eval.known_effects import KnownEffect, effects_on_known_runs
 from sift_eval.models import GraderSpec, SuiteSpec
@@ -48,13 +50,13 @@ from sift_eval.store import (
     retry_while_in_use,
     utc_now_iso,
 )
-from sift_eval.validate import ERROR, grader_from_text
+from sift_eval.validate import ERROR, grader_from_text, intent_problems
 
 _MAX_TEXT_CHARS = 20_000
 # About two lines of a card on the Proposals board.
 _MAX_TITLE_CHARS = 80
 _MOST_PICKS = 50
-_MAX_GRADER_CHARS = 500_000
+_MAX_FILE_CHARS = 500_000
 # The lock is held to read and write small files, so a longer wait means a stuck process.
 _LOCK_WAIT_SECS = 10.0
 
@@ -122,9 +124,9 @@ class Revision(_Saved):
     title: str | None = None
     """What the change does. A file from before there were titles has none."""
     reason: str
-    files: list[FileChange] = Field(min_length=1, max_length=1)
-    """One, a grader, for now. A list so that files that belong together, such as a line
-    of intent.md and the check that enforces it, can later be answered as one."""
+    files: list[FileChange] = Field(min_length=1, max_length=2)
+    """A grader, and after it the intent.md whose new line a check of it enforces. They are
+    answered as one."""
     preview: Preview
     examples: list[Example] = []
     dropped_examples: list[Example] = []
@@ -133,6 +135,13 @@ class Revision(_Saved):
     evidence: Evidence = Evidence()
     known: list[KnownEffect] = []
     """What the change does to each of the eval's known runs."""
+
+    @field_validator("files")
+    @classmethod
+    def _a_grader_then_the_intent(cls, files: list[FileChange]) -> list[FileChange]:
+        if [change.path == INTENT_FILE for change in files] != [False, True][: len(files)]:
+            raise ValueError(f"it has to be a grader, and after it at most {INTENT_FILE}")
+        return files
 
     @property
     def digest(self) -> str:
@@ -399,9 +408,11 @@ def _changing(suite: SuiteSpec, proposal_id: str) -> Iterator[Proposal]:
         _write(suite, proposal)
 
 
-def _grader_path(suite: SuiteSpec, change: FileChange) -> Path:
-    """The file to change. Only one that a grader was loaded from, so a path in a
-    proposal's file cannot name anything else."""
+def _path_to_change(suite: SuiteSpec, change: FileChange) -> Path:
+    """The file to change. Only intent.md and one that a grader was loaded from, so a path in
+    a proposal's file cannot name anything else."""
+    if change.path == INTENT_FILE:
+        return suite.root_dir / INTENT_FILE
     for grader in suite.graders.values():
         if (
             grader.source_path is not None
@@ -419,9 +430,17 @@ def _with_lf(text: str) -> str:
     return text.replace("\r\n", "\n")
 
 
+def _bytes_of(path: Path) -> bytes | None:
+    """None when there is no such file, which an eval's intent.md need not have."""
+    try:
+        return retry_while_in_use(path.read_bytes)
+    except FileNotFoundError:
+        return None
+
+
 def _holds(suite: SuiteSpec, change: FileChange, text: str) -> bool:
     try:
-        held = retry_while_in_use(_grader_path(suite, change).read_bytes)
+        held = _bytes_of(_path_to_change(suite, change)) or b""
         return _with_lf(held.decode("utf-8")) == _with_lf(text)
     except (OSError, UnicodeDecodeError, ProposalConflictError):
         return False
@@ -429,7 +448,7 @@ def _holds(suite: SuiteSpec, change: FileChange, text: str) -> bool:
 
 def _replace_text(path: Path, text: str) -> None:
     """Put `text` in the file, with the line endings the file has."""
-    first_line = path.read_bytes().partition(b"\n")[0]
+    first_line = (_bytes_of(path) or b"").partition(b"\n")[0]
     if first_line.endswith(b"\r"):
         text = text.replace("\n", "\r\n")
     # resolve: a grader shared by a link is changed, not replaced by a copy.
@@ -445,19 +464,35 @@ def outdated_files(suite: SuiteSpec, proposal: Proposal) -> list[str]:
     return [change.path for change in changes if not _holds(suite, change, change.base_text)]
 
 
-def is_in_place(suite: SuiteSpec, proposal: Proposal) -> bool:
-    """Whether the files hold what the last revision proposed. A later change ends that."""
-    return all(_holds(suite, change, change.new_text) for change in proposal.revisions[-1].files)
+def decides_grader(suite: SuiteSpec, proposal: Proposal) -> bool:
+    """Whether the grader is what the last revision proposed. A later change ends that."""
+    change = proposal.revisions[-1].files[0]
+    return _holds(suite, change, change.new_text)
 
 
 def _settle_acceptance(suite: SuiteSpec, proposal: Proposal) -> None:
     """Record or undo an acceptance whose process stopped in the middle."""
     if proposal.acceptance is None:
         return
-    if is_in_place(suite, proposal):
+    changes = proposal.revisions[-1].files
+    if all(_holds(suite, change, change.new_text) for change in changes):
         accepted = proposal.acceptance
         _record_answer(proposal, "accepted", "accepted", accepted.text, picks=accepted.picks)
+    else:
+        _put_back(suite, changes)
     proposal.acceptance = None
+
+
+def _put_back(suite: SuiteSpec, changes: Sequence[FileChange]) -> None:
+    """Undo an acceptance that wrote only some of its files."""
+    for change in changes:
+        if not _holds(suite, change, change.new_text):
+            continue
+        path = _path_to_change(suite, change)
+        if change.base_text:
+            _replace_text(path, change.base_text)
+        else:
+            path.unlink()
 
 
 def read_proposal(suite: SuiteSpec, proposal_id: str) -> Proposal:
@@ -559,8 +594,8 @@ def _written_change(
     if saved is None or saved.source_path is None:
         there = ", ".join(sorted(suite.graders)) or "none"
         raise ProposalRefusedError(f"The eval has no grader {grader_name!r}. It has: {there}")
-    if len(new_text) > _MAX_GRADER_CHARS:
-        raise ProposalRefusedError(f"The new text is over {_MAX_GRADER_CHARS} characters")
+    if len(new_text) > _MAX_FILE_CHARS:
+        raise ProposalRefusedError(f"The new text is over {_MAX_FILE_CHARS} characters")
     _utf8(new_text, "new text")
 
     path = saved.source_path
@@ -577,6 +612,59 @@ def _written_change(
     change = FileChange(path=_shown_path(suite, path), base_text=base_text, new_text=new_text)
     # The grader as it is gets no such check: the change can be the repair of a broken one.
     return change, saved, new
+
+
+def _intent_change(
+    suite: SuiteSpec, new_text: str | None, base_sha256: str | None, revised: Proposal | None
+) -> FileChange | None:
+    """The change of intent.md to save beside the grader's, or None when it stays as it is.
+
+    Without `new_text`, a revision keeps what the one before it had.
+    """
+    raw = _bytes_of(suite.root_dir / INTENT_FILE)
+    if new_text is None:
+        kept = [c for c in revised.revisions[-1].files if c.path == INTENT_FILE] if revised else []
+        if kept and not _holds(suite, kept[0], kept[0].base_text):
+            raise ProposalConflictError(
+                f"{INTENT_FILE} changed after the last revision. Read it again, and send "
+                "new_intent against what it holds now."
+            )
+        return kept[0] if kept else None
+    if len(new_text) > _MAX_FILE_CHARS:
+        raise ProposalRefusedError(f"The new intent is over {_MAX_FILE_CHARS} characters")
+    _utf8(new_text, "new intent")
+    if base_sha256 != (None if raw is None else grader_sha256(raw)):
+        raise ProposalConflictError(
+            f"{INTENT_FILE} is not the text with this base_intent_sha256. Read it again, and "
+            "write the change against what it holds now."
+        )
+    try:
+        base_text = _with_lf((raw or b"").decode("utf-8"))
+    except UnicodeDecodeError as exc:
+        raise ProposalRefusedError(f"{INTENT_FILE} is not UTF-8 text: {exc}") from exc
+    new_text = _with_lf(new_text)
+    if new_text == base_text:
+        return None
+    if not new_text.strip():
+        raise ProposalRefusedError(f"The new intent is empty, and {INTENT_FILE} is not")
+    # Without the "line 7: " in front: a line added above moves a problem that was there.
+    had = {problem.message.partition(": ")[2] for problem in intent_problems(base_text, suite)}
+    brings = [
+        problem.message
+        for problem in intent_problems(new_text, suite)
+        if problem.message.partition(": ")[2] not in had
+    ]
+    if brings:
+        raise ProposalRefusedError(f"The new intent would not work: {'; '.join(brings)}")
+    return FileChange(path=INTENT_FILE, base_text=base_text, new_text=new_text)
+
+
+def _with_changed_intent(suite: SuiteSpec, changes: Sequence[FileChange]) -> SuiteSpec:
+    for change in changes:
+        if change.path == INTENT_FILE:
+            text = change.new_text.removeprefix("\ufeff")
+            return replace(suite, tasks=tasks_with_intent(suite.tasks, text))
+    return suite
 
 
 def _require_examples_that_show_something(
@@ -688,34 +776,43 @@ def propose_change(
     resolves: Sequence[Resolves] = (),
     preview_secs: float = 30.0,
     agent_id: str | None = None,
+    new_intent: str | None = None,
+    base_intent_sha256: str | None = None,
 ) -> Proposal:
     """Save a new proposal, or a new revision of the one with `proposal_id`.
 
-    A revision without a `sentence` keeps that of the one before it. `asked` is the request
-    that the change answers. `resolves` names comments that this revision deals with.
+    A revision without a `sentence` or a `new_intent` keeps that of the one before it.
+    `asked` is the request that the change answers. `resolves` names comments that this
+    revision deals with.
     """
     title = _checked_title(title)
     reason = _checked_text(reason, "reason")
     if sentence is not None:
         sentence = _checked_text(sentence, "sentence")
     change, old, new = _written_change(suite, grader, base_sha256, new_text)
-    changed = {check.name for check in changed_checks(old, new)}
+    revised = None if proposal_id is None else read_proposal(suite, proposal_id)
+    if revised is not None:
+        # Before the preview, which can take its whole time.
+        _require_revisable(revised, change)
+    change_of_intent = _intent_change(suite, new_intent, base_intent_sha256, revised)
+    changes = [change] if change_of_intent is None else [change, change_of_intent]
+    intent_changed = _with_changed_intent(suite, changes).tasks != suite.tasks
+    changed = {check.name for check in changed_checks(old, new, intent_changed=intent_changed)}
     _require_examples_that_show_something(suite, examples, changed)
     dropped: list[Example] = []
     resolves = _checked_resolves(resolves)
-    if proposal_id is None:
+    if revised is None:
         if resolves:
             raise ProposalRefusedError("A new proposal has no comments to resolve")
     else:
-        # Before the preview, which can take its whole time.
-        revised = read_proposal(suite, proposal_id)
-        _require_revisable(revised, change)
         _entries_to_resolve(revised, resolves, agent_id)
         dropped = _dropped_examples(revised.revisions, examples, changed)
         sentence = sentence or revised.revisions[-1].sentence
     stop_at = time.monotonic() + preview_secs
     try:
-        preview = preview_change(suite, old, new, give_up_after=preview_secs)
+        preview = preview_change(
+            suite, old, new, give_up_after=preview_secs, intent_changed=intent_changed
+        )
         evidence = gather_evidence(
             suite,
             old,
@@ -723,8 +820,9 @@ def propose_change(
             [*examples, *dropped],
             preview,
             give_up_after=max(1.0, stop_at - time.monotonic()),
+            intent_changed=intent_changed,
         )
-        known = effects_on_known_runs(suite, old, new)
+        known = effects_on_known_runs(suite, old, new, intent_changed=intent_changed)
     except CheckFailedToRunError as exc:
         raise ProposalRefusedError(f"The new text is not a working grader: {exc}") from exc
     now = utc_now_iso()
@@ -735,7 +833,7 @@ def propose_change(
         sentence=sentence,
         title=title,
         reason=reason,
-        files=[change],
+        files=changes,
         preview=preview,
         examples=list(examples),
         dropped_examples=dropped,
@@ -924,7 +1022,7 @@ def accept(
         _require_state(proposal, "open")
         _require_as_read(proposal, digest)
         changes = proposal.revisions[-1].files
-        targets = [(_grader_path(suite, change), change) for change in changes]
+        targets = [(_path_to_change(suite, change), change) for change in changes]
         # Every file, before the first is written.
         _require_not_outdated(suite, proposal)
         proposed_grader(suite, proposal)
@@ -935,6 +1033,7 @@ def accept(
             for path, change in targets:
                 _replace_text(path, change.new_text)
         except OSError:
+            _put_back(suite, changes)
             # Left there, it would turn a later edit by the agent into an accepted one.
             proposal.acceptance = None
             _write(suite, proposal)
@@ -1062,9 +1161,19 @@ def take_undelivered(
 def proposed_grader(suite: SuiteSpec, proposal: Proposal) -> GraderSpec:
     """The grader as the last revision has it."""
     change = proposal.revisions[-1].files[0]
-    path = _grader_path(suite, change)
+    path = _path_to_change(suite, change)
     name = next(g.name for g in suite.graders.values() if g.source_path == path)
     return _loaded(change.new_text, path, name)
+
+
+def proposed_suite(suite: SuiteSpec, proposal: Proposal) -> SuiteSpec:
+    """The eval with the intent that the last revision has. Its graders are those of `suite`.
+
+    Once accepted, that intent is the eval's own, and a person can have changed it since.
+    """
+    if proposal.state == "accepted":
+        return suite
+    return _with_changed_intent(suite, proposal.revisions[-1].files)
 
 
 def start_regrade(suite: SuiteSpec, proposal_id: str) -> Proposal:
@@ -1078,10 +1187,10 @@ def start_regrade(suite: SuiteSpec, proposal_id: str) -> Proposal:
                 f"Only an accepted proposal is regraded. This one is "
                 f"{proposal.state.replace('_', ' ')}"
             )
-        change = proposal.revisions[-1].files[0]
-        if not _holds(suite, change, change.new_text):
+        if not decides_grader(suite, proposal):
+            path = proposal.revisions[-1].files[0].path
             raise ProposalConflictError(
-                f"{change.path} changed after this was accepted. Regrade with the proposal that "
+                f"{path} changed after this was accepted. Regrade with the proposal that "
                 "changed it, or ask the person to run sift grade --regrade"
             )
         if proposal.verdicts_before is None:

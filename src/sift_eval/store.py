@@ -17,7 +17,6 @@ import time
 import tomllib
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TypeVar
@@ -29,7 +28,7 @@ from sift_eval.cross_os import (
     is_given_as_path,
     remove_folder,
 )
-from sift_eval.intent import intent_for_task, read_intent
+from sift_eval.intent import read_intent, tasks_with_intent
 from sift_eval.models import (
     DEFAULT_IGNORE_GLOBS,
     DEFAULT_MAX_DIFF_BYTES,
@@ -596,10 +595,7 @@ def load_suite(
 
     intent = read_intent(root)
     if intent:
-        tasks = {
-            name: replace(task, intent=intent_for_task(intent, name))
-            for name, task in tasks.items()
-        }
+        tasks = tasks_with_intent(tasks, intent)
 
     configs: dict[str, ConfigSpec] = {}
     configs_dir = root / "configs"

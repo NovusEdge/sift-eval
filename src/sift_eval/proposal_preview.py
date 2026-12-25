@@ -25,6 +25,7 @@ from sift_eval.models import (
     TaskSpec,
 )
 from sift_eval.regrading import SavedGrade, VerdictChange, saved_grades
+from sift_eval.store import shows_intent
 from sift_eval.validate import is_known_check_type
 
 
@@ -81,11 +82,19 @@ def checks_with_a_command(grader: GraderSpec) -> list[str]:
     ]
 
 
-def changed_checks(old: GraderSpec, new: GraderSpec) -> list[CheckSpec]:
-    """The checks of `new` whose answers on a saved trial nobody has yet."""
+def changed_checks(
+    old: GraderSpec, new: GraderSpec, *, intent_changed: bool = False
+) -> list[CheckSpec]:
+    """The checks of `new` whose answers on a saved trial nobody has yet.
+
+    With `intent_changed`, a judge that is shown the intent is one of them.
+    """
     kept = {check.name: _what_decides_the_answer(check) for check in old.checks}
     return [
-        check for check in new.checks if kept.get(check.name) != _what_decides_the_answer(check)
+        check
+        for check in new.checks
+        if kept.get(check.name) != _what_decides_the_answer(check)
+        or (intent_changed and shows_intent(check))
     ]
 
 
@@ -104,7 +113,10 @@ def _why_not_possible(checks_to_run: list[CheckSpec], old: GraderSpec, new: Grad
     for check in checks_to_run:
         does = why_not_run(check)
         if does:
-            return f"{check.name!r} is new or changed, and {does}, which no preview does."
+            return (
+                f"No saved answer of {check.name!r} holds for this change, and {does}, which no "
+                "preview does."
+            )
     if checks_with_a_command(old) != checks_with_a_command(new):
         return (
             "A check that runs a command was removed or moved. Those checks share one "
@@ -174,13 +186,18 @@ def _graded(verdict: dict[str, Any] | None) -> str:
 
 
 def preview_change(
-    suite: SuiteSpec, old: GraderSpec, new: GraderSpec, *, give_up_after: float
+    suite: SuiteSpec,
+    old: GraderSpec,
+    new: GraderSpec,
+    *,
+    give_up_after: float,
+    intent_changed: bool = False,
 ) -> Preview:
     """What replacing `old` with `new` does to the saved verdicts.
 
     Takes the newest trial first, and starts no trial after `give_up_after` seconds.
     """
-    checks_to_run = changed_checks(old, new)
+    checks_to_run = changed_checks(old, new, intent_changed=intent_changed)
     not_possible = _why_not_possible(checks_to_run, old, new)
     if not_possible:
         return Preview(not_possible=not_possible)

@@ -1,0 +1,1 @@
+- An agent's proposal can add a line to `intent.md` together with the check that enforces it (`new_intent` of `propose_change`), and you accept or reject both at once. A judge that is shown the intent is tried with the proposed text. See [docs/reference.md](docs/reference.md#proposals).

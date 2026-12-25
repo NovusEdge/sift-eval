@@ -27,7 +27,7 @@ The eval folder (`eval.toml`, `intent.md`, `tasks/`, `configs/`, `graders/`, `de
 
 `sift mcp <folder>` gives an agent tools named `list_evals`, `read_report`, `propose_change` and so on. When you have them, read results and trials with them instead of the commands above, and change a grader only through `propose_change`:
 
-1. Propose the whole new text, with saved trials the check must fail and must pass as examples. Revise until each example is right.
+1. Propose the whole new text, with saved trials the check must fail and must pass as examples. When `intent.md` does not say yet what the check enforces, add the line with `new_intent` in the same proposal. Revise until each example is right.
 2. Call `read_proposal` with `wait` until the person has answered in `sift serve`. A check that runs a command or calls a model has no answers until they allow a try. Then call `try_on_examples`.
 3. Once they accept, call `regrade` until nothing remains, and tell them which verdicts changed.
 

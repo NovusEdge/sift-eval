@@ -17,7 +17,9 @@ export function Asked({ revision }: { revision: ProposalRevision }) {
       <p className="mt-2 text-xs text-muted">
         {revision.sentence_in_intent
           ? "This sentence is in intent.md."
-          : "This sentence is not in intent.md."}
+          : revision.adds_sentence_to_intent
+            ? "This change adds the sentence to intent.md."
+            : "This sentence is not in intent.md."}
       </p>
     </section>
   )

@@ -225,7 +225,7 @@ A trial whose `grade.json` cannot be read fails `undecided/grades` and `undecide
 
 ## Proposals
 
-A [proposal](reference.md#proposals) is a change to a grader that an agent wrote through `sift mcp`. You read and answer it here.
+A [proposal](reference.md#proposals) is a change to a grader, and to `intent.md` with it, that an agent wrote through `sift mcp`. You read and answer it here.
 
 | Route | Body | Does |
 |---|---|---|
@@ -234,7 +234,7 @@ A [proposal](reference.md#proposals) is a change to a grader that an agent wrote
 | `POST /api/evals/<name>/proposals/<id>/comment` | `text`, optional `to` | Adds a comment. The state stays |
 | `POST /api/evals/<name>/proposals/<id>/send-back` | `digest`, `text`, optional `to` | Asks the agent for a new revision |
 | `POST /api/evals/<name>/proposals/<id>/try` | `digest`, optional `text` | Lets the agent's `sift mcp` run the checks that have no answers yet. The state stays |
-| `POST /api/evals/<name>/proposals/<id>/accept` | `digest`, optional `text` and `keep_examples` | Replaces the grader's file with the new text. With `keep_examples: true` it also makes [known runs](reference.md#known-runs) of the examples whose `outcome` is `right` |
+| `POST /api/evals/<name>/proposals/<id>/accept` | `digest`, optional `text` and `keep_examples` | Puts the new text in each file it changes, or in none when one cannot be written. With `keep_examples: true` it also makes [known runs](reference.md#known-runs) of the examples whose `outcome` is `right` |
 | `POST /api/evals/<name>/proposals/<id>/reject` | `digest`, optional `text` | Ends the proposal |
 | `POST /api/evals/<name>/proposals/<id>/comments/<n>/resolve` | | Marks a comment as dealt with. `<n>` is its place in `thread`, counted from 1. Refused with `409` when it is resolved already, or the proposal is closed |
 | `POST /api/evals/<name>/proposals/<id>/comments/<n>/reopen` | | Opens a resolved comment, which an agent is then given again. Refused with `409` when it is open, or the proposal is closed |
@@ -244,7 +244,7 @@ Each `POST` that has a `text` also takes `picks`, the things on a page that the 
 All but the first answer with the proposal as it then is:
 
 - `revisions`, oldest first. Each has its `digest`, the `agent` and `agent_id` that sent it, `title` (`null` in a proposal from before there were titles), `reason`, the `preview` of the verdicts it would change (its `per_task` counts the `compared` trials of each task and those of them that pass now), and in `files` a unified `diff` of each file, with the whole file as context. The four fields below belong to a revision too.
-  - `sentence`, what the user said a good result is, and `sentence_in_intent`, whether `intent.md` holds it now, line breaks aside. Both are `null` when the agent gave none.
+  - `sentence`, what the user said a good result is, and `sentence_in_intent`, whether `intent.md` holds it now, line breaks aside. Both are `null` when the agent gave none. `adds_sentence_to_intent` is `true` when the revision changes `intent.md` so that it holds the sentence.
   - `examples`, the trials the agent named. Each has the `check`, the `expected` answer, `why`, and the check's `verdict` and `notes`. `outcome` is `right`, `wrong`, or `not_known` when the check was not run or gave neither pass nor fail. `dropped` marks an example that only an earlier revision named. `reviews` holds what people said of the whole trial.
   - `evidence`, the answers of each new or changed check. `per_task` counts the `trials`, `fails` and trials with `no_answer`, and says how many trials that pass today (`passing`) it fails (`passing_failed`). For a grader that has graded no trial yet, those are the trials that pass with the eval's default grader. `picks` are trials that sift chose, one per task. `answers` holds the check's answer on each example and pick, with `cut_off` when the saved diff was cut short. `not_run` says why a check was not run when it was proposed; `answers` gains its answers when it is tried. `not_reached` is how many trials the time limit left out of the counts.
   - `known`, each of the eval's [known runs](reference.md#known-runs) that is about this grader, with its `task`, `name`, `why` and `suggested`. `effect` is `breaks` when an answer that is right today would be wrong, `none`, or `not_known` when only running a command or a model could tell. `says` holds what would be wrong, or why it is not known. A try fills in those that were not known.
@@ -289,7 +289,7 @@ A [request](reference.md#requests) asks an agent for a change before there is a 
 | Kind | What changed |
 |---|---|
 | `agents` | The connected agents, or what one of them did |
-| `proposals` | A proposal, or a grader's file, since it can make a proposal outdated |
+| `proposals` | A proposal, or a grader's file or `intent.md`, since they can make a proposal outdated |
 | `batches` | A batch's record: its name, or the progress of its run. A running batch sends one at least every 15 seconds |
 | `trials` | A trial was saved, graded or removed. Looked for every 2 seconds, the other kinds every half second |
 

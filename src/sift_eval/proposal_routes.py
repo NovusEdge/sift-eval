@@ -61,9 +61,9 @@ def _regrade(
     """What a regrade takes and how far it is, while this proposal decides the grader."""
     if grader is None or proposal.state in ("rejected", "withdrawn"):
         return None, None
-    if proposal.state == "accepted" and not proposals.is_in_place(suite, proposal):
+    if proposal.state == "accepted" and not proposals.decides_grader(suite, proposal):
         return None, None
-    scope = regrade_scope(suite, grader)
+    scope = regrade_scope(proposals.proposed_suite(suite, proposal), grader)
     # Progress is read from the same grades as the count.
     if proposal.verdicts_before is None or scope.trials is None:
         return scope, None
@@ -107,6 +107,13 @@ def _shown_revision(
         sentence=revision.sentence,
         sentence_in_intent=(
             None if revision.sentence is None else _in_intent(revision.sentence, intent)
+        ),
+        adds_sentence_to_intent=revision.sentence is not None
+        and any(
+            change.path == INTENT_FILE
+            and _in_intent(revision.sentence, change.new_text)
+            and not _in_intent(revision.sentence, change.base_text)
+            for change in revision.files
         ),
         title=revision.title,
         reason=revision.reason,

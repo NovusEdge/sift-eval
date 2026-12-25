@@ -281,12 +281,12 @@ For each saved trial, a check that is the same in both graders keeps its saved a
 
 There is no preview, and the proposal says why, when only a real grading could tell:
 
-- A new or changed check runs a command, calls a judge, or needs the trial's workspace.
+- A new or changed check runs a command, calls a judge, or needs the trial's workspace. A judge that is shown the intent counts as changed when the proposal changes the intent of a task, and a try shows it the proposed text.
 - A check that runs a command was removed or moved. These checks share one workspace, so a build step that is gone can change what the tests after it answer.
 
 Some trials are left out and counted: one whose saved grade is not by the grader as it is now, and one where a judge that was skipped would count. A trial graded by the same grader under another version of sift is compared and counted apart, because sift's own checks can differ between versions. On an eval with 433 graded trials a preview takes under a second. It starts no trial after its time limit, but it cannot stop a regular expression that is already running.
 
-Accepting a proposal changes the grader's file and no grade. The trials are graded again after that.
+Accepting a proposal changes the grader's file, and `intent.md` when the proposal has it, and no grade. The trials are graded again after that.
 
 The changed verdicts do not say whether a check is right. In a test on 399 saved trials, one check gave the right answer on both trials it was written for and failed all 26 passing trials of another task. So the check is also run on examples the agent names with the answer each should get, on one trial per task that sift picks, and on every trial for a count per task. An example that came out wrong stays visible when a later revision leaves it out.
 
