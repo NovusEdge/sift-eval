@@ -10,14 +10,14 @@ def test_every_changed_file_is_found_in_the_patch_git_writes(tmp_path: Path):
     quoted_name = "naïve q.txt" if os.name == "nt" else 'naïve "q".txt'
     fixture = tmp_path / "fixture"
     fixture.mkdir()
-    (fixture / "app.py").write_text("a\n-- a/fake.py\nc\n")
-    (fixture / "gone.txt").write_text("bye\n")
-    (fixture / "old name.txt").write_text("same\n" * 5)
-    (fixture / "was_a_file.py").write_text("print('hello')\n")
+    (fixture / "app.py").write_bytes(b"a\n-- a/fake.py\nc\n")
+    (fixture / "gone.txt").write_bytes(b"bye\n")
+    (fixture / "old name.txt").write_bytes(b"same\n" * 5)
+    (fixture / "was_a_file.py").write_bytes(b"print('hello')\n")
     ws = provision_workspace(str(fixture), ignore_globs=())
     try:
         # Once git prefixes them, the removed and the added line both read as file headers.
-        (ws.path / "app.py").write_text("a\n++ b/fake.py\nc\n")
+        (ws.path / "app.py").write_bytes(b"a\n++ b/fake.py\nc\n")
         # One line to git. Read with the carriage returns as line breaks, it is a made-up
         # section that shows gone.txt gaining a line.
         (ws.path / "aaa.txt").write_bytes(
@@ -27,7 +27,7 @@ def test_every_changed_file_is_found_in_the_patch_git_writes(tmp_path: Path):
         (ws.path / "gone.txt").unlink()
         (ws.path / "old name.txt").rename(ws.path / "new name.txt")
         # git quotes and escapes this name in the patch, and not in the list of files.
-        (ws.path / quoted_name).write_text("x\ny")
+        (ws.path / quoted_name).write_bytes(b"x\ny")
         (ws.path / "blob.bin").write_bytes(bytes(range(256)))
         (ws.path / "was_a_file.py").unlink()
         (ws.path / "was_a_file.py").symlink_to("/etc/passwd")

@@ -48,7 +48,8 @@ def test_cli_full_lifecycle(tmp_path: Path, capsys):
         "mode = args[args.index('--mode') + 1]\n"
         f"with open({str(sandbox_log)!r}, 'a') as f: f.write(mode + '\\n')\n"
         "cmd = args[args.index('--') + 1:]\n"
-        "sys.exit(subprocess.call(cmd))\n"
+        # Windows starts no .py file by itself.
+        "sys.exit(subprocess.call([sys.executable, *cmd] if cmd[0].endswith('.py') else cmd))\n"
     )
     sandbox.chmod(sandbox.stat().st_mode | stat.S_IEXEC)
 

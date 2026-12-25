@@ -589,7 +589,8 @@ def test_agent_env_is_recorded_only_where_sift_knows_what_the_agent_got(
     wrapper.write_text(
         f"#!{sys.executable}\n"
         "import subprocess, sys\n"
-        "raise SystemExit(subprocess.call(sys.argv[sys.argv.index('--') + 1:]))\n"
+        # Windows starts no .py file by itself.
+        "raise SystemExit(subprocess.call([sys.executable, *sys.argv[sys.argv.index('--') + 1:]]))\n"
     )
     wrapper.chmod(wrapper.stat().st_mode | stat.S_IEXEC)
     config_file.write_text(config_file.read_text() + 'sandbox = "../sandbox.py"\n')
@@ -752,6 +753,7 @@ def test_a_trial_leaves_nothing_in_the_temp_folder(tmp_path: Path, monkeypatch):
     assert list(temp_folder.iterdir()) == []
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no FIFO")
 def test_a_diff_that_cannot_be_read_is_an_agent_error(tmp_path: Path, monkeypatch):
     # git waits for a writer on a FIFO it takes for a file, so the capture runs out of time.
     monkeypatch.setattr("sift_eval.workspace._CAPTURE_TIMEOUT_SECS", 1.0)

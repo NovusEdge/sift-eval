@@ -1195,7 +1195,8 @@ def test_exec_respects_use_sandbox(tmp_path: Path):
                 layer="outcome",
                 needs_workspace=True,
                 use_sandbox=True,
-                config={"cmd": f"{sys.executable} -c \"print('ok')\""},
+                # No single quotes: on Windows the `sh` of Git takes them out.
+                config={"cmd": f"{sys.executable} -c \"print(1)\""},
             ),
             CheckSpec(
                 name="unsandboxed",

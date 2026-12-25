@@ -382,6 +382,7 @@ def test_a_trial_run_by_a_known_program_gets_a_trajectory_file(tmp_path: Path):
     }
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no FIFO")
 def test_a_trial_whose_diff_cannot_be_captured_is_not_recorded_as_completed(
     tmp_path: Path, monkeypatch
 ):
