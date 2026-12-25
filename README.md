@@ -122,10 +122,10 @@ The agent works in a fresh copy of the task's starting repo, and sift deletes th
 |---|---|
 | `pass` | Every check passed |
 | `fail` | At least one check failed |
-| `uncertain` | Nothing failed, but a judge model was not sure. The trial goes to a person |
+| `uncertain` | Nothing failed, but a judge model was not sure. The trial goes to review |
 | `error` | A check crashed or could not read its input. The grader is broken, not the agent |
 
-A run that times out counts as a failure. A run that dies for a reason outside the agent, such as a missing API key or a rate limit, is reported separately and left out of the pass rate. Sift learns the reason from the runner's exit code: the bundled runners exit with 75 for these failures, and a runner of your own has to do the same or the trial is graded `fail`.
+A run that times out counts as a failure. A run that dies for a reason outside the agent, such as a missing API key or a rate limit, is reported separately and left out of the pass rate. Sift reads the reason from the runner's exit code: the bundled runners exit with 75 for these failures, and a runner of your own has to do the same or the trial is graded `fail`.
 
 ## Checks
 
@@ -158,14 +158,14 @@ Without a sandbox the agent program starts as it does when you run it yourself, 
 
 ## Human review
 
-- `sift serve my-eval` opens a local page with each trial's diff, trace and grade, and a queue of the `uncertain` trials for a person to review. Given a folder of evals, the web UI lists them and switches between them, and each one's trials are served as JSON under `/api/evals/<name>/`.
+- `sift serve my-eval` opens a local page with each trial's diff, trace and grade, and a queue of the `uncertain` trials to review. Given a folder of evals, the web UI lists them and switches between them, and each one's trials are served as JSON under `/api/evals/<name>/`.
 - `sift report my-eval --disagreements` lists the trials where a reviewer and the grader gave different verdicts.
 
 Reviews do not change grades or pass rates. They show which check to fix.
 
 ## Roadmap
 
-The goal is an eval that improves in rounds: a person writes down what they want from the agent, a second agent drafts the eval, people review the grades, and the eval is revised wherever they disagree. Sift has the parts that make a round cheap, which are saved trials, regrading and the disagreement report. A person still revises the eval by hand. What they want goes in the eval's `intent.md`. The agent that drafts evals from it is not built.
+The goal is an eval that improves in rounds: you write down what you want from the agent, a second agent drafts the eval, reviewers inspect the grades, and the eval changes wherever they disagree. Sift has the parts that make a round cheap: saved trials, regrading and the disagreement report. You still revise the eval by hand, and what you want goes in the eval's `intent.md`. The agent that drafts evals from it is not built.
 
 - [north-star.md](docs/north-star.md) lists each step and whether it exists.
 - [formalism.md](docs/formalism.md) works out the model behind it: outcomes, verdicts that can say "cannot tell", and when to stop revising.
@@ -173,7 +173,7 @@ The goal is an eval that improves in rounds: a person writes down what they want
 ## Documentation
 
 - [Why sift](docs/why.md): the problems it addresses, other tools, and when to use one of them instead
-- [Design](docs/design.md): the reason for each decision
+- [Design](docs/design.md): why each decision was made
 - [CLI](docs/cli.md): every command and what `sift gate` checks
 - [HTTP API](docs/api.md): the routes of `sift serve`
 - [File reference](docs/reference.md): every key of `eval.toml`, a task, a config and a grader, and the format of `intent.md`
