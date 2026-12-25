@@ -397,7 +397,8 @@ def _check_raw_check_types(raw: dict[str, Any], path: Path, found: _Findings) ->
         # An exec script or a registered checker reads its own options, under any type.
         if isinstance(entry, dict) and entry.get("type") == "diff_guard":
             label = entry.get("name") or entry.get("type")
-            found.wrong_types(entry, {"immutable_paths": list}, path, of=f"check {label!r}: ")
+            lists = {"immutable_paths": list, "required_paths": list}
+            found.wrong_types(entry, lists, path, of=f"check {label!r}: ")
 
 
 def _check_checks(grader: GraderSpec, path: Path, found: _Findings) -> None:
