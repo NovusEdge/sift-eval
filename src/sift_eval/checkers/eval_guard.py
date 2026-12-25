@@ -15,7 +15,7 @@ def check_eval_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
         return error_result(
             check, "run.json has no suite_dir, so the eval folder to search for is not known"
         )
-    trial_folder = ctx.run_dir
+    trial_folder = ctx.copied_from or ctx.run_dir
     if ctx.suite_dir is not None and trial_folder.is_relative_to(ctx.suite_dir):
         # The eval may have moved since, and the trial folder with it.
         trial_folder = eval_folder / trial_folder.relative_to(ctx.suite_dir)
