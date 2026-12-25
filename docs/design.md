@@ -28,6 +28,22 @@ What this does not cover: a process that a command leaves running, which can cha
 
 In a Codex trace, one command or file change is one call. Codex prints an `exec` call around the commands and file changes one piece of code makes; sift leaves that wrapper out, gives the calls inside it one turn, and keeps an `exec` that wraps nothing. A finished call always has a `tool_result`, with empty output where Codex printed none, as for a file change. A call with no `tool_result` was cut off before it finished. A call whose arguments Codex did not print has `"args_recorded": false`, and a `tool_args` rule on it answers `uncertain`. An item of a type sift does not know is saved as an `unknown_item` event, which no check counts.
 
+An event also says when it happened and how a call ended, where the agent program says so. A field the program gave nothing for is left out, so a missing `exit_code` never means 0 and a missing `ms` never means no time.
+
+- `at` is the time of the event, ISO 8601 in UTC with milliseconds: a `tool_call` when the agent made it, a `tool_result` when the result came back, a `message` when its text was complete.
+- `ms`, on a `tool_result`, is how long the call ran.
+- `exit_code`, on a `tool_result`, is what a shell command returned.
+- `is_error`, on a `tool_result`, says the call failed. A command that exits non-zero has failed, except where Claude Code reads the code as an answer, such as `grep` finding nothing.
+
+| Program | `at` on `tool_call` | `at` on `tool_result` | `ms` | `exit_code` |
+|---|---|---|---|---|
+| Claude Code | when the call was printed | when the result was printed | none | only a `Bash` command that failed |
+| Codex | none | none | none | every finished command |
+| pi | when the reply that asked for it ended | when the result message was made | pi's own measure | `bash` |
+| opencode | when the call started running | when it ended | end minus start | `bash` |
+
+Claude Code prints no duration for a call. The time from a `tool_call` to its `tool_result` includes hooks, permission checks and, for calls made in one reply, the wait for the calls before it.
+
 A trace saved by an earlier sift keeps its turn numbers and its doubled Codex calls, and `sift grade --regrade` reads `trace.jsonl` as it is. `sift reparse` rebuilds it from `stdout.txt`:
 
 - Each trial whose output sift parsed saves `trace_from` in `run.json`: the parser, the parser's revision and the sift version. The revision is a number in sift's source that goes up with every change to what a parser makes of the same output, and a test fails when the output for the fixtures changes and the number does not. The sift version alone would not do: trials are run from a checkout between releases.
