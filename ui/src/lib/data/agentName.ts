@@ -11,8 +11,16 @@ export const programCommand = (client: string) =>
   PROGRAMS[client]?.command ?? client
 
 /** A proposal's `agent` is "claude-code 2.1.355": the client, then its version if it gave one. */
-export function agentNames(agent: string): { program: string; full: string } {
+export function agentNames(agent: string): {
+  program: string
+  full: string
+  command: string
+} {
   const [client, ...version] = agent.split(" ")
   const program = programName(client)
-  return { program, full: [program, ...version].join(" ") }
+  return {
+    program,
+    full: [program, ...version].join(" "),
+    command: programCommand(client),
+  }
 }
