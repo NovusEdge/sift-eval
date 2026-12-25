@@ -1,1 +1,0 @@
-- The By task table's column heads show each config's model name. A config keeps its own name there when its model is not recorded or another config on the table uses the same model.

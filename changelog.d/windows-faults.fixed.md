@@ -1,4 +1,0 @@
-- On Windows, a path with backslashes works in a check's command and in a config's `runner`. `C:\tools\python.exe` was read as `C:toolspython.exe` and could not start.
-- On Windows, `sift validate` finds a runner that is not there, and names an eval's files with forward slashes, as on Linux and macOS.
-- On Windows, a trial's workspace is removed whole. The files under `.git/objects` are read-only and stayed in the temporary folder.
-- On Windows, a `sift` command whose reader closes the pipe early ends quietly with exit code 141, as elsewhere.

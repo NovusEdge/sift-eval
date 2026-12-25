@@ -1,1 +1,0 @@
-- A trial that ran in a sandbox is no longer graded outside it when its config was removed or renamed. The checks that run a command then end as `error` and say which config to put back, and `sift grade` prints a warning. Before, their commands, which can run what the agent wrote, ran on your machine without a word.

@@ -4,6 +4,8 @@ All notable changes to `sift-eval` (`sift`) are documented in this file. A new e
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
 ### Added
 - A batch can have a name: `sift run --name NAME`, or a rename in the web UI's batch picker and on the trial screen. Reports, `sift inspect`, the routes of `sift serve` and the UI show it beside the batch id. See [docs/design.md](docs/design.md#batch-names).
 - The web UI creates an eval: "New eval" on the home of a `sift serve` started on a folder of evals, through `POST /api/evals`, which writes what `sift init` writes and never over an existing folder. An eval with no trials opens on the steps to write tasks, run and read results. `GET /api/evals` gained `new_eval_folders`, and each eval `guide_path` and `run_script_path`. A server on a folder now opens on the home also when it holds one eval or none. See [docs/api.md](docs/api.md#creating-an-eval).
@@ -22,6 +24,19 @@ All notable changes to `sift-eval` (`sift`) are documented in this file. A new e
 - An eval can hold `intent.md`: what a good result is, in prose, for every task and under `## <task name>` for one. `sift init` writes a short one and never overwrites it, also not with `--force`. `sift validate` warns about a heading that names no task, a task's name under another kind of heading, and a file it cannot read. `sift guide` tells an agent that builds an eval to write the checks from it. No runner is given the file and no grade depends on it. See [docs/reference.md](docs/reference.md#intentmd).
 - A check type `own_tests` asks whether the agent's own tests cover its change. It fails unless they fail on the starting code and pass on the agent's final code, and gives `error` when the original tests already failed. The overlay is left out, since it replaces the agent's version of each file it holds. See [docs/checkers.md](docs/checkers.md#checking-the-agents-own-tests). ([#200](https://github.com/NovusEdge/sift-eval/issues/200))
 - `diff_guard` takes `required_paths`: globs of which each needs a file the agent added or modified, such as `tests/**` for a feature that has to come with tests. A pattern the task's `immutable_paths` also holds is not required for that task. See [docs/checkers.md](docs/checkers.md#requiring-that-a-file-changed). ([#200](https://github.com/NovusEdge/sift-eval/issues/200))
+- With several agents connected, a click on their avatars in the prompt bar chooses which one gets your message. One agent holds a request until it answers or disconnects, and then the next agent gets it. Two sessions of the same program count as two agents. See [docs/reference.md](docs/reference.md#requests).
+- A trial and a run can have a limit in US dollars. `max_cost_usd` in a config stops the agent at the step that reaches it, with `run-opencode.py` and `run-claude.py`; the other two runners refuse it. `sift run --max-cost-usd USD` starts no trial that could bring the call above the limit. See [docs/reference.md](docs/reference.md#config).
+- The web UI follows a running `sift run`: a run bar with progress and time left on every screen of the eval, the count on the home card and in the tab's title, and figures that update as trials are saved. See [docs/ui-spec.md](docs/ui-spec.md).
+- The UI shows where a running batch is working: marks for running and waiting trials in the By task table on Failures, and the batch's progress in the batch picker and on Experiments.
+- `sift run` saves its batch's plan and progress as it goes, and `sift serve` reports them at `batches/progress` and tells an open page when trials or batches change. See [docs/api.md](docs/api.md#batch-progress).
+- `run-opencode.py` supports `agent_settings = "isolated"`: opencode starts without the skills, `opencode.json`, plugins, MCP servers and instruction files of whoever runs sift, and with the same login. Empty `XDG_CONFIG_HOME` and `XDG_DATA_HOME` folders never kept out the skills in `~/.agents/skills` and `~/.claude/skills`. An eval that already has the runner gets the new one with `sift runner add opencode --force`, which also replaces its `configs/opencode.toml`. See [docs/design.md](docs/design.md#agent-settings).
+- An agent's proposals in the web UI. Eval has a Proposals board that shows what is with the agent, what waits for you and what is closed, and a page for each proposal: which saved verdicts it changes, what the new check answers, and the diff. There you accept it, send it back with a comment, reject it, or let the agent try a check that runs a command on a few trials. See [docs/ui-spec.md](docs/ui-spec.md).
+- The agent connected through `sift mcp` shows at the top right of every screen, with what it does now. A click lists its last actions.
+- sift remembers folders of evals: "Another folder…" in the "New eval" form, `sift folders add PATH`, or `POST /api/folders`. `sift serve` serves them beside the paths it is given. With no path it serves the current folder too when that holds evals, and only the remembered folders when it holds none; `--no-remembered` leaves them out. `GET /api/evals` gained `can_add_folders`. See [docs/cli.md](docs/cli.md#remembered-folders).
+- Requests: what you ask an agent for before there is a proposal, with the trials, checks or diff lines it is about. A connected agent gets one with its next call and answers it with a proposal, or closes it with a reason. They come in through a [route of `sift serve`](docs/api.md#requests), and agents read them with the new `sift mcp` tools `read_requests` and `close_request`. The Proposals board has a column for them, Asked.
+- Comments on a proposal can be resolved. An agent says which of your comments a revision or a reply deals with, and how, and you can resolve or reopen one with a click. A reopened comment goes to the agent again. Accept and Reject name the comments that are still open. See [docs/ui-spec.md](docs/ui-spec.md#proposals).
+- An opencode or pi trial that ended because the model reached its output token limit gets a warning, and `sift run` names such trials at the end. Their verdict does not change. See [docs/design.md](docs/design.md#a-timeout-counts-as-a-failure-a-broken-harness-does-not), which also says how to raise opencode's limit of 32,000.
+- A prompt bar at the bottom of every screen of an eval: write what your agent should change. Right-click a trial, finding, check, task, config or diff line to put it in the message, or turn on picking and click several. The same bar answers a proposal, in place of the text box beside it, and Accept and Reject ask first. See [docs/ui-spec.md](docs/ui-spec.md#writing-to-the-agent).
 
 ### Changed
 - On a trial opened without a finding, previous and next stay within the repeats of its task and config, which is what the counter counts. They no longer go on into the other cells.
@@ -31,10 +46,49 @@ All notable changes to `sift-eval` (`sift`) are documented in this file. A new e
 - `sift serve` runs on FastAPI and uvicorn, which are now installed with sift. Other commands do not load them. With `--no-deps`, `sift serve` exits 2 and names the two packages. The routes and their answers are unchanged, except that a method other than `GET`, `POST` or `PUT` gets a JSON body with the code `unsupported_method` in place of an HTML page.
 - `sift validate` also reports an `output` check whose `contains` or `not_contains` is neither a string nor a list, and a `diff_guard` check whose `extra_patterns` or `allow_patterns` is not a list or holds a pattern that does not compile. Each of these ended a grading with a Python error.
 - `sift validate` reports a `diff_guard` check that has `extra_patterns`, `allow_patterns` or `text_paths` and does not set `anti_cheat`. Those settings are read only with `anti_cheat = true`, so such a check passed whatever its patterns said. An eval with one now fails `sift validate`, and a CI step that runs it can turn red. Set `anti_cheat = true` to use the patterns, or `anti_cheat = false` to keep them switched off.
+- An empty config tile on a dashboard says why: a working moon and "2 running, 9 waiting" while a running batch still owes the config trials, and "Not in this batch" under the filter of a batch that did not run it.
+- Consistency shows one bar per config with a piece for each task: fails every time, mixed or passes every time. A piece opens that task's trials. Consistency leaves out a task with a single graded run, and a config with no task left shows "?". The Overview table's tasks strip has a cell for each graded task in the same three colours, a task with one run drawn by that run's result.
+- The tabs of the Eval screen are rows under Eval in the sidebar: Checks & tasks, Blind spots and Proposals. Their addresses are the same.
+- The rows under Eval in the sidebar have icons, and the first is named "Checks & tasks".
+- The Overview's charts and table switch is two icons, and the new eval form's "Another folder" is an open-folder icon button beside the path.
+- A lane's dialog on Dashboards no longer prints the value above each point. Pointing at a point gives its batch and value.
+- The Overview pass rate card's switch reads "by latest", "by difficulty", "by batch".
+- A request on the Proposals board opens a page of its own in place of a dialog, with the agent that has it and that agent's latest calls beside the message. A right click on an open request's card withdraws it.
+- The web UI has rounder corners, sized by role: small on marks, larger on buttons and fields, and largest on cards, menus and dialogs. Tags, filters and view switches are pills.
+- The run bar's dithered edge for trials in flight is at least 32px wide, so it fades out where it was a short block.
+- With several batches running or stopped, the run bar shows one of them and a count that opens the others.
+- The Overview config table, Blind spots and Experiments no longer scroll sideways in a 1000px window. A narrow config table puts the agent under the config's name and leaves out the trials and tasks columns.
+- The By task table's column heads show each config's model name. A config keeps its own name there when its model is not recorded or another config on the table uses the same model.
+- The By task table on Failures no longer scrolls sideways. Config names stand slanted over their logos, a tooltip gives the full name, model and agent, and configs that do not fit go on further pages, the most failed first.
 
 ### Fixed
 - On Windows, `sift grade --regrade` could end with `PermissionError` when a report or an open page read a grade at the moment it was replaced. It now waits up to 2 seconds for the reader.
 - A trial could be missing from a report or from the web UI for the moment in which `sift grade --regrade` put its new grade in place.
+- A failed `command` check says why in its note: the last line the command printed follows the exit code.
+- `read_trial` with the wrong task or config names the ones the trial is under. A `read_proposal` that waited without an answer returns the state only, where it repeated the whole proposal each time.
+- On a proposal's page, Comment is the main button once the proposal is sent back, and Ctrl+Enter sends it. After a try the page says how many trials the check passed and failed, where it still said "No preview". A long command scrolls inside its box.
+- A task or config picked for a message to an agent carries the reasons of the warning beside its pass rate. The agent got only the name, so "there's a warning, look into it" told it nothing.
+- opencode has its connect command next to those of Claude Code and Codex, and shows by its logo when it is connected.
+- Moving, copying or cloning an eval no longer makes its grades stale. For a grader with an `exec` check, the full paths of the script and of the task's workspace were part of what a grade depends on. Grades such a grader made before this change are stale once: run `sift grade <folder> --regrade`. See [docs/design.md](docs/design.md#a-grade-goes-stale-when-its-inputs-change).
+- A task's prompt on the Eval screen can be picked for a message to an agent. A prompt longer than 400 characters could not be pointed at.
+- A batch that is still running is no longer treated as final: Overview and the home card stay on the newest finished one, and no change is drawn for it or taken from it.
+- Ctrl-C, SIGTERM and SIGHUP stop `sift run`, `sift grade` and `sift selfcheck` with everything they started. Before, Ctrl-C with `-j 2` ran every queued trial first, and with `-j 1`, or after SIGTERM, the agents went on working after sift had ended. See [docs/cli.md](docs/cli.md#stopping-a-command).
+- An agent that ignores SIGTERM no longer outlives a runner that was stopped at the time limit, and on Windows a command that does not end by itself at the time limit is ended.
+- On Windows, an agent can use `git add` and `git commit` in its workspace. They ended with `fatal: cannot use nul as an exclude file`, because of a setting that sift made there.
+- On Windows, a path with backslashes works in a check's command and in a config's `runner`. `C:\tools\python.exe` was read as `C:toolspython.exe` and could not start.
+- On Windows, `sift validate` finds a runner that is not there, and names an eval's files with forward slashes, as on Linux and macOS.
+- On Windows, a trial's workspace is removed whole. The files under `.git/objects` are read-only and stayed in the temporary folder.
+- On Windows, a `sift` command whose reader closes the pipe early ends quietly with exit code 141, as elsewhere.
+- On Windows, a trial no longer hangs until its time limit once the agent prints a character such as `✓` or `→`, and a check script written in Python can print one. Before, the runner or the script ended with a `UnicodeEncodeError`.
+- On Windows, a config's `runner` and a check's `cmd` can name a command that is a `.cmd` file, such as `npm test` or `npx vitest`. The `decision_model` check finds `gcloud` there too.
+
+### Security
+- A file of a task's overlay takes its path from whatever the agent left there. When the agent had made a folder with the name of a hidden test file, the test was copied into that folder and not to its own path. When it had made a file with the name of a hidden folder, grading stopped with an error.
+- A trial that ran in a sandbox is no longer graded outside it when its config was removed or renamed. The checks that run a command then end as `error` and say which config to put back, and `sift grade` prints a warning. Before, their commands, which can run what the agent wrote, ran on your machine without a word.
+- On Windows, a check's log is no longer written through a link or a junction that the check's command left at the log's name or at a folder on the way to it. sift wrote over the file the link led to. A folder left at the log's name ended the grading with an error, and is now replaced.
+- On Windows, `overlay_guard` and `eval_guard` find a path that a command writes as `C:/evals/x`, as `/c/evals/x` (Git Bash), from `%USERPROFILE%`, or in other letter case. Such a call was missed, so an agent could read the hidden tests and the guard passed. Grade earlier Windows trials again to check them.
+- On Windows, a trial is warned about when its agent changed to a folder outside the workspace with `cd C:\x`. Only a path that starts with `/` was seen.
+- On Windows, an isolated trial that is stopped at its time limit removes the folder it made for the agent. A stopped Codex trial left a copy of the login in `~/.cache/sift`, and a login that Codex had renewed in that copy did not reach the person's own file, which logs them out. An eval that has its own copies of the runners needs the new ones.
 
 ## [0.2.0] - 2026-12-25
 

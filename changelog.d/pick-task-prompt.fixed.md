@@ -1,1 +1,0 @@
-- A task's prompt on the Eval screen can be picked for a message to an agent. A prompt longer than 400 characters could not be pointed at.

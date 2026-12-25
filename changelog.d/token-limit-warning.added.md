@@ -1,1 +1,0 @@
-- An opencode or pi trial that ended because the model reached its output token limit gets a warning, and `sift run` names such trials at the end. Their verdict does not change. See [docs/design.md](docs/design.md#a-timeout-counts-as-a-failure-a-broken-harness-does-not), which also says how to raise opencode's limit of 32,000.

@@ -1,1 +1,0 @@
-- A lane's dialog on Dashboards no longer prints the value above each point. Pointing at a point gives its batch and value.

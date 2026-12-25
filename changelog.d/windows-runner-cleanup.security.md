@@ -1,1 +1,0 @@
-- On Windows, an isolated trial that is stopped at its time limit removes the folder it made for the agent. A stopped Codex trial left a copy of the login in `~/.cache/sift`, and a login that Codex had renewed in that copy did not reach the person's own file, which logs them out. An eval that has its own copies of the runners needs the new ones.
