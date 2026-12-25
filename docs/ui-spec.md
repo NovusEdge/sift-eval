@@ -156,17 +156,20 @@ A screen for one trial at `/e/<name>/trial/<task>/<config>/<trial id>`. Two colu
 
 The header has the task, the config, the walk and the way back:
 
-- Previous and next go through a cell's repeats, then the next cell of By task, or through a finding's trials when the screen was opened by its "Open N trials". The counter is the trial's repeat in its cell, or during a finding's walk its place in the finding's trials ("2 / 19"), and is left out until those are known. A step replaces the history entry, so one Back leaves the trials, and a reload keeps the trial and the walk.
+- Previous, the counter and next all go through one set of trials: a finding's trials when the screen was opened by its "Open N trials", and otherwise the repeats of the trial's task and config that the filters let through. Previous is off on the first and next on the last. The counter is the trial's place in the set ("2 / 19"), and is left out until the set is known.
+- The counter is a button, with an up-down mark, that opens the set: a row for each trial with its verdict mark, task, config with the maker's mark (and the repeat number where the set has several trials of that task and config), the reason it did not pass, time and cost. The current trial is marked. A set of one has no button: the counter is plain text. The list stays inside the content area, clear of the sidebar. A set of more than 10 has a search field that filters by task, config or reason; typing shows it in a shorter one. The arrow keys move, Enter opens the trial, Escape closes and the focus returns to the button. The first 200 rows are drawn, and the current trial in its place when it is past them; the list then ends "first 200 · search to narrow"; a search looks through the whole set.
+- The reason is the server's: the name of the deciding check, or "timed out", "diff not captured", "agent crashed", "run failed" or "grader failed", as the reason box in the rail has it. It is empty for a pass and "?" when the record says nothing.
+- A step or a pick replaces the history entry, so one Back leaves the trials, and a reload keeps the trial and the set.
 - The way back is named after the screen the trial was opened from, and is Failures when none is known. It and the browser's Back return that screen with its filters, its scroll position and its focused control. A dialog that was open there, and what had been expanded or picked on the screen, is not restored.
 - The heading takes the focus when the screen opens.
 
 The rail, in order:
 
-- The verdict.
+- The verdict, and under its word how well founded it is, from the graded verdict: "checked · from record", "judged · by check", "unobserved · accepted", or "cannot tell · from record". Each grade says what it means on hover. Where the graded verdict differs from the verdict shown, the line says so ("record fail · judged"). A trial with no graded verdict has no line.
 - The check that decided it, with its note. When the agent itself failed (crashed, timed out, diff not captured), that is the reason shown, with the run's error and exit code, and any failed check named after it. A passed trial has no reason box.
 - A warning for each gap of the record (no steps, diff not captured or truncated, timed out), for a stale grade (the grader changed since), and for each warning the run recorded.
-- The checks, each with its outcome and note. An uncounted one is dimmed and says "not counted".
-- Time, cost, agent program with its version and agent id, model, experiment, and the batch's start and id.
+- The checks, each with its result and note. An uncounted one is dimmed and says "not counted". One whose own answer is checked is marked "checked"; a judged answer has no mark. A line opens on the outcome, its kind (wanted, forbidden or watched), the answer, the proof, the score and the check's metrics. A line the grade holds none of these for does not open.
+- Time; cost, with whether the agent program or the config's prices gave it, over the input, output and cached tokens; agent program with its version, settings (user or isolated) and agent id; model; what the agent had loaded, where the program reports it, as counts of plugins, MCP servers, skills and hooks run that open the names (8 of a list, the rest behind "N more"); experiment; and the batch's start and id.
 
 The column has four sections:
 

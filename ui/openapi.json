@@ -135,6 +135,50 @@
         "title": "AgentSummary",
         "type": "object"
       },
+      "Answer": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "config_slug": {
+            "title": "Config Slug",
+            "type": "string"
+          },
+          "cut_off": {
+            "default": false,
+            "title": "Cut Off",
+            "type": "boolean"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trial_id": {
+            "title": "Trial Id",
+            "type": "string"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "config_slug",
+          "trial_id",
+          "check",
+          "verdict",
+          "notes"
+        ],
+        "title": "Answer",
+        "type": "object"
+      },
       "BatchName": {
         "additionalProperties": false,
         "properties": {
@@ -1354,6 +1398,58 @@
           "open_proposals"
         ],
         "title": "EvalListEntry",
+        "type": "object"
+      },
+      "Evidence": {
+        "additionalProperties": false,
+        "properties": {
+          "answers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Answer"
+            },
+            "title": "Answers",
+            "type": "array"
+          },
+          "new_checks": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "New Checks",
+            "type": "array"
+          },
+          "not_reached": {
+            "default": 0,
+            "title": "Not Reached",
+            "type": "integer"
+          },
+          "not_run": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Not Run",
+            "type": "object"
+          },
+          "per_task": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TaskCount"
+            },
+            "title": "Per Task",
+            "type": "array"
+          },
+          "picks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TrialName"
+            },
+            "title": "Picks",
+            "type": "array"
+          }
+        },
+        "title": "Evidence",
         "type": "object"
       },
       "EvidenceCall": {
@@ -2812,6 +2908,91 @@
         "title": "Saved",
         "type": "object"
       },
+      "ShownExample": {
+        "additionalProperties": false,
+        "description": "An example with what became of it, as a person and an agent are shown it.",
+        "properties": {
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "config_slug": {
+            "title": "Config Slug",
+            "type": "string"
+          },
+          "dropped": {
+            "title": "Dropped",
+            "type": "boolean"
+          },
+          "expected": {
+            "enum": [
+              "pass",
+              "fail"
+            ],
+            "title": "Expected",
+            "type": "string"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "right",
+              "wrong",
+              "not_known"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reviews": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Reviews",
+            "type": "object"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trial_id": {
+            "title": "Trial Id",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          },
+          "why": {
+            "maxLength": 300,
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "config_slug",
+          "trial_id",
+          "check",
+          "expected",
+          "why",
+          "dropped",
+          "outcome",
+          "verdict",
+          "notes",
+          "reviews"
+        ],
+        "title": "ShownExample",
+        "type": "object"
+      },
       "ShownFileChange": {
         "additionalProperties": false,
         "properties": {
@@ -2848,11 +3029,30 @@
             "title": "Digest",
             "type": "string"
           },
+          "evidence": {
+            "$ref": "#/components/schemas/Evidence"
+          },
+          "examples": {
+            "description": "Trials the agent named, then those that only earlier revisions named",
+            "items": {
+              "$ref": "#/components/schemas/ShownExample"
+            },
+            "title": "Examples",
+            "type": "array"
+          },
           "files": {
             "items": {
               "$ref": "#/components/schemas/ShownFileChange"
             },
             "title": "Files",
+            "type": "array"
+          },
+          "look_at": {
+            "description": "What in the examples and counts points to a wrong check, a line each",
+            "items": {
+              "type": "string"
+            },
+            "title": "Look At",
             "type": "array"
           },
           "preview": {
@@ -2861,15 +3061,44 @@
           "reason": {
             "title": "Reason",
             "type": "string"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the person said a good result is, which the change is for",
+            "title": "Sentence"
+          },
+          "sentence_in_intent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether intent.md holds the sentence now. Null without one",
+            "title": "Sentence In Intent"
           }
         },
         "required": [
           "digest",
           "created_at",
           "agent",
+          "sentence",
+          "sentence_in_intent",
           "reason",
           "files",
-          "preview"
+          "preview",
+          "examples",
+          "evidence",
+          "look_at"
         ],
         "title": "ShownRevision",
         "type": "object"
@@ -3046,6 +3275,50 @@
           "human_review"
         ],
         "title": "Summary",
+        "type": "object"
+      },
+      "TaskCount": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "fails": {
+            "default": 0,
+            "title": "Fails",
+            "type": "integer"
+          },
+          "no_answer": {
+            "default": 0,
+            "title": "No Answer",
+            "type": "integer"
+          },
+          "passing": {
+            "default": 0,
+            "title": "Passing",
+            "type": "integer"
+          },
+          "passing_failed": {
+            "default": 0,
+            "title": "Passing Failed",
+            "type": "integer"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trials": {
+            "default": 0,
+            "title": "Trials",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "check",
+          "task"
+        ],
+        "title": "TaskCount",
         "type": "object"
       },
       "TaskDefinition": {
@@ -3566,6 +3839,18 @@
             "title": "Human Annotations Count",
             "type": "integer"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it did not pass: the deciding check's name, or what went wrong with the run or the grader. Null for a pass and when the record says nothing",
+            "title": "Reason"
+          },
           "record_gaps": {
             "description": "How the saved record is incomplete",
             "items": {
@@ -3618,6 +3903,7 @@
           "agent_id",
           "status",
           "verdict",
+          "reason",
           "duration_ms",
           "cost_usd",
           "started_at",
@@ -3625,6 +3911,30 @@
           "record_gaps"
         ],
         "title": "TrialListItem",
+        "type": "object"
+      },
+      "TrialName": {
+        "additionalProperties": false,
+        "properties": {
+          "config_slug": {
+            "title": "Config Slug",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trial_id": {
+            "title": "Trial Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "config_slug",
+          "trial_id"
+        ],
+        "title": "TrialName",
         "type": "object"
       },
       "UncertainTrial": {

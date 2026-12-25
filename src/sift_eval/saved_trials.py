@@ -7,7 +7,7 @@ from typing import Any
 
 from sift_eval.batches import batch_name, batch_names
 from sift_eval.metrics import current_grader_hash
-from sift_eval.models import RunRecord, SuiteSpec
+from sift_eval.models import GradeRecord, RunRecord, SuiteSpec
 from sift_eval.patch import read_patch
 from sift_eval.store import (
     _validate_name,
@@ -60,6 +60,36 @@ def _cost_usd(run: RunRecord) -> float | None:
     return float(cost)
 
 
+def trial_reason(run: RunRecord, grade: GradeRecord | None) -> str | None:
+    """Why a trial that did not pass did not, in a few words. None for a pass, and when the
+    record says nothing.
+
+    The order is that of `verdictReason` in ui/src/screens/failures/trialRecord.ts, which fills
+    the trial screen's reason box; ui/src/screens/failures/reasonCases.json is checked against
+    both.
+    """
+    verdict = grade.verdict if grade is not None else "error"
+    if verdict == "pass":
+        return None
+    # sift fails a trial whose agent errored before it looks at the checks.
+    if run.status == "agent_error":
+        if run.timed_out:
+            return "timed out"
+        if (run.error or "").startswith("Workspace diff capture failed"):
+            return "diff not captured"
+        return "agent crashed"
+    checks = grade.checks if grade is not None else []
+    for check in checks:
+        if check.counted and check.verdict == verdict:
+            return check.name
+    note = run.error
+    if note is None:
+        note = ", ".join(grade.checker_errors) if grade is not None else ""
+    if not note:
+        return None
+    return "run failed" if run.error else "grader failed"
+
+
 def list_trials(
     suite: SuiteSpec,
     grader_name: str,
@@ -90,6 +120,7 @@ def list_trials(
                 "agent_id": run.agent_id,
                 "status": run.status,
                 "verdict": trial_verdict,
+                "reason": trial_reason(run, grade),
                 "duration_ms": run.duration_ms,
                 "cost_usd": _cost_usd(run),
                 "started_at": run.started_at,

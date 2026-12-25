@@ -18,6 +18,7 @@ import type {
   TrialListItem,
   UncertainTrial,
 } from "./api"
+import { shortReason } from "../screens/failures/trialRecord"
 
 export const SUITE = "my-coding-eval"
 export const GRADER = "default"
@@ -802,6 +803,7 @@ function listItem(detail: TrialDetail): TrialListItem {
     agent_id: run.agent_id,
     status: run.status,
     verdict: grade?.verdict ?? "ungraded",
+    reason: shortReason(detail),
     duration_ms: run.duration_ms,
     cost_usd: run.usage?.cost_usd ?? null,
     started_at: run.started_at,

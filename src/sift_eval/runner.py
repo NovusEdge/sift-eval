@@ -293,6 +293,7 @@ def _worked_outside_warning(trials: Sequence[tuple[Path, RunRecord]]) -> str | N
 
 # As sift_eval.mcp_server has them, which is not imported here: it loads FastMCP.
 SIFT_TOOL_NAMES = {
+    "list_check_types",
     "list_evals",
     "list_trials",
     "list_unchecked",

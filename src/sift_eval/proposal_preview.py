@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -15,7 +16,14 @@ from sift_eval.grader import (
     combine_results,
     skipped_judge_result,
 )
-from sift_eval.models import CheckResult, CheckSpec, GraderSpec, SuiteSpec, TaskSpec
+from sift_eval.models import (
+    CheckResult,
+    CheckSpec,
+    GraderSpec,
+    RunRecord,
+    SuiteSpec,
+    TaskSpec,
+)
 from sift_eval.regrading import SavedGrade, VerdictChange, saved_grades
 from sift_eval.validate import is_known_check_type
 
@@ -62,15 +70,28 @@ def _checks_with_a_command(grader: GraderSpec) -> list[str]:
     ]
 
 
+def changed_checks(old: GraderSpec, new: GraderSpec) -> list[CheckSpec]:
+    """The checks of `new` whose answers on a saved trial nobody has yet."""
+    kept = {check.name: _what_decides_the_answer(check) for check in old.checks}
+    return [
+        check for check in new.checks if kept.get(check.name) != _what_decides_the_answer(check)
+    ]
+
+
+def why_not_run(check: CheckSpec) -> str | None:
+    """Why this check runs only in a real grading, or None for one that can run at any time."""
+    if check.type in _JUDGE_CHECK_TYPES:
+        return f"a {check.type} check calls a model"
+    if check.type not in _CHECK_TYPES_THAT_RUN_NO_COMMAND:
+        return f"a {check.type} check runs a command"
+    if check.needs_workspace:
+        return "it needs the trial's workspace rebuilt"
+    return None
+
+
 def _why_not_possible(checks_to_run: list[CheckSpec], old: GraderSpec, new: GraderSpec) -> str | None:
     for check in checks_to_run:
-        does = None
-        if check.type in _JUDGE_CHECK_TYPES:
-            does = f"a {check.type} check calls a model"
-        elif check.type not in _CHECK_TYPES_THAT_RUN_NO_COMMAND:
-            does = f"a {check.type} check runs a command"
-        elif check.needs_workspace:
-            does = "it needs the trial's workspace rebuilt"
+        does = why_not_run(check)
         if does:
             return f"{check.name!r} is new or changed, and {does}, which no preview does."
     if _checks_with_a_command(old) != _checks_with_a_command(new):
@@ -81,34 +102,38 @@ def _why_not_possible(checks_to_run: list[CheckSpec], old: GraderSpec, new: Grad
     return None
 
 
+def answer_unsaved(
+    suite: SuiteSpec, grader_name: str, check: CheckSpec, run_dir: Path, run: RunRecord
+) -> CheckResult:
+    """The answer of a check that `why_not_run` has nothing against. Nothing is written."""
+    context = CheckContext(
+        run_dir=run_dir,
+        run=run,
+        task=suite.tasks.get(run.task) or TaskSpec.from_snapshot(run.task, run.task_snapshot),
+        # These types write no log, so nothing is made in the artifacts folder.
+        grade_artifacts_dir=run_dir / "grades" / grader_name / "artifacts",
+        suite_dir=suite.root_dir,
+    )
+    try:
+        return run_builtin_check(check, context)
+    except Exception as exc:
+        raise CheckFailedToRunError(
+            f"check {check.name!r} stops on trial {run.task}/{run.config_slug}/{run.trial_id} "
+            f"with {type(exc).__name__}: {exc}"
+        ) from exc
+
+
 def _new_verdicts(
     suite: SuiteSpec, saved: SavedGrade, new: GraderSpec, to_run: set[str]
 ) -> tuple[str, str] | None:
     """The verdict and the graded verdict `new` gives this trial, or None when they need
     an answer nobody has."""
     saved_results = {result.name: result for result in saved.grade.checks}
-    task = suite.tasks.get(saved.run.task) or TaskSpec.from_snapshot(
-        saved.run.task, saved.run.task_snapshot
-    )
     results: list[CheckResult] = []
     required_failed = False
     for check in new.checks:
         if check.name in to_run:
-            # These types write no log, so nothing is made in the artifacts folder.
-            context = CheckContext(
-                run_dir=saved.run_dir,
-                run=saved.run,
-                task=task,
-                grade_artifacts_dir=saved.run_dir / "grades" / new.name / "artifacts",
-                suite_dir=suite.root_dir,
-            )
-            try:
-                result = run_builtin_check(check, context)
-            except Exception as exc:
-                raise CheckFailedToRunError(
-                    f"check {check.name!r} stops on trial {saved.key} with "
-                    f"{type(exc).__name__}: {exc}"
-                ) from exc
+            result = answer_unsaved(suite, new.name, check, saved.run_dir, saved.run)
         elif required_failed and check.type in _JUDGE_CHECK_TYPES:
             result = skipped_judge_result(check)
         else:
@@ -134,10 +159,7 @@ def preview_change(
 
     Takes the newest trial first, and starts no trial after `give_up_after` seconds.
     """
-    kept = {check.name: _what_decides_the_answer(check) for check in old.checks}
-    checks_to_run = [
-        check for check in new.checks if kept.get(check.name) != _what_decides_the_answer(check)
-    ]
+    checks_to_run = changed_checks(old, new)
     not_possible = _why_not_possible(checks_to_run, old, new)
     if not_possible:
         return Preview(not_possible=not_possible)

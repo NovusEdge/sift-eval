@@ -17,6 +17,7 @@ export function testTrial(fields: Partial<TrialListItem> = {}): TrialListItem {
     agent_id: "agent-1",
     status: "ok",
     verdict: "pass",
+    reason: null,
     duration_ms: 1000,
     cost_usd: 0.1,
     started_at: "2026-12-01T10:00:00Z",
