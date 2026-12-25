@@ -1,6 +1,6 @@
 import { formatAgo } from "@/components/sift/format"
 import type { AgentRequest, ConnectedAgent } from "@/lib/api"
-import { quietWords, stuckWords } from "@/lib/data/agentCalls"
+import { idleFor, quietWords, stuckWords } from "@/lib/data/agentCalls"
 import { agentNames, programName } from "@/lib/data/agentName"
 import { recipientOf } from "@/shell/connectedAgents"
 
@@ -12,7 +12,9 @@ export function requestMeta(request: AgentRequest, now: number): string {
   return `asked ${formatAgo(request.created_at, now)}`
 }
 
-type Agent = Pick<ConnectedAgent, "id" | "client">
+/** With its calls where they are known, which say whether it is idle. */
+type Agent = Pick<ConnectedAgent, "id" | "client"> &
+  Partial<Pick<ConnectedAgent, "calls" | "started_at">>
 
 /**
  * Whether the session that took it has gone, which gives it to the next agent as an asked one
@@ -29,6 +31,8 @@ export type RequestOutcome = {
   basis?: string
   /** The agent that has it repeats a call that changes nothing. */
   isStuck?: boolean
+  /** The agent that gets it next and makes no calls, so that it waits until someone prompts it. */
+  idleAgent?: string
 }
 
 /**
@@ -42,12 +46,13 @@ export function requestOutcome(
 ): RequestOutcome | null {
   switch (request.state) {
     case "asked": {
-      const next = whoIsNext(request, agents)
+      const { words, idleAgent } = whoIsNext(request, agents, now)
       const lostBy = request.taken_back_from.at(-1)
-      if (!lostBy) return { basis: next }
+      if (!lostBy) return { basis: words, idleAgent }
       const program = programName(lostBy.client)
       return {
-        basis: `Taken back from ${program}, which kept repeating one call. ${next}`,
+        basis: `Taken back from ${program}, which kept repeating one call. ${words}`,
+        idleAgent,
       }
     }
     case "taken": {
@@ -59,11 +64,9 @@ export function requestOutcome(
       }
       if (hasLostItsAgent(request, agents)) {
         const left = `${program} disconnected before it answered`
-        return {
-          basis: agents.length
-            ? `${left}. ${whoIsNext(request, agents)}`
-            : left,
-        }
+        if (agents.length === 0) return { basis: left }
+        const { words, idleAgent } = whoIsNext(request, agents, now)
+        return { basis: `${left}. ${words}`, idleAgent }
       }
       // sift keeps `stuck` on a request after its agent has gone, so it is read only here.
       const { stuck } = request
@@ -101,16 +104,22 @@ export function openRequestStatus(
 /** Who is given a request that no agent has, or why nobody is. */
 function whoIsNext(
   { to, taken_back_from: lostBy }: AgentRequest,
-  agents: readonly Agent[]
-): string {
-  if (agents.length === 0) return "No agent is connected"
+  agents: readonly Agent[],
+  now: number
+): { words: string; idleAgent?: string } {
+  if (agents.length === 0) return { words: "No agent is connected" }
   // sift does not give it again to one that it took it back from.
   const others = agents.filter(
     ({ id }) => !lostBy.some((session) => session.id === id)
   )
-  if (others.length === 0) return "No other agent is connected"
+  if (others.length === 0) return { words: "No other agent is connected" }
   const next = recipientOf(others, to?.id ?? null)
-  return next
-    ? `${programName(next.client)} gets it with its next call`
-    : "The first agent to call sift gets it"
+  if (!next) return { words: "The first agent to call sift gets it" }
+  const program = programName(next.client)
+  const words = `${program} gets it with its next call`
+  // sift cannot start that call: an idle agent makes one when its person prompts it.
+  const idle = idleFor(next, now)
+  return idle
+    ? { words: `${words}, and has made none ${idle}`, idleAgent: program }
+    : { words }
 }

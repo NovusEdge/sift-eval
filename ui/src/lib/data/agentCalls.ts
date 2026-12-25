@@ -125,14 +125,37 @@ export const stuckWords = (call: NamedCall, times: number) =>
 /** An agent that has not called sift for this long is not at work on what it holds. */
 const QUIET_MS = 10 * 60_000
 
+/** "for 12 min", or "since Dec 23": a day old and it is a date. */
+function sinceWords(at: string, now: number): string {
+  const ago = formatAgo(at, now)
+  return ago.endsWith(" ago")
+    ? `for ${ago.slice(0, -" ago".length)}`
+    : `since ${ago}`
+}
+
 /** "No call for 12 min", once the agent's latest call is that old. Null before. */
 export function quietWords(lastCallAt: string, now: number): string | null {
   if (now - Date.parse(lastCallAt) < QUIET_MS) return null
-  const ago = formatAgo(lastCallAt, now)
-  // A day old and it is a date.
-  return ago.endsWith(" ago")
-    ? `No call for ${ago.slice(0, -" ago".length)}`
-    : `No call since ${ago}`
+  return `No call ${sinceWords(lastCallAt, now)}`
+}
+
+/**
+ * sift gives an agent a message with the result of a call. One that has made none for this
+ * long is waiting for its person, and gets nothing until it is prompted.
+ */
+const IDLE_MS = 2 * 60_000
+
+/**
+ * "for 18 min": how long an agent has made no call, once that makes it idle. Null before,
+ * and where its calls are not known.
+ */
+export function idleFor(
+  { calls, started_at }: Partial<Pick<ConnectedAgent, "calls" | "started_at">>,
+  now: number
+): string | null {
+  const lastAt = calls?.at(-1)?.at ?? started_at
+  if (!lastAt || now - Date.parse(lastAt) < IDLE_MS) return null
+  return sinceWords(lastAt, now)
 }
 
 /** Served paths are the server's, so either separator can be in them. */
