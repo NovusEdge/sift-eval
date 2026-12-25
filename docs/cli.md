@@ -286,8 +286,8 @@ claude mcp add sift -- sift mcp --no-remembered /path/to/evals
 |---|---|
 | `list_evals` | The evals served, with their pass rates |
 | `read_eval` | Tasks, configs, intent, proposals, and each grader's checks and file text |
-| `read_report` | Rates, counts, failed checks and tasks passed per config, or one config in full |
-| `list_trials` | Saved trials by task, config, verdict, status or batch, newest first, in pages |
+| `read_report` | Rates, counts, failed checks and tasks passed per config, or one config in full. Where grades are stale, `stale_note` says how many, that the figures show checks as those grades have them, and which of the checks the grader no longer has |
+| `list_trials` | Saved trials by task, config, verdict, status or batch, newest first, in pages. Each has `stale`, for a grade made before the grader or the task changed, and `checks_not_passed`, every counted check that did not pass, where `reason` names one |
 | `read_trial` | One trial's record and check results. The prompt its agent was given, the diff, trace, output and check logs come in parts. The prompt is the one saved with the trial, which the eval's task can differ from by now |
 | `list_unchecked` | Behaviours no check or decision covers. With a behaviour named, the trials that show it |
 | `list_check_types` | What each check type looks at, its settings, and whether a proposal with one comes with a preview |
