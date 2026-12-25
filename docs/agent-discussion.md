@@ -157,7 +157,21 @@ Raised on 2026-12-25, after the proposal screens were built: "an agent prompt co
 | Comments on a proposal: pick a line of the diff or an example | Yes | It joins the proposal's thread |
 | Asks a question: "why does this fail 54 trials?" | Later | The reply needs a place in the UI, and that is the start of a chat |
 
-The user agreed to the first two ("1 and 3 would be best"). Proposed, not yet agreed:
+The user agreed to the first two ("1 and 3 would be best"), and to where a request shows ("yes lgtm"): a first group in the Proposals list, "Asked". Its row carries the person's sentence and the picked things. It waits for the agent, then says that the agent is on it, and the proposal replaces it under "Waiting for you", with the sentence at the top of its page and the picked trials as its first examples. The agent can close a request with a reason, and the person can withdraw it.
+
+The parts come from component libraries, as the user asked, and all use Base UI as the rest of the UI does:
+
+| Part | Component |
+|---|---|
+| The bar | shadcn [Input Group](https://ui.shadcn.com/docs/components/base/input-group), already in the UI |
+| A picked thing | shadcn [Attachment](https://ui.shadcn.com/docs/components/base/attachment) |
+| What a picked thing holds, on hover | shadcn [Hover Card](https://ui.shadcn.com/docs/components/base/hover-card) |
+| Key hints | shadcn [Kbd](https://ui.shadcn.com/docs/components/base/kbd) |
+| The button growing into the bar | Motion [layout animation](https://motion.dev/docs/react-layout-animations), already in the UI |
+
+The picking has no library that fits. Two searches on 2026-12-25 found [pick-dom-element](https://github.com/hmarr/pick-dom-element) (no Escape, no release since 2023) as the closest to hovering and clicking, and [@viselect/react](https://github.com/simonwep/viselect) for dragging a box over many things. Neither saves much over about 50 lines of our own. A drag box, if it is wanted, is the reason to take the second.
+
+The bar is drawn on the canvas page "Open: writing to the agent". Proposed there, not yet agreed:
 
 - A pick attaches the thing's id and values (trial, check, task, diff line), not a selector or a picture. A pick of something sift has no data for attaches its text, the screen and the filters.
 - Picked trials can become the proposal's examples, with the answer the person expects.
