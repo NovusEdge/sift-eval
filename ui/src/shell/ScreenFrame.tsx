@@ -6,6 +6,7 @@ import { titlePrefix } from "@/lib/data/runProgress"
 import { SCREEN_SCROLLER, useReturnToPlace } from "@/lib/returnPlace"
 
 import { AgentLine } from "./AgentLine"
+import { AgentPresence } from "./AgentPresence"
 import { FilterBar } from "./FilterBar"
 import { RunBars } from "./RunBar"
 import { useRuns } from "./runs"
@@ -115,6 +116,7 @@ export function ScreenFrame({
         {showFilters && <FilterBar />}
         <RunBars />
       </header>
+      <AgentPresence />
       <ScreenBody {...states} />
     </section>
   )
