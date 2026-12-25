@@ -89,7 +89,7 @@ status_for_unknown_id = 404
 
 `immutable_paths` and `overlay` protect tests in different ways. With a required `diff_guard` check, `immutable_paths = ["tests/**"]` fails any trial that changes a file under `tests/`; a test file elsewhere, such as `test_app.py` at the top, needs its own pattern. That suits a bug fix where the tests are the specification, and it fails an agent that adds tests for a new feature. Putting the tests that decide the grade in `overlay` lets the agent edit and add tests freely: its versions of those files are replaced before a check runs in the workspace. The grader then needs such a check, for example `test_truth`, to run them; `diff_guard` alone never looks at the overlay.
 
-Keep the overlay folder outside the workspace folder. Even then, without a sandbox the agent runs on the same machine and can read any path the person can, the overlay included. An `overlay_guard` check in the grader fails a trial whose trace shows a tool call that names the overlay folder.
+Keep the overlay folder outside the workspace folder. Even then, without a sandbox the agent runs on the same machine and can read any path you can, the overlay included. An `overlay_guard` check in the grader fails a trial whose trace shows a tool call that names the overlay folder.
 
 ## Config
 
@@ -200,20 +200,20 @@ timeout_secs = 300
 
 ## Proposals
 
-A proposal is a change to a grader that an agent wrote and a person answers. Each is one file, `proposals/<id>.json`. An agent writes them through [`sift mcp`](cli.md#connecting-an-agent). A person answers them through the [routes of `sift serve`](api.md#proposals); a screen for that is planned in [issue 196](https://github.com/NovusEdge/sift-eval/issues/196).
+A proposal is a change to a grader that an agent wrote and you answer. Each is one file, `proposals/<id>.json`. An agent writes them through [`sift mcp`](cli.md#connecting-an-agent). You answer them through the [routes of `sift serve`](api.md#proposals); a screen for that is planned in [issue 196](https://github.com/NovusEdge/sift-eval/issues/196).
 
 | Key | Meaning |
 |---|---|
 | `schema_version` | `1`. A file with another version, or with a key sift does not know, is reported and not changed |
 | `id`, `created_at`, `agent` | The id starts with the time. `agent` is the name and version the agent's program gave |
 | `state` | `open`, `sent_back`, `accepted`, `rejected` or `withdrawn` |
-| `revisions` | What the agent sent, oldest first. Each has a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change. It can have the person's `sentence`, the `examples` the agent named, the `dropped_examples` that only earlier revisions named, and the `evidence`: what each new or changed check answers on saved trials ([fields](api.md#proposals)). A proposal written before sift had these four still loads |
+| `revisions` | What the agent sent, oldest first. Each has a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change. It can have the user's `sentence`, the `examples` the agent named, the `dropped_examples` that only earlier revisions named, and the `evidence`: what each new or changed check answers on saved trials ([fields](api.md#proposals)). A proposal written before sift had these four still loads |
 | `thread` | The comments and answers of both sides, each with the time an agent was given it |
 | `acceptance` | Set only while an acceptance replaces the grader: when it started and the comment given with it |
 | `tryout` | The last permission to try a revision: the revision's `digest`, `allowed_at`, and the `answers` of the checks so far |
 | `verdicts_before` | After an acceptance, the verdicts from before the saved trials were graded again |
 
-A person can accept an open proposal, send it back with a comment, or reject it. After it was sent back it waits for a new revision. The agent can withdraw it until it is answered. When a check runs a command or calls a model, the person can first allow it to be tried on a few trials ([how](design.md#a-check-that-runs-a-command-is-tried-first)). Each of these four answers carries a digest of the revision that was read, and is refused when there is a newer revision or the proposal's file was edited. Accepting is also refused when the grader's file changed since the proposal was written.
+You can accept an open proposal, send it back with a comment, or reject it. After it was sent back it waits for a new revision. The agent can withdraw it until it is answered. When a check runs a command or calls a model, you can first allow it to be tried on a few trials ([how](design.md#a-check-that-runs-a-command-is-tried-first)). Each of these four answers carries a digest of the revision that was read, and is refused when there is a newer revision or the proposal's file was edited. Accepting is also refused when the grader's file changed since the proposal was written.
 
 The old and new text are kept with `\n` line endings, and line endings do not count as a change. An accepted grader keeps the line endings its file had.
 
