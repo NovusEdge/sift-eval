@@ -586,6 +586,8 @@ export interface components {
     AgentRequest: {
       /** Agent */
       agent?: string | null
+      /** Agent Id */
+      agent_id?: string | null
       /** Created At */
       created_at: string
       /** Delivered At */
@@ -625,6 +627,7 @@ export interface components {
       state: "asked" | "taken" | "answered" | "declined" | "withdrawn"
       /** Text */
       text: string
+      to?: components["schemas"]["AgentSession"] | null
     }
     /** AgentRequestList */
     AgentRequestList: {
@@ -638,6 +641,16 @@ export interface components {
        * @description What is wrong with each file that holds none
        */
       unreadable: string[]
+    }
+    /**
+     * AgentSession
+     * @description One running `sift mcp`. Several can run one program, so the name alone says too little.
+     */
+    AgentSession: {
+      /** Client */
+      client: string
+      /** Id */
+      id: string
     }
     /** AgentSummary */
     AgentSummary: {
@@ -2211,6 +2224,7 @@ export interface components {
       author: "person" | "agent"
       /** Delivered At */
       delivered_at?: string | null
+      delivered_to?: components["schemas"]["AgentSession"] | null
       /**
        * Event
        * @enum {string}
@@ -2236,6 +2250,7 @@ export interface components {
        * @default
        */
       text: string
+      to?: components["schemas"]["AgentSession"] | null
     }
     /** ToolCall */
     ToolCall: {
@@ -3121,6 +3136,8 @@ export interface operations {
         "application/json": {
           picks?: components["schemas"]["Pick"][]
           text: string
+          /** @description The id of a connected agent, to be the only one given this */
+          to?: string
         }
       }
     }
@@ -3305,6 +3322,8 @@ export interface operations {
           digest: string
           picks?: components["schemas"]["Pick"][]
           text: string
+          /** @description The id of a connected agent, to be the only one given this */
+          to?: string
         }
       }
     }
@@ -3444,6 +3463,8 @@ export interface operations {
           page?: string
           picks?: components["schemas"]["Pick"][]
           text: string
+          /** @description The id of a connected agent, to be the only one given this */
+          to?: string
         }
       }
     }
