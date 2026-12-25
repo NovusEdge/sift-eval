@@ -5,7 +5,7 @@ import type { ProposalExample, ProposalRevision } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 import { type Answer, isSameTrial, pickSentences } from "./answers"
-import { counted, verdictWord } from "./outcomes"
+import { counted, signsTitle, verdictWord } from "./outcomes"
 import { Section, TrialLink, Verdict } from "./parts"
 
 export function CheckAnswers({ revision }: { revision: ProposalRevision }) {
@@ -58,9 +58,7 @@ function Signs({ lines }: { lines: string[] }) {
     <div className="rounded-sm border border-line bg-raised px-4 pt-3 pb-3.5">
       <p className="mb-2 flex items-center gap-2.5 font-medium">
         <CircleAlert aria-hidden className="size-4 shrink-0 text-undecided" />
-        {lines.length === 1
-          ? "1 sign that this check is wrong"
-          : `${lines.length} signs that this check is wrong`}
+        {signsTitle(lines.length)}
       </p>
       <ul className="flex flex-col gap-1.5 pl-6.5 leading-normal wrap-anywhere">
         {lines.map((line, index) => (

@@ -157,8 +157,15 @@ def _answered(request: Request, body: bytes, answer: Callable[..., Proposal]) ->
     return _shown(suite, proposal)
 
 
-def _entry(proposal: Proposal) -> models.ProposalEntry:
+def _answer_text(proposal: Proposal) -> str | None:
+    texts = (entry.text for entry in reversed(proposal.thread) if entry.event == proposal.state)
+    return next(texts, None) or None
+
+
+def _entry(suite: SuiteSpec, proposal: Proposal) -> models.ProposalEntry:
     latest = proposal.revisions[-1]
+    answers = proposal.answers_on(latest)
+    examples = shown_examples(suite, latest.examples, latest.dropped_examples, answers)
     changes = Counter((change.before, change.after) for change in latest.preview.changes)
     return models.ProposalEntry(
         id=proposal.id,
@@ -173,13 +180,16 @@ def _entry(proposal: Proposal) -> models.ProposalEntry:
         verdict_changes=None if latest.preview.not_possible else changes.total(),
         pass_to_fail=changes["pass", "fail"],
         fail_to_pass=changes["fail", "pass"],
+        signs=len(look_at(latest.evidence, examples, answers)),
+        answer_text=_answer_text(proposal),
     )
 
 
 @proposal_router.get("", response_model=models.ProposalList)
 def list_proposals(request: Request) -> Response:
-    found, unreadable = proposals.list_proposals(_load_eval(request))
-    entries = [_entry(proposal) for proposal in found]
+    suite = _load_eval(request)
+    found, unreadable = proposals.list_proposals(suite)
+    entries = [_entry(suite, proposal) for proposal in found]
     return _json_reply(
         models.ProposalList(proposals=entries, unreadable=unreadable).model_dump()
     )

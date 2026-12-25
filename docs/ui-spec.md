@@ -290,8 +290,12 @@ At `/eval/proposals`: the changes to the eval that an agent proposed through `si
 
 List:
 
-- Three groups with their counts: Waiting for you, Sent back to the agent, Closed. A row has the agent's reason, the file, the agent's name, the age and the revision, and at the right the effect on the saved verdicts: "75 pass to fail" over "of 399 trials compared", "No verdict changes", or "Effect not known". A closed row says how it ended.
-- With no proposals the screen gives the commands that connect Claude Code and Codex. Files that cannot be read are named above the list.
+- A board with a column for each step and its count: With the agent (sent back, until a new revision comes), Waiting for you, Closed. A column with no card says what would be in it.
+- A card has the age, the revision, the first line of the agent's reason and the effect on the saved verdicts: "75 pass to fail of 399 trials compared", "No verdict changes", or "Effect not known". One that waits also gives the number of signs that its check is wrong. One sent back or closed quotes what was written with that answer, and a closed one says how it ended.
+- A card opens the proposal's page. It cannot be dragged: its column follows its state, and it moves there when the state changes, without motion when the system asks for less of it.
+- Closed shows the three closed last, then "Show 6 more" for the rest.
+- Where the screen is too narrow for three columns they stand under each other, with Waiting for you first.
+- With no proposals the screen gives the commands that connect Claude Code and Codex. Files that cannot be read are named above the board.
 
 A proposal's page, at `/eval/proposals/<id>`, has two columns from a window of 1280px, and one below that:
 
