@@ -135,6 +135,10 @@ def test_a_comment_goes_to_the_session_that_sent_the_last_revision(root: Path) -
                 proposals.add_comment(load_suite(root), made["proposal_id"], "Why?")
                 assert (await other("list_evals"))[1] == []
                 assert "Why?" in (await maker("list_evals"))[1][0]
+                with _running_server(root) as addr:
+                    path = f"/api/evals/orders/proposals/{made['proposal_id']}"
+                    [revision] = (await asyncio.to_thread(_get, addr, path))[1]["revisions"]
+                    assert revision["agent_id"] not in (None, first_id)
                 [entry] = proposals.read_proposal(load_suite(root), made["proposal_id"]).thread
                 assert entry.delivered_to is not None and entry.delivered_to.id != first_id
 

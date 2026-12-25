@@ -3792,6 +3792,18 @@
             "title": "Agent",
             "type": "string"
           },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session that sent it, as GET /api/agents names it. Null in an old file",
+            "title": "Agent Id"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"

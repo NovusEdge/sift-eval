@@ -829,6 +829,10 @@ class ShownRevision(_Answer):
     digest: str = Field(description="What an answer names, so that it is one to this text")
     created_at: str
     agent: str
+    agent_id: str | None = Field(
+        default=None,
+        description="The session that sent it, as GET /api/agents names it. Null in an old file"
+    )
     sentence: str | None = Field(
         description="What the person said a good result is, which the change is for"
     )

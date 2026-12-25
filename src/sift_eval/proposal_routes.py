@@ -103,6 +103,7 @@ def _shown_revision(
         digest=revision.digest,
         created_at=revision.created_at,
         agent=revision.agent,
+        agent_id=revision.agent_id,
         sentence=revision.sentence,
         sentence_in_intent=(
             None if revision.sentence is None else _in_intent(revision.sentence, intent)
