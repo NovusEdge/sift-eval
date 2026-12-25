@@ -60,7 +60,7 @@
 
 `project` is the folder that holds the eval, or holds its `evals` folder. `lead` is the config with the best `suite_pass_rate` among those with at least 3 graded trials, or among all when none has that many; a tie goes to more trials, then to the name. Its `batch_pass_rates` has one rate for each batch it ran in, oldest first. `worst_task` is the task with the highest share of failed trials over every config, and `tasks_failing_every_time` counts the tasks whose every graded trial failed. `lead` is `null` with nothing graded, `worst_task` with nothing failed.
 
-`open_proposals` is the number of [proposals](#proposals) that wait for the person's answer.
+`open_proposals` is the number of [proposals](#proposals) that wait for the user's answer.
 
 The server keeps the figures about trials between requests and reads the trials again when a `run.json` or a grade of that grader was added, removed or rewritten, which it finds out from the files' sizes and times without opening them, and when the grader or a task's hidden tests change. On an eval of 5,000 trials the first request took about 2.4 seconds and later ones under 0.1. While `sift run` is still going the rates cover only the trials saved so far, and nothing in the list says that a run is going.
 
@@ -197,7 +197,7 @@ A trial whose `grade.json` cannot be read fails `undecided/grades` and `undecide
 
 ## Proposals
 
-A [proposal](reference.md#proposals) is a change to a grader that an agent wrote through `sift mcp`. A person reads and answers it here.
+A [proposal](reference.md#proposals) is a change to a grader that an agent wrote through `sift mcp`. You read and answer it here.
 
 | Route | Body | Does |
 |---|---|---|
@@ -212,19 +212,19 @@ A [proposal](reference.md#proposals) is a change to a grader that an agent wrote
 All but the first answer with the proposal as it then is:
 
 - `revisions`, oldest first. Each has its `digest`, `reason`, the `preview` of the verdicts it would change, and in `files` a unified `diff` of each file, with the whole file as context. The four fields below belong to a revision too.
-  - `sentence`, what the person said a good result is, and `sentence_in_intent`, whether `intent.md` holds it now, line breaks aside. Both are `null` when the agent gave none.
+  - `sentence`, what the user said a good result is, and `sentence_in_intent`, whether `intent.md` holds it now, line breaks aside. Both are `null` when the agent gave none.
   - `examples`, the trials the agent named. Each has the `check`, the `expected` answer, `why`, and the check's `verdict` and `notes`. `outcome` is `right`, `wrong`, or `not_known` when the check was not run or gave neither pass nor fail. `dropped` marks an example that only an earlier revision named. `reviews` holds what people said of the whole trial.
   - `evidence`, the answers of each new or changed check. `per_task` counts the `trials`, `fails` and trials with `no_answer`, and says how many trials that pass today (`passing`) it fails (`passing_failed`). For a grader that has graded no trial yet, those are the trials that pass with the eval's default grader. `picks` are trials that sift chose, one per task. `answers` holds the check's answer on each example and pick, with `cut_off` when the saved diff was cut short. `not_run` says why a check was not run when it was proposed; `answers` gains its answers when it is tried. `not_reached` is how many trials the time limit left out of the counts.
   - `look_at`, a line for each thing in these that points to a wrong check, such as a task whose passing trials all fail.
 - `thread`, the comments and answers of both sides. `delivered_at` is when an agent was given a comment, and `null` until then.
 - `outdated`, the files that changed after the last revision was written. While it names one, `accept` is refused.
-- `tryout`, trying the last revision before it is accepted: on how many `trials`, how many are `remaining`, and `allowed_at`, which is `null` until the person allows it. A try runs the `commands` and `judge_checks` in `regrade_scope`, each trial in a copy, and changes no saved grade. A new revision needs a new permission. It is `null` when every check was run already, or no trial is named or picked.
+- `tryout`, trying the last revision before it is accepted: on how many `trials`, how many are `remaining`, and `allowed_at`, which is `null` until the user allows it. A try runs the `commands` and `judge_checks` in `regrade_scope`, each trial in a copy, and changes no saved grade. A new revision needs a new permission. It is `null` when every check was run already, or no trial is named or picked.
 - `regrade_scope`, what grading the saved trials again would take: how many `trials`, the `commands` it would run, and the `judge_checks` it would ask, each with its `provider`, its `model` and the `endpoint` the check names. It is `null` for a proposal that was rejected or withdrawn, for an accepted one whose grader has changed since, and when a saved grade cannot be read.
 - `regrade_progress`, once the agent has started to grade again: `trials`, how many are `remaining`, and the verdict `changes` so far. A finished regrade stays at 0 `remaining` when its grades become stale later. It is `null` in the cases above too.
 
-`digest` is that of the revision the person read. An answer is refused with `proposal_conflict` when the agent has sent a newer revision, or when the proposal's file was edited.
+`digest` is that of the revision the user read. An answer is refused with `proposal_conflict` when the agent has sent a newer revision, or when the proposal's file was edited.
 
-Accepting grades nothing. The agent does that with its `regrade` tool, or a person with `sift grade --regrade`.
+Accepting grades nothing. The agent does that with its `regrade` tool, or you with `sift grade --regrade`.
 
 ## Agents and live events
 
