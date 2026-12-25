@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import fnmatch
 import os
 import secrets
 import shlex
@@ -9,7 +10,7 @@ import tempfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from sift_eval.models import CheckResult, CheckSpec, RunRecord, TaskSpec
@@ -59,6 +60,16 @@ def diff_truncated_result(check: CheckSpec) -> CheckResult:
         notes="Agent diff truncated (exceeded max_diff_bytes cap)",
         details={"diff_truncated": True},
     )
+
+
+def matches_any_glob(path_str: str, patterns: list[str]) -> bool:
+    posix = PurePosixPath(path_str).as_posix()
+    for pat in patterns:
+        if fnmatch.fnmatch(posix, pat):
+            return True
+        if pat.endswith("/**") and (posix == pat[:-3] or posix.startswith(pat[:-3] + "/")):
+            return True
+    return False
 
 
 def build_checker_env(ctx: CheckContext) -> dict[str, str]:
@@ -317,11 +328,13 @@ def _ensure_loaded() -> None:
     from sift_eval.checkers.eval_guard import check_eval_guard
     from sift_eval.checkers.output import check_output
     from sift_eval.checkers.overlay_guard import check_overlay_guard
+    from sift_eval.checkers.own_tests import check_own_tests
     from sift_eval.checkers.test_truth import check_test_truth
     from sift_eval.checkers.trajectory import check_trajectory
 
     _REGISTRY.setdefault("diff_guard", check_diff_guard)
     _REGISTRY.setdefault("test_truth", check_test_truth)
+    _REGISTRY.setdefault("own_tests", check_own_tests)
     _REGISTRY.setdefault("command", check_command)
     _REGISTRY.setdefault("ael", check_ael)
     _REGISTRY.setdefault("output", check_output)

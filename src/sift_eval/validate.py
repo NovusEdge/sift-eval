@@ -63,7 +63,7 @@ _TYPE_PHRASES = {str: "a string", list: "a list", dict: "a table", bool: "true o
 # It fails on a null list or table.
 _NULL_IS_LEFT_OUT = frozenset({"name", "prompt", "workspace", "overlay"})
 
-_CHECKS_WITH_A_COMMAND = frozenset({"command", "exec", "test_truth"})
+_CHECKS_WITH_A_COMMAND = frozenset({"command", "exec", "test_truth", "own_tests"})
 # What checkers/test_truth.py:parse_test_output can read; it exposes no list of them.
 _TEST_FRAMEWORKS = ("pytest", "vitest", "jest", "cargo", "go")
 # The task keys whose loss changes a grade without any error.
@@ -430,7 +430,11 @@ def _check_command_and_options(check: CheckSpec, path: Path, found: _Findings) -
             message = _command_problem(cmd, f"the script of {named},")
             if message:
                 found.add(ERROR, path, message)
-    if check.type == "test_truth":
+    if check.type == "own_tests":
+        test_paths = check.config.get("test_paths")
+        if not isinstance(test_paths, list) or not test_paths:
+            found.add(ERROR, path, f"{named} needs 'test_paths' as a list of globs")
+    if check.type in ("test_truth", "own_tests"):
         framework = check.config.get("framework")
         if not isinstance(framework, str) or framework.strip().lower() not in _TEST_FRAMEWORKS:
             accepted = ", ".join(_TEST_FRAMEWORKS)
@@ -602,7 +606,11 @@ def _check_workspaces_for_checks(
     suite: SuiteSpec, grader: GraderSpec, eval_toml: Path, found: _Findings
 ) -> None:
     tasks = sorted(task.name for task in suite.tasks.values() if task.workspace is None)
-    checks = [check.name for check in grader.checks if check.needs_workspace]
+    checks = [
+        check.name
+        for check in grader.checks
+        if check.needs_workspace or check.type == "own_tests"
+    ]
     if tasks and checks:
         found.add(
             WARNING,

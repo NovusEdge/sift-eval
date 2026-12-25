@@ -168,6 +168,7 @@ An outcome needs at least one check unless it is marked `unobserved`. `[outcomes
 |---|---|---|
 | `diff_guard` | `behavior` | `false` |
 | `test_truth` | `outcome` | `true` |
+| `own_tests` | `outcome` | `false`: it rebuilds its own copies, without the overlay |
 | `command` | `outcome` | `true` |
 | `ael` | `outcome` | `true` |
 | `exec` | `outcome` | `false` |

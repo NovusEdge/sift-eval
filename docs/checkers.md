@@ -10,6 +10,7 @@ When the agent's diff is larger than the config's `max_diff_bytes` (10 MiB by de
 |---|---|---|
 | `diff_guard` | behavior | Blocks edits to `immutable_paths` globs and added-line anti-cheat patterns (`it.skip`, `@pytest.mark.skip`, `@ts-ignore`, `# type: ignore`, `except: pass`). With `anti_cheat` it also fails on a source file saved as binary in the patch, whose lines it cannot scan; `text_paths` adds globs to the built-in source suffixes. `required_paths` lists globs of which each needs an added or modified file (see [below](#requiring-that-a-file-changed)). |
 | `test_truth` | outcome | Runs `pytest` / `vitest` / `jest` / `cargo` / `go`, parses real counts, fails on hidden skips, vacuous `0 passed`, `< min_passed`, a timeout or a missing summary line. `cmd` should run tests only; put a coverage threshold in its own `command` check. |
+| `own_tests` | outcome | Runs the agent's own tests without its change and with it, and fails unless they fail without it and pass with it (see [below](#checking-the-agents-own-tests)). |
 | `command` | outcome | Runs any CLI check (linters, typecheckers, `mypy`, `cargo clippy`) against the materialized workspace. |
 | `ael` | outcome | Runs `ael check --no-daemon --json`, parses structured diagnostics, flags exit `3` (`spec/readonly`) as `.ael/` tamper, and separates tool/setup errors (`2`/`70`/non-JSON) from agent failures. |
 | `output` | outcome | Checks `contains`, `not_contains`, regex, `json_valid`, and `json_subset` on `output.txt`. |
@@ -36,7 +37,39 @@ required_paths = ["tests/**"]
 
 Each pattern needs at least one file the agent added or modified; a deleted file does not count. A pattern that also stands in the task's `immutable_paths` is not required for that task, so one grader can serve features and bug fixes.
 
-The check sees that a file changed, not what is in it: an empty test file passes ([#200](https://github.com/NovusEdge/sift-eval/issues/200)). Say in the prompt that tests are expected before you put it in the grader that decides the pass rate. It also fails every trial that changed nothing, so in `sift selfcheck` look at the other checks' own answers.
+The check sees that a file changed, not what is in it: an empty test file passes. For tests, `own_tests` looks further. Say in the prompt that tests are expected before you put either in the grader that decides the pass rate. Both also fail every trial that changed nothing, so in `sift selfcheck` look at the other checks' own answers.
+
+## Checking the agent's own tests
+
+A task's overlay replaces the agent's version of each file it holds, so `test_truth` can pass while the agent wrote no useful test. `own_tests` leaves the overlay out and asks whether the agent's tests cover its change:
+
+```toml
+[[checks]]
+name = "own-tests"
+type = "own_tests"
+framework = "pytest"
+cmd = "uv run pytest"
+test_paths = ["tests/**"]
+```
+
+`test_paths` names the test files, with their data and helpers. `framework` and `cmd` are as for `test_truth`. The check rebuilds the workspace for each run and stops at the first answer:
+
+| Run | Has to | Otherwise |
+|---|---|---|
+| none: is there an added or modified file under `test_paths`? | hold | `fail` |
+| the agent's test files on the starting code | fail | `fail`: the tests do not need the change |
+| the agent's final code and tests | pass, with at least one test | `fail` |
+| the original tests on the starting code, when there are any | pass | `error`: the suite was already failing, so the first run shows nothing |
+
+Each run may take `timeout_sec`, so a check can take three times as long. The three logs are in the grade's `artifacts` folder.
+
+A task whose `immutable_paths` holds every pattern of `test_paths` passes without a run, since its agent may not write tests.
+
+What it does not see:
+
+- Tests that cover part of the change. One test that needs the change is enough, and one that only imports a new name needs it.
+- Tests kept inside source files, such as Rust unit tests. They cannot be separated from the change.
+- A refactor that adds no new name: its tests rightly pass before and after, and the check fails it.
 
 ## Example Grader: `diff_guard` + `ael` + Vertex `decision_model`
 

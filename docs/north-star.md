@@ -46,7 +46,7 @@ Two properties make the loop affordable and trustworthy:
 | Frozen trials | Shipped | `runs/`, see [design.md](design.md) |
 | Regrading without new runs | Shipped | `sift grade --regrade`, `grader_hash` staleness tracking |
 | Hidden tests the agent cannot see | Shipped | task `overlay`, copied in after the agent exits |
-| Checks that resist gaming | Shipped | `diff_guard`, `test_truth`, `trajectory` |
+| Checks that resist gaming | Shipped | `diff_guard`, `test_truth`, `own_tests`, `trajectory` |
 | Judge that can say it is unsure | Shipped | `decision_model` with the `uncertain` band |
 | Human review of a trial | Shipped | `sift serve` writes `grades/_human/<reviewer>.json` |
 | Agreement between people and grades | Shipped | `sift report --disagreements`, see [cli.md](cli.md#comparing-grades-with-human-reviews) |
