@@ -24,7 +24,8 @@ def make_eval(folder: Path, name: str = "orders", grader: str = GRADER) -> Path:
     (folder / "eval.toml").write_text(f'name = "{name}"\n', encoding="utf-8")
     (folder / "tasks" / "t1.toml").write_text('name = "t1"\nprompt = "p1"\n', encoding="utf-8")
     (folder / "configs" / "default.toml").write_text('name = "default"\n', encoding="utf-8")
-    (folder / "graders" / "default.toml").write_text(grader, encoding="utf-8")
+    # Written as given on Windows too, so that a test can compare the file with `grader`.
+    (folder / "graders" / "default.toml").write_text(grader, encoding="utf-8", newline="\n")
     return folder
 
 

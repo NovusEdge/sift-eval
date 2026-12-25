@@ -269,6 +269,7 @@ export function fixtureEvals(): EvalEntry[] {
       lead: null,
       worst_task: null,
       tasks_failing_every_time: null,
+      open_proposals: null,
     },
   ]
 }

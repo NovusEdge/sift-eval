@@ -215,11 +215,16 @@ def outdated_files(suite: SuiteSpec, proposal: Proposal) -> list[str]:
     return [change.path for change in changes if not _holds(suite, change, change.base_text)]
 
 
+def is_in_place(suite: SuiteSpec, proposal: Proposal) -> bool:
+    """Whether the files hold what the last revision proposed. A later change ends that."""
+    return all(_holds(suite, change, change.new_text) for change in proposal.revisions[-1].files)
+
+
 def _settle_acceptance(suite: SuiteSpec, proposal: Proposal) -> None:
     """Record or undo an acceptance whose process stopped in the middle."""
     if proposal.acceptance is None:
         return
-    if all(_holds(suite, change, change.new_text) for change in proposal.revisions[-1].files):
+    if is_in_place(suite, proposal):
         _record_answer(proposal, "accepted", "accepted", proposal.acceptance.text)
     proposal.acceptance = None
 
@@ -243,6 +248,9 @@ def list_proposals(suite: SuiteSpec) -> tuple[list[Proposal], list[str]]:
             found.append(read_proposal(suite, path.stem))
         except (ProposalUnreadableError, ProposalNotFoundError) as exc:
             unreadable.append(str(exc))
+        except ProposalConflictError as exc:
+            # Half accepted, and the lock that settling it needs is held.
+            unreadable.append(f"{path}: {exc}")
     return found, unreadable
 
 

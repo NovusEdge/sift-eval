@@ -239,6 +239,9 @@ TrialFiguresCache = dict[tuple[Path, str], tuple[tuple[Any, ...], dict[str, Any]
 def eval_list_entry(
     folder: EvalFolder, grader: str | None, figures_cache: TrialFiguresCache
 ) -> dict[str, Any]:
+    # Imported here: it brings in pydantic, and every command imports this module.
+    from sift_eval.proposals import list_proposals
+
     entry: dict[str, Any] = {
         "path": str(folder.path),
         "project": _project_name(folder.path),
@@ -252,6 +255,7 @@ def eval_list_entry(
         "lead": None,
         "worst_task": None,
         "tasks_failing_every_time": None,
+        "open_proposals": None,
     }
     if folder.error is not None:
         return entry
@@ -278,11 +282,14 @@ def eval_list_entry(
         if cached is None or cached[0] != fingerprint:
             cached = (fingerprint, _trial_figures(suite, grader_name))
             figures_cache[(folder.path, grader_name)] = cached
+        # Not among the cached figures: a proposal changes no trial.
+        open_proposals = sum(p.state == "open" for p in list_proposals(suite)[0])
     except LOAD_ERRORS as exc:
         entry["error"] = str(exc) or type(exc).__name__
         return entry
     entry["task_count"] = len(suite.tasks)
     entry["grader"] = grader_name
+    entry["open_proposals"] = open_proposals
     entry.update(cached[1])
     return entry
 

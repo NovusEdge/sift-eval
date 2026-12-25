@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+  "/api/agents": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Agents */
+    get: operations["list_agents"]
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   "/api/evals": {
     parameters: {
       query?: never
@@ -87,6 +104,111 @@ export interface paths {
     get: operations["get_definition"]
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  "/api/evals/{eval_name}/proposals": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Proposals */
+    get: operations["list_proposals"]
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  "/api/evals/{eval_name}/proposals/{proposal_id}": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Proposal */
+    get: operations["get_proposal"]
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  "/api/evals/{eval_name}/proposals/{proposal_id}/accept": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Post Proposal Accept
+     * @description Replaces the grader's file.
+     */
+    post: operations["post_proposal_accept"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  "/api/evals/{eval_name}/proposals/{proposal_id}/comment": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Post Proposal Comment */
+    post: operations["post_proposal_comment"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  "/api/evals/{eval_name}/proposals/{proposal_id}/reject": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Post Proposal Reject */
+    post: operations["post_proposal_reject"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  "/api/evals/{eval_name}/proposals/{proposal_id}/send-back": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Post Proposal Send Back */
+    post: operations["post_proposal_send_back"]
     delete?: never
     options?: never
     head?: never
@@ -230,6 +352,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  "/api/events": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Stream Events
+     * @description Says what kind of thing changed. A page reads it again from its own route.
+     */
+    get: operations["stream_events"]
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   "/api/preferences": {
     parameters: {
       query?: never
@@ -252,12 +394,38 @@ export interface paths {
 export type webhooks = Record<string, never>
 export interface components {
   schemas: {
+    /** AgentActivity */
+    AgentActivity: {
+      /**
+       * Calls
+       * @default []
+       */
+      calls: components["schemas"]["ToolCall"][]
+      /** Client */
+      client: string
+      /** Client Version */
+      client_version: string
+      /** Id */
+      id: string
+      /** Paths */
+      paths: string[]
+      /** Started At */
+      started_at: string
+    }
     /** AgentEnvironment */
     AgentEnvironment: {
       /** Names */
       names: string[]
       /** Trials */
       trials: number
+    }
+    /** AgentList */
+    AgentList: {
+      /**
+       * Agents
+       * @description The one that acted last comes first
+       */
+      agents: components["schemas"]["AgentActivity"][]
     }
     /** AgentSummary */
     AgentSummary: {
@@ -286,6 +454,11 @@ export interface components {
       /** Trials */
       trials: components["schemas"]["EvidenceTrial"][]
     }
+    /** Change */
+    Change: {
+      /** Changed */
+      changed: ("agents" | "proposals")[]
+    }
     /** ChangedFiles */
     ChangedFiles: {
       /** Added */
@@ -294,6 +467,13 @@ export interface components {
       deleted?: string[]
       /** Modified */
       modified?: string[]
+    }
+    /** CheckCommand */
+    CheckCommand: {
+      /** Check */
+      check: string
+      /** Command */
+      command: string
     }
     /** CheckDefinition */
     CheckDefinition: {
@@ -684,6 +864,11 @@ export interface components {
        */
       name: string | null
       /**
+       * Open Proposals
+       * @description How many wait for the person's answer
+       */
+      open_proposals: number | null
+      /**
        * Pass Rates
        * @description One entry for each config with a trial
        */
@@ -973,6 +1158,129 @@ export interface components {
       /** Low */
       low: number
     }
+    /** Preview */
+    Preview: {
+      /**
+       * By Another Sift
+       * @default 0
+       */
+      by_another_sift: number
+      /**
+       * Changes
+       * @default []
+       */
+      changes: components["schemas"]["VerdictChange"][]
+      /**
+       * Compared
+       * @default 0
+       */
+      compared: number
+      /**
+       * Graded Changes
+       * @default []
+       */
+      graded_changes: components["schemas"]["VerdictChange"][]
+      /**
+       * Needs Skipped Check
+       * @default 0
+       */
+      needs_skipped_check: number
+      /** Not Possible */
+      not_possible?: string | null
+      /**
+       * Not Reached
+       * @default 0
+       */
+      not_reached: number
+      /**
+       * Stale
+       * @default 0
+       */
+      stale: number
+    }
+    /** ProposalDetail */
+    ProposalDetail: {
+      /** Agent */
+      agent: string
+      /** Created At */
+      created_at: string
+      /** Id */
+      id: string
+      /**
+       * Outdated
+       * @description Files that changed since. Accepting is refused until a new revision
+       */
+      outdated: string[]
+      /** @description Null until the agent has started the regrade */
+      regrade_progress: components["schemas"]["RegradeProgress"] | null
+      /** @description What grading again would take. Null once answered with no, and once the grader changed again */
+      regrade_scope: components["schemas"]["RegradeScope"] | null
+      /** Revisions */
+      revisions: components["schemas"]["ShownRevision"][]
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "open" | "sent_back" | "accepted" | "rejected" | "withdrawn"
+      /** Thread */
+      thread: components["schemas"]["ThreadEntry"][]
+    }
+    /** ProposalEntry */
+    ProposalEntry: {
+      /** Agent */
+      agent: string
+      /** Created At */
+      created_at: string
+      /** Id */
+      id: string
+      /** Paths */
+      paths: string[]
+      /** Reason */
+      reason: string
+      /** Revisions */
+      revisions: number
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "open" | "sent_back" | "accepted" | "rejected" | "withdrawn"
+      /**
+       * Verdict Changes
+       * @description Null when no preview was possible
+       */
+      verdict_changes: number | null
+    }
+    /** ProposalList */
+    ProposalList: {
+      /** Proposals */
+      proposals: components["schemas"]["ProposalEntry"][]
+      /**
+       * Unreadable
+       * @description What is wrong with each file that holds none
+       */
+      unreadable: string[]
+    }
+    /** RegradeProgress */
+    RegradeProgress: {
+      /** Changes */
+      changes: components["schemas"]["VerdictChange"][]
+      /** Remaining */
+      remaining: number
+      /** Trials */
+      trials: number
+    }
+    /**
+     * RegradeScope
+     * @description What grading again with a grader would take.
+     */
+    RegradeScope: {
+      /** Commands */
+      commands: components["schemas"]["CheckCommand"][]
+      /** Judge Checks */
+      judge_checks: string[]
+      /** Trials */
+      trials: number
+    }
     /** Removed */
     Removed: {
       /**
@@ -1120,6 +1428,33 @@ export interface components {
        */
       saved: true
     }
+    /** ShownFileChange */
+    ShownFileChange: {
+      /**
+       * Diff
+       * @description Unified, with the whole file as context
+       */
+      diff: string
+      /** Path */
+      path: string
+    }
+    /** ShownRevision */
+    ShownRevision: {
+      /** Agent */
+      agent: string
+      /** Created At */
+      created_at: string
+      /**
+       * Digest
+       * @description What an answer names, so that it is one to this text
+       */
+      digest: string
+      /** Files */
+      files: components["schemas"]["ShownFileChange"][]
+      preview: components["schemas"]["Preview"]
+      /** Reason */
+      reason: string
+    }
     /** StaleDecision */
     StaleDecision: {
       /** Behaviour */
@@ -1231,6 +1566,41 @@ export interface components {
       tags?: string[]
       /** Workspace */
       workspace?: string | null
+    }
+    /** ThreadEntry */
+    ThreadEntry: {
+      /** Agent */
+      agent?: string | null
+      /** At */
+      at: string
+      /**
+       * Author
+       * @enum {string}
+       */
+      author: "person" | "agent"
+      /** Delivered At */
+      delivered_at?: string | null
+      /**
+       * Event
+       * @enum {string}
+       */
+      event: "comment" | "sent_back" | "accepted" | "rejected" | "withdrawn"
+      /**
+       * Text
+       * @default
+       */
+      text: string
+    }
+    /** ToolCall */
+    ToolCall: {
+      /** About */
+      about: {
+        [key: string]: string
+      }
+      /** At */
+      at: string
+      /** Tool */
+      tool: string
     }
     /** ToolCallEvent */
     ToolCallEvent: {
@@ -1460,6 +1830,19 @@ export interface components {
        */
       type: "usage"
     }
+    /** VerdictChange */
+    VerdictChange: {
+      /** After */
+      after: string
+      /** Before */
+      before: string
+      /** Config Slug */
+      config_slug: string
+      /** Task */
+      task: string
+      /** Trial Id */
+      trial_id: string
+    }
     /** WorstTask */
     WorstTask: {
       /** Failed */
@@ -1478,6 +1861,44 @@ export interface components {
 }
 export type $defs = Record<string, never>
 export interface operations {
+  list_agents: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["AgentList"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
   list_evals: {
     parameters: {
       query?: never
@@ -1727,6 +2148,281 @@ export interface operations {
         }
         content: {
           "application/json": components["schemas"]["EvalDefinition"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  list_proposals: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ProposalList"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  get_proposal: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+        proposal_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ProposalDetail"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  post_proposal_accept: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+        proposal_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description That of the revision the person read */
+          digest: string
+          text?: string
+        }
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ProposalDetail"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  post_proposal_comment: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+        proposal_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": {
+          text: string
+        }
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ProposalDetail"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  post_proposal_reject: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+        proposal_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description That of the revision the person read */
+          digest: string
+          text?: string
+        }
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ProposalDetail"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  post_proposal_send_back: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+        proposal_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description That of the revision the person read */
+          digest: string
+          text: string
+        }
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ProposalDetail"]
         }
       }
       /** @description Client Error */
@@ -2128,6 +2824,44 @@ export interface operations {
         }
         content: {
           "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  stream_events: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "text/event-stream": unknown
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "text/event-stream": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "text/event-stream": components["schemas"]["ErrorAnswer"]
         }
       }
     }

@@ -141,8 +141,8 @@ class _SiftServer:
             # An OSError so that the CLI reports it in one line, as a command that
             # could not run, and not as a fault of sift's with a traceback.
             raise OSError(
-                f"needs fastapi and uvicorn ({exc}). Install them beside sift: "
-                "pip install fastapi uvicorn"
+                f"needs fastapi, uvicorn and platformdirs ({exc}). Install them beside sift: "
+                "pip install fastapi uvicorn platformdirs"
             ) from exc
 
         self.socket = socket.create_server(server_address, backlog=128)
