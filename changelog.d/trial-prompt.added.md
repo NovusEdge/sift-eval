@@ -1,0 +1,1 @@
+- An agent can read the prompt a trial's agent was given: `read_trial` has a `prompt` part, taken from what was saved with the trial, so it is there when the eval's task has changed or gone since.

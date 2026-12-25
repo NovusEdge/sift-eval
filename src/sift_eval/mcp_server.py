@@ -60,6 +60,7 @@ from sift_eval.saved_trials import (
     list_trials,
     read_text_if_exists,
     trial_diff,
+    trial_prompt,
     trial_record,
 )
 from sift_eval.store import _DEFAULT_NEEDS_WORKSPACE, is_trial_id, parse_time
@@ -755,8 +756,11 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
         trial_id: str,
         eval_name: EvalName = None,
         part: Annotated[
-            Literal["summary", "diff", "trace", "output", "stderr", "log"],
-            Field(description="The summary says how long each other part is. Start with it."),
+            Literal["summary", "prompt", "diff", "trace", "output", "stderr", "log"],
+            Field(
+                description="The summary says how long each other part is. Start with it. "
+                "The prompt is what the trial's agent was asked, as saved with the trial."
+            ),
         ] = "summary",
         log: Annotated[
             str | None, Field(description="With part=log, one of the summary's logs.")
@@ -777,6 +781,7 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
                 raise ValueError(f"This trial has no log {log!r}. There are: {there}")
             return _answer(_part_of(read_text_if_exists(logs[log]), offset))
         texts = {
+            "prompt": lambda: trial_prompt(trial_dir),
             "diff": lambda: trial_diff(trial_dir),
             "trace": lambda: read_text_if_exists(trial_dir / "trace.jsonl"),
             "output": lambda: read_text_if_exists(trial_dir / "output.txt"),
@@ -786,7 +791,8 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
             return _answer(_part_of(texts[part](), offset))
 
         record = trial_record(suite, grader_name, trial_dir)
-        # In read_eval already, or of no use to someone who reads one trial.
+        # In read_eval already, or of no use to someone who reads one trial. The prompt of
+        # the task snapshot is a part of its own, since the eval's task can differ by now.
         left_out = {"task_snapshot", "config_snapshot", "env_kept_out", "agent_env"}
         grade = record["grade"]
         return _answer(
