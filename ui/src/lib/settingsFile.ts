@@ -211,9 +211,10 @@ export function createSettingsFile({ fetch, getStorage, announce }: Options) {
       const places = evalPlaces(evalName)
       const loaded = files.settings
       if (loaded?.places[0].key === places[0].key) return loaded.work
-      // The server now serves another eval, whose file must not get this one's changes.
-      clearTimeout(loaded?.timer)
-      return open("settings", "/api/settings", places)
+      // A change still waiting goes to the eval it was made on, which the url names.
+      if (loaded?.timer) sync(loaded)
+      const url = `/api/evals/${encodeURIComponent(evalName)}/settings`
+      return open("settings", url, places)
     },
     changed(key: string, text: string) {
       const file = Object.values(files).find(({ places }) =>

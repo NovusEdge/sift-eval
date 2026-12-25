@@ -5,7 +5,11 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ## [Unreleased]
 
 ### Added
+- The web UI opens on a home with a card for each eval when `sift serve` was started on several, and the eval's name in the sidebar switches between them. Each screen's address starts with `/e/<name>`; an older address goes to the eval when one is served. `GET /api/evals` gained `project`, `lead`, `worst_task` and `tasks_failing_every_time`. See [api.md](docs/api.md#web-ui).
 - An eval can hold `intent.md`: what a good result is, in prose, for every task and under `## <task name>` for one. `sift init` writes a short one and never overwrites it, also not with `--force`. `sift validate` warns about a heading that names no task, a task's name under another kind of heading, and a file it cannot read. `sift guide` tells an agent that builds an eval to write the checks from it. No runner is given the file and no grade depends on it. See [docs/reference.md](docs/reference.md#intentmd).
+
+### Changed
+- `sift serve` serves the packaged web UI when started on a folder of evals or on several paths, not only on one eval.
 
 ## [0.2.0] - 2026-12-25
 

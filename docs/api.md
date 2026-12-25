@@ -13,6 +13,7 @@
   "evals": [
     {
       "path": "/home/you/evals/demo",
+      "project": "you",
       "name": "demo_suite",
       "task_count": 2,
       "trial_count": 3,
@@ -21,16 +22,23 @@
       "pass_rates": {
         "base": {"suite_pass_rate": 0.75, "pooled_pass_rate": 0.6667, "graded": 3, "trials": 3}
       },
+      "lead": {"config": "base", "program": "codex", "model": "gpt-x", "pass_rate": 0.75, "graded": 3, "stale_trials": 0, "batch_pass_rates": [0.75]},
+      "worst_task": {"task": "t2", "failed": 1, "graded": 1},
+      "tasks_failing_every_time": 1,
       "error": null
     },
     {
       "path": "/home/you/evals/copy-a",
+      "project": "you",
       "name": "twin",
       "task_count": null,
       "trial_count": null,
       "last_run_at": null,
       "grader": null,
       "pass_rates": null,
+      "lead": null,
+      "worst_task": null,
+      "tasks_failing_every_time": null,
       "error": "Name 'twin' is shared by: /home/you/evals/copy-a, /home/you/evals/copy-b"
     }
   ]
@@ -39,7 +47,9 @@
 
 `pass_rates` has one entry for each config slug with a saved trial, graded by `grader`: the `-g` the server was started with, or else the eval's `default_grader`. `suite_pass_rate` and `pooled_pass_rate` are the figures `summary` gives for that config, `graded` is the number of trials they are worked out from, and `trials` is all the config's trials. Both rates are `null` when no trial is graded.
 
-The server keeps these figures between requests and reads the trials again when a `run.json` or a grade of that grader was added, removed or rewritten, which it finds out from the files' sizes and times without opening them. On an eval of 5,000 trials the first request took about 2.4 seconds and later ones under 0.1. While `sift run` is still going the rates cover only the trials saved so far, and nothing in the list says that a run is going.
+`project` is the folder that holds the eval, or holds its `evals` folder. `lead` is the config with the best `suite_pass_rate` among those with at least 3 graded trials, or among all when none has that many; a tie goes to more trials, then to the name. Its `batch_pass_rates` has one rate for each batch it ran in, oldest first. `worst_task` is the task with the highest share of failed trials over every config, and `tasks_failing_every_time` counts the tasks whose every graded trial failed. `lead` is `null` with nothing graded, `worst_task` with nothing failed.
+
+The server keeps these figures between requests and reads the trials again when a `run.json` or a grade of that grader was added, removed or rewritten, which it finds out from the files' sizes and times without opening them, and when the grader or a task's hidden tests change. On an eval of 5,000 trials the first request took about 2.4 seconds and later ones under 0.1. While `sift run` is still going the rates cover only the trials saved so far, and nothing in the list says that a run is going.
 
 An eval is addressed by the `name` in its `eval.toml`, or its folder's name when the file sets none. A folder reached by two of the paths, or through a symlink, is listed once.
 
@@ -156,7 +166,9 @@ A trial whose `grade.json` cannot be read fails `undecided/grades` and `undecide
 
 Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`, `/api/definition`, `/api/settings`, `/api/undecided` and the two routes under it, and `/api/decisions` with `/api/decisions/coverage` and `/api/decisions/remove`. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
 
-When the installed package carries the built web UI (`sift_eval/ui/`), a server started on one eval serves that UI at `/` in place of the built-in page. A `GET` for any other path outside `/api` returns the UI's file of that name, or its `index.html` for a screen's path, so a reload on any screen works. A package without the UI serves the built-in page.
+## Web UI
+
+When the installed package carries the built web UI (`sift_eval/ui/`), a server serves it at `/` whatever number of evals it was started on, in place of the built-in page. A `GET` for any other path outside `/api` returns the UI's file of that name, or its `index.html` for a screen's path, so a reload on any screen works. The UI's screens are at `/e/<name>/...`. A package without the UI serves the built-in page, on a server started on one eval.
 
 ## Errors
 

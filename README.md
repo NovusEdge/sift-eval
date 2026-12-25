@@ -157,7 +157,7 @@ Without a sandbox the agent program starts as it does when you run it yourself, 
 
 ## Human review
 
-- `sift serve my-eval` opens a local page with each trial's diff, trace and grade, and a queue of the `uncertain` trials for a person to review. Given a folder of evals, it serves each one's trials as JSON under `/api/evals/<name>/`.
+- `sift serve my-eval` opens a local page with each trial's diff, trace and grade, and a queue of the `uncertain` trials for a person to review. Given a folder of evals, the web UI lists them and switches between them, and each one's trials are served as JSON under `/api/evals/<name>/`.
 - `sift report my-eval --disagreements` lists the trials where a reviewer and the grader gave different verdicts.
 
 Reviews do not change grades or pass rates. They show which check to fix.
