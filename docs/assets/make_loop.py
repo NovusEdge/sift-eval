@@ -6,15 +6,16 @@ The colours are the periwinkle tokens of docs/ui-spec.md and match make_banner.p
 The text uses generic sans and monospace families, so the diagram renders without
 embedded fonts.
 
-The motion is CSS inside the SVG: dashed lines move along the arrows, and the four
-cards light in turn. It turns off under prefers-reduced-motion, and a renderer without
-CSS animation shows the static diagram.
+The motion is CSS inside the SVG: dashed lines move along the arrows, the terminal
+cursor blinks, and the four cards light in turn. It turns off under
+prefers-reduced-motion, and a renderer without CSS animation shows the static diagram.
+The visible text stays short; longer explanations sit in <title> and in docs/formalism.md.
 """
 
 from pathlib import Path
 
 OUT = Path(__file__).parent
-W, H = 1200, 350
+W, H = 1200, 330
 
 SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace"
@@ -57,9 +58,10 @@ THEMES = {
 }
 
 CARD_X = (40, 328, 616, 904)
-CARD_Y = 64
+CARD_Y = 58
 CARD_W = 254
-CARD_H = 180
+CARD_H = 164
+CARD_BOTTOM = CARD_Y + CARD_H  # 222
 
 
 def esc(text: str) -> str:
@@ -82,12 +84,13 @@ def text(x: float, y: float, value: str, size: float, fill: str, *, font: str = 
     return f'<text {" ".join(attrs)}>{esc(value)}</text>'
 
 
-def card(t: dict, index: int, x: int, title: str, *, title_font: str = SANS) -> list[str]:
+def card(t: dict, index: int, x: int, title: str, *, title_font: str = SANS,
+         hint: str) -> list[str]:
     y = CARD_Y
     return [
         f'<rect class="card card{index}" x="{x}" y="{y}" width="{CARD_W}" '
         f'height="{CARD_H}" rx="10" fill="{t["surface"]}" stroke="{t["edge"]}" '
-        f'stroke-width="1.2"/>',
+        f'stroke-width="1.2"><title>{esc(hint)}</title></rect>',
         f'<circle cx="{x + 25}" cy="{y + 29}" r="11" fill="{t["accent_soft"]}"/>',
         text(x + 25, y + 33.5, str(index), 12, t["accent"], weight=700, anchor="middle"),
         text(x + 45, y + 35, title, 17, t["ink"], font=title_font, weight=700),
@@ -131,8 +134,13 @@ def css(t: dict) -> str:
     74% {{ opacity: .55; }}
     82% {{ opacity: 1; }}
   }}
+  .cursor {{ animation: blink 1.1s steps(1) infinite; }}
+  @keyframes blink {{
+    0%, 49% {{ opacity: 1; }}
+    50%, 100% {{ opacity: 0; }}
+  }}
   @media (prefers-reduced-motion: reduce) {{
-    .card, .flow, .drop, .regrade, .chip {{ animation: none; }}
+    .card, .flow, .drop, .regrade, .chip, .cursor {{ animation: none; }}
   }}
 """
 
@@ -152,47 +160,75 @@ def loop(t: dict) -> str:
         f'<marker id="arrowAccent" markerWidth="8" markerHeight="8" refX="7" refY="4" '
         f'orient="auto" markerUnits="userSpaceOnUse">'
         f'<path d="M0 0 L7 4 L0 8 Z" fill="{t["accent"]}"/></marker>',
+        f'<pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse">'
+        f'<rect width="2" height="2" fill="{t["accent"]}"/></pattern>',
+        '<linearGradient id="fade" x1="0" x2="1">'
+        '<stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/>'
+        '</linearGradient>',
+        '<mask id="fadeMask"><rect x="940" y="0" width="260" height="52" '
+        'fill="url(#fade)"/></mask>',
         "</defs>",
         f'<rect x="0.5" y="0.5" width="{W - 1}" height="{H - 1}" rx="10" fill="{t["bg"]}" '
         f'stroke="{t["edge"]}"/>',
-        text(40, 38, "THE SIFT LOOP", 12, t["muted"], weight=700, spacing=1.6),
-        text(1160, 38, "run once, grade as often as you like", 12, t["muted"], anchor="end"),
+        '<rect x="940" y="0" width="260" height="52" fill="url(#dots)" '
+        'opacity="0.18" mask="url(#fadeMask)"/>',
+        text(40, 36, "THE SIFT LOOP", 11.5, t["muted"], weight=700, spacing=1.6),
     ]
 
-    # 1. sift run
+    # 1. sift run: a tiny terminal window with a blinking cursor.
     x = CARD_X[0]
-    p += card(t, 1, x, "sift run", title_font=MONO)
+    p += card(t, 1, x, "sift run", title_font=MONO,
+              hint="sift run starts the agent in a fresh copy of the task's workspace "
+                   "and saves the trial to disk")
     p += [
-        f'<rect x="{x + 18}" y="114" width="{CARD_W - 36}" height="30" rx="6" '
+        f'<rect x="{x + 18}" y="114" width="{CARD_W - 36}" height="62" rx="8" '
         f'fill="{t["surface2"]}" stroke="{t["edge"]}"/>',
-        text(x + 28, 133.5, "$ sift run my-eval -g -n 3", 11.2, t["ink"], font=MONO),
-        text(x + 18, 174, "runs the agent", 12.5, t["muted"]),
-        text(x + 18, 196, "in a fresh workspace copy", 12.5, t["muted"]),
+        f'<circle cx="{x + 30}" cy="126" r="2.6" fill="{t["edge"]}"/>',
+        f'<circle cx="{x + 38}" cy="126" r="2.6" fill="{t["edge"]}"/>',
+        f'<circle cx="{x + 46}" cy="126" r="2.6" fill="{t["edge"]}"/>',
+        text(x + 30, 158, "$ sift run", 13, t["ink"], font=MONO, weight=600),
+        f'<rect class="cursor" x="{x + 112}" y="146" width="7" height="15" fill="{t["accent"]}"/>',
+        text(x + 18, 200, "fresh workspace", 12.5, t["muted"]),
     ]
 
-    # 2. trial on disk: file pills, 2 x 2 and one wide
+    # 2. trial on disk: four file pills.
     x = CARD_X[1]
-    p += card(t, 2, x, "trial on disk")
+    p += card(t, 2, x, "trial on disk",
+              hint="Saved trial: run.json, output.txt, diff.patch, trace.jsonl and more")
     for row, names in enumerate((("run.json", "output.txt"), ("diff.patch", "trace.jsonl"))):
-        y = 116 + row * 34
+        y = 120 + row * 34
         for col, name in enumerate(names):
             p += pill(t, x + 18 + col * 119, y, 99, 28, name)
-    p += pill(t, x + 18, 184, 218, 28, "trajectory.atif.jsonl")
 
-    # 3. sift grade: two lines and three small pills
+    # 3. sift grade: hidden tests enter, then the checks run.
     x = CARD_X[2]
-    p += card(t, 3, x, "sift grade", title_font=MONO)
+    p += card(t, 3, x, "sift grade", title_font=MONO,
+              hint="sift grade rebuilds the workspace from the verified baseline, applies "
+                   "the diff, adds hidden tests after the agent exits and runs the checks")
     p += [
-        text(x + 18, 132, "rebuilds from the baseline,", 12.5, t["muted"]),
-        text(x + 18, 153, "adds hidden tests, runs checks", 12.5, t["muted"]),
+        f'<rect x="{x + 18}" y="114" width="{CARD_W - 36}" height="36" rx="8" '
+        f'fill="{t["accent_soft"]}" stroke="{t["accent"]}" stroke-dasharray="4 3"/>',
+        f'<rect x="{x + 30}" y="125" width="10" height="9" rx="2" '
+        f'fill="{t["accent"]}"/>',
+        f'<path d="M{x + 32.5} 125 V122.5 A2.5 2.5 0 0 1 {x + 37.5} 122.5 V125" '
+        f'fill="none" stroke="{t["accent"]}" stroke-width="1.6"/>',
+        text(x + 50, 136, "hidden tests", 12, t["accent"], weight=600),
     ]
-    for col, name in enumerate(("diff_guard", "test_truth", "judge")):
-        width = (74, 76, 44)[col]
-        p += pill(t, x + (18, 100, 184)[col], 178, width, 24, name)
+    for col in range(3):
+        cx = x + 30 + col * 22
+        p += [
+            f'<circle cx="{cx}" cy="176" r="7" fill="{t["surface2"]}" '
+            f'stroke="{t["edge"]}"/>',
+            f'<path d="M{cx - 3} 176 L{cx - 0.5} 178.5 L{cx + 3.5} 173" fill="none" '
+            f'stroke="{t["accent"]}" stroke-width="1.6" stroke-linecap="round" '
+            f'stroke-linejoin="round"/>',
+        ]
+    p.append(text(x + 96, 180.5, "checks", 12.5, t["muted"]))
 
-    # 4. verdict chips
+    # 4. verdict: the three answer chips, with nothing else.
     x = CARD_X[3]
-    p += card(t, 4, x, "verdict")
+    p += card(t, 4, x, "verdict",
+              hint="Verdict: pass, fail or uncertain, with grade checked, judged or unobserved")
     chips = (
         ("pass", 56, t["pass_bg"], t["pass_fg"]),
         ("fail", 56, t["fail_bg"], t["fail_fg"]),
@@ -201,58 +237,56 @@ def loop(t: dict) -> str:
     chip_x = x + 18
     for i, (label, width, bg, fg) in enumerate(chips, start=1):
         p.append(
-            f'<rect class="chip chip{i}" x="{chip_x}" y="118" width="{width}" height="28" '
-            f'rx="14" fill="{bg}"/>'
+            f'<rect class="chip chip{i}" x="{chip_x}" y="126" width="{width}" height="30" '
+            f'rx="15" fill="{bg}"/>'
         )
-        p.append(text(chip_x + width / 2, 136.5, label, 12, fg, weight=700, anchor="middle"))
+        p.append(text(chip_x + width / 2, 145.5, label, 12, fg, weight=700, anchor="middle"))
         chip_x += width + 8
-    p += [
-        text(x + 127, 178, "checked · judged · unobserved", 11.2, t["muted"], font=MONO,
-             anchor="middle"),
-        text(x + 127, 206, "a pass needs every answer good", 12, t["muted"], anchor="middle"),
-    ]
 
     # Arrows between the cards.
     for left in CARD_X[:-1]:
         x1 = left + CARD_W + 7
         x2 = left + CARD_W + 31
         p.append(
-            f'<path class="flow" d="M{x1} 154 L{x2} 154" stroke="{t["muted"]}" '
+            f'<path class="flow" d="M{x1} 140 L{x2} 140" stroke="{t["muted"]}" '
             f'stroke-width="1.5" marker-end="url(#arrow)"/>'
         )
 
-    # Regrade loop from the saved trial back to grading.
+    # Regrade loop from the saved trial back to grading, labelled with one word.
+    rx = CARD_X[1] + CARD_W // 2
+    tx = CARD_X[2] + CARD_W // 2
+    mid = (rx + tx) // 2
     p += [
-        f'<path class="regrade" d="M{CARD_X[1] + CARD_W // 2} 246 '
-        f'C{CARD_X[1] + CARD_W // 2} 286 {CARD_X[2] + CARD_W // 2} 286 '
-        f'{CARD_X[2] + CARD_W // 2} 246" fill="none" stroke="{t["accent"]}" '
-        f'stroke-width="1.6" marker-end="url(#arrowAccent)"/>',
-        text(620, 300, "sift grade --regrade: the same trial, no new agent run", 12.5,
-             t["accent"], weight=600, anchor="middle"),
+        f'<path class="regrade" d="M{rx} {CARD_BOTTOM + 2} C{rx} 274 {tx} 274 '
+        f'{tx} {CARD_BOTTOM + 2}" fill="none" stroke="{t["accent"]}" '
+        f'stroke-width="1.6" marker-end="url(#arrowAccent)">'
+        f"<title>sift grade --regrade scores the same trial again without running the agent"
+        f"</title></path>",
+        f'<rect x="{mid - 38}" y="250" width="76" height="22" rx="11" '
+        f'fill="{t["bg"]}" stroke="{t["accent"]}"/>',
+        text(mid, 265.5, "regrade", 11.5, t["accent"], font=MONO, weight=700,
+             anchor="middle"),
     ]
 
     # Output strip: three command names, each with a small mark.
     p += [
-        f'<rect x="40" y="316" width="1120" height="30" rx="8" fill="{t["surface2"]}" '
+        f'<rect x="40" y="296" width="1120" height="30" rx="8" fill="{t["surface2"]}" '
         f'stroke="{t["edge"]}"/>',
-        f'<path d="M413 322 V340 M787 322 V340" stroke="{t["edge"]}"/>',
-        # report: three bars
-        f'<path d="M62 337 V332 M68 337 V327 M74 337 V323" stroke="{t["accent"]}" '
+        f'<path d="M413 302 V320 M787 302 V320" stroke="{t["edge"]}"/>',
+        f'<path d="M62 317 V312 M68 317 V307 M74 317 V303" stroke="{t["accent"]}" '
         f'stroke-width="3" stroke-linecap="round"/>',
-        text(86, 335.5, "sift report", 12.5, t["accent"], font=MONO, weight=700),
-        # gate: a small check in a rounded square
-        f'<rect x="433" y="323" width="14" height="14" rx="3" fill="none" '
+        text(86, 315.5, "sift report", 12.5, t["accent"], font=MONO, weight=700),
+        f'<rect x="433" y="303" width="14" height="14" rx="3" fill="none" '
         f'stroke="{t["accent"]}" stroke-width="1.6"/>',
-        f'<path d="M436.5 330 L439.5 333 L444 326.5" fill="none" stroke="{t["accent"]}" '
+        f'<path d="M436.5 310 L439.5 313 L444 306.5" fill="none" stroke="{t["accent"]}" '
         f'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
-        text(457, 335.5, "sift gate", 12.5, t["accent"], font=MONO, weight=700),
-        # serve: a small window with a play triangle
-        f'<rect x="807" y="323" width="15" height="14" rx="2" fill="none" '
+        text(457, 315.5, "sift gate", 12.5, t["accent"], font=MONO, weight=700),
+        f'<rect x="807" y="303" width="15" height="14" rx="2" fill="none" '
         f'stroke="{t["accent"]}" stroke-width="1.6"/>',
-        f'<path d="M812 327 L818 330 L812 333 Z" fill="{t["accent"]}"/>',
-        text(832, 335.5, "sift serve", 12.5, t["accent"], font=MONO, weight=700),
-        f'<path class="drop" d="M{CARD_X[3] + CARD_W // 2} 244 V309" stroke="{t["muted"]}" '
-        f'stroke-width="1.5" marker-end="url(#arrow)"/>',
+        f'<path d="M812 307 L818 310 L812 313 Z" fill="{t["accent"]}"/>',
+        text(832, 315.5, "sift serve", 12.5, t["accent"], font=MONO, weight=700),
+        f'<path class="drop" d="M{CARD_X[3] + CARD_W // 2} {CARD_BOTTOM + 2} V289" '
+        f'stroke="{t["muted"]}" stroke-width="1.5" marker-end="url(#arrow)"/>',
     ]
 
     p.append("</svg>")

@@ -14,6 +14,7 @@ from io import BytesIO
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from sift_eval.cross_os import remove_folder
 from sift_eval.models import DEFAULT_IGNORE_GLOBS
 from sift_eval.patch import patch_files, read_patch
 
@@ -41,8 +42,8 @@ class ProvisionedWorkspace:
     ignored_at_start: Mapping[str, tuple[int, int]] = field(default_factory=dict)
 
     def remove(self) -> None:
-        shutil.rmtree(self.path, ignore_errors=True)
-        shutil.rmtree(self.baseline_git_dir, ignore_errors=True)
+        remove_folder(self.path, ignore_errors=True)
+        remove_folder(self.baseline_git_dir, ignore_errors=True)
 
 
 @dataclass(frozen=True)
@@ -181,7 +182,7 @@ def _copy_and_commit(source: str, ignore_globs: Sequence[str]) -> tuple[Path, st
         _populate_from_source(source, ws_dir)
         tree_sha, commit_sha = _init_clean_baseline(ws_dir, ignore_globs)
     except Exception:
-        shutil.rmtree(ws_dir, ignore_errors=True)
+        remove_folder(ws_dir, ignore_errors=True)
         raise
     return ws_dir, tree_sha, commit_sha
 
@@ -198,9 +199,9 @@ def provision_workspace(
         _copy_dir_cow(ws_dir / ".git", git_dir)
         ignored_at_start = _gitignored_files(_git_reading(ws_dir, git_dir), ws_dir, git_dir)
     except BaseException as exc:
-        shutil.rmtree(ws_dir, ignore_errors=True)
+        remove_folder(ws_dir, ignore_errors=True)
         if git_dir is not None:
-            shutil.rmtree(git_dir, ignore_errors=True)
+            remove_folder(git_dir, ignore_errors=True)
         if isinstance(exc, (OSError, shutil.Error, subprocess.SubprocessError)):
             raise WorkspaceError(f"Failed copying the baseline repository: {exc}") from exc
         raise
@@ -605,5 +606,5 @@ def materialize_for_grading(
                     shutil.copy2(src_file, dst_file)
         return ws_path
     except Exception:
-        shutil.rmtree(ws_path, ignore_errors=True)
+        remove_folder(ws_path, ignore_errors=True)
         raise

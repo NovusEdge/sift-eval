@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 import secrets
-import shutil
 import stat
 from collections import Counter, deque
 from collections.abc import Mapping, Sequence
@@ -20,6 +19,7 @@ from sift_eval.checkers import (
     runs_in_sandbox,
     what_the_sandbox_lacks,
 )
+from sift_eval.cross_os import remove_folder
 from sift_eval.models import (
     SCHEMA_VERSION,
     CheckResult,
@@ -572,7 +572,7 @@ def _swap_staged_grade_dir(grades_root: Path, grader_name: str, staging_dir: Pat
             except OSError:
                 pass
             raise
-        shutil.rmtree(old_dir, ignore_errors=True)
+        remove_folder(old_dir, ignore_errors=True)
     else:
         rename(staging_dir, grade_dir)
 
@@ -789,7 +789,7 @@ def _grade_locked_trial(
                 record(chk, res)
         finally:
             if materialized_ws is not None:
-                shutil.rmtree(materialized_ws, ignore_errors=True)
+                remove_folder(materialized_ws, ignore_errors=True)
 
         _unstage_artifact_paths(results, staging_dir, grade_dir)
         verdict, checker_errors, graded = combine_results(run, grader, results)
