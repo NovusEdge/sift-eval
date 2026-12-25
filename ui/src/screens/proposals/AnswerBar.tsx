@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react"
 
 import { Composer, ComposerButton } from "@/composer/Composer"
-import type { Draft } from "@/composer/drafts"
+import { type Draft, isBlank } from "@/composer/drafts"
 import type { KnownTrials } from "@/composer/picks"
 
 import type { Answer } from "./answering"
@@ -11,11 +11,12 @@ const NEEDS_TEXT: Partial<Record<Answer, string>> = {
   comment: "Write a comment first",
 }
 
-/** The bar on a proposal's page. Its main button is Accept until something is typed. */
+/** The bar on a proposal's page. Its main button is Accept while the bar is empty. */
 export function AnswerBar({
   draft,
   onChange,
   known,
+  isSending,
   agentName,
   onAnswer,
   blockOf,
@@ -24,6 +25,7 @@ export function AnswerBar({
   draft: Draft
   onChange: (change: Partial<Draft>) => void
   known: KnownTrials
+  isSending: boolean
   /** Of the agent that proposed it. */
   agentName: string
   onAnswer: (answer: Answer) => void
@@ -32,7 +34,8 @@ export function AnswerBar({
   reason: string | null
 }) {
   const hasText = draft.text.trim() !== ""
-  const main: Answer = hasText ? "send-back" : "accept"
+  // Picks alone are the start of an answer too, and Ctrl+Enter must not accept on them.
+  const main: Answer = isBlank(draft) ? "accept" : "send-back"
   const whyOff = (answer: Answer) =>
     blockOf(answer) ?? (hasText ? null : (NEEDS_TEXT[answer] ?? null))
 
@@ -61,6 +64,7 @@ export function AnswerBar({
       known={known}
       label="Your answer to the agent"
       placeholder={`Answer ${agentName}, or pick a line or an example`}
+      isSending={isSending}
       hint={reason}
       onSubmit={() => {
         if (whyOff(main) === null) onAnswer(main)

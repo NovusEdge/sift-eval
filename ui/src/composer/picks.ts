@@ -222,18 +222,23 @@ export function picksToSend(
     .filter((one) => !isGone(one, known))
     .map((one) => ({
       ...one.pick,
+      title: whole(one.pick.title),
+      text: one.pick.text && whole(one.pick.text),
       detail: shownDetail(one, known),
       trials: keptTrials(one, known),
     }))
 }
 
-/** Picking a thing a second time takes it out. */
+/** Without half an emoji where the text was cut, which the server refuses as no text at all. */
+const whole = (text: string) => text.replace(/\p{Surrogate}/gu, "")
+
+/** Picking a thing a second time takes it out, and so does picking one line of several. */
 export function toggled(
   chosen: readonly Chosen[],
   one: Chosen
 ): readonly Chosen[] {
-  if (chosen.some(({ id }) => id === one.id)) {
-    return chosen.filter(({ id }) => id !== one.id)
-  }
+  const isIn = ({ id, marks }: Chosen) =>
+    id === one.id || (one.marks.length === 1 && marks.includes(one.marks[0]))
+  if (chosen.some(isIn)) return chosen.filter((other) => !isIn(other))
   return chosen.length < MOST_PICKS ? [...chosen, one] : chosen
 }

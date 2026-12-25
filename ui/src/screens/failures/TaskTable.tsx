@@ -30,7 +30,7 @@ import type { TrialListItem } from "@/lib/api"
 import { distinctAgents } from "@/lib/data/agents"
 import { failuresGrid, type GridCell, runOrder } from "@/lib/data/grid"
 import { isGraded } from "@/lib/data/passRate"
-import { navigate, trialPath } from "@/lib/route"
+import { navigate, trialPath, useSearch } from "@/lib/route"
 import { cn } from "@/lib/utils"
 import { useEvalData } from "@/shell/evalData"
 
@@ -60,6 +60,7 @@ type Mark = { id: string; column: number }
  */
 export function TaskTable({ trials }: { trials: TrialListItem[] }) {
   const { rows } = useMemo(() => failuresGrid(trials), [trials])
+  const search = useSearch()
   const configs = useConfigs(trials)
   const [measure, width] = useWidth()
   const { task, column, count } = columnLayout(width, longestCell(rows))
@@ -204,8 +205,10 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
                         key={cell.config}
                         data-mark-id={hasTrials ? cellId(cell) : undefined}
                         {...(hasTrials &&
-                          pickable(`cell:${row.task}/${cell.config}`, () =>
-                            trialsPick(cell.trials)
+                          // The same cell has other trials under other filters.
+                          pickable(
+                            `cell:${row.task}/${cell.config}${search}`,
+                            () => trialsPick(cell.trials)
                           ))}
                         className="px-0 py-0 text-center font-mono text-xs"
                       >

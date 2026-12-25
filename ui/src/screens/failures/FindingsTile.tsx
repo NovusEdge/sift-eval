@@ -9,7 +9,7 @@ import { findingPick } from "@/composer/picks"
 import type { Summary, TrialListItem, TrialVerdict } from "@/lib/api"
 import { type Finding, findFindings, findingsNote } from "@/lib/data/findings"
 import { useFilters } from "@/lib/filters"
-import { navigate, trialPath } from "@/lib/route"
+import { navigate, trialPath, useSearch } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
 import {
@@ -117,6 +117,7 @@ function Totals({ trials }: { trials: TrialListItem[] }) {
 
 function FindingRow({ finding }: { finding: Finding }) {
   const { id, statement, notPassed, tag } = finding
+  const search = useSearch()
   const counts = findingCounts(finding.trials)
   const detail = detailBeside(finding.detail, counts.said)
 
@@ -127,7 +128,8 @@ function FindingRow({ finding }: { finding: Finding }) {
 
   return (
     <li
-      {...pickable(`finding:${id}`, () =>
+      // The same finding has other trials under other filters.
+      {...pickable(`finding:${id}${search}`, () =>
         findingPick(statement, finding.trials)
       )}
       className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-3 border-b border-line py-4 @min-[880px]:grid-cols-[minmax(0,5fr)_minmax(0,6fr)_minmax(0,2fr)_9rem]"

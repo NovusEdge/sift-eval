@@ -74,10 +74,8 @@ function FileDiff({
 const pickOf = ({ line, number }: NumberedLine, source: Source) =>
   linePick({ ...source, number, text: line.text.replace(/\r$/, "") })
 
-function markOf({ path, revision }: Source, { line, number }: NumberedLine) {
-  // A removed line has no number, and its text finds it as well as anything.
-  return `line:${path}:${revision}:${number ?? line.text}`
-}
+const markOf = ({ path, revision }: Source, { at }: NumberedLine) =>
+  `line:${path}:${revision}:${at}`
 
 function Line({ source, ...numbered }: NumberedLine & { source: Source }) {
   const { line, number } = numbered

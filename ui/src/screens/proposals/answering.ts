@@ -86,8 +86,13 @@ export const holdsAnswer = (
   { answer, text, heldBefore }: SentAnswer
 ) => held(proposal, answer, text) > heldBefore
 
-const REMOTE_WRITES_OFF =
-  "sift serve accepts no changes at this address. Open sift on the machine that runs it, or start it with --allow-remote-writes."
+/** By the server's code, where its own words do not say what to do. */
+const REFUSALS: Partial<Record<string, string>> = {
+  remote_writes_off:
+    "sift serve accepts no changes at this address. Open sift on the machine that runs it, or start it with --allow-remote-writes.",
+  body_too_large:
+    "It is too large. One message holds about 64,000 characters or 400 picked trials. Shorten it, or take out something you picked.",
+}
 
 /** `fresh` is the proposal as read again after the refusal. */
 export function sendFailure(
@@ -125,7 +130,7 @@ export function savingFailure(
   }
   return {
     title: `Your ${sent} was not saved`,
-    text: error.code === "remote_writes_off" ? REMOTE_WRITES_OFF : message,
+    text: (error.code && REFUSALS[error.code]) ?? message,
     tone: "error",
   }
 }

@@ -52,7 +52,8 @@ function Row({ row, columns }: { row: TaskRow; columns: string }) {
     <div className="border-t border-line">
       <button
         type="button"
-        {...pickable(`changes:${task}`, () =>
+        // The words are in these ids because another revision can say something else.
+        {...pickable(`changes:${task}:${changedWords(row)}`, () =>
           trialGroupPick(task, changes, changedWords(row))
         )}
         aria-expanded={isOpen}
@@ -94,7 +95,7 @@ function Row({ row, columns }: { row: TaskRow; columns: string }) {
                 return (
                   <Link
                     key={change.trial_id}
-                    {...pickable(`change:${trialKey(change)}`, () =>
+                    {...pickable(`change:${trialKey(change)}:${move}`, () =>
                       trialPick(change, move)
                     )}
                     to={trialPath(task, config, change.trial_id)}

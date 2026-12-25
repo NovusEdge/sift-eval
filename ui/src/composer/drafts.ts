@@ -1,39 +1,32 @@
-import { useSyncExternalStore } from "react"
-
+import { keptState } from "./kept"
 import type { Chosen } from "./picks"
 
-/** What the person is writing, and what they picked for it. */
-export type Draft = { text: string; picks: readonly Chosen[] }
-
-export const NO_DRAFT: Draft = { text: "", picks: [] }
-
-// Kept outside the screens, which unmount when the person opens another one.
-const drafts = new Map<string, Draft>()
-const listeners = new Set<() => void>()
-
-function subscribe(listener: () => void) {
-  listeners.add(listener)
-  return () => void listeners.delete(listener)
+export type Draft = {
+  /** What the person is writing. */
+  text: string
+  /** What they picked for it. */
+  picks: readonly Chosen[]
+  /** Kept with the draft, because one message can hold things from several screens. */
+  isPicking: boolean
 }
 
-function write(key: string, draft: Draft) {
-  if (draft.text || draft.picks.length > 0) drafts.set(key, draft)
-  else drafts.delete(key)
-  listeners.forEach((listener) => listener())
-}
+export const NO_DRAFT: Draft = { text: "", picks: [], isPicking: false }
 
-const read = (key: string) => drafts.get(key) ?? NO_DRAFT
+const drafts = keptState(NO_DRAFT)
+
+export const isBlank = ({ text, picks }: Draft) =>
+  text === "" && picks.length === 0
 
 /** Empties the bar unless it was changed after `sent` went. */
 export function clearSent(key: string, sent: Draft) {
-  const { text, picks } = read(key)
-  if (text === sent.text && picks === sent.picks) write(key, NO_DRAFT)
+  const { text, picks } = drafts.read(key)
+  if (text === sent.text && picks === sent.picks) drafts.change(key, NO_DRAFT)
 }
 
 export function useDraft(key: string) {
-  const draft = useSyncExternalStore(subscribe, () => read(key))
+  const draft = drafts.use(key)
   return [
     draft,
-    (change: Partial<Draft>) => write(key, { ...read(key), ...change }),
+    (change: Partial<Draft>) => drafts.change(key, change),
   ] as const
 }

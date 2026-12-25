@@ -32,7 +32,7 @@ export function ScreenFrame({
   belowTitle,
   documentTitle = title,
   headingContext,
-  hasOwnBar = false,
+  hasRequestBar = true,
   ...states
 }: ScreenStates & {
   title: string
@@ -53,8 +53,8 @@ export function ScreenFrame({
   showFilters?: boolean
   /** The screen's own controls, at the right end of the title's row. */
   actions?: ReactNode
-  /** The screen puts its own `ComposerDock` in place of "Write to the agent". */
-  hasOwnBar?: boolean
+  /** "Write to the agent". Off where the screen puts a `ComposerDock` of its own. */
+  hasRequestBar?: boolean
 }) {
   const prefix = titlePrefix(useRuns().batches)
   useEffect(() => {
@@ -69,7 +69,16 @@ export function ScreenFrame({
     if (takesFocus) heading.current?.focus({ preventScroll: true })
   }, [takesFocus])
 
+  const frame = useRef<HTMLDivElement>(null)
   const [slot, setSlot] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!slot) return
+    const observer = new ResizeObserver(() =>
+      frame.current?.style.setProperty("--bar", `${slot.offsetHeight}px`)
+    )
+    observer.observe(slot)
+    return () => observer.disconnect()
+  }, [slot])
 
   const screen = (
     // Without `relative`, absolutely positioned content below the fold, such as sr-only text,
@@ -79,7 +88,7 @@ export function ScreenFrame({
       {...{ [SCREEN_SCROLLER]: true }}
       aria-label={title}
       // The bar lies over the end of the screen, so what is under it has to scroll clear.
-      className="relative flex h-svh flex-col overflow-y-auto px-10 pt-7 pb-10 group-has-data-[bar=folded]/screen:pb-19 group-has-data-[bar=open]/screen:pb-60"
+      className="relative flex h-svh flex-col overflow-y-auto px-10 pt-7 pb-[max(--spacing(10),calc(var(--bar,0px)+--spacing(5)))]"
     >
       <header className="mb-6 flex flex-col gap-4">
         {back}
@@ -111,14 +120,14 @@ export function ScreenFrame({
   )
 
   return (
-    <div className="group/screen relative">
+    <div ref={frame} className="relative">
       <ComposerSlot value={slot}>
         {screen}
         <div
           ref={setSlot}
           className="pointer-events-none absolute inset-x-0 bottom-0 z-20"
         />
-        {!hasOwnBar && <RequestBar />}
+        {hasRequestBar && <RequestBar />}
       </ComposerSlot>
     </div>
   )

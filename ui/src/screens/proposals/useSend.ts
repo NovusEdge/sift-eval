@@ -1,6 +1,5 @@
-import { useRef, useState } from "react"
-
 import type { Draft } from "@/composer/drafts"
+import { keptState } from "@/composer/kept"
 import {
   ApiError,
   answerProposal,
@@ -26,28 +25,31 @@ export type Message = {
   picks: PagePick[]
 }
 
+/** Of each proposal. The person can leave its page before the server answers. */
+const sends = keptState<{
+  isSending: boolean
+  failure: (Failure & { sent: SentAnswer; draft: Draft }) | null
+}>({ isSending: false, failure: null })
+
 /** Sends one answer at a time, and hands the proposal the server then has to `apply`. */
 export function useSend({
+  name,
   proposal,
   apply,
 }: {
+  /** Tells the proposal from those of every eval. */
+  name: string
   proposal: Proposal
   apply: (proposal: Proposal) => void
 }) {
   const { id } = proposal
-  const [isSending, setSending] = useState(false)
-  const [failure, setFailure] = useState<
-    (Failure & { sent: SentAnswer; draft: Draft }) | null
-  >(null)
-  // A second click can come before the render that disables the buttons.
-  const isBusy = useRef(false)
+  const { isSending, failure } = sends.use(name)
 
   /** True once the server took it. */
   async function send(digest: string, { answer, draft, picks }: Message) {
-    if (isBusy.current) return false
-    isBusy.current = true
-    setSending(true)
-    setFailure(null)
+    // A second click can come before the render that disables the buttons.
+    if (sends.read(name).isSending) return false
+    sends.change(name, { isSending: true, failure: null })
     const { text } = draft
     const sent = sentAnswer(proposal, answer, text)
     try {
@@ -68,15 +70,16 @@ export function useSend({
         ? undefined
         : await fetchProposal(id).catch(() => undefined)
       if (fresh) apply(fresh)
-      setFailure({
-        ...sendFailure(error, { sentDigest: digest, fresh }),
-        sent,
-        draft,
+      sends.change(name, {
+        failure: {
+          ...sendFailure(error, { sentDigest: digest, fresh }),
+          sent,
+          draft,
+        },
       })
       return false
     } finally {
-      isBusy.current = false
-      setSending(false)
+      sends.change(name, { isSending: false })
     }
   }
 
@@ -90,6 +93,6 @@ export function useSend({
     failure: savedDraft === null ? failure : null,
     /** That of an answer that seemed to fail and that the server has after all. */
     savedDraft,
-    clearFailure: () => setFailure(null),
+    clearFailure: () => sends.change(name, { failure: null }),
   }
 }

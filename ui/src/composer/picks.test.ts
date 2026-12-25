@@ -128,6 +128,15 @@ describe("trials deleted since they were picked", () => {
   })
 })
 
+describe("text cut inside an emoji", () => {
+  it("is sent without the half that is left, and with whole ones kept", () => {
+    const cut = "✅ 😀 done 😀".slice(0, -1)
+    const pick = { ...textPick("words", "Blind spots"), title: cut, text: cut }
+    const [sent] = picksToSend([chosen({ pick })], known)
+    expect(sent).toMatchObject({ title: "✅ 😀 done ", text: "✅ 😀 done " })
+  })
+})
+
 describe("countPick", () => {
   it("says what the thing is and how many trials it fails", () => {
     expect(countPick("check", "docs", 128)).toMatchObject({
@@ -199,9 +208,15 @@ describe("toggled", () => {
     expect(toggled(once, chosen())).toEqual([])
   })
 
+  it("takes a run of lines out by any one of them", () => {
+    const run = chosen({ id: "lines:3-5", marks: ["l:3", "l:4", "l:5"] })
+    const line = chosen({ id: "lines:4", marks: ["l:4"] })
+    expect(toggled([run], line)).toEqual([])
+  })
+
   it("adds no more than the server takes", () => {
     const full = Array.from({ length: MOST_PICKS }, (_, index) =>
-      chosen({ id: `${index}` })
+      chosen({ id: `${index}`, marks: [`${index}`] })
     )
     expect(toggled(full, chosen())).toBe(full)
   })

@@ -9,7 +9,12 @@ const SWALLOWED = [
   "mouseup",
   "dblclick",
   "auxclick",
+  "contextmenu",
 ] as const
+
+/** What lies over the page and closes with Escape before the picking ends. */
+const ON_TOP =
+  "[data-slot=popover-content], [role=dialog], [role=alertdialog], [role=menu], [role=listbox]"
 
 /**
  * While it is on, a click on the page picks the thing under it instead of using it. Returns
@@ -52,7 +57,9 @@ export function usePicker({
       return true
     }
 
-    listen("pointermove", ({ target }) => {
+    listen("pointermove", ({ target, buttons }) => {
+      // The button can be let go over the bar, where no click ends the drag.
+      if (buttons === 0) pressed = dragged = null
       if (target === under) return
       under = target
       if (!(target instanceof Element)) return setHovered(null)
@@ -78,8 +85,7 @@ export function usePicker({
     })
     listen("keydown", (event) => {
       if (event.key !== "Escape") return
-      // Escape closes the list of a chip's trials first.
-      if (document.querySelector("[data-slot=popover-content]")) return
+      if (document.querySelector(ON_TOP)) return
       event.preventDefault()
       event.stopPropagation()
       stop()
