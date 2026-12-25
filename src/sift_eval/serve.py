@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
+from sift_eval.eval_folders import served_folders
 from sift_eval.store import load_suite, parse_time
 
 _DEFAULT_EVIDENCE_TRIALS = 5
@@ -207,10 +208,7 @@ def create_server(
     Bound to a non-loopback `host`, it refuses every write unless `allow_remote_writes`.
     """
     # A path given twice is one path, and so still counts as "started on one eval".
-    served_paths = list(dict.fromkeys(Path(path).resolve() for path in paths))
-    for served in served_paths:
-        if not served.is_dir():
-            raise FileNotFoundError(f"Not a folder: {served}")
+    served_paths = served_folders(paths)
     single_eval_dir = None
     if len(served_paths) == 1 and (served_paths[0] / "eval.toml").is_file():
         single_eval_dir = served_paths[0]

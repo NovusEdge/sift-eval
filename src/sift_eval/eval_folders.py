@@ -27,6 +27,15 @@ from sift_eval.verdict import outcome_observers
 _MIN_LEAD_TRIALS = 3
 
 
+def served_folders(paths: Sequence[Path]) -> list[Path]:
+    """The paths a command was given, resolved, each one once."""
+    folders = list(dict.fromkeys(Path(path).resolve() for path in paths))
+    for folder in folders:
+        if not folder.is_dir():
+            raise FileNotFoundError(f"Not a folder: {folder}")
+    return folders
+
+
 @dataclass(frozen=True)
 class EvalFolder:
     """A folder with an `eval.toml`, found under the served paths."""

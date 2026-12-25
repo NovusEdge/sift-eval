@@ -709,6 +709,18 @@ def _cmd_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_mcp(args: argparse.Namespace) -> int:
+    # Imported here: it takes about a second to load, and only this command needs fastmcp.
+    try:
+        from sift_eval.mcp_server import serve_mcp
+    except ImportError as exc:
+        # An OSError for the same reason as in serve.py: one line, and no traceback.
+        raise OSError(
+            f"needs fastmcp ({exc}). Install it beside sift: pip install fastmcp"
+        ) from exc
+    return serve_mcp([Path(path) for path in args.paths] or [Path.cwd()])
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     return serve_paths(
         [Path(path) for path in args.paths] or [Path.cwd()],
@@ -1239,6 +1251,17 @@ def build_parser() -> argparse.ArgumentParser:
         "Without it such a server is read-only.",
     )
     p_srv.set_defaults(func=_cmd_serve)
+
+    p_mcp = sub.add_parser(
+        "mcp", help="Serve an eval's tools to an agent, over MCP on standard input and output"
+    )
+    p_mcp.add_argument(
+        "paths",
+        nargs="*",
+        metavar="path",
+        help="An eval, or a folder whose children are evals. Default: the current folder.",
+    )
+    p_mcp.set_defaults(func=_cmd_mcp)
 
     for subparser in sub.choices.values():
         subparser.formatter_class = formatter
