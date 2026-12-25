@@ -1,1 +1,0 @@
-- `sift connect` gives your coding agents sift's tools in one step. It registers `sift mcp` with Claude Code, Codex and opencode, whichever are installed, for every project, and remembers the current folder's evals. The Threads screen shows this one command in place of three. See [docs/cli.md](docs/cli.md#connecting-an-agent).

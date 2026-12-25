@@ -1,1 +1,0 @@
-- `sift mcp` serves the remembered folders too, as `sift serve` does, so one registration with no path gives an agent your evals in every project: `sift folders add /path/to/evals`, then `claude mcp add --scope user sift -- sift mcp`. `--no-remembered` serves only the paths given. See [docs/cli.md](docs/cli.md#connecting-an-agent).

@@ -1,1 +1,0 @@
-- A request shows the calls its agent has made since taking it, and whether the agent is stuck repeating one call. The agent is told after 5 identical results in a row, and no call is refused. See [docs/reference.md](docs/reference.md#requests).

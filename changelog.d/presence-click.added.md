@@ -1,1 +1,0 @@
-- A click on the flag of an agent's frame opens that agent's latest actions, and the list links to each request the agent has taken and not yet answered.
