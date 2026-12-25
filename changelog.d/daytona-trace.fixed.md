@@ -1,0 +1,1 @@
+- A trial in a Daytona sandbox has a trace again when the config does not name a `trace_parser`: the wrapper left the runner's `agent.json` in the sandbox, so sift did not know which program had run.
