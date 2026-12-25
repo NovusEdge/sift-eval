@@ -11,6 +11,10 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, with_config
 from typing_extensions import NotRequired, TypedDict
 
+from sift_eval.proposal_preview import Preview
+from sift_eval.proposals import State, ThreadEntry
+from sift_eval.regrading import RegradeProgress, RegradeScope
+
 RunStatus = Literal["ok", "agent_error", "infra_error"]
 GradeVerdict = Literal["pass", "fail", "uncertain", "error"]
 TrialVerdict = Literal["pass", "fail", "uncertain", "error", "ungraded"]
@@ -72,6 +76,10 @@ DECISION_BODY = _object(
     tasks=_NAMES,
 )
 REMOVAL_BODY = _object(["behaviour"], behaviour=_TEXT, match=_MATCH, tasks=_NAMES)
+_DIGEST = {**_TEXT, "description": "That of the revision the person read"}
+COMMENT_BODY = _object(["text"], text=_TEXT)
+SEND_BACK_BODY = _object(["text", "digest"], text=_TEXT, digest=_DIGEST)
+ANSWER_BODY = _object(["digest"], text=_TEXT, digest=_DIGEST)
 
 
 # The list of evals
@@ -119,6 +127,7 @@ class EvalListEntry(_Answer):
         description="The task with the highest share of failed trials, null when none failed"
     )
     tasks_failing_every_time: int | None
+    open_proposals: int | None = Field(description="How many wait for the person's answer")
 
 
 class EvalList(_Answer):
@@ -679,3 +688,55 @@ class BehaviourEvidence(_Answer):
     grader: str
     trial_count: int = Field(description="Every trial that shows it. `trials` has the newest")
     trials: list[EvidenceTrial]
+
+
+# Proposals
+
+
+class ProposalEntry(_Answer):
+    id: str
+    created_at: str
+    agent: str
+    state: State
+    reason: str
+    paths: list[str]
+    revisions: int
+    verdict_changes: int | None = Field(description="Null when no preview was possible")
+
+
+class ProposalList(_Answer):
+    proposals: list[ProposalEntry]
+    unreadable: list[str] = Field(description="What is wrong with each file that holds none")
+
+
+class ShownFileChange(_Answer):
+    path: str
+    diff: str = Field(description="Unified, with the whole file as context")
+
+
+class ShownRevision(_Answer):
+    digest: str = Field(description="What an answer names, so that it is one to this text")
+    created_at: str
+    agent: str
+    reason: str
+    files: list[ShownFileChange]
+    preview: Preview
+
+
+class ProposalDetail(_Answer):
+    id: str
+    created_at: str
+    agent: str
+    state: State
+    revisions: list[ShownRevision]
+    thread: list[ThreadEntry]
+    outdated: list[str] = Field(
+        description="Files that changed since. Accepting is refused until a new revision"
+    )
+    regrade_scope: RegradeScope | None = Field(
+        description="What grading again would take. Null once answered with no, and once "
+        "the grader changed again"
+    )
+    regrade_progress: RegradeProgress | None = Field(
+        description="Null until the agent has started the regrade"
+    )

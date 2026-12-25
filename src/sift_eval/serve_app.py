@@ -23,6 +23,13 @@ from sift_eval import serve
 from sift_eval.eval_folders import eval_definition, eval_list_entry, find_eval_folders
 from sift_eval.metrics import build_report
 from sift_eval.models import VALID_HUMAN_VERDICTS, SuiteSpec
+from sift_eval.proposal_routes import proposal_router
+from sift_eval.proposals import (
+    ProposalConflictError,
+    ProposalNotFoundError,
+    ProposalRefusedError,
+    ProposalUnreadableError,
+)
 from sift_eval.saved_trials import (
     TrialAddressError,
     TrialNotFoundError,
@@ -208,12 +215,23 @@ def _unmatched(request: Request) -> _ApiError:
     return _ApiError(404, "not_found", "Not found")
 
 
+_PROPOSAL_ERRORS: dict[type[Exception], tuple[int, str]] = {
+    ProposalConflictError: (409, "proposal_conflict"),
+    ProposalNotFoundError: (404, "proposal_not_found"),
+    ProposalRefusedError: (400, "invalid_request"),
+    ProposalUnreadableError: (500, "proposal_unreadable"),
+}
+
+
 async def _handle_error(request: Request, exc: Exception) -> Response:
     # The router raises HTTPException for a path or method it has no route for.
     if isinstance(exc, HTTPException):
         exc = _unmatched(request)
     if isinstance(exc, _ApiError):
         return _error_reply(exc.status, str(exc), exc.code)
+    if type(exc) in _PROPOSAL_ERRORS:
+        status, code = _PROPOSAL_ERRORS[type(exc)]
+        return _error_reply(status, str(exc), code)
     return _error_reply(400, str(exc), "invalid_request")
 
 
@@ -671,9 +689,10 @@ def build_app(state: ServeState) -> FastAPI:
     )
     app.state.serve = state
     app.add_middleware(_Guard, state=state)
-    for error in (_ApiError, HTTPException, RequestValidationError):
+    for error in (_ApiError, HTTPException, RequestValidationError, *_PROPOSAL_ERRORS):
         app.add_exception_handler(error, _handle_error)
     app.include_router(server_router)
+    app.include_router(proposal_router, prefix="/api/evals/{eval_name:segment}/proposals")
     app.include_router(eval_router, prefix="/api/evals/{eval_name:segment}")
     # The same routes without the eval's name: the schema describes the named ones.
     app.include_router(eval_router, prefix="/api", include_in_schema=False)
