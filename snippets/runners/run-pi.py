@@ -155,6 +155,9 @@ def main() -> int:
         # Running on would save a trial that looks isolated and is not.
         print("run-pi.py cannot start pi with isolated agent settings", file=sys.stderr)
         return EX_TEMPFAIL
+    if os.environ.get("SIFT_MAX_COST_USD"):
+        print("run-pi.py cannot stop pi at a cost: remove max_cost_usd", file=sys.stderr)
+        return EX_TEMPFAIL
 
     _write_agent_json("pi", pi_bin)
 

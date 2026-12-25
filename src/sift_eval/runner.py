@@ -46,6 +46,7 @@ from sift_eval.models import (
 from sift_eval.outside_workspace import WARNING_PREFIX as OUTSIDE_WORKSPACE_WARNING
 from sift_eval.outside_workspace import outside_workspace
 from sift_eval.proc import as_they_end, build_sandbox_argv, run_process, worker_pool
+from sift_eval.spending import SpendingLimit, refuse_configs_without_a_limit
 from sift_eval.store import (
     atomic_write_json,
     discover_runs,
@@ -78,6 +79,8 @@ class RunSummary:
     runs: list[tuple[Path, RunRecord]]
     batch_id: str | None = None
     batch_name: str | None = None
+    # Trials that `max_cost_usd` left no room for.
+    not_started: int = 0
     # What the person should know about the whole call, as opposed to one trial.
     warnings: list[str] = field(default_factory=list)
 
@@ -201,6 +204,7 @@ def _build_runner_env(
     env["SIFT_MODEL"] = model or ""
     env["SIFT_REASONING_EFFORT"] = cfg.reasoning_effort or ""
     env["SIFT_AGENT_SETTINGS"] = cfg.agent_settings
+    env["SIFT_MAX_COST_USD"] = "" if cfg.max_cost_usd is None else str(cfg.max_cost_usd)
     env["SIFT_PROMPT"] = task.prompt
     env["SIFT_TRIAL"] = trial_id
     env["SIFT_RUN_DIR"] = str(run_dir)
@@ -978,6 +982,11 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             warnings.extend(outside_workspace(read_trace_jsonl(trace_file), ws.path).warnings())
 
         program_failed = status == "agent_error" and not proc.timed_out
+        cost = _usage_with_numbers_only(usage)[0] or {}
+        cost_usd = cost.get("cost_usd") or 0.0
+        if program_failed and cfg.max_cost_usd is not None and cost_usd >= cfg.max_cost_usd:
+            # The program's own stderr comes first and can fill the 500 characters.
+            error = f"stopped at its cost limit: ${cost_usd:.4g} of ${cfg.max_cost_usd:g}"
 
         # A failed diff capture turns an ok trial into agent_error, and the trajectory
         # records how the trial ended, so the diff has to be captured first.
@@ -1176,6 +1185,7 @@ def run_suite(
     on_progress: Callable[[int, int, RunRecord | None], None] | None = None,
     experiment: str | None = None,
     name: str | None = None,
+    max_cost_usd: float | None = None,
 ) -> RunSummary:
     """Run every scheduled trial and return a summary.
 
@@ -1183,11 +1193,18 @@ def run_suite(
     when one is given: a name for the work that can span several calls. ``name`` is a
     label for this call's batch alone, which can be changed later.
 
+    With ``max_cost_usd`` no trial starts that could bring this call's trials above that
+    many US dollars, counting each running trial at its config's own ``max_cost_usd``.
+
     ``on_progress(done, total, record)`` is called once before the first trial,
     with ``done`` 0 and ``record`` None, and once after each trial finishes.
     """
     if config is not None and configs is not None:
         raise ValueError("Pass either 'config' or 'configs', not both")
+    if max_cost_usd is not None and target is not None:
+        raise ValueError("a Python target spends outside sift, so max_cost_usd cannot limit it")
+    if max_cost_usd is not None and not 0 < max_cost_usd < math.inf:
+        raise ValueError(f"max_cost_usd must be a number above 0, not {max_cost_usd}")
     # Before anything is loaded or run: a refused name must not cost a trial.
     batch_label = checked_name(name or "")
     suite = load_suite(
@@ -1213,6 +1230,8 @@ def run_suite(
             selected_configs.append(ConfigSpec(name=cname))
         else:
             raise UnknownNameError(f"Unknown config {cname!r} in suite {suite.name!r}")
+    refuse_configs_without_a_limit(max_cost_usd, selected_configs)
+    spending = SpendingLimit(max_cost_usd)
 
     pairs: list[tuple[ConfigSpec, str | None, str]] = []
     for cfg in selected_configs:
@@ -1275,6 +1294,19 @@ def run_suite(
         )
         return 1
 
+    def _run_if_affordable(
+        task: TaskSpec, cfg: ConfigSpec, model: str | None, slug: str
+    ) -> tuple[Path, RunRecord] | None:
+        if not spending.reserve(cfg.max_cost_usd):
+            return None
+        cost = None
+        try:
+            rdir, rec = _execute_subprocess_trial(suite, task, cfg, model, slug, batch)
+            cost = (rec.usage or {}).get("cost_usd")
+            return rdir, rec
+        finally:
+            spending.settle(cfg.max_cost_usd, cost)
+
     with progress:
         _notify(None)
         if target is not None:
@@ -1299,21 +1331,25 @@ def run_suite(
                 graded_count += _maybe_grade(rdir, rec, task, cfg)
         elif jobs <= 1:
             for task, cfg, model, slug in schedule:
-                rdir, rec = _execute_subprocess_trial(suite, task, cfg, model, slug, batch)
+                trial = _run_if_affordable(task, cfg, model, slug)
+                if trial is None:
+                    continue
+                rdir, rec = trial
                 results.append((rdir, rec))
                 graded_count += _maybe_grade(rdir, rec, task, cfg)
                 _notify(rec)
         else:
             with worker_pool(jobs) as pool:
                 fut_map = {
-                    pool.submit(
-                        _execute_subprocess_trial, suite, task, cfg, model, slug, batch
-                    ): (task, cfg)
+                    pool.submit(_run_if_affordable, task, cfg, model, slug): (task, cfg)
                     for task, cfg, model, slug in schedule
                 }
                 for fut in as_they_end(fut_map):
                     task, cfg = fut_map[fut]
-                    rdir, rec = fut.result()
+                    trial = fut.result()
+                    if trial is None:
+                        continue
+                    rdir, rec = trial
                     results.append((rdir, rec))
                     graded_count += _maybe_grade(rdir, rec, task, cfg)
                     _notify(rec)
@@ -1321,6 +1357,7 @@ def run_suite(
     ok_c = sum(1 for _, r in results if r.status == "ok")
     ae_c = sum(1 for _, r in results if r.status == "agent_error")
     ie_c = sum(1 for _, r in results if r.status == "infra_error")
+    not_started = len(schedule) - len(results)
     return RunSummary(
         executed=len(results),
         ok=ok_c,
@@ -1330,9 +1367,14 @@ def run_suite(
         runs=results,
         batch_id=batch.batch_id,
         batch_name=batch_label,
+        not_started=not_started,
         warnings=[
             warning
             for warning in [
+                f"{not_started} trial(s) were not started, because they could have brought "
+                f"this call above its cost limit of ${max_cost_usd:g}"
+                if not_started
+                else None,
                 _unsandboxed_overlay_warning(
                     suite.root_dir,
                     selected_tasks,

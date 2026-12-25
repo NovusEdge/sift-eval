@@ -285,6 +285,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             on_progress=on_progress,
             experiment=args.experiment,
             name=args.name,
+            max_cost_usd=args.max_cost_usd,
         )
     # On stderr, as the docs promise for warnings, so --json stays one object on stdout.
     for warning in summary.warnings:
@@ -301,6 +302,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
                 "agent_error": summary.agent_error,
                 "infra_error": summary.infra_error,
                 "graded": summary.graded,
+                "not_started": summary.not_started,
                 "trials": [
                     {"dir": str(trial_dir), "task": run.task, "config": run.config_slug, "status": run.status}
                     for trial_dir, run in summary.runs
@@ -1007,6 +1009,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--name",
         default=None,
         help="A label for this call's batch, shown in reports and the UI, where it can be changed",
+    )
+    p_run.add_argument(
+        "--max-cost-usd",
+        type=float,
+        default=None,
+        metavar="USD",
+        help="Start no trial that could bring this call's trials above USD dollars. Every "
+        "config needs its own max_cost_usd",
     )
     p_run.add_argument("--json", action="store_true", help="Print counts and each trial's directory as JSON")
     p_run.set_defaults(func=_cmd_run)

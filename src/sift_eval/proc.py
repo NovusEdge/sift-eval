@@ -140,7 +140,7 @@ def _end_process(proc: subprocess.Popen[bytes], grace_secs: float) -> None:
 def _wait(proc: subprocess.Popen[bytes], timeout_secs: float) -> None:
     deadline = time.monotonic() + timeout_secs
     while True:
-        _check_not_stopped()
+        check_not_stopped()
         left = deadline - time.monotonic()
         try:
             proc.wait(timeout=max(0.0, min(left, _LOOK_UP_SECS)))
@@ -151,7 +151,8 @@ def _wait(proc: subprocess.Popen[bytes], timeout_secs: float) -> None:
             return
 
 
-def _check_not_stopped() -> None:
+def check_not_stopped() -> None:
+    """Raise KeyboardInterrupt in a `worker_pool` call once Ctrl-C stopped the pool."""
     stop: threading.Event | None = getattr(_worker, "stop", None)
     if stop is not None and stop.is_set():
         raise KeyboardInterrupt
@@ -280,7 +281,7 @@ def run_process(
             # The output is read as UTF-8 below. A Python program writes cp1252 to a file
             # there, and one that prints a check mark ends with a UnicodeEncodeError.
             child_env.setdefault("PYTHONIOENCODING", "utf-8")
-        _check_not_stopped()
+        check_not_stopped()
         proc = subprocess.Popen(
             command,
             cwd=str(cwd),

@@ -110,6 +110,8 @@ class ConfigSpec:
     # US dollars per million tokens, by PRICE_KEYS. Applied to the token counts of a
     # trial whose agent program reported no cost; sift ships no prices of its own.
     prices: dict[str, float] = field(default_factory=dict)
+    # The most one trial may cost, in US dollars. The runner stops the agent there.
+    max_cost_usd: float | None = None
     source_path: Path | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -134,6 +136,8 @@ class ConfigSpec:
             data["agent_settings"] = self.agent_settings
         if self.prices:
             data["prices"] = dict(self.prices)
+        if self.max_cost_usd is not None:
+            data["max_cost_usd"] = self.max_cost_usd
         return data
 
 

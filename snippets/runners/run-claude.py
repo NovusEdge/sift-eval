@@ -309,6 +309,9 @@ def main() -> int:
     effort = os.environ.get("SIFT_REASONING_EFFORT", "").strip()
     if effort:
         args.extend(["--effort", effort])
+    max_cost = os.environ.get("SIFT_MAX_COST_USD", "").strip()
+    if max_cost:
+        args.extend(["--max-budget-usd", max_cost])
 
     config_dir = None
     if is_isolated:

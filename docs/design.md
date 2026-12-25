@@ -163,6 +163,21 @@ At the time limit sift stops the runner and the runner still removes its directo
 - A trial saved before sift added cached input has no `cache_read_tokens`, and its `input_tokens` is the program's own figure. For Claude Code, pi and opencode that figure leaves cached input out, so compare token counts only between trials that have the cache fields.
 - With `trace_parser = "none"`, a runner that writes `usage.json` itself decides what the fields hold. With a parser the file is not read.
 
+### Cost limits
+
+A model that repeats one command until the time limit costs more the longer the limit is. One trial made the same call 328 times in 10 minutes. Two limits stop that:
+
+- `max_cost_usd` in a config is for one trial. The runner stops the agent, and the trial is an `agent_error` whose diff is kept and graded like any other. The step that reaches the limit is paid for in full, so a trial can end a little above it.
+- `sift run --max-cost-usd USD` is for one call. A trial starts only when the call stays within `USD` even if every running trial reaches its own limit, so every config in the call needs one. A trial that has to wait for a running one to end does so. When none is running and the next does not fit, it is not started, and `sift run` says how many were not.
+
+What the limits do not see:
+
+- Calls to a judge model by a `decision_model` check.
+- The steps of an opencode subagent, for which opencode prints no cost. Deny the `task` tool in `OPENCODE_CONFIG_CONTENT` under `[env]` when the limit has to hold: `{"permission": {"task": "deny"}}`.
+- What a trial really cost when it reported no cost, such as one that ended in an infra error. It counts as its whole `max_cost_usd`.
+
+opencode prints a cost of 0 for a model it has no price for. A trial with a limit then ends as `infra_error` after its first step, since it could spend without end.
+
 ## A workspace is rebuilt from the baseline, never kept
 
 A task that declares `workspace` gets a fresh copy of the fixture (copy-on-write where the filesystem supports it), committed as a single-commit git repo. Sift records the baseline tree hash, lets the agent work, captures `diff.patch`, then deletes the copy.
