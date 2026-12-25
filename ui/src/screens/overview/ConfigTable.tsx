@@ -61,6 +61,11 @@ const MOST_TASK_CELLS = 24
 const HEAD = "h-10 text-xs font-normal text-muted"
 /** Stays in view while the table scrolls sideways, so a row keeps its name. */
 const STICKY = "sticky left-0 z-10 bg-surface"
+/**
+ * All nine columns need 880px. A narrower table leaves these out: the agent goes under the
+ * config's name, and the config's dialog has its trials and tasks.
+ */
+const WIDE_ONLY = "hidden @min-[880px]:table-cell"
 
 /** One row per config among the filtered trials. A row opens the config's dialog. */
 export function ConfigTable({
@@ -144,7 +149,7 @@ export function ConfigTable({
             <TableHead scope="col" className={cn(HEAD, STICKY)}>
               config
             </TableHead>
-            <TableHead scope="col" className={HEAD}>
+            <TableHead scope="col" className={cn(HEAD, WIDE_ONLY)}>
               agent, model
             </TableHead>
             <SortHead {...sortProps} sortKey="passRate">
@@ -164,12 +169,18 @@ export function ConfigTable({
             <SortHead {...sortProps} sortKey="cost" isAtRight>
               cost
             </SortHead>
-            <SortHead {...sortProps} sortKey="trials" isAtRight>
+            <SortHead
+              {...sortProps}
+              sortKey="trials"
+              isAtRight
+              className={WIDE_ONLY}
+            >
               trials
             </SortHead>
             <SortHead
               {...sortProps}
               sortKey="tasks"
+              className={WIDE_ONLY}
               help={
                 <HelpTip label="What the tasks strip shows">
                   <p>
@@ -245,6 +256,7 @@ function SortHead({
   sort,
   onSort,
   isAtRight = false,
+  className,
   help,
   children,
 }: {
@@ -252,6 +264,7 @@ function SortHead({
   sort: Sort
   onSort: (sort: Sort) => void
   isAtRight?: boolean
+  className?: string
   /** A control after the sort button, outside it: a button cannot hold another. */
   help?: ReactNode
   children: ReactNode
@@ -262,7 +275,7 @@ function SortHead({
     <TableHead
       scope="col"
       aria-sort={direction}
-      className={cn(HEAD, isAtRight && "text-right")}
+      className={cn(HEAD, isAtRight && "text-right", className)}
     >
       <button
         type="button"
@@ -341,34 +354,46 @@ function NameCells({
     <>
       <TableHead
         scope="row"
-        className={cn(STICKY, "h-auto py-2 font-normal group-hover:bg-raised")}
+        className={cn(
+          STICKY,
+          // Two lines of text in a narrow table, in the height of a row with one.
+          "h-auto py-1.5 font-normal group-hover:bg-raised @min-[880px]:py-2"
+        )}
       >
         <span className="flex items-center gap-2">
           <AgentMark agent={first} />
-          <button
-            type="button"
-            data-opens-config
-            aria-haspopup="dialog"
-            title={figures.config}
-            onClick={(event) => onOpen(event.currentTarget.closest("tr")!)}
-            className={cn(
-              "max-w-36 cursor-pointer truncate rounded-sm text-left text-xs outline-ring focus-visible:outline-2 focus-visible:outline-offset-2 @min-[1160px]:max-w-56 @min-[1160px]:text-sm",
-              isFaint && "text-muted"
-            )}
-          >
-            {figures.config}
-          </button>
-          {others > 0 && (
-            <span
-              title={`${agents.length} agents ran this config`}
-              className="text-muted"
-            >
-              +{others}
+          <span className="flex min-w-0 flex-col">
+            <span className="flex items-center gap-2">
+              <button
+                type="button"
+                data-opens-config
+                aria-haspopup="dialog"
+                title={figures.config}
+                onClick={(event) => onOpen(event.currentTarget.closest("tr")!)}
+                className={cn(
+                  "max-w-36 cursor-pointer truncate rounded-sm text-left text-xs outline-ring focus-visible:outline-2 focus-visible:outline-offset-2 @min-[1160px]:max-w-56 @min-[1160px]:text-sm",
+                  isFaint && "text-muted"
+                )}
+              >
+                {figures.config}
+              </button>
+              {others > 0 && (
+                <span
+                  title={`${agents.length} agents ran this config`}
+                  className="text-muted"
+                >
+                  +{others}
+                </span>
+              )}
             </span>
-          )}
+            <AgentText
+              agent={first}
+              className="max-w-36 flex-row gap-1.5 text-muted @min-[880px]:hidden"
+            />
+          </span>
         </span>
       </TableHead>
-      <TableCell className="text-muted">
+      <TableCell className={cn("text-muted", WIDE_ONLY)}>
         <AgentText agent={first} />
       </TableCell>
     </>
@@ -388,14 +413,21 @@ function AgentMark({ agent }: { agent: Agent | undefined }) {
 }
 
 /** Program and model, on two lines where the table is too narrow for one. */
-function AgentText({ agent }: { agent: Agent | undefined }) {
+function AgentText({
+  agent,
+  className,
+}: {
+  agent: Agent | undefined
+  className?: string
+}) {
   const program = agent?.program ?? "no program"
   return (
     <span
       title={`${program}, ${agent?.model ?? "no model"}`}
       className={cn(
         "flex max-w-30 flex-col",
-        "@min-[1160px]:max-w-64 @min-[1160px]:flex-row @min-[1160px]:gap-1.5"
+        "@min-[1160px]:max-w-64 @min-[1160px]:flex-row @min-[1160px]:gap-1.5",
+        className
       )}
     >
       <span className="shrink-0">{program}</span>
@@ -488,7 +520,7 @@ function RatedRow({ isLead, ...props }: RowProps & { isLead: boolean }) {
         <Outcomes figures={figures} trials={trials} />
       </TableCell>
       <CostAndTrialCells {...props} />
-      <TableCell>
+      <TableCell className={WIDE_ONLY}>
         {consistency && <TaskStrip consistency={consistency} />}
       </TableCell>
     </OpeningRow>
@@ -510,7 +542,7 @@ function UnratedRow(props: RowProps) {
         </span>
       </TableCell>
       <CostAndTrialCells {...props} />
-      <TableCell />
+      <TableCell className={WIDE_ONLY} />
     </OpeningRow>
   )
 }
@@ -531,7 +563,9 @@ function CostAndTrialCells({ row: { figures, trials } }: RowProps) {
           formatCost(averageCostUsd)
         )}
       </TableCell>
-      <TableCell className="text-right">{trials.length}</TableCell>
+      <TableCell className={cn("text-right", WIDE_ONLY)}>
+        {trials.length}
+      </TableCell>
     </>
   )
 }

@@ -39,7 +39,7 @@ BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
 CELL = 5
 TILE = CELL * 4
 
-LOOP_SECS, FPS = 6, 10
+LOOP_SECS, FPS = 6, 20
 FRAMES = LOOP_SECS * FPS
 X_LEFT = 430  # the fade mask shows nothing left of this
 
