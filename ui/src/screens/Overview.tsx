@@ -12,6 +12,7 @@ import {
 } from "@/lib/api"
 import { type CardPlace, useCardLayout, useOverviewView } from "@/lib/cardViews"
 import { startTimeRange } from "@/lib/data/dateRange"
+import { isFirstRun } from "@/lib/data/newEval"
 import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
 import { useFilters } from "@/lib/filters"
 import { combineAnswers, useApi } from "@/lib/useApi"
@@ -74,7 +75,7 @@ export function Overview() {
   )
 
   // No filter could change what an eval with no trials at all shows.
-  if (entry && evalTrials.data?.length === 0) {
+  if (entry && isFirstRun(evalTrials.data)) {
     return (
       <ScreenFrame title="Overview" showFilters={false}>
         <FirstRun entry={entry} />

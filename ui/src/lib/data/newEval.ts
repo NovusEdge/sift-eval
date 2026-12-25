@@ -54,6 +54,13 @@ export function pathEnd(path: string): string {
     : path
 }
 
+/** `trials` is absent while it loads, which must not show the first-run steps. */
+export function isFirstRun(
+  trials: readonly unknown[] | null | undefined
+): boolean {
+  return trials?.length === 0
+}
+
 /** A path with a space would reach a command as two. */
 const argument = (path: string) => (/\s/.test(path) ? `"${path}"` : path)
 

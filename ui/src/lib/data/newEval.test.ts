@@ -2,7 +2,20 @@ import { describe, expect, it } from "vitest"
 
 import { ApiError, type EvalList } from "../api"
 import { redirectFrom } from "./evalList"
-import { createFailure, firstRunCommands, nameProblem } from "./newEval"
+import {
+  createFailure,
+  firstRunCommands,
+  isFirstRun,
+  nameProblem,
+} from "./newEval"
+
+describe("the first-run steps", () => {
+  it("show only once the trial list has arrived empty", () => {
+    expect(isFirstRun([])).toBe(true)
+    expect(isFirstRun([{}])).toBe(false)
+    expect(isFirstRun(undefined)).toBe(false)
+  })
+})
 
 describe("a new eval's name", () => {
   const evals = [{ name: "Shop" }, { name: null }]
