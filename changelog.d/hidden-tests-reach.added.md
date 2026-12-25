@@ -1,0 +1,1 @@
+- A trial whose agent ran without a sandbox, and so could open the task's hidden tests, is marked in `sift inspect` and on its page, and `sift report` counts such trials, older ones included. `sift gate --require-sandbox` fails on them. See [docs/design.md](docs/design.md#a-workspace-is-rebuilt-from-the-baseline-never-kept).

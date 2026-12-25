@@ -151,7 +151,7 @@ def trial_record(suite: SuiteSpec, grader_name: str, trial_dir: Path) -> dict[st
         and grade.grader_hash != current_grader_hash(suite, grader, run.task, run.task_snapshot)
     )
     return {
-        "run": {**run.to_dict(), "agent_id": run.agent_id},
+        "run": run.described(),
         "batch_name": batch_name(suite.runs_dir / suite.name, run.batch_id),
         "grade": grade.to_dict() if grade is not None else None,
         "stale": is_stale,

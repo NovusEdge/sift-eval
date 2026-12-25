@@ -1191,6 +1191,11 @@
             "title": "Graded Verdicts",
             "type": "object"
           },
+          "hidden_tests_in_reach": {
+            "description": "Trials of tasks with hidden tests that ran without a sandbox, where the agent could open them",
+            "title": "Hidden Tests In Reach",
+            "type": "integer"
+          },
           "layers": {
             "additionalProperties": {
               "additionalProperties": {
@@ -1303,6 +1308,7 @@
           "agent_settings",
           "agent_env",
           "read_by_an_earlier_parser",
+          "hidden_tests_in_reach",
           "layers",
           "checks",
           "tasks"
@@ -3510,6 +3516,23 @@
             "title": "Finished At",
             "type": "string"
           },
+          "hidden_tests_in_reach": {
+            "description": "The task has hidden tests and the agent ran without a sandbox, so it could open them. Not whether it did",
+            "title": "Hidden Tests In Reach",
+            "type": "boolean"
+          },
+          "in_sandbox": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null on a trial from before it was recorded",
+            "title": "In Sandbox"
+          },
           "model": {
             "anyOf": [
               {
@@ -3657,6 +3680,8 @@
           "task_snapshot",
           "config_snapshot",
           "warnings",
+          "in_sandbox",
+          "hidden_tests_in_reach",
           "env_kept_out",
           "agent_env",
           "trace_written_by",

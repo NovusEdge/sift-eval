@@ -377,6 +377,7 @@ _GATE_ARG_NAMES = (
     "max_infra_errors",
     "max_regression",
     "min_regression_trials",
+    "require_sandbox",
 )
 
 
@@ -630,7 +631,7 @@ def _inspect_payload(trial_dir: Path, run: RunRecord, grader: str | None) -> dic
     if bad_lines:
         print(f"Warning: trace.jsonl has {bad_lines} unreadable line(s); they are left out.", file=sys.stderr)
     return {
-        "run": {**run.to_dict(), "agent_id": run.agent_id},
+        "run": run.described(),
         "batch_name": batch_name(trial_dir.parents[2], run.batch_id),
         "trace": trace,
         "grades": {name: grade.to_dict() for name, grade in grades.items() if grade is not None},
@@ -706,6 +707,8 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         print(f"Error: {run.error}")
     for warning in run.warnings:
         print(f"Warning: {escape_unprintable(warning)}")
+    if run.hidden_tests_in_reach:
+        print("Hidden tests: within the agent's reach, since it ran without a sandbox")
     if run.usage:
         print(f"Usage: {json.dumps(run.usage, sort_keys=True)}")
     if run.workspace:
@@ -1257,6 +1260,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=0,
         help="Trials with an infra error that the gate accepts. Default: %(default)s",
+    )
+    p_gate.add_argument(
+        "--require-sandbox",
+        action="store_true",
+        help="Fail when a trial of a task with hidden tests ran without a sandbox, where the "
+        "agent could open them",
     )
     p_gate.add_argument(
         "--baseline",

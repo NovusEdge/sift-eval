@@ -365,6 +365,10 @@ class ConfigReport(_Answer):
     agent_settings: dict[str, int]
     agent_env: list[AgentEnvironment]
     read_by_an_earlier_parser: int
+    hidden_tests_in_reach: int = Field(
+        description="Trials of tasks with hidden tests that ran without a sandbox, where the "
+        "agent could open them"
+    )
     layers: dict[str, dict[str, float | None]]
     checks: dict[str, CheckReport] = Field(
         description="Without a check's results on trials an earlier required check had failed"
@@ -593,6 +597,11 @@ class RunRecord(_Answer):
     task_snapshot: TaskSnapshot = Field(description="Empty on a record saved without one")
     config_snapshot: dict[str, Any]
     warnings: list[str]
+    in_sandbox: bool | None = Field(description="Null on a trial from before it was recorded")
+    hidden_tests_in_reach: bool = Field(
+        description="The task has hidden tests and the agent ran without a sandbox, so it could "
+        "open them. Not whether it did"
+    )
     env_kept_out: list[str]
     agent_env: list[str] | None
     trace_written_by: str | None
