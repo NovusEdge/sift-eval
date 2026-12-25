@@ -30,7 +30,7 @@ export function CheckCard({
 }) {
   const hasNoResults = hasCounts && results === null
   return (
-    <div className="flex h-full flex-col gap-4 rounded-sm border border-line bg-surface p-4 text-sm">
+    <div className="flex h-full flex-col gap-4 rounded-xl border border-line bg-surface p-4 text-sm">
       <div className="flex items-center justify-between">
         <CheckIcon type={type} className="text-muted" />
         {required && <RequiredMark />}
@@ -46,7 +46,13 @@ export function CheckCard({
         </h3>
         <Tag>{layer}</Tag>
       </div>
-      {isLoading && <Skeleton shape="block" height={RESULTS_HEIGHT} />}
+      {isLoading && (
+        <Skeleton
+          shape="block"
+          height={RESULTS_HEIGHT}
+          className="rounded-lg"
+        />
+      )}
       {results && <Results results={results} />}
       {hasNoResults && <p className="text-muted">No results</p>}
     </div>

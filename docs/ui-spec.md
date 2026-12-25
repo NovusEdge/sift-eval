@@ -49,9 +49,22 @@ The verdict and series colours are fixed within a mode, the same in both presets
 | `--color-series-cyan` | `#4FB9DB` | `#0B6E8A` |
 | `--color-series-pink` | `#DB7FBC` | `#A52E7C` |
 
-- Type: Geist for labels, Geist Mono for names and figures. Sizes 12, 14, 16, 24, 64. Radius 4px. Spacing in steps of 8.
+- Type: Geist for labels, Geist Mono for names and figures. Sizes 12, 14, 16, 24, 64. Spacing in steps of 8.
+- Corners are rounded by role, and a corner inside another is smaller than it by about the gap between them:
+
+  | Class | Radius | Role |
+  |---|---|---|
+  | `rounded-xs` | 3px | A verdict mark, the ends of a bar |
+  | `rounded-sm` | 4px | The focus outline around a text link |
+  | `rounded-md` | 6px | A 24px button, a row that lights up in a list or menu, a one-line tooltip |
+  | `rounded-lg` | 8px | A control (button, field, select, sidebar row), a box inside a card or dialog, a chart's readout |
+  | `rounded-xl` | 12px | A card, a menu, a popover |
+  | `rounded-2xl` | 16px | A dialog |
+  | `rounded-full` | pill | A tag, a filter, a switch between views; also dots, step numbers and the tool rail |
+
+  Square on purpose: the marks and bars drawn pixel by pixel in a chart, the cells of a strip where each stands for one task or trial, and the tasks drawer, which touches the window's edges. A card whose rows run to its edges has `overflow-clip`, so that a lit row does not cover its corners.
 - Green, red and amber mean pass, fail and undecided, plus the change arrows and warning marks. Nothing else uses them, and the accent is never one of them. The one exception is a diff, where added lines are green and removed lines red beside their `+` and `-`.
-- A verdict differs by shape as well as colour: a filled square failed, a hollow square undecided, a small dot passed.
+- A verdict differs by shape as well as colour: a filled square failed, a hollow square undecided, a small dot passed. The squares' corners stay at 3px, or a small one would read as a dot.
 - Little text. A symbol stands alone where its meaning is obvious, and always carries a hover title and a screen-reader name.
 - Buttons: filled accent for the one main action on a screen, outlined for others, a symbol in a grey square for minor actions.
 
@@ -191,7 +204,7 @@ The screen scrolls as one column: Findings, then By task, then By check and Cons
   - "Open N trials" opens the first of them, and the trial screen's previous and next then go through those trials only. The address names the finding (`finding=`), and previous and next are off until the finding's trials are known.
 - By task: a table of tasks against configs, worst task first. A cell reads passed over graded trials, or "?" when none of its trials was graded, with the number of them in its name and hover text. A click opens its first trial that did not pass, or its first trial when all passed. No task name is dimmed. A running batch adds its marks (see Running batches).
   - Columns are ordered by failed trials, most first, then by other trials that did not pass, then by name, so configs without a verdict come before those that passed everything.
-  - A column's head is the config's name slanted, the mark of its newest trial's agent or model under it, and its count of failed trials under that. A name longer than 14 characters is cut at its end with an ellipsis; names that would then read the same are cut in the middle instead. A tooltip on hover and on keyboard focus has the full name, the model, the agent program where recorded and the failed count. The head's accessible name is the full config name.
+  - A column's head is a name slanted, the mark of its newest trial's agent or model under it, and its count of failed trials under that. The name is the model's, as the last part of how it is written ("Kimi-K3.1-Pro"). It is the config's own name where the model is not recorded, where another config on the table has the same model, or where the model is written like another config's name, so no two heads name the same thing. A name longer than 14 characters is cut at its end with an ellipsis; names that would then read the same are cut in the middle instead. A tooltip on hover and on keyboard focus has the full config name, the model, the agent program where recorded and the failed count. The head's accessible name is the full config name.
   - The table never scrolls sideways. It shows as many configs as fit its width, and the rest on further pages under the same task column, with "1 to 11 of 24 configs", Previous and Next. A filter that leaves fewer pages goes to the last one. The page is not in the address; it is kept in the history entry, so that Back from a trial returns to it.
   - The heads are one tab stop and the cells another. In both, the arrow keys, Home and End move, and turn the page when they reach a config on another one.
 - By check: a ranked list, one line per check, the most failed first, with a rule between lines. The name is at the left, then the count of trials it failed and its share of the failed trials under the filters. Both figures count the trials the check failed that were graded as failed (`failed_trials` in the summary). A trial it failed that an error in grading left without a verdict is named in the line's hover text and is in neither figure. A trial counts under each check it failed, so the shares can add up to more than 100%. A check with no failed trial shows a dash for its share. Undecided trials follow the count in amber ("2 + 11"). The lines start at the top of the tile. The tile prints no footnote; the Dashboards "By check" chart keeps its one. Only checks that counted toward the verdict are tallied, so a check that ran after a required check had already failed the trial adds nothing. The lines do not open trials in v1: no route lists the trials a check failed.

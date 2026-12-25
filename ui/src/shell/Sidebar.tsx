@@ -99,7 +99,7 @@ export function Sidebar({ list }: { list?: EvalList }) {
           to="/"
           aria-label="sift: go to Overview"
           title="Overview"
-          className="mb-6 flex overflow-hidden rounded pl-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="mb-6 flex overflow-hidden rounded-lg pl-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Logo markOnly={isCollapsed} />
         </Link>

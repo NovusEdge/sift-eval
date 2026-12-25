@@ -135,7 +135,7 @@ export function TasksCard({
                   aria-haspopup="dialog"
                   aria-label={`${config}, pass rate ${rate}`}
                   onClick={(event) => openConfig(config, event.currentTarget)}
-                  className="flex h-6 w-full cursor-pointer items-center gap-2 rounded-sm text-left font-mono outline-ring hover:bg-raised focus-visible:outline-2"
+                  className="flex h-6 w-full cursor-pointer items-center gap-2 rounded-md text-left font-mono outline-ring hover:bg-raised focus-visible:outline-2"
                 >
                   <span className="min-w-0 flex-1 truncate text-xs">
                     {config}

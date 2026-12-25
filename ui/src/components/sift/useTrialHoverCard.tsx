@@ -101,7 +101,7 @@ export function useTrialHoverCard(trials: readonly TrialListItem[]) {
           <Tooltip.Popup
             id={cardId}
             role="tooltip"
-            className="pointer-events-none max-h-(--available-height) w-72 overflow-hidden rounded-sm border border-line bg-raised p-3 text-xs text-text shadow-lg transition-[opacity,translate] duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 data-[side=bottom]:data-starting-style:-translate-y-1 data-[side=top]:data-starting-style:translate-y-1 motion-reduce:transition-none"
+            className="pointer-events-none max-h-(--available-height) w-72 overflow-hidden rounded-xl border border-line bg-raised p-3 text-xs text-text shadow-lg transition-[opacity,translate] duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 data-[side=bottom]:data-starting-style:-translate-y-1 data-[side=top]:data-starting-style:translate-y-1 motion-reduce:transition-none"
           >
             <TrialCard
               key={trial.trial_id}

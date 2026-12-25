@@ -13,7 +13,7 @@ export function CopyText({
   shown?: string
 }) {
   return (
-    <div className="flex items-start gap-2 rounded-sm bg-raised py-1 pr-1 pl-3">
+    <div className="flex items-start gap-2 rounded-lg bg-raised py-1 pr-1 pl-3">
       {/* A long path breaks after a separator, never inside a name. */}
       <code
         title={text}

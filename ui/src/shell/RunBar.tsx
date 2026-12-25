@@ -101,7 +101,7 @@ function RunBar({ batch }: { batch: BatchProgress }) {
   const { state, batch_id } = batch
   return (
     <div className="@container">
-      <div className="flex items-center gap-3 rounded-sm border border-line px-3 py-1.5 font-mono text-xs">
+      <div className="flex items-center gap-3 rounded-xl border border-line px-3 py-1.5 font-mono text-xs">
         <BatchMoon state={state} />
         <button
           type="button"
@@ -207,7 +207,7 @@ function Track({ batch }: { batch: BatchProgress }) {
       </Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Positioner side="bottom" sideOffset={4} className="z-50">
-          <Tooltip.Popup className="max-w-sm rounded-sm border border-line bg-raised px-2 py-1 font-mono text-xs text-text">
+          <Tooltip.Popup className="max-w-sm rounded-md border border-line bg-raised px-2 py-1 font-mono text-xs text-text">
             <Counts batch={batch} />
           </Tooltip.Popup>
         </Tooltip.Positioner>

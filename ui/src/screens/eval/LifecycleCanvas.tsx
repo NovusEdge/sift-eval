@@ -100,7 +100,7 @@ const ARROW = { type: MarkerType.ArrowClosed, color: "var(--color-muted)" }
  */
 const settlesLine = (offset: number) => ({
   type: "smoothstep",
-  pathOptions: { offset, borderRadius: 4 },
+  pathOptions: { offset, borderRadius: 12 },
   labelStyle: { fill: "var(--color-fail)", fontSize: 12 },
   labelBgPadding: [8, 4] as [number, number],
   style: { stroke: "var(--color-fail)", strokeDasharray: "4 4" },
@@ -539,7 +539,7 @@ function Stage({
   return (
     <div
       style={{ width: STAGE_WIDTH }}
-      className="relative flex flex-col gap-4 rounded-sm border border-line bg-surface p-4 text-sm"
+      className="relative flex flex-col gap-4 rounded-xl border border-line bg-surface p-4 text-sm"
     >
       <div className="flex items-center justify-between text-muted [&_svg]:size-4">
         {icon}
@@ -579,7 +579,7 @@ function TasksStage({ data: { tasks, onOpen } }: NodeProps<TasksNode>) {
           type="button"
           aria-label={`Open the ${tasks.length} tasks`}
           onClick={onOpen}
-          className="absolute inset-0 cursor-pointer rounded-sm outline-ring hover:bg-text/5 focus-visible:outline-2"
+          className="absolute inset-0 cursor-pointer rounded-[inherit] outline-ring hover:bg-text/5 focus-visible:outline-2"
         />
       </Stage>
       <SideHandles />
@@ -633,7 +633,9 @@ function RunStage({ data: { trials, isLoading } }: NodeProps<RunNode>) {
             </ul>
           </>
         ) : (
-          isLoading && <Skeleton shape="block" height={56} />
+          isLoading && (
+            <Skeleton shape="block" height={56} className="rounded-lg" />
+          )
         )}
       </Stage>
       <SideHandles />
@@ -688,7 +690,9 @@ function VerdictStage({ data: { trials, isLoading } }: NodeProps<VerdictNode>) {
             )}
           </>
         ) : (
-          isLoading && <Skeleton shape="block" height={118} />
+          isLoading && (
+            <Skeleton shape="block" height={118} className="rounded-lg" />
+          )
         )}
       </Stage>
       <SideHandles />

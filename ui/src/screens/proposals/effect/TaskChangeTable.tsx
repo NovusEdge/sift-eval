@@ -22,7 +22,7 @@ export function TaskChangeTable({ rows }: { rows: TaskRow[] }) {
   const hasPasses = rows.every((row) => row.passes)
   const columns = hasPasses ? WITH_PASSES : CHANGES_ONLY
   return (
-    <div className="@container rounded-sm border border-line">
+    <div className="@container overflow-clip rounded-xl border border-line">
       <div aria-hidden className={cn(columns, "py-2 text-xs text-muted")}>
         <span>task</span>
         {hasPasses && (
@@ -49,7 +49,7 @@ function Row({ row, columns }: { row: TaskRow; columns: string }) {
   const { task, changes, passes } = row
   const Chevron = isOpen ? ChevronDown : ChevronRight
   return (
-    <div className="border-t border-line">
+    <div className="border-t border-line last:[&>button:only-child]:rounded-b-[calc(var(--radius-xl)-1px)]">
       <button
         type="button"
         // The words are in these ids because another revision can say something else.
@@ -62,7 +62,7 @@ function Row({ row, columns }: { row: TaskRow; columns: string }) {
         onClick={() => setIsOpen(!isOpen)}
         className={cn(
           columns,
-          "w-full cursor-pointer items-center py-3 text-left font-mono outline-ring hover:bg-raised focus-visible:outline-2"
+          "w-full cursor-pointer items-center py-3 text-left font-mono outline-ring hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2"
         )}
       >
         <span className="min-w-0 wrap-anywhere">{task}</span>
@@ -127,7 +127,10 @@ function PassBar({ passes }: { passes: Passes }) {
     width: `${(count / passes.compared) * 100}%`,
   })
   return (
-    <span aria-hidden className="hidden h-2 bg-line @xl:flex">
+    <span
+      aria-hidden
+      className="hidden h-2 overflow-hidden rounded-xs bg-line @xl:flex"
+    >
       <span className="bg-pass" style={width(passes.before - passes.lost)} />
       <span className="bg-fail" style={width(passes.lost)} />
       {/* Striped, so that a gained pass differs from a kept one without colour. */}

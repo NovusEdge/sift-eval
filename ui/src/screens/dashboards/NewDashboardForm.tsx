@@ -72,7 +72,7 @@ export function NewDashboardForm({
         {TEMPLATES.map((option) => (
           <label
             key={option}
-            className="flex cursor-pointer flex-col gap-2 rounded-sm border border-line p-3 outline-ring hover:bg-raised has-checked:border-accent has-checked:bg-raised has-focus-visible:outline-2"
+            className="flex cursor-pointer flex-col gap-2 rounded-lg border border-line p-3 outline-ring hover:bg-raised has-checked:border-accent has-checked:bg-raised has-focus-visible:outline-2"
           >
             <input
               type="radio"
@@ -219,7 +219,7 @@ function Schematic({ template }: { template: Template }) {
     return (
       <span
         aria-hidden
-        className="flex h-20 items-center justify-center border border-dashed border-muted text-muted"
+        className="flex h-20 items-center justify-center rounded-md border border-dashed border-muted text-muted"
       >
         <Plus className="size-4" />
       </span>
@@ -240,6 +240,9 @@ function Schematic({ template }: { template: Template }) {
           y={y + 0.2}
           width={w - 0.3}
           height={h - 0.4}
+          // About 3px each: the drawing is stretched, so the two differ in its own units.
+          rx={0.25}
+          ry={rows * 0.04}
           className="fill-muted/35"
         />
       ))}

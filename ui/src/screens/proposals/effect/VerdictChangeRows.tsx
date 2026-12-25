@@ -22,7 +22,7 @@ export function VerdictChangeRows({
   const shown = showsAll ? changes : changes.slice(0, TRIALS_AT_FIRST)
   return (
     <div className="text-sm">
-      <div role="table" className="rounded-sm border border-line">
+      <div role="table" className="rounded-xl border border-line">
         <div role="row" className={`${COLUMNS} py-2 text-xs text-muted`}>
           <span role="columnheader">trial</span>
           <span role="columnheader">before</span>

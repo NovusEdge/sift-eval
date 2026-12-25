@@ -47,12 +47,13 @@ import {
   columnLayout,
   configOrder,
   headNames,
+  headSubjects,
   SPARE_WIDTH,
 } from "./taskTableColumns"
 
 type Config = {
   slug: string
-  /** What the column head prints, cut to length. */
+  /** What the column head prints, cut to length: the model's name, or the config's. */
   label: string
   program: string | null
   model: string | null
@@ -151,7 +152,7 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
   return (
     <section
       aria-label="By task"
-      className="min-w-0 rounded-sm border border-line bg-surface px-6 py-4 text-sm"
+      className="min-w-0 rounded-xl border border-line bg-surface px-6 py-4 text-sm"
     >
       <div ref={measure}>
         <Tooltip.Provider delay={200}>
@@ -291,8 +292,7 @@ function useConfigs(
   } = useEvalData()
   return useMemo(() => {
     const slugs = withPlannedConfigs(configOrder(trials), [...planned.values()])
-    const labels = headNames(slugs)
-    return slugs.map((slug, at) => {
+    const configs = slugs.map((slug) => {
       const own = trials.filter((trial) => trial.config_slug === slug)
       const known =
         own.length > 0
@@ -305,12 +305,13 @@ function useConfigs(
         summary && newest ? distinctAgents([newest], summary)[0] : undefined
       return {
         slug,
-        label: labels[at],
         program: agent?.program ?? null,
         model: agent?.model ?? null,
         failed: own.filter((trial) => trial.verdict === "fail").length,
       }
     })
+    const labels = headNames(headSubjects(configs))
+    return configs.map((config, at) => ({ ...config, label: labels[at] }))
   }, [trials, planned, summary, evalTrials])
 }
 
@@ -410,7 +411,7 @@ function ConfigHead({
       </Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Positioner side="top" sideOffset={4} className="z-50">
-          <Tooltip.Popup className="max-w-xs rounded-sm border border-line bg-raised px-2 py-1 text-xs text-text">
+          <Tooltip.Popup className="max-w-xs rounded-md border border-line bg-raised px-2 py-1 text-xs text-text">
             <p className="font-mono wrap-anywhere">{slug}</p>
             <dl className="grid grid-cols-[auto_1fr] gap-x-2">
               <dt className="text-muted">Model</dt>

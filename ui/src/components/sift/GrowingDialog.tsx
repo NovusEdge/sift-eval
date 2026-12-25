@@ -91,7 +91,7 @@ export function GrowingDialog({
             <Dialog.Popup
               ref={popupRef}
               initialFocus={initialFocus}
-              className="fixed inset-0 z-50 m-auto flex flex-col gap-5 rounded-sm border border-line bg-surface px-8 py-7 text-sm text-text outline-none"
+              className="fixed inset-0 z-50 m-auto flex flex-col gap-5 rounded-2xl border border-line bg-surface px-8 py-7 text-sm text-text outline-none"
               style={{
                 width: `min(${PANEL.width}px, calc(100% - ${2 * PANEL.screenMargin}px))`,
                 height: fitsContent ? "fit-content" : fixedHeight,

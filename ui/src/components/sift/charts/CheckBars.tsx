@@ -66,7 +66,7 @@ export function CheckBars({
                 title={label}
                 aria-label={label}
                 onClick={() => onBarClick(name)}
-                className="block w-full cursor-pointer rounded-sm text-left outline-ring hover:bg-raised focus-visible:outline-2"
+                className="block w-full cursor-pointer rounded-md text-left outline-ring hover:bg-raised focus-visible:outline-2"
               >
                 <CheckBar check={check} longest={longest} />
               </button>

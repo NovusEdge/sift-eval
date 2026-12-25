@@ -16,7 +16,7 @@ export function ScopeTable({
   startedBy: string
 }) {
   return (
-    <dl className="divide-y divide-line rounded-sm border border-line text-sm">
+    <dl className="divide-y divide-line rounded-xl border border-line text-sm">
       <Row label={trialsLabel}>{trials}</Row>
       <Row label="Commands run for each">
         {scope.commands.length === 0 && "none"}

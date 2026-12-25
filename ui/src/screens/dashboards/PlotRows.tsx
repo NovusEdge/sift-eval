@@ -142,7 +142,7 @@ function RowTarget({
   onOpen?: () => void
 } & ReturnType<ReturnType<typeof useReadout>["readoutTarget"]>) {
   const className =
-    "absolute -inset-x-1 inset-y-0.5 rounded-sm outline-ring focus-visible:outline-2"
+    "absolute -inset-x-1 inset-y-0.5 rounded-md outline-ring focus-visible:outline-2"
   if (!onOpen) {
     return (
       <span

@@ -11,7 +11,7 @@ export function AgentAvatar({
 }) {
   return (
     // The kit labels the drawing with its seed, and an id read out before each agent is noise.
-    <span aria-hidden className="shrink-0 rounded-sm bg-raised p-1">
+    <span aria-hidden className="shrink-0 rounded-lg bg-raised p-1">
       <DitherAvatar name={agentId} size={size} />
     </span>
   )

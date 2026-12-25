@@ -209,7 +209,7 @@ function LaneButton({
       onClick={(event) => onOpen(event.currentTarget)}
       className={cn(
         COLUMNS,
-        "min-w-0 flex-1 rounded-sm text-left outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2 enabled:cursor-pointer enabled:hover:bg-raised",
+        "min-w-0 flex-1 rounded-md text-left outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2 enabled:cursor-pointer enabled:hover:bg-raised",
         color === "accent" && "text-accent"
       )}
     >

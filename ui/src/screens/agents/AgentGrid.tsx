@@ -47,7 +47,7 @@ function Card({ row, onOpen }: { row: AgentRow; onOpen: OpenAgent }) {
         aria-haspopup="dialog"
         aria-label={openLabel(agent)}
         onClick={(event) => onOpen(agent, event.currentTarget)}
-        className="absolute inset-0 cursor-pointer rounded-sm outline-none"
+        className="absolute inset-0 cursor-pointer rounded-xl outline-none"
       >
         {/* The cover takes the hover, and a title on the button itself would be read out as
             its description, on top of the model in the card. */}

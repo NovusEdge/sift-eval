@@ -109,7 +109,7 @@ export function ProposalColumns({
 
       {hasBar ? (
         <ComposerDock isOpen>
-          <div className="flex flex-col gap-2 *:rounded-lg *:bg-surface">
+          <div className="flex flex-col gap-2 *:rounded-xl *:bg-surface">
             {newer !== null && (
               <Notice
                 tone="warn"

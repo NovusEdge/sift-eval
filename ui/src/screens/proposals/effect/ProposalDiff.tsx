@@ -56,7 +56,7 @@ function FileDiff({
           role="region"
           aria-label={`Changes to ${path}`}
           {...{ [PICK_RANGE]: true }}
-          className="overflow-hidden rounded-sm border border-line font-mono text-xs leading-5"
+          className="overflow-hidden rounded-xl border border-line font-mono text-xs leading-5"
         >
           {parts.map((part, index) =>
             part.kind === "line" ? (
@@ -119,7 +119,7 @@ function UnchangedRun({
         joinLines(lines.map((line) => pickOf(line, source)))
       )}
       onClick={() => setIsOpen(true)}
-      className="block w-full cursor-pointer bg-raised px-3 py-1 text-left font-sans text-muted outline-ring hover:text-text focus-visible:outline-2 focus-visible:-outline-offset-2"
+      className="block w-full cursor-pointer bg-raised px-3 py-1 text-left font-sans text-muted outline-ring first:rounded-t-[calc(var(--radius-xl)-1px)] last:rounded-b-[calc(var(--radius-xl)-1px)] hover:text-text focus-visible:outline-2 focus-visible:-outline-offset-2"
     >
       {lines.length} unchanged lines
     </button>

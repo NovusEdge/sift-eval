@@ -18,6 +18,7 @@ export function PickedMarks({ picks }: { picks: readonly Chosen[] }) {
       background-color: var(--picked);
     }
     li${picked} {
+      border-radius: var(--radius-sm);
       outline-offset: ${LIST_ROW_GAP - 1}px;
       box-shadow: 0 0 0 ${LIST_ROW_GAP}px var(--picked);
     }`}</style>
@@ -35,6 +36,9 @@ export function PickOutline({ target }: { target: Target }) {
     let request = 0
     const gap = target.elements[0].matches("li") ? LIST_ROW_GAP : 0
     frame.current!.style.outlineOffset = `${gap}px`
+    const { borderRadius } = getComputedStyle(target.elements[0])
+    const isRounded = target.elements.length === 1 && borderRadius !== "0px"
+    frame.current!.style.borderRadius = isRounded ? borderRadius : ""
     function place() {
       const boxes = target.elements
         .filter((element) => element.isConnected)
@@ -63,7 +67,7 @@ export function PickOutline({ target }: { target: Target }) {
       aria-hidden
       className="group pointer-events-none fixed top-0 left-0 z-30 rounded-sm outline outline-accent"
     >
-      <span className="absolute bottom-full left-0 flex h-6 max-w-96 items-center rounded-t-sm bg-primary px-2 text-xs font-medium whitespace-nowrap text-primary-foreground group-data-[at=top]:top-full group-data-[at=top]:bottom-auto">
+      <span className="absolute bottom-full left-0 flex h-6 max-w-96 items-center rounded-t-md bg-primary px-2 text-xs font-medium whitespace-nowrap text-primary-foreground group-data-[at=top]:top-full group-data-[at=top]:bottom-auto">
         <span className="truncate">{labelOf(target)}</span>
       </span>
     </div>,

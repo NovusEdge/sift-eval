@@ -86,7 +86,7 @@ export function CardGrid({
     <div
       ref={containerRef}
       // The library's stylesheet has no layer, so only important utilities override it.
-      className="shrink-0 motion-reduce:[&_.react-grid-item]:transition-none! motion-reduce:[&_.react-grid-layout]:transition-none! [&_.react-grid-placeholder]:rounded-sm [&_.react-grid-placeholder]:bg-accent!"
+      className="shrink-0 motion-reduce:[&_.react-grid-item]:transition-none! motion-reduce:[&_.react-grid-layout]:transition-none! [&_.react-grid-placeholder]:rounded-xl [&_.react-grid-placeholder]:bg-accent!"
     >
       {mounted && width < NARROWEST_GRID && (
         <div className="flex flex-col gap-4">

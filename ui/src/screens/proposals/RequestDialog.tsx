@@ -52,7 +52,7 @@ export function RequestDialog({
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim" />
-        <Dialog.Popup className="fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100%-32px)] w-[560px] max-w-[calc(100%-32px)] flex-col gap-4 overflow-y-auto rounded-sm border border-line bg-surface p-6 text-sm text-text outline-none">
+        <Dialog.Popup className="fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100%-32px)] w-[560px] max-w-[calc(100%-32px)] flex-col gap-4 overflow-y-auto rounded-2xl border border-line bg-surface p-6 text-sm text-text outline-none">
           <div>
             <Dialog.Title className="text-xl font-medium">
               Your request

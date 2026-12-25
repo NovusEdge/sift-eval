@@ -10,12 +10,12 @@ export const VERDICT_LABEL: Record<TrialVerdict, string> = {
 }
 
 // An error and an ungraded trial have no verdict, so they get their own shape in grey.
-const NO_VERDICT = "size-full rounded-[2px] border border-dashed border-muted"
+const NO_VERDICT = "size-full rounded-xs border border-dashed border-muted"
 
 const SHAPE: Record<TrialVerdict, string> = {
   pass: "rounded-full bg-muted-foreground",
-  fail: "size-full rounded-[2px] bg-fail",
-  uncertain: "size-full rounded-[2px] border-2 border-undecided",
+  fail: "size-full rounded-xs bg-fail",
+  uncertain: "size-full rounded-xs border-2 border-undecided",
   error: NO_VERDICT,
   ungraded: NO_VERDICT,
 }
@@ -68,7 +68,7 @@ export function VerdictMark({
       tabIndex={tabIndex}
       className={cn(
         box,
-        "cursor-pointer rounded-[2px] outline-offset-2 outline-ring hover:outline-1 focus-visible:outline-2"
+        "cursor-pointer rounded-xs outline-offset-2 outline-ring hover:outline-1 focus-visible:outline-2"
       )}
     >
       {shape}
