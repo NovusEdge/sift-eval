@@ -1854,6 +1854,11 @@ export interface components {
       /** Human Annotations Count */
       human_annotations_count: number
       /**
+       * Reason
+       * @description Why it did not pass: the deciding check's name, or what went wrong with the run or the grader. Null for a pass and when the record says nothing
+       */
+      reason: string | null
+      /**
        * Record Gaps
        * @description How the saved record is incomplete
        */

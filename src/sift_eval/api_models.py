@@ -353,6 +353,10 @@ class TrialListItem(_Answer):
     agent_id: str
     status: RunStatus
     verdict: TrialVerdict
+    reason: str | None = Field(
+        description="Why it did not pass: the deciding check's name, or what went wrong with "
+        "the run or the grader. Null for a pass and when the record says nothing"
+    )
     duration_ms: int
     cost_usd: float | None
     started_at: str
