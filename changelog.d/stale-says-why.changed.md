@@ -1,0 +1,1 @@
+- An agent is told what a stale grade means. `read_report` adds a `stale_note` where grades are stale: how many, that the figures show checks as those grades have them, and which checks the grader no longer has. `list_trials` marks each trial whose grade is `stale` and lists every check that did not pass under `checks_not_passed`.

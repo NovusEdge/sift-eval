@@ -516,6 +516,29 @@ def test_what_no_check_covers_is_listed_with_the_trials_that_show_it(root: Path)
     _with_agent(root, work)
 
 
+def test_grades_made_before_the_grader_changed_are_marked_and_explained(root: Path) -> None:
+    failed, passed = "20261225T110000Z-bbb222", TRIAL["trial_id"]
+
+    async def marks(call: Call) -> dict[str, tuple[bool, list[str]]]:
+        listed, _ = await call("list_trials")
+        return {t["trial_id"]: (t["stale"], t["checks_not_passed"]) for t in listed["trials"]}
+
+    async def work(call: Call) -> None:
+        assert "stale_note" not in (await call("read_report"))[0]
+        assert await marks(call) == {failed: (False, ["says_ok"]), passed: (False, [])}
+
+        # The check gets another name, so the grades name one the grader no longer has.
+        renamed = GRADER.replace("says_ok", "says_fine")
+        (root / "graders" / "default.toml").write_text(renamed, encoding="utf-8", newline="\n")
+        report, _ = await call("read_report")
+        assert report["stale_grades"] == 2
+        assert "2 of the grades are stale" in report["stale_note"]
+        assert "Not in the grader now: says_ok." in report["stale_note"]
+        assert await marks(call) == {failed: (True, ["says_ok"]), passed: (True, [])}
+
+    _with_agent(root, work)
+
+
 def test_the_person_can_see_what_a_connected_agent_did(root: Path) -> None:
     async def work(call: Call) -> None:
         await call("read_trial", **TRIAL)
