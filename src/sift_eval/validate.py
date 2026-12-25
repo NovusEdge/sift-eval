@@ -413,6 +413,13 @@ def grader_from_text(text: str, path: Path) -> tuple[GraderSpec | None, list[Pro
     return _check_grader_table(raw, path, found), found.problems
 
 
+def intent_problems(text: str, suite: SuiteSpec) -> list[Problem]:
+    """What is wrong with the headings of an intent.md that holds `text`."""
+    found = _Findings(suite.root_dir)
+    _check_intent_headings(text, sorted(suite.tasks), suite.root_dir / INTENT_FILE, found)
+    return found.problems
+
+
 def _check_raw_check_types(raw: dict[str, Any], path: Path, found: _Findings) -> None:
     for entry in raw.get("checks", []):
         # An exec script or a registered checker reads its own options, under any type.

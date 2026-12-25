@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
+
+from sift_eval.models import TaskSpec
 
 INTENT_FILE = "intent.md"
 # Markdown's own rules: up to three spaces before each of these, a fence of three or more
@@ -19,6 +23,13 @@ def read_intent(suite_root: Path) -> str:
         return (suite_root / INTENT_FILE).read_bytes().decode("utf-8-sig", "replace")
     except OSError:
         return ""
+
+
+def tasks_with_intent(tasks: Mapping[str, TaskSpec], text: str) -> dict[str, TaskSpec]:
+    """`tasks`, each with its part of an intent.md that holds `text`."""
+    return {
+        name: replace(task, intent=intent_for_task(text, name)) for name, task in tasks.items()
+    }
 
 
 def intent_for_task(text: str, task: str) -> str:

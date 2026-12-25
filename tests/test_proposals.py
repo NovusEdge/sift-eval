@@ -509,6 +509,11 @@ def test_a_file_that_cannot_be_read_hides_no_other_proposal(root: Path) -> None:
             "revisions": [{**revision, "files": []}],
             "acceptance": started,
         },
+        "two_graders": {
+            **saved,
+            "id": "two_graders",
+            "revisions": [{**revision, "files": revision["files"] * 2}],
+        },
     }
     for name, content in broken.items():
         atomic_write_json(folder / f"{name}.json", content)

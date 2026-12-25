@@ -98,12 +98,13 @@ def try_rest(
             break
         latest = proposal.revisions[-1]
         grader = proposals.proposed_grader(suite, proposal)
+        proposed = proposals.proposed_suite(suite, proposal)
         asked = left[0]
         if isinstance(asked, KnownEffect):
-            effect = effect_by_grading(suite, grader, asked)
+            effect = effect_by_grading(suite, proposed, grader, asked)
             proposals.save_tryout_answers(suite, proposal_id, latest.digest, known=[effect])
         else:
-            answers = try_checks(suite, grader, latest.evidence.not_run, asked)
+            answers = try_checks(proposed, grader, latest.evidence.not_run, asked)
             proposals.save_tryout_answers(suite, proposal_id, latest.digest, answers)
         tried += 1
     return tried

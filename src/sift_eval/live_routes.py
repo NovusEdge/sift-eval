@@ -19,6 +19,7 @@ from sift_eval import api_models as models
 from sift_eval.agent_activity import AgentActivity, connected_agents
 from sift_eval.batches import record_paths
 from sift_eval.eval_folders import LOAD_ERRORS, find_eval_folders
+from sift_eval.intent import INTENT_FILE
 from sift_eval.serve_http import ServeState, _json_reply, _state
 from sift_eval.started_agent import read_choice
 from sift_eval.store import read_runs_location, saved_trials_fingerprint
@@ -59,11 +60,11 @@ def _file_states(files: Iterable[Path]) -> set[tuple[str, int, int]]:
 
 def _proposal_files(eval_dirs: set[Path]) -> set[tuple[str, int, int]]:
     """What the proposals board and a proposal show depends on: their own files, the requests,
-    and the graders that a proposal would change."""
+    and the graders and the intent that a proposal would change."""
     return _file_states(
         file
         for eval_dir in eval_dirs
-        for pattern in ("proposals/*.json", "requests/*.json", "graders/*.toml")
+        for pattern in ("proposals/*.json", "requests/*.json", "graders/*.toml", INTENT_FILE)
         for file in eval_dir.glob(pattern)
     )
 

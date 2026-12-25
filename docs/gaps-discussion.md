@@ -8,7 +8,7 @@ Working notes on what sift still needs before a person can trust an eval that an
 |---|---|---|---|---|
 | 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Built, except two smaller parts |
 | 2 | A reviewer and a judge do not see the intent | [Intent where trials are judged](#2-intent-where-trials-are-judged) | | Built for judges, not for reviewers |
-| 3 | An agent can propose only a change to one grader file | [Proposals for hidden tests and tasks](#3-proposals-for-hidden-tests-and-tasks) | 1 | Proposed |
+| 3 | An agent can propose only a change to one grader file | [Proposals for hidden tests and tasks](#3-proposals-for-hidden-tests-and-tasks) | 1 | Step a of four is built |
 | 4 | Nothing says when an eval is good enough to stop | [Stop rule](#4-stop-rule) | 1 | Built as a command, not in the UI |
 | 5 | A trial that could reach its hidden tests looks like any other | [Hidden tests without a sandbox](#5-hidden-tests-without-a-sandbox) | | Built, a light wrapper is open |
 | 6 | A judge's probabilities are not checked | [Judge calibration](#6-judge-calibration) | 1, and labels | Waits for data |
@@ -44,13 +44,13 @@ A proposal's examples become known runs when the person accepts it, unless they 
 
 ## 3. Proposals for hidden tests and tasks
 
-**Today.** A proposal holds exactly one file, and it has to be a grader the eval already has. A `command` check can carry a short script in `cmd`.
+**Today.** A proposal changes a grader the eval already has, and `intent.md` with it when the agent adds a line there. A `command` check can carry a short script in `cmd`.
 
 **Proposed.** Let a proposal hold several files that are accepted or rejected together, and add kinds of file one at a time:
 
 | Step | A proposal may also change | What the person sees as evidence |
 |---|---|---|
-| a | A line of `intent.md`, with the check that enforces it | As now |
+| a (built) | A line of `intent.md`, with the check that enforces it | As now. A judge that is shown the intent is tried with the new text |
 | b | Files in a task's `overlay` folder | The new test's answer on the known runs and on saved trials |
 | c | A new task | Its do-nothing trial fails and a reference patch passes |
 | d | A script for an `exec` check | The answers of the try step |
@@ -58,7 +58,7 @@ A proposal's examples become known runs when the person accepts it, unless they 
 - A hidden test runs code, so its evidence always comes from the try step, after the person has read the test and allowed it.
 - A hidden test that passes the do-nothing run, or fails the known-good one, is refused. This is why known runs come first.
 - Only an overlay inside the eval folder can be changed. The example in reference.md keeps it at `../hidden/delete-item`, which stays out of reach, and the refusal has to say so.
-- Accepting has to write all the files or none. Today it writes one.
+- Accepting writes all the files or none. When sift is stopped between two of them, the next read of the proposal puts the old text back.
 - Step d waits for [#135](https://github.com/NovusEdge/sift-eval/issues/135): an `exec` script does not run inside the Docker, Incus or Daytona wrapper.
 
 ## 4. Stop rule

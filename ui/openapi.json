@@ -3945,6 +3945,11 @@
       "ShownRevision": {
         "additionalProperties": false,
         "properties": {
+          "adds_sentence_to_intent": {
+            "description": "Whether the revision changes intent.md so that it holds the sentence",
+            "title": "Adds Sentence To Intent",
+            "type": "boolean"
+          },
           "agent": {
             "title": "Agent",
             "type": "string"
@@ -4054,6 +4059,7 @@
           "agent",
           "sentence",
           "sentence_in_intent",
+          "adds_sentence_to_intent",
           "title",
           "reason",
           "files",

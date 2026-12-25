@@ -9,6 +9,7 @@ export const revision = (
   agent: "claude-code 2.1.355",
   sentence: null,
   sentence_in_intent: null,
+  adds_sentence_to_intent: false,
   title: "Fail trials that copy the price rule",
   reason: "why",
   files: [],

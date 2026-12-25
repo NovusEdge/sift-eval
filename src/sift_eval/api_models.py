@@ -863,6 +863,9 @@ class ShownRevision(_Answer):
     sentence_in_intent: bool | None = Field(
         description="Whether intent.md holds the sentence now. Null without one"
     )
+    adds_sentence_to_intent: bool = Field(
+        description="Whether the revision changes intent.md so that it holds the sentence"
+    )
     title: str | None = Field(description=_TITLE)
     reason: str
     files: list[ShownFileChange]
