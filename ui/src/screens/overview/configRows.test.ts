@@ -33,8 +33,6 @@ function row(
     tasks?: number
   } = {}
 ): ConfigRow {
-  const names = (count: number) =>
-    Array.from({ length: count }, (_, index) => `task-${index}`)
   return {
     figures: {
       config,
@@ -54,15 +52,22 @@ function row(
         ? undefined
         : {
             config,
-            tasks,
-            passEvery: names(tasksPassingEvery),
-            passSometimes: [],
-            neverPassed: names(tasks - tasksPassingEvery),
-            alwaysFail: [],
-            sometimesFail: [],
+            pass: compared(tasksPassingEvery),
+            mixed: [],
+            fail: compared(tasks - tasksPassingEvery),
+            oneRun: [],
+            noVerdict: [],
           },
   }
 }
+
+const compared = (count: number) =>
+  Array.from({ length: count }, (_, task) => ({
+    task: `task-${task}`,
+    passed: 0,
+    graded: 2,
+    opens: `trial-${task}`,
+  }))
 
 const names = (rows: ConfigRow[]) => rows.map(({ figures }) => figures.config)
 

@@ -1,7 +1,11 @@
 import { expect, it } from "vitest"
 
 import type { TrialVerdict } from "../api"
-import { consistencyByConfig, gradedTaskCount } from "./consistency"
+import {
+  type Consistency,
+  consistencyByConfig,
+  gradedTaskCount,
+} from "./consistency"
 import { testTrial } from "./testTrial"
 
 function repeats(task: string, verdicts: TrialVerdict[], config = "default") {
@@ -9,6 +13,14 @@ function repeats(task: string, verdicts: TrialVerdict[], config = "default") {
     testTrial({ task, verdict, config_slug: config })
   )
 }
+
+const tasksIn = (entry: Consistency) => ({
+  fail: entry.fail.map(({ task }) => task),
+  mixed: entry.mixed.map(({ task }) => task),
+  pass: entry.pass.map(({ task }) => task),
+  oneRun: entry.oneRun.map(({ task }) => task),
+  noVerdict: entry.noVerdict.map(({ task }) => task),
+})
 
 it("counts a task once, and only when a trial of it was graded", () => {
   const trials = [
@@ -20,35 +32,52 @@ it("counts a task once, and only when a trial of it was graded", () => {
   expect(gradedTaskCount(trials)).toBe(2)
 })
 
-it("sorts each config's tasks by how their repeats ended", () => {
-  const result = consistencyByConfig([
-    ...repeats("steady", ["pass", "pass"]),
-    ...repeats("steady-with-an-error", ["pass", "error"]),
-    ...repeats("flaky", ["pass", "fail"]),
+it("puts each task in one list by how its graded repeats agree", () => {
+  const [entry] = consistencyByConfig([
     ...repeats("broken", ["fail", "fail"]),
-    ...repeats("half-decided", ["fail", "uncertain"]),
+    ...repeats("flaky", ["pass", "fail"]),
+    ...repeats("pass-or-undecided", ["pass", "uncertain"]),
+    ...repeats("fail-or-undecided", ["fail", "uncertain"]),
+    ...repeats("steady", ["pass", "pass"]),
+    ...repeats("steady-with-an-error", ["pass", "error", "pass"]),
+    ...repeats("once", ["fail"]),
+    ...repeats("once-with-an-error", ["pass", "error"]),
     ...repeats("undecided", ["uncertain", "uncertain"]),
-    ...repeats("never-graded", ["ungraded"]),
-    ...repeats("flaky", ["pass"], "careful"),
+    ...repeats("never-graded", ["ungraded", "error"]),
+    ...repeats("not-run-by-default", ["pass", "pass"], "careful"),
+  ]).filter(({ config }) => config === "default")
+
+  expect(tasksIn(entry)).toEqual({
+    fail: ["broken"],
+    mixed: ["fail-or-undecided", "flaky", "pass-or-undecided"],
+    pass: ["steady", "steady-with-an-error"],
+    oneRun: ["once", "once-with-an-error"],
+    noVerdict: ["never-graded", "undecided"],
+  })
+})
+
+it("lists configs by the share that always fails, then mixed, then none", () => {
+  const result = consistencyByConfig([
+    ...repeats("a", ["pass"], "one-run-only"),
+    ...repeats("a", ["pass", "pass"], "steady"),
+    ...repeats("a", ["pass", "fail"], "flaky"),
+    ...repeats("a", ["fail", "fail"], "broken"),
   ])
-  expect(result).toEqual([
-    {
-      config: "careful",
-      tasks: 1,
-      passEvery: ["flaky"],
-      passSometimes: [],
-      neverPassed: [],
-      alwaysFail: [],
-      sometimesFail: [],
-    },
-    {
-      config: "default",
-      tasks: 6,
-      passEvery: ["steady", "steady-with-an-error"],
-      passSometimes: ["flaky"],
-      neverPassed: ["broken", "half-decided", "undecided"],
-      alwaysFail: ["broken"],
-      sometimesFail: ["flaky", "half-decided"],
-    },
+  expect(result.map(({ config }) => config)).toEqual([
+    "broken",
+    "flaky",
+    "steady",
+    "one-run-only",
   ])
+})
+
+it("opens the earliest run that did not pass", () => {
+  const run = (trial_id: string, verdict: TrialVerdict, hour: number) =>
+    testTrial({ trial_id, verdict, started_at: `2026-12-01T1${hour}:00:00Z` })
+  const [entry] = consistencyByConfig([
+    run("later-fail", "fail", 3),
+    run("first-pass", "pass", 1),
+    run("first-fail", "fail", 2),
+  ])
+  expect(entry.mixed[0].opens).toBe("first-fail")
 })

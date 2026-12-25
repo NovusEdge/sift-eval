@@ -1,0 +1,1 @@
+- Consistency shows one bar per config with a piece for each task: fails every time, mixed or passes every time. A piece opens that task's trials. A task with a single graded run is left out and no longer counts as passing or failing; a config with no task left shows "?". The Overview table's tasks strip uses the same three colours.
