@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from small_eval import GRADER, make_eval, save_trial
 
-from sift_eval import agent_requests, proposals
+from sift_eval import agent_requests, file_changes, proposals
 from sift_eval.check_answers import Answer, Example, look_at, outcome, shown_examples
 from sift_eval.grader import grade_suite
 from sift_eval.known_runs import load_known_runs
@@ -207,7 +207,7 @@ def test_an_agent_cannot_finish_an_acceptance_that_failed(
         raise OSError("No space left on device")
 
     with monkeypatch.context() as patched:
-        patched.setattr(proposals, "atomic_write_bytes", disk_is_full)
+        patched.setattr(file_changes, "atomic_write_bytes", disk_is_full)
         with pytest.raises(OSError, match="No space"):
             _accept(root, proposal)
     _grader_file(root).write_text(STRICTER, encoding="utf-8")

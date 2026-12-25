@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from pathlib import Path
 from typing import Literal
 
@@ -69,13 +70,13 @@ class _Unsaved:
 
 
 def _without_grading(
-    unsaved: _Unsaved, old: GraderSpec, new: GraderSpec, intent_changed: bool
+    unsaved: _Unsaved, old: GraderSpec, new: GraderSpec, asked_anew: Collection[str]
 ) -> tuple[list[str], list[str]]:
     """What the change turns wrong for sure, and what only a grading can tell."""
     known = unsaved.known
     before = {check.name: check for check in old.checks}
     after = {check.name: check for check in new.checks}
-    changed = {check.name for check in changed_checks(old, new, intent_changed=intent_changed)}
+    changed = {check.name for check in changed_checks(old, new, asked_anew=asked_anew)}
     # Checks with a command share a workspace, so one can answer differently once another
     # is gone or comes before it. One added after the rest changes no answer of theirs.
     commands = checks_with_a_command(old)
@@ -121,10 +122,15 @@ def _without_grading(
 
 
 def effects_on_known_runs(
-    suite: SuiteSpec, old: GraderSpec, new: GraderSpec, *, intent_changed: bool = False
+    suite: SuiteSpec,
+    old: GraderSpec,
+    new: GraderSpec,
+    *,
+    asked_anew: Collection[str] = (),
+    only_task: str | None = None,
 ) -> list[KnownEffect]:
     """What replacing `old` with `new` does to each known run. Runs no command and asks no
-    model, so some are not known."""
+    model, so some are not known. `asked_anew` and `only_task` are as in `gather_evidence`."""
     found = []
     for path in known_run_files(suite.root_dir):
         try:
@@ -135,12 +141,14 @@ def effects_on_known_runs(
             continue
         if known.grader not in (None, new.name):
             continue
-        breaks, not_known = _without_grading(
-            _Unsaved(suite, known, run, new.name),
-            without_checks_of_steps(known, old),
-            without_checks_of_steps(known, new),
-            intent_changed,
-        )
+        breaks, not_known = [], []
+        if only_task in (None, known.task):
+            breaks, not_known = _without_grading(
+                _Unsaved(suite, known, run, new.name),
+                without_checks_of_steps(known, old),
+                without_checks_of_steps(known, new),
+                asked_anew,
+            )
         found.append(
             KnownEffect(
                 task=known.task,

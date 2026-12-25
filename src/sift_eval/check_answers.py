@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -245,9 +245,13 @@ def gather_evidence(
     preview: Preview,
     *,
     give_up_after: float,
-    intent_changed: bool = False,
+    asked_anew: Collection[str] = (),
+    only_task: str | None = None,
 ) -> Evidence:
     """Run the checks that differ between `old` and `new`, where that needs no command.
+
+    `asked_anew` is as in `changed_checks`. The change makes a difference to no task but
+    `only_task`, when that is given.
 
     `give_up_after` ends the count per task. The examples and the picks are few, and are
     answered whatever their saved grade is and however long the count took.
@@ -255,7 +259,7 @@ def gather_evidence(
     found = Evidence()
     to_run = []
     old_names = {check.name for check in old.checks}
-    for check in changed_checks(old, new, intent_changed=intent_changed):
+    for check in changed_checks(old, new, asked_anew=asked_anew):
         if check.name not in old_names:
             found.new_checks.append(check.name)
         reason = why_not_run(check)
@@ -274,6 +278,8 @@ def gather_evidence(
         grades = list(saved_grades(suite, suite.graders[suite.default_grader]))
     for saved in grades:
         run = saved.run
+        if only_task not in (None, run.task):
+            continue
         trial = TrialName(task=run.task, config_slug=run.config_slug, trial_id=run.trial_id)
         passes = saved.grade.verdict == "pass"
         if passes and trial.key not in named:

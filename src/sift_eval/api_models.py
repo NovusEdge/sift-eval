@@ -14,6 +14,7 @@ from typing_extensions import NotRequired, TypedDict
 from sift_eval.agent_activity import AgentActivity
 from sift_eval.agent_requests import AgentRequest
 from sift_eval.check_answers import Evidence, ShownExample
+from sift_eval.hidden_tests import HiddenTests, NothingDone
 from sift_eval.kept_examples import KeptExamples
 from sift_eval.known_effects import KnownEffect
 from sift_eval.proposal_preview import Preview
@@ -899,6 +900,10 @@ class ShownRevision(_Answer):
     )
     title: str | None = Field(description=_TITLE)
     reason: str
+    hidden_tests: HiddenTests | None = Field(
+        description="The task whose hidden tests the files are, and the grader that runs them. "
+        "Null when the first file is a grader"
+    )
     files: list[ShownFileChange]
     preview: Preview
     examples: list[ShownExample] = Field(
@@ -916,11 +921,16 @@ class ShownRevision(_Answer):
 
 class ShownTryout(_Answer):
     trials: int = Field(
-        description="The examples, those sift picked, and the known runs with effect not_known"
+        description="The examples, those sift picked, the known runs with effect not_known, and "
+        "for hidden tests the trial in which nothing was done"
     )
     remaining: int
     allowed_at: str | None = Field(
         description="Null until the person allows the last revision to be tried"
+    )
+    nothing_done: NothingDone | None = Field(
+        description="What proposed hidden tests say of a trial in which the agent did nothing. "
+        "Null before it was tried, and for a change of a grader"
     )
 
 
@@ -937,6 +947,9 @@ class ProposalDetail(_Answer):
     thread: list[ThreadEntry]
     outdated: list[str] = Field(
         description="Files that changed since. Accepting is refused until a new revision"
+    )
+    why_not_acceptable: str | None = Field(
+        description="What accept would be refused for now, while the proposal is open"
     )
     tryout: ShownTryout | None = Field(
         description="Trying the last revision before it is accepted, which runs the commands "

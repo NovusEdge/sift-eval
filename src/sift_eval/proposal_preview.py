@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,6 @@ from sift_eval.models import (
     TaskSpec,
 )
 from sift_eval.regrading import SavedGrade, VerdictChange, saved_grades
-from sift_eval.store import shows_intent
 from sift_eval.validate import is_known_check_type
 
 
@@ -83,18 +83,19 @@ def checks_with_a_command(grader: GraderSpec) -> list[str]:
 
 
 def changed_checks(
-    old: GraderSpec, new: GraderSpec, *, intent_changed: bool = False
+    old: GraderSpec, new: GraderSpec, *, asked_anew: Collection[str] = ()
 ) -> list[CheckSpec]:
     """The checks of `new` whose answers on a saved trial nobody has yet.
 
-    With `intent_changed`, a judge that is shown the intent is one of them.
+    `asked_anew` names those that another file makes answer anew, such as a judge that is
+    shown an intent.md which changes too.
     """
     kept = {check.name: _what_decides_the_answer(check) for check in old.checks}
     return [
         check
         for check in new.checks
         if kept.get(check.name) != _what_decides_the_answer(check)
-        or (intent_changed and shows_intent(check))
+        or check.name in asked_anew
     ]
 
 
@@ -191,13 +192,13 @@ def preview_change(
     new: GraderSpec,
     *,
     give_up_after: float,
-    intent_changed: bool = False,
+    asked_anew: Collection[str] = (),
 ) -> Preview:
     """What replacing `old` with `new` does to the saved verdicts.
 
     Takes the newest trial first, and starts no trial after `give_up_after` seconds.
     """
-    checks_to_run = changed_checks(old, new, intent_changed=intent_changed)
+    checks_to_run = changed_checks(old, new, asked_anew=asked_anew)
     not_possible = _why_not_possible(checks_to_run, old, new)
     if not_possible:
         return Preview(not_possible=not_possible)
