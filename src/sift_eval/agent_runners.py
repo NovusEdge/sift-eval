@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 # The wheel carries snippets/runners as sift_eval/runners (see pyproject.toml). A checkout
@@ -92,13 +93,15 @@ def runner_paths(name: str, eval_dir: Path) -> tuple[Path, Path]:
     return eval_dir / "runners" / f"run-{name}.py", eval_dir / "configs" / f"{name}.toml"
 
 
-def add_runner(name: str, eval_dir: Path, *, force: bool) -> None:
+def add_runner(
+    name: str, eval_dir: Path, *, force: bool, say: Callable[[str], object] = print
+) -> None:
     """Write the runner and its config, leaving a file that exists unless `force`."""
     runner, config = runner_paths(name, eval_dir)
     source_dir = _IN_WHEEL if _IN_WHEEL.is_dir() else _IN_CHECKOUT
     for dest in (runner, config):
         if dest.exists() and not force:
-            print(f"skip existing {dest}")
+            say(f"skip existing {dest}")
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         if dest == runner:
@@ -107,4 +110,4 @@ def add_runner(name: str, eval_dir: Path, *, force: bool) -> None:
             runner.chmod(runner.stat().st_mode | 0o111)
         else:
             config.write_text(config_text(name), encoding="utf-8")
-        print(f"wrote {dest}")
+        say(f"wrote {dest}")

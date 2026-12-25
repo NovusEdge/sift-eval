@@ -28,6 +28,8 @@
       "worst_task": {"task": "t2", "failed": 1, "graded": 1},
       "tasks_failing_every_time": 1,
       "open_proposals": 0,
+      "guide_path": "/home/you/evals/demo/AGENTS.md",
+      "run_script_path": null,
       "error": null
     },
     {
@@ -43,11 +45,16 @@
       "worst_task": null,
       "tasks_failing_every_time": null,
       "open_proposals": null,
+      "guide_path": null,
+      "run_script_path": null,
       "error": "Name 'twin' is shared by: /home/you/evals/copy-a, /home/you/evals/copy-b"
     }
-  ]
+  ],
+  "new_eval_folders": ["/home/you/evals"]
 }
 ```
+
+`new_eval_folders` holds the served paths a [new eval](#creating-an-eval) can be created in: each that is a folder of evals. A path that is itself an eval is not one, so a server started on a single eval has none. `guide_path` is the eval's `AGENTS.md` and `run_script_path` its `run_eval.py`, each `null` where the eval has none.
 
 `pass_rates` has one entry for each config slug with a saved trial, graded by `grader`: the `-g` the server was started with, or else the eval's `default_grader`. `suite_pass_rate` and `pooled_pass_rate` are the figures `summary` gives for that config, `graded` is the number of trials they are worked out from, and `trials` is all the config's trials. Both rates are `null` when no trial is graded.
 
@@ -65,6 +72,21 @@ An entry's `error` names a problem with that eval, and the other entries are lis
 - Another eval under the served paths has the same name. Neither can be addressed.
 - Its tasks, configs or graders do not load. Its routes answer `eval_invalid`.
 - A saved trial cannot be read. Its `summary`, `trials` and `undecided` routes fail, and a trial that can be read is still served by its own route.
+
+## Creating an eval
+
+`POST /api/evals` writes what [`sift init`](cli.md) writes into a new folder, and answers with the new eval's entry of the list. It is a write, so the [rules for writes](#refused-requests) apply.
+
+```json
+{"name": "checkout-bot", "template": "coding-agent", "agent": "claude", "folder": "/home/you/evals"}
+```
+
+- `folder` is one of `new_eval_folders`, as the list gives it. The request can name no other path.
+- `template` is `coding-agent` or `python-agent`. `agent` is optional, one of `claude`, `codex`, `pi` and `opencode`, and only with `coding-agent`.
+- `name` is the folder's name and the eval's. It has letters, digits, `.`, `_` and `-`, at most 64 of them, does not end with a dot, and is not a Windows device name such as `CON` or `com1.txt`.
+- A name that an eval under any served path has, or that something in `folder` has, is refused, compared without case. Nothing is written over.
+
+The eval is built beside the target and then renamed into place, so a failure leaves nothing of it.
 
 ## Routes
 
@@ -222,6 +244,11 @@ An error is a JSON body with a message and a `code` that does not change between
 | Code | Status | Meaning |
 |---|---|---|
 | `eval_not_found` | 404 | No eval with that name under the served paths |
+| `folder_not_offered` | 400 | `POST /api/evals` names a folder that is not in `new_eval_folders` |
+| `invalid_name` | 400 | A new eval cannot have this name; the message says why |
+| `agent_not_allowed` | 400 | A new eval names an agent with a template that takes none |
+| `eval_exists` | 409 | The name is an eval's already, or something in the folder has it |
+| `create_failed` | 500 | The new eval could not be written; nothing of it is left |
 | `eval_name_shared` | 409 | Several evals have that name |
 | `eval_invalid` | 500 | The eval's tasks, configs or graders do not load |
 | `decisions_invalid` | 500 | The grader's decisions file cannot be used as written; the message names the file and the entry |
@@ -248,7 +275,7 @@ An error is a JSON body with a message and a `code` that does not change between
 `sift serve` has no login, so it checks two request headers to keep other websites open in the same browser away from the saved trials.
 
 - **Host.** Bound to a loopback address (the default, `127.0.0.1`), the server answers a request only when its `Host` header is `localhost` or a loopback IP. A page on a domain that its owner points at `127.0.0.1` is refused with 403, where it could otherwise read every prompt, diff and trace.
-- **Origin.** A write (saving a review, saving or removing a decision, answering a proposal, or a `PUT` of UI settings) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header itself:
+- **Origin.** A write (creating an eval, saving a review, saving or removing a decision, answering a proposal, or a `PUT` of UI settings) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header itself:
 
 ```sh
 curl -X POST http://127.0.0.1:8765/api/trial/<task>/<config>/<trial-id>/annotate \
