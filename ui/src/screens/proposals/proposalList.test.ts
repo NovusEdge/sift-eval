@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { ProposalEntry } from "@/lib/api"
 
-import { groupProposals, listEffect, rowMeta } from "./proposalList"
+import { cardMeta, cardNote, groupProposals, listEffect } from "./proposalList"
 
 const entry = (changes: Partial<ProposalEntry> = {}): ProposalEntry => ({
   id: "p1",
@@ -17,6 +17,8 @@ const entry = (changes: Partial<ProposalEntry> = {}): ProposalEntry => ({
   verdict_changes: 0,
   pass_to_fail: 0,
   fail_to_pass: 0,
+  signs: 0,
+  answer_text: null,
   ...changes,
 })
 
@@ -29,8 +31,24 @@ describe("groupProposals", () => {
       entry({ id: "d", state: "accepted" }),
     ])
     expect(groups.waiting.map((e) => e.id)).toEqual(["c"])
-    expect(groups.sentBack.map((e) => e.id)).toEqual(["b"])
+    expect(groups.withAgent.map((e) => e.id)).toEqual(["b"])
     expect(groups.closed.map((e) => e.id)).toEqual(["a", "d"])
+  })
+
+  it("puts what was closed last first, however old the proposal is", () => {
+    const { closed } = groupProposals([
+      entry({
+        id: "newer",
+        state: "rejected",
+        updated_at: "2026-12-25T11:00:00Z",
+      }),
+      entry({
+        id: "closed last",
+        state: "accepted",
+        updated_at: "2026-12-25T12:00:00Z",
+      }),
+    ])
+    expect(closed.map((e) => e.id)).toEqual(["closed last", "newer"])
   })
 })
 
@@ -78,18 +96,29 @@ describe("listEffect", () => {
   })
 })
 
-describe("rowMeta", () => {
+describe("cardMeta", () => {
   const now = Date.parse("2026-12-25T10:25:00Z")
 
-  it("names the file, agent, age and revision", () => {
-    expect(rowMeta(entry({ state: "sent_back" }), now)).toBe(
-      "graders/default.toml · Claude Code · sent back 25 min ago · revision 1"
+  it("gives the age and the revision, and leaves a first one out once closed", () => {
+    expect(cardMeta(entry({ revisions: 2 }), now)).toBe(
+      "25 min ago · revision 2"
     )
+    expect(cardMeta(entry({ state: "sent_back" }), now)).toBe(
+      "sent back 25 min ago · revision 1"
+    )
+    expect(cardMeta(entry({ state: "rejected" }), now)).toBe("25 min ago")
   })
+})
 
-  it("leaves a first revision out of a closed row", () => {
-    expect(rowMeta(entry({ state: "rejected" }), now)).toBe(
-      "graders/default.toml · Claude Code · 25 min ago"
+describe("cardNote", () => {
+  it("names who wrote the answer: the agent withdraws, the person does the rest", () => {
+    const answer_text = "tests covers this"
+    expect(cardNote(entry({ state: "withdrawn", answer_text }))).toBe(
+      "Claude Code: “tests covers this”"
     )
+    expect(cardNote(entry({ state: "sent_back", answer_text }))).toBe(
+      "You: “tests covers this”"
+    )
+    expect(cardNote(entry({ state: "accepted" }))).toBeUndefined()
   })
 })

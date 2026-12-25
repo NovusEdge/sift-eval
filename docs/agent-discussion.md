@@ -159,6 +159,8 @@ Raised on 2026-12-25, after the proposal screens were built: "an agent prompt co
 
 The user agreed to the first two ("1 and 3 would be best"), and to where a request shows ("yes lgtm"): a first group in the Proposals list, "Asked". Its row carries the person's sentence and the picked things. It waits for the agent, then says that the agent is on it, and the proposal replaces it under "Waiting for you", with the sentence at the top of its page and the picked trials as its first examples. The agent can close a request with a reason, and the person can withdraw it.
 
+After seeing that list drawn, the user asked for a board in the style of Linear instead. It is built with three columns: With the agent, Waiting for you and Closed. "Asked" becomes a fourth, at the left, when the composer exists, and a request the agent is on moves to With the agent. Cards cannot be dragged, because a move to Closed could mean accept, reject or withdraw, and an accept can start commands.
+
 The parts come from component libraries, as the user asked, and all use Base UI as the rest of the UI does:
 
 | Part | Component |

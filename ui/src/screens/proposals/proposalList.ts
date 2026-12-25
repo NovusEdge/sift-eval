@@ -16,8 +16,10 @@ export const isClosed = (state: ProposalState) =>
 export function groupProposals(entries: readonly ProposalEntry[]) {
   return {
     waiting: entries.filter(({ state }) => state === "open"),
-    sentBack: entries.filter(({ state }) => state === "sent_back"),
-    closed: entries.filter(({ state }) => isClosed(state)),
+    withAgent: entries.filter(({ state }) => state === "sent_back"),
+    closed: entries
+      .filter(({ state }) => isClosed(state))
+      .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)),
   }
 }
 
@@ -36,8 +38,10 @@ function measuredEffect(entry: ProposalEntry): ListEffect {
   const { verdict_changes: changes, compared } = entry
   if (changes === null) return { title: "Effect not known" }
   const trials = `${compared} trials compared`
-  if (compared === 0) return { title: "Effect not known", basis: trials }
-  if (changes === 0) return { title: "No verdict changes", basis: trials }
+  if (compared === 0)
+    return { title: "Effect not known", basis: "with no trials compared" }
+  if (changes === 0)
+    return { title: "No verdict changes", basis: `in ${trials}` }
   return { title: movedWords(entry), basis: `of ${trials}` }
 }
 
@@ -63,15 +67,17 @@ function closedBasis({
   return `${failed} ${failed === 1 ? "pass" : "passes"} would have failed`
 }
 
-export function rowMeta(entry: ProposalEntry, now: number): string {
+export function cardMeta(entry: ProposalEntry, now: number): string {
   const age = formatAgo(entry.updated_at, now)
+  const when = entry.state === "sent_back" ? `sent back ${age}` : age
   const showsRevision = !isClosed(entry.state) || entry.revisions > 1
-  return [
-    entry.paths.join(", "),
-    agentNames(entry.agent).program,
-    entry.state === "sent_back" ? `sent back ${age}` : age,
-    showsRevision && `revision ${entry.revisions}`,
-  ]
-    .filter(Boolean)
-    .join(" · ")
+  return showsRevision ? `${when} · revision ${entry.revisions}` : when
+}
+
+/** What was written with the answer that gave the proposal its state, and by whom. */
+export function cardNote(entry: ProposalEntry): string | undefined {
+  if (!entry.answer_text) return undefined
+  const author =
+    entry.state === "withdrawn" ? agentNames(entry.agent).program : "You"
+  return `${author}: “${entry.answer_text}”`
 }
