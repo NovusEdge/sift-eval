@@ -11,7 +11,7 @@ import { type ReactNode, useState } from "react"
 import { PickTags } from "@/components/sift/PickTags"
 import { Tag } from "@/components/sift/Tag"
 import { Button } from "@/components/ui/button"
-import type { AgentRequest, ProposalEntry } from "@/lib/api"
+import type { AgentRequest, ConnectedAgent, ProposalEntry } from "@/lib/api"
 import { Link, proposalPath } from "@/lib/route"
 import { useNow } from "@/lib/useNow"
 import { cn } from "@/lib/utils"
@@ -42,14 +42,14 @@ export function ProposalBoard({
   entries,
   requests,
   evalName,
-  agent,
+  agents,
   onChanged,
 }: {
   entries: ProposalEntry[]
   requests: AgentRequest[]
   evalName: string
-  /** The connected agent's name, or null when none serves this eval. */
-  agent: string | null
+  /** Those that serve this eval now. */
+  agents: readonly ConnectedAgent[]
   onChanged: () => void
 }) {
   const { asked, withAgent, waiting, closed } = boardColumns(entries, requests)
@@ -58,7 +58,7 @@ export function ProposalBoard({
   const opened = requests.find(({ id }) => id === openId)
   const shown = showsAll ? closed : closed.slice(0, CLOSED_AT_FIRST)
   const more = closed.length - shown.length
-  const cardProps = { agent, onOpenRequest: setOpenId }
+  const cardProps = { agents, onOpenRequest: setOpenId }
   return (
     <div className="@container">
       <div className="grid grid-cols-1 gap-2 @xl:grid-cols-2 @5xl:grid-cols-4">
@@ -118,7 +118,7 @@ export function ProposalBoard({
           key={opened.id}
           request={opened}
           evalName={evalName}
-          agent={agent}
+          agents={agents}
           onClose={() => setOpenId(null)}
           onChanged={onChanged}
         />
@@ -136,7 +136,7 @@ function Column({
   cards,
   empty,
   className,
-  agent,
+  agents,
   onOpenRequest,
   children,
 }: {
@@ -148,7 +148,7 @@ function Column({
   cards: BoardCard[]
   empty: string
   className?: string
-  agent: string | null
+  agents: readonly ConnectedAgent[]
   onOpenRequest: (id: string) => void
   children?: ReactNode
 }) {
@@ -193,7 +193,7 @@ function Column({
                   onClick={() => onOpenRequest(card.id)}
                   className={cardClass(!isOpenRequest(card.request))}
                 >
-                  <RequestFace request={card.request} agent={agent} now={now} />
+                  <RequestFace request={card.request} agents={agents} now={now} />
                 </button>
               )}
             </motion.li>
@@ -240,14 +240,14 @@ function ProposalFace({ entry, now }: { entry: ProposalEntry; now: number }) {
 
 function RequestFace({
   request,
-  agent,
+  agents,
   now,
 }: {
   request: AgentRequest
-  agent: string | null
+  agents: readonly ConnectedAgent[]
   now: number
 }) {
-  const outcome = requestOutcome(request, agent)
+  const outcome = requestOutcome(request, agents)
   const { title, rest } = titleAndRest(request.text)
   const isOpen = isOpenRequest(request)
   return (
@@ -258,7 +258,7 @@ function RequestFace({
         request.agent && (
           <AgentFace
             client={request.agent.split(" ")[0]}
-            isWorking={agent !== null}
+            isWorking={outcome === null}
           />
         )
       }
