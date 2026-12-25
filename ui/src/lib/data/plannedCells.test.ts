@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest"
 import type { BatchProgress } from "@/lib/api"
 
 import { failuresGrid } from "./grid"
-import { plannedCells, withPlannedConfigs } from "./plannedCells"
+import {
+  isOutsideBatch,
+  plannedCells,
+  plannedOfConfig,
+  withPlannedConfigs,
+} from "./plannedCells"
 import { testTrial } from "./testTrial"
 
 const cell = { task: "task-a", config: "glm", trials: 3 }
@@ -92,6 +97,26 @@ describe("planned columns and rows", () => {
     { task: "task-a", config: "glm", running: 1, waiting: 0 },
     { task: "task-a", config: "aaa", running: 0, waiting: 1 },
   ]
+
+  it("adds up one config's cells over its tasks", () => {
+    const more = [...planned, { ...planned[1], task: "task-b", waiting: 2 }]
+    expect(plannedOfConfig(more, "glm")).toEqual({ running: 2, waiting: 2 })
+    expect(plannedOfConfig(more, "absent")).toEqual({ running: 0, waiting: 0 })
+  })
+
+  it("tells a config the filtered batch does not run from one it has yet to finish", () => {
+    const onlyBatch = { batch: "batch-1" }
+    expect(isOutsideBatch([batch()], onlyBatch, "qwen")).toBe(true)
+    expect(isOutsideBatch([batch()], onlyBatch, "glm")).toBe(false)
+    expect(isOutsideBatch([batch()], {}, "qwen")).toBe(false)
+    const narrowed = { ...onlyBatch, task: "task-b" }
+    expect(isOutsideBatch([batch()], narrowed, "qwen")).toBe(true)
+    // A finished batch reports no plan, so the missing trials are the evidence, and only
+    // while no other filter could be hiding them.
+    const finished = [batch({ state: "finished", cells: [] })]
+    expect(isOutsideBatch(finished, onlyBatch, "glm")).toBe(true)
+    expect(isOutsideBatch(finished, narrowed, "glm")).toBe(false)
+  })
 
   it("puts configs with no trial after the others", () => {
     expect(withPlannedConfigs(["glm"], planned)).toEqual(["glm", "aaa", "qwen"])
