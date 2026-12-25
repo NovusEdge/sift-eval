@@ -59,7 +59,8 @@ sift folders remove ~/work/shop/evals
 | `sift serve` with | Remembered folders | Serves |
 |---|---|---|
 | no path | none | the current folder |
-| no path | some | those folders only, not the current one |
+| no path, in an eval or a folder of evals | some | the current folder, then the folders, each once |
+| no path, elsewhere | some | those folders only |
 | paths | some | the paths, then the folders, each once |
 | `--no-remembered` | ignored | the paths, or else the current folder |
 

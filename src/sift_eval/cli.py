@@ -16,7 +16,7 @@ from typing import Any
 from sift_eval import __version__, install, pretty
 from sift_eval.agent_runners import AGENTS, add_runner, runner_paths
 from sift_eval.batches import batch_name
-from sift_eval.eval_folders import GUIDE_FILE
+from sift_eval.eval_folders import GUIDE_FILE, find_eval_folders
 from sift_eval.grader import grade_suite
 from sift_eval.metrics import (
     COMPARE_MODES,
@@ -777,8 +777,10 @@ def _served_with_remembered(args: argparse.Namespace) -> tuple[list[Path], list[
     """The paths to serve as given, and the remembered folders to serve beside them."""
     paths = [Path(path) for path in args.paths]
     remembered = [] if args.no_remembered else remembered_folders()
-    if not paths and not remembered:
-        return [Path.cwd()], []
+    # With folders remembered, a current folder without evals is left out: it would only
+    # be offered as a place for a new eval, wherever the command happened to be typed.
+    if not paths and (not remembered or find_eval_folders([Path.cwd()])):
+        paths = [Path.cwd()]
     there = []
     for folder in remembered:
         if os.path.isdir(folder):
@@ -1309,7 +1311,8 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="*",
         metavar="path",
         help="An eval, or a folder whose children are evals. Remembered folders (sift folders) "
-        "are served too. Default: those, or else the current folder.",
+        "are served too. Default: the current folder, left out when it holds no eval "
+        "and folders are remembered.",
     )
     p_srv.add_argument(
         "--no-remembered",

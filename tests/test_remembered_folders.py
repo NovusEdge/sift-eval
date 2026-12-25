@@ -255,7 +255,7 @@ def test_what_sift_serve_serves(
     remember(world / "other")
     remember(world / "gone")
     assert main(["serve"]) == 0
-    assert served_by == {"paths": [], "remembered": [world / "other"]}
+    assert served_by == {"paths": [Path.cwd()], "remembered": [world / "other"]}
     assert f"skipping {world / 'gone'}" in capsys.readouterr().err
     assert world / "gone" in remembered_folders()
 
@@ -264,6 +264,26 @@ def test_what_sift_serve_serves(
 
     assert main(["serve", "--no-remembered"]) == 0
     assert served_by == {"paths": [Path.cwd()], "remembered": []}
+
+
+@pytest.mark.parametrize(
+    "current, is_served",
+    [(("given", "shop"), True), (("given",), True), (("empty",), False)],
+    ids=["is an eval", "holds evals", "holds none"],
+)
+def test_with_no_path_the_current_folder_is_served_when_it_holds_evals(
+    world: Path,
+    served_by: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    current: tuple[str, ...],
+    is_served: bool,
+) -> None:
+    remember(world / "other")
+    monkeypatch.chdir(world.joinpath(*current))
+
+    assert main(["serve"]) == 0
+    expected = [Path.cwd()] if is_served else []
+    assert served_by == {"paths": expected, "remembered": [world / "other"]}
 
 
 def test_a_remembered_folder_is_served_once_beside_one_eval(world: Path) -> None:

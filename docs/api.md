@@ -6,7 +6,7 @@
 
 ## Evals
 
-`sift serve` takes any number of paths. Each is an eval (a folder with an `eval.toml`) or a folder whose direct children are evals. It serves the [remembered folders](cli.md#remembered-folders) beside them, and with neither it uses the current folder. It looks the paths up again on every request, so an eval added or removed while it runs needs no restart, and it starts even when it finds none.
+`sift serve` takes any number of paths. Each is an eval (a folder with an `eval.toml`) or a folder whose direct children are evals. It serves the [remembered folders](cli.md#remembered-folders) beside them. With no path it also uses the current folder, unless that holds no eval and folders are remembered. It looks the paths up again on every request, so an eval added or removed while it runs needs no restart, and it starts even when it finds none.
 
 `GET /api/evals` lists what it found:
 
