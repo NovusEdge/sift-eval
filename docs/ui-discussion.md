@@ -108,7 +108,7 @@ The user liked B's left rail and C's tiles. Layout D combines them: the symbol r
 
 - The sidebar can be kept expanded (symbols with names) or collapsed to the symbol rail; a control at the bottom switches.
 - The sidebar has two levels. The global level lists what sits above one eval. Inside an eval, the sidebar shows that eval's views and dashboards, with a back arrow at the top to return to the global level.
-- The top of the sidebar carries the logo, not typed text: the mark alone (`docs/assets/logo-dark.svg`) when collapsed, the mark with the "sift" wordmark (the two shapes in `docs/assets/banner-dark.svg`) when expanded.
+- The top of the sidebar carries the logo, not typed text: the mark alone (`docs/assets/logo-dark.svg`) when collapsed, the mark with the "sift" wordmark (the two shapes `lockup` draws in `docs/assets/make_banner.py`) when expanded.
 
 Drawn in Paper as "Overview D · Sidebar collapsed", "Overview D · Sidebar expanded" and "Sidebar · global level". Layouts A, B and C were deleted from the file at the user's request.
 

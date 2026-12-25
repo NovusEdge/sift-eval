@@ -1,7 +1,9 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg">
-  <img alt="sift: Iterative evals for coding agents" src="docs/assets/banner-light.svg" width="100%">
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/assets/banner-dark-still.webp">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/banner-light-still.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.webp">
+  <img alt="sift: Iterative evals for coding agents" src="docs/assets/banner-light.webp" width="100%">
 </picture>
 
 Sift evaluates coding agents. Each trial is saved to disk and graded from the saved copy, so you can change a check and regrade without running the agent again.
@@ -61,7 +63,7 @@ sift run my-agent-eval -c claude -n 3 -g
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/loop-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/loop-light.svg">
-  <img alt="The sift loop: sift run saves a trial to disk; sift grade scores the saved trial with hidden tests and checks and gives a verdict of pass, fail or uncertain; sift report, sift gate and sift serve read the verdict; sift grade --regrade scores the same trial again without running the agent." src="docs/assets/loop-light.svg" width="100%">
+  <img alt="One trial in sift: sift run starts the agent and saves run.json, output.txt, diff.patch and trace.jsonl to disk. sift grade checks the saved trial and passes it. After hidden tests are added, sift grade --regrade checks the same files again and fails it, without running the agent." src="docs/assets/loop-light.svg" width="100%">
 </picture>
 
 Grading never starts the agent. It rebuilds the task's workspace from the verified baseline, applies the saved diff, adds the task's hidden tests and runs the grader, so a regrade a month later sees the same files as the first grade.

@@ -1,24 +1,26 @@
-"""Writes the banner and logo SVGs, light and dark, next to this file: python docs/assets/make_banner.py
+"""Writes the banner and logo images, light and dark, next to this file:
+uv run --no-project --with pillow python docs/assets/make_banner.py
 
 Needs rsvg-convert and the fonts Noto Serif Display, Martian Mono and Geist Mono (Nerd Font
-builds). Text is converted to outlines, because an SVG shown through an image tag cannot
-load fonts.
+builds).
 
 The colours are the periwinkle tokens of docs/ui-spec.md, and the fill is the ordered
 dither of ui/src/components/dither-kit: the same Bayer matrix, dense under a crest and
 thinning below it.
 
-The banner is three waves that slosh. Each wave is a loop of FRAMES crest shapes, and one
-frame is one path, the region under the crest. The crest line and the sixteen dither
-layers are that same path drawn again lower down, so a frame costs about half a kilobyte.
-The dither grid does not move: only the shape passing over it does.
+The banner is three waves that slosh, saved as an animated WebP. As an SVG it had to be
+painted again on every frame and ran at 3 frames per second without a GPU. The WebP cannot
+go inside an SVG: GitHub serves raw files with a Content-Security-Policy that blocks
+images inside them. The dither grid does not move, only the shape passing over it does.
 """
 
-import itertools
+import io
 import math
 import re
 import subprocess
 from pathlib import Path
+
+from PIL import Image
 
 OUT = Path(__file__).parent
 W, H = 1200, 300
@@ -37,11 +39,13 @@ ALPHAS = {"dark": (0.13, 0.60, 0.95), "light": (0.10, 0.50, 0.85)}
 # The same matrix as BAYER in dither-paint.ts.
 BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
 CELL = 5
-TILE = CELL * 4
+COLS, ROWS = W // CELL, H // CELL
+# 7 pixels a cell makes the image 1680 wide, twice the width of a README on GitHub.
+CELL_PX = 7
+SIZE = (COLS * CELL_PX, ROWS * CELL_PX)
 
-LOOP_SECS, FPS = 6, 20
+LOOP_SECS, FPS = 8, 30
 FRAMES = LOOP_SECS * FPS
-X_LEFT = 430  # the fade mask shows nothing left of this
 
 # Back to front. A term is (wavelength, amplitude, whole cycles per loop, phase): a
 # positive cycle count travels right, a negative one left. Whole cycles make the loop
@@ -62,7 +66,10 @@ def _two_decimals(match):
 
 
 def outlined(texts, width, height):
-    """Returns the <text> elements as outline paths, one per element."""
+    """Returns the <text> elements as outline paths, one per element.
+
+    An SVG shown through an image tag cannot load fonts, so its text has to be outlines.
+    """
     src = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
         f'width="{width}" height="{height}">{"".join(texts)}</svg>'
@@ -91,17 +98,24 @@ def logo(t):
 
 
 def lockup(t):
-    return outlined(
+    return "".join(
         [
             sigma(t, 78, 166, 112),
             f'<text x="166" y="166" font-family="{WORD_FONT}" font-weight="600" font-size="84" '
             f'letter-spacing="-5" fill="{t["ink"]}">sift</text>',
             f'<text x="84" y="218" font-family="{LABEL_FONT}" font-weight="400" font-size="21" '
             f'fill="{t["sub"]}">{TAGLINE}</text>',
-        ],
-        W,
-        H,
+        ]
     )
+
+
+def rasterised(body):
+    src = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}">{body}</svg>'
+    png = subprocess.run(
+        ["rsvg-convert", "-w", str(SIZE[0]), "-h", str(SIZE[1])],
+        input=src.encode(), capture_output=True, check=True,
+    ).stdout
+    return Image.open(io.BytesIO(png)).convert("RGBA")
 
 
 def snap(v):
@@ -109,16 +123,12 @@ def snap(v):
 
 
 def mix(bg, fg, alpha):
-    """The solid colour of `fg` at `alpha` over `bg`.
-
-    The waves are opaque so that a dither layer can be cut back by painting over it.
-    With real transparency each cut would need a mask, redrawn on every frame.
-    """
+    """The solid colour of `fg` at `alpha` over `bg`, as an opaque RGBA tuple."""
     channels = [
         round(int(bg[i : i + 2], 16) * (1 - alpha) + int(fg[i : i + 2], 16) * alpha)
         for i in (1, 3, 5)
     ]
-    return "#" + "".join(f"{c:02X}" for c in channels)
+    return (*channels, 255)
 
 
 def crest(wave, x, phase):
@@ -131,117 +141,75 @@ def crest(wave, x, phase):
     return y
 
 
-def under_crest(wave, phase):
-    """Path of the whole-cell region under the crest, down past the banner's floor."""
-    tops = [snap(crest(wave, x + CELL / 2, phase)) for x in range(X_LEFT, W, CELL)]
-    cmds, run = [f"M{X_LEFT} {tops[0]}"], 0
-    for prev, y in itertools.pairwise(tops):
-        run += CELL
-        if y != prev:
-            cmds.append(f"h{run}v{y - prev}")
-            run = 0
-    # Far enough down that the lowest copy of the path still covers the floor.
-    cmds.append(f"h{run + CELL}V{H + 400}H{X_LEFT}z")
-    return "".join(cmds)
+def fade_edge(value):
+    """Where a cell of Bayer value `value` starts to show in the top row.
 
-
-def pattern(pattern_id, value, fill, shift=0):
-    """One cell of the Bayer tile.
-
-    `shift` undoes the y offset of the <use> that this pattern fills, so that every layer
-    stays on the one fixed grid.
+    The ramp empties the lockup's side of the banner. It leans: each row further down
+    starts one cell further left.
     """
-    row, col = next(
-        (r, c) for r, values in enumerate(BAYER) for c, v in enumerate(values) if v == value
-    )
-    transform = f' patternTransform="translate(0 {-shift})"' if shift else ""
-    return (
-        f'<pattern id="{pattern_id}" width="{TILE}" height="{TILE}" '
-        f'patternUnits="userSpaceOnUse"{transform}>'
-        f'<path d="M{col * CELL} {row * CELL}h{CELL}v{CELL}h-{CELL}z" fill="{fill}"/></pattern>'
-    )
-
-
-def fade_mask():
-    """A dithered ramp that empties the lockup's side: nothing left of a slanted line,
-    everything at the bottom right."""
     start, span = 730, 500
-    layers = []
-    for value in range(16):
-        threshold = (value + 0.5) / 16
-        eased = 0.5 - math.sin(math.asin(1 - 2 * threshold) / 3)  # inverse of smoothstep
-        # A staircase of whole cells: a straight slanted edge would cut cells into triangles.
-        stairs = f"v{CELL}h-{CELL}" * (H // CELL)
-        layers.append(
-            f'<path d="M{W} 0H{snap(start + span * eased)}{stairs}H{W}z" fill="url(#m{value})"/>'
-        )
-    return (
-        f'<mask id="fade" maskUnits="userSpaceOnUse" x="0" y="0" width="{W}" height="{H}">'
-        f'<g shape-rendering="crispEdges">{"".join(layers)}</g></mask>'
-    )
+    threshold = (value + 0.5) / 16
+    eased = 0.5 - math.sin(math.asin(1 - 2 * threshold) / 3)  # inverse of smoothstep
+    return snap(start + span * eased)
 
 
-def wave_parts(i, wave, t, theme):
-    """Returns (defs, drawing) for wave i."""
-    off_alpha, on_alpha, line_alpha = ALPHAS[theme]
-    off = mix(t["bg"], t["accent"], off_alpha)
-    on = mix(t["bg"], t["accent"], on_alpha)
-    line = mix(t["bg"], t["accent"], line_alpha)
-
-    # A negative delay puts frame n at n / FPS seconds into the loop from the start.
-    frames = "".join(
-        f'<path class="f{" f0" if n == 0 else ""}" d="{under_crest(wave, n / FRAMES)}" '
-        f'style="animation-delay:{(n - FRAMES) / FPS:.2f}s"/>'
-        for n in range(FRAMES)
-    )
-    defs = [f'<g id="w{i}">{frames}</g>']
-    # The crest line is the top row of cells: the region in the line colour, then the
-    # same region one cell lower in the off colour.
-    drawing = [
-        f'<use href="#w{i}" fill="{line}"/>',
-        f'<use href="#w{i}" y="{CELL}" fill="{off}"/>',
-    ]
-    for value in range(16):
-        # Density falls from 1 at the crest to 0 at `depth`, faster near the crest.
-        reach = snap(wave["depth"] * (1 - (value + 0.5) / 16) ** 1.5)
-        if not reach:
-            continue
-        # This layer's cells are on from the crest down to `reach`: paint them on
-        # everywhere under the crest, then paint them off again below `reach`.
-        defs.append(pattern(f"n{i}_{value}", value, on, shift=CELL))
-        defs.append(pattern(f"x{i}_{value}", value, off, shift=CELL + reach))
-        drawing.append(f'<use href="#w{i}" y="{CELL}" fill="url(#n{i}_{value})"/>')
-        drawing.append(f'<use href="#w{i}" y="{CELL + reach}" fill="url(#x{i}_{value})"/>')
-    return "".join(defs), "".join(drawing)
+FADE_EDGES = [fade_edge(value) for value in range(16)]
+# How far below the crest each Bayer value stays on, per wave. Density falls from 1 at the
+# crest to 0 at `depth`, faster near the crest.
+REACHES = [
+    [snap(wave["depth"] * (1 - (value + 0.5) / 16) ** 1.5) for value in range(16)]
+    for wave in WAVES
+]
 
 
-# Frame 0 is the one shown where the animation does not run: reduced motion, and
-# renderers without CSS animation.
-CSS = (
-    f".f{{opacity:0;animation:show {LOOP_SECS}s steps(1) infinite}}.f0{{opacity:1}}"
-    f"@keyframes show{{0%{{opacity:1}}{100 / FRAMES:.4f}%,100%{{opacity:0}}}}"
-    "@media (prefers-reduced-motion:reduce){.f{animation:none}}"
-)
+def cells(t, theme, phase):
+    """The waves with one pixel per dither cell, transparent where the background shows."""
+    off, on, line = (mix(t["bg"], t["accent"], alpha) for alpha in ALPHAS[theme])
+    image = Image.new("RGBA", (COLS, ROWS), (0, 0, 0, 0))
+    for col in range(COLS):
+        tops = [snap(crest(wave, (col + 0.5) * CELL, phase)) for wave in WAVES]
+        for row in range(ROWS):
+            y = row * CELL
+            value = BAYER[row % 4][col % 4]
+            covering = [i for i, top in enumerate(tops) if y >= top]
+            if not covering or col * CELL < FADE_EDGES[value] - y:
+                continue
+            front = covering[-1]
+            depth = y - tops[front]
+            if depth == 0:
+                colour = line
+            else:
+                colour = on if depth <= REACHES[front][value] else off
+            image.putpixel((col, row), colour)
+    return image
 
 
-def banner(t, theme):
+def banner_frames(t, theme):
     frame = f'x="0.5" y="0.5" width="{W - 1}" height="{H - 1}" rx="6"'
-    parts = [wave_parts(i, wave, t, theme) for i, wave in enumerate(WAVES)]
-    mask_patterns = "".join(pattern(f"m{value}", value, "#fff") for value in range(16))
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
-        f'role="img" aria-label="sift: {TAGLINE}">\n'
-        f"<style>{CSS}</style>\n"
-        f"<defs>{mask_patterns}{fade_mask()}{''.join(d for d, _ in parts)}"
-        f'<clipPath id="frame"><rect {frame}/></clipPath></defs>\n'
-        f'<rect {frame} fill="{t["bg"]}"/>\n'
-        f'<g clip-path="url(#frame)"><g mask="url(#fade)" shape-rendering="crispEdges">\n'
-        + "\n".join(drawing for _, drawing in parts)
-        + f'\n</g></g>\n<rect {frame} fill="none" stroke="{t["edge"]}"/>\n{lockup(t)}\n</svg>\n'
+    base = rasterised(f'<rect {frame} fill="{t["bg"]}"/>{lockup(t)}')
+    border = rasterised(f'<rect {frame} fill="none" stroke="{t["edge"]}"/>')
+    # Cuts the waves to the rounded corners.
+    outline = rasterised(f'<rect {frame} fill="#fff" stroke="#fff"/>').getchannel("A")
+    outside = Image.new("L", SIZE, 0)
+    for n in range(FRAMES):
+        image = base.copy()
+        image.alpha_composite(cells(t, theme, n / FRAMES).resize(SIZE, Image.Resampling.NEAREST))
+        image.alpha_composite(border)
+        image.putalpha(Image.composite(image.getchannel("A"), outside, outline))
+        yield image
+
+
+def write_banner(t, theme):
+    first, *rest = banner_frames(t, theme)
+    first.save(
+        OUT / f"banner-{theme}.webp", save_all=True, append_images=rest,
+        duration=round(1000 / FPS), loop=0, lossless=True, quality=60, method=4,
     )
+    # Shown under prefers-reduced-motion, which an animated image does not follow by itself.
+    first.save(OUT / f"banner-{theme}-still.webp", lossless=True, quality=100, method=6)
 
 
 if __name__ == "__main__":
     for theme, t in THEMES.items():
-        (OUT / f"banner-{theme}.svg").write_text(banner(t, theme), encoding="utf-8")
+        write_banner(t, theme)
         (OUT / f"logo-{theme}.svg").write_text(logo(t), encoding="utf-8")
