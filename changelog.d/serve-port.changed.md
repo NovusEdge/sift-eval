@@ -1,0 +1,1 @@
+- `sift serve` listens on port 7438 by default, where it was 8765, a port other development servers also pick. A bookmark of the old address needs the new port, or start the server with `--port 8765`.

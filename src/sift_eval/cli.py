@@ -43,7 +43,7 @@ from sift_eval.remembered_folders import (
 from sift_eval.reparse import reparse_suite
 from sift_eval.runner import run_suite
 from sift_eval.selfcheck import grade_unchanged_runs
-from sift_eval.serve import serve_paths
+from sift_eval.serve import DEFAULT_PORT, serve_paths
 from sift_eval.store import (
     _validate_name,
     load_json,
@@ -1384,7 +1384,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Serve only the paths given, or else the current folder",
     )
     p_srv.add_argument("--host", default="127.0.0.1", help="Address to listen on. Default: %(default)s")
-    p_srv.add_argument("--port", type=int, default=8765, help="Port to listen on. Default: %(default)s")
+    p_srv.add_argument(
+        "--port", type=int, default=DEFAULT_PORT, help="Port to listen on. Default: %(default)s"
+    )
     p_srv.add_argument(
         "-g",
         "--grader",

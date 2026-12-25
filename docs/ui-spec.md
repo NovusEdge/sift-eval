@@ -21,7 +21,7 @@ Version 1 covers each eval `sift serve` finds, one at a time.
 - Bars that show a share: Fabric Kit's Progress, installed the same way. It draws one value, so a bar with several parts is drawn as one bar per part. Bars are 6px, 8px and 12px tall, thicker than the kit's 4px, 6px and 8px. An outcome split is three 8px bars with space between them, in the order passed, undecided, failed. The range a pass rate could take lies along the passed bar, whose end is the pass rate. Each bar is a canvas, and 200 list rows of them took over a second to appear, so a list that can grow that long draws a row's canvases only while the row is on screen, and plain boxes of the same sizes and colours otherwise.
 - Motion: the `motion` package and transition-kit, both already available.
 - No router dependency and no data-fetching dependency: a route table over `location` and plain `fetch`.
-- In development the Vite server proxies `/api` to `sift serve` on port 8765.
+- In development the Vite server proxies `/api` to `sift serve` on port 7438, its default.
 
 ## Look
 

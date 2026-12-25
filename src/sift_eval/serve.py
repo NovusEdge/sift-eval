@@ -13,6 +13,9 @@ from sift_eval.eval_folders import served_folders
 from sift_eval.remembered_folders import same_folder
 from sift_eval.store import load_suite, parse_time
 
+# SIFT on a phone's keys. Not 8000, 8080 or 8765, which other development servers take.
+DEFAULT_PORT = 7438
+
 _DEFAULT_EVIDENCE_TRIALS = 5
 _MAX_EVIDENCE_TRIALS = 50
 
@@ -196,7 +199,7 @@ def create_server(
     paths: Sequence[Path],
     *,
     host: str = "127.0.0.1",
-    port: int = 8765,
+    port: int = DEFAULT_PORT,
     grader: str | None = None,
     allow_remote_writes: bool = False,
     remembered: Sequence[Path] = (),
@@ -229,7 +232,7 @@ def serve_paths(
     paths: Sequence[Path],
     *,
     host: str = "127.0.0.1",
-    port: int = 8765,
+    port: int = DEFAULT_PORT,
     grader: str | None = None,
     allow_remote_writes: bool = False,
     remembered: Sequence[Path] = (),
