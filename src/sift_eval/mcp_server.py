@@ -482,6 +482,39 @@ def _part_of(text: str, offset: int) -> dict[str, Any]:
     }
 
 
+def _stale_note(suite: SuiteSpec, grader_name: str, report: dict[str, Any]) -> str:
+    """Why a report with stale grades shows what the grader no longer checks."""
+    stale = len(report["stale_trials"])
+    note = (
+        f"{stale} of the grades are stale: made with an earlier version of this grader, or of "
+        "the trial's task. Each config counts them under their verdict and again under stale, "
+        "and checks_failed shows checks as those grades have them."
+    )
+    now = {check.name for check in suite.graders[grader_name].checks}
+    then = {name for config in report["configs"].values() for name in config["checks"]}
+    gone = sorted(then - now)
+    if gone:
+        note += f" Not in the grader now: {', '.join(gone)}."
+    return note + " Grading again brings them up to date."
+
+
+def _grade_marks(suite: SuiteSpec, grader_name: str, trial: dict[str, Any]) -> dict[str, Any]:
+    """What the list's one `reason` leaves out of a trial's grade."""
+    # ponytail: one more read of each listed trial's files, at most 100 a call. Take both
+    # from saved_trials.list_trials once the HTTP API's trial list is to carry them too.
+    trial_dir = find_trial_dir(suite, trial["task"], trial["config_slug"], trial["trial_id"])
+    record = trial_record(suite, grader_name, trial_dir)
+    checks = record["grade"]["checks"] if record["grade"] else []
+    return {
+        "stale": record["stale"],
+        "checks_not_passed": [
+            check["name"]
+            for check in checks
+            if check.get("counted", True) and check["verdict"] != "pass"
+        ],
+    }
+
+
 def _short_config_report(report: dict[str, Any]) -> dict[str, Any]:
     return {
         "counts": {name: count for name, count in report["counts"].items() if count},
@@ -659,14 +692,17 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
             since=parse_time(since) if since else None,
         )
         configs = report["configs"]
+        grader_name = the_grader(suite, grader)
+        stale = len(report["stale_trials"])
         return _answer(
             {
-                "grader": the_grader(suite, grader),
+                "grader": grader_name,
                 "configs": configs
                 if config_slug
                 else {slug: _short_config_report(one) for slug, one in configs.items()},
                 # Trials whose grade was made by an older grader, or an older sift.
-                "stale_grades": len(report["stale_trials"]),
+                "stale_grades": stale,
+                **({"stale_note": _stale_note(suite, grader_name, report)} if stale else {}),
                 "separated": [
                     {"better": c["better"], "than": c["b"] if c["better"] == c["a"] else c["a"]}
                     for c in report["comparisons"]
@@ -704,10 +740,14 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
             since=parse_time(since) if since else None,
         )
         end = offset + limit
+        grader_name = the_grader(suite, grader)
+        shown = [
+            {**trial, **_grade_marks(suite, grader_name, trial)} for trial in found[offset:end]
+        ]
         return _answer(
             {
                 "total": len(found),
-                "trials": found[offset:end],
+                "trials": shown,
                 "next_offset": end if end < len(found) else None,
             }
         )

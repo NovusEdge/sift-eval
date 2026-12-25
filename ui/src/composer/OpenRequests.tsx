@@ -77,10 +77,8 @@ export function OpenRequests({ lastSent }: { lastSent: string | null }) {
         )}
         <span className="truncate">{titleAndRest(newest.text).title}</span>
         <span
-          // A stuck call can have a long name, so it gives way as the title does.
-          className={
-            outcome?.isStuck ? "truncate text-undecided" : "shrink-0 text-muted"
-          }
+          // What keeps it waiting can be long, so it gives way as the title does.
+          className={`truncate ${outcome?.isStuck ? "text-undecided" : "text-muted"}`}
         >
           {openRequestStatus(newest, agents, now)}
         </span>

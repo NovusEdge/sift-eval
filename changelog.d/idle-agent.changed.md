@@ -1,0 +1,1 @@
+- A request that waits for an idle agent says so. Where the agent that gets it has made no call for two minutes, its status reads "Claude Code gets it with its next call, and has made none for 18 min", and the request's page gives the line to paste into that agent, since sift cannot wake it.
