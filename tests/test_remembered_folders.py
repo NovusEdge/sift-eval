@@ -286,6 +286,20 @@ def test_with_no_path_the_current_folder_is_served_when_it_holds_evals(
     assert served_by == {"paths": expected, "remembered": [world / "other"]}
 
 
+def test_sift_mcp_serves_the_remembered_folders_from_any_folder(
+    world: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    handed: list[list[Path]] = []
+    monkeypatch.setattr("sift_eval.mcp_server.serve_mcp", lambda paths: handed.append(paths) or 0)
+    remember(world / "other")
+    monkeypatch.chdir(world / "empty")
+
+    assert main(["mcp"]) == 0
+    assert main(["mcp", "--no-remembered"]) == 0
+    assert main(["mcp", str(world / "given")]) == 0
+    assert handed == [[world / "other"], [Path.cwd()], [world / "given", world / "other"]]
+
+
 def test_a_remembered_folder_is_served_once_beside_one_eval(world: Path) -> None:
     server = create_server(
         [world / "given" / "shop"],
