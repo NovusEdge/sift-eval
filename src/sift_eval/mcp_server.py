@@ -11,6 +11,9 @@ import asyncio
 import difflib
 import hashlib
 import json
+import os
+import shlex
+import subprocess
 import threading
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Sequence
@@ -26,7 +29,7 @@ from fastmcp.server.middleware import Middleware, MiddlewareContext
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import Field
 
-from sift_eval import __version__, agent_requests, proposals
+from sift_eval import __version__, agent_requests, connect, proposals
 from sift_eval.agent_activity import REFRESH_SECS, ActivityFile, ToolCall
 from sift_eval.agent_requests import STUCK_AFTER, AgentRequest
 from sift_eval.check_answers import Example, look_at, shown_examples
@@ -34,10 +37,10 @@ from sift_eval.check_tryout import try_rest
 from sift_eval.check_types import CHECK_TYPES, COMMON_SETTINGS
 from sift_eval.checkers.decision_model import missing_variables
 from sift_eval.eval_folders import (
-    EvalInvalidError,
     TrialFiguresCache,
     eval_definition,
     eval_list_entry,
+    evals_with_folder,
     find_eval_folders,
     load_eval,
     load_named_eval,
@@ -94,6 +97,8 @@ change would turn wrong: revise, or say in the reason why that answer is no long
 under not_run has no answers yet: when the person allows it, call try_on_examples, and read its \
 answer like that of propose_change. After an acceptance, call regrade until nothing remains. \
 Name each comment you have dealt with under resolves.
+7. When nothing is left to do, call read_requests. With nothing waiting for you, its answer \
+says under when_idle how the person's next message reaches you.
 
 Change a grader only through propose_change, and never by editing its file, even when you \
 could: the person has to see the change and its effect first.
@@ -389,23 +394,11 @@ class _Watch(Middleware):
             result.content.append(TextContent(type="text", text=message))
         return result
 
-    def _evals(self, *kept_in: str) -> list[SuiteSpec]:
-        """The evals that have one of these folders."""
-        found = []
-        for folder in find_eval_folders(self.paths):
-            if not any((folder.path / name).is_dir() for name in kept_in):
-                continue
-            try:
-                found.append(load_eval(folder.path))
-            except (EvalInvalidError, OSError):
-                continue
-        return found
-
     def _held(self) -> list[tuple[SuiteSpec, str]]:
         """The requests this session holds."""
         return [
             (suite, request_id)
-            for suite in self._evals("requests")
+            for suite in evals_with_folder(self.paths, "requests")
             for request_id in agent_requests.held_ids(suite, self.activity.id)
         ]
 
@@ -442,7 +435,7 @@ class _Watch(Middleware):
 
     def _messages(self, agent: str, session: AgentSession) -> list[str]:
         messages = []
-        for suite in self._evals("proposals", "requests"):
+        for suite in evals_with_folder(self.paths, "proposals", "requests"):
             try:
                 entries = proposals.take_undelivered(suite, session)
             except (OSError, proposals.ProposalConflictError):
@@ -480,6 +473,27 @@ def _part_of(text: str, offset: int) -> dict[str, Any]:
         "total_chars": len(text),
         "next_offset": end if end < len(text) else None,
     }
+
+
+def _when_idle(session_id: str, paths: Sequence[Path]) -> str:
+    """What an agent with nothing left to do is told, so that the person's next message
+    finds it without a turn spent on asking."""
+    parts = [
+        connect.sift_command(),
+        "wait",
+        "--session",
+        session_id,
+        "--no-remembered",
+        *(str(path) for path in paths),
+    ]
+    command = subprocess.list2cmdline(parts) if os.name == "nt" else shlex.join(parts)
+    return (
+        "Nothing is waiting for you. sift cannot start your next turn, so what the person "
+        "writes next reaches you only with a call. If you can run a command in the "
+        f"background and are woken when it ends, run this and end your turn: {command} "
+        "It ends when the person has written to you. Without that, call read_requests with "
+        "wait=true."
+    )
 
 
 def _stale_note(suite: SuiteSpec, grader_name: str, report: dict[str, Any]) -> str:
@@ -588,6 +602,7 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
     `wait_secs` is how long a call may wait. Codex stops one after 60 seconds.
     """
     activity = ActivityFile(paths)
+    when_idle = _when_idle(activity.id, paths)
     background = _Background()
     figures_cache: TrialFiguresCache = {}
 
@@ -1044,7 +1059,9 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
         shown = [
             _shown_request(r, agent_requests.is_yours(r, activity.id, connected)) for r in waiting
         ]
-        return _answer({"requests": shown})
+        if any(request["yours"] for request in shown):
+            return _answer({"requests": shown})
+        return _answer({"requests": shown, "when_idle": when_idle})
 
     @tool()
     def close_request(
@@ -1058,7 +1075,13 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
         closed = agent_requests.decline(
             suite, request_id, reason, agent=_agent_name(ctx), agent_id=activity.id
         )
-        return _answer({"request_id": closed.id, "state": closed.state})
+        return _answer(
+            {
+                "request_id": closed.id,
+                "state": closed.state,
+                "next": "Call read_requests for what else is waiting.",
+            }
+        )
 
     async def wait_for(running: Future[int]) -> None:
         await asyncio.wait([asyncio.wrap_future(running)], timeout=wait_secs)

@@ -1,0 +1,1 @@
+- `sift wait` returns when you have written to an agent, so that an agent with nothing to do can be woken by your next message and pays for no turn until then. When `read_requests` finds nothing for an agent, its answer gives the command under `when_idle`; Claude Code runs it in the background and ends its turn. See [docs/cli.md](docs/cli.md#an-agent-that-has-nothing-to-do).
