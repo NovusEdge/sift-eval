@@ -143,6 +143,7 @@ def test_a_trace_the_runner_wrote_is_not_reparsed(tmp_path: Path):
 # revision would let trials read by two different parsers pass as read by one.
 _DIGEST_AT_REVISION = {
     1: "0396b57bc659c232c185122fe0034c5b03743919521db221366c7b33c628f5df",
+    2: "647c03dd2d4737e96f8b6e9506b58adcdb723a3f3872e47e736d8e0eae981675",
 }
 
 

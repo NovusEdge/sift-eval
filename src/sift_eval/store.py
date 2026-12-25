@@ -70,7 +70,14 @@ _DEFAULT_NEEDS_WORKSPACE: dict[str, bool] = {
 # here too. `exec` is absent: its options belong to the script it runs.
 _CHECK_OPTIONS: dict[str, frozenset[str]] = {
     "diff_guard": frozenset(
-        {"immutable_paths", "anti_cheat", "extra_patterns", "allow_patterns", "text_paths"}
+        {
+            "immutable_paths",
+            "required_paths",
+            "anti_cheat",
+            "extra_patterns",
+            "allow_patterns",
+            "text_paths",
+        }
     ),
     "test_truth": frozenset({"cmd", "framework", "allow_skipped", "allow_todo", "min_passed"}),
     "command": frozenset(

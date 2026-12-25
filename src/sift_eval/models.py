@@ -233,28 +233,39 @@ class TraceRecorder:
     """In-memory recorder emitting canonical 4-event trace.jsonl dicts.
 
     The Codex parser also writes `unknown_item` events, which no check counts.
+
+    `at` is when an event happened (ISO 8601, UTC), `ms` how long a call ran and
+    `exit_code` what its command returned. Each is left out where the program did not say.
     """
 
     def __init__(self) -> None:
         self.events: list[dict[str, Any]] = []
 
-    def message(self, role: str, content: Any, *, turn: int = 1) -> None:
-        self.events.append(
-            {"type": "message", "role": role, "content": content, "turn": turn}
-        )
+    def message(self, role: str, content: Any, *, turn: int = 1, at: str | None = None) -> None:
+        event: dict[str, Any] = {"type": "message", "role": role, "content": content, "turn": turn}
+        if at is not None:
+            event["at"] = at
+        self.events.append(event)
 
     def tool_call(
-        self, call_id: str, name: str, args: dict[str, Any], *, turn: int = 1
+        self,
+        call_id: str,
+        name: str,
+        args: dict[str, Any],
+        *,
+        turn: int = 1,
+        at: str | None = None,
     ) -> None:
-        self.events.append(
-            {
-                "type": "tool_call",
-                "id": call_id,
-                "name": name,
-                "args": args,
-                "turn": turn,
-            }
-        )
+        event: dict[str, Any] = {
+            "type": "tool_call",
+            "id": call_id,
+            "name": name,
+            "args": args,
+            "turn": turn,
+        }
+        if at is not None:
+            event["at"] = at
+        self.events.append(event)
 
     def tool_result(
         self,
@@ -265,6 +276,8 @@ class TraceRecorder:
         is_error: bool = False,
         ms: int | None = None,
         turn: int = 1,
+        at: str | None = None,
+        exit_code: int | None = None,
     ) -> None:
         event: dict[str, Any] = {
             "type": "tool_result",
@@ -276,6 +289,10 @@ class TraceRecorder:
         }
         if ms is not None:
             event["ms"] = ms
+        if at is not None:
+            event["at"] = at
+        if exit_code is not None:
+            event["exit_code"] = exit_code
         self.events.append(event)
 
     def usage(
