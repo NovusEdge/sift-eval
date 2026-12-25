@@ -46,7 +46,7 @@ from sift_eval.metrics import build_report
 from sift_eval.models import CheckSpec, GraderSpec, SuiteSpec
 from sift_eval.picks import Pick
 from sift_eval.proposal_preview import why_not_run
-from sift_eval.proposals import FileChange, Proposal, ThreadEntry
+from sift_eval.proposals import FileChange, Proposal, Resolves, ThreadEntry
 from sift_eval.regrading import VerdictChange, regrade_progress, regrade_trials
 from sift_eval.saved_trials import (
     find_trial_dir,
@@ -83,7 +83,8 @@ example is right and no task fails that should not. An example you got wrong sta
 the check, not the example.
 6. Call read_proposal with wait=true, again and again, until the person has answered. A check \
 under not_run has no answers yet: when the person allows it, call try_on_examples, and read its \
-answer like that of propose_change. After an acceptance, call regrade until nothing remains.
+answer like that of propose_change. After an acceptance, call regrade until nothing remains. \
+Name each comment you have dealt with under resolves.
 
 Change a grader only through propose_change, and never by editing its file, even when you \
 could: the person has to see the change and its effect first.
@@ -117,6 +118,13 @@ GraderName = Annotated[
     str | None, Field(description="The grader whose grades to read. Default: the eval's own.")
 ]
 ProposalId = Annotated[str, Field(description="As propose_change returned it.")]
+ResolvedComments = Annotated[
+    list[Resolves],
+    Field(
+        description="The person's comments that this deals with, by the number each came with, "
+        "and for each a line for the person on how. Leave out one that it does not deal with."
+    ),
+]
 Since = Annotated[
     str | None, Field(description="Only trials started at or after this ISO 8601 time.")
 ]
@@ -144,8 +152,16 @@ def _diff(change: FileChange) -> str:
 def _has_answer(proposal: Proposal) -> bool:
     """Whether the person has said something the agent has not reacted to."""
     if proposal.state == "sent_back":
-        # Read or not: a reply by the agent makes it the person's turn again.
-        return proposal.thread[-1].author == "person"
+        # Read or not: a reply by the agent makes it the person's turn again. A comment the
+        # person has resolved asks for nothing.
+        said = [e for e in proposal.thread if not (e.event == "comment" and e.resolved)]
+        replied_at = max((e.at for e in said if e.author == "agent"), default="")
+        reopened = [e.reopened_at for e in said if e.reopened_at and e.resolved is None]
+        return (
+            said[-1].author == "person"
+            or any(at >= replied_at for at in reopened)
+            or _unread(proposal)
+        )
     return proposal.state != "open" or _unread(proposal)
 
 
@@ -181,12 +197,11 @@ def _shown_proposal(suite: SuiteSpec, proposal: Proposal) -> dict[str, Any]:
             **_shown_changes(preview.changes),
             "graded": _shown_changes(preview.graded_changes),
         },
-        "thread": [
-            {
-                **entry.model_dump(exclude={"delivered_at", "picks"}),
-                "picks": [pick.for_agent() for pick in entry.picks],
-            }
-            for entry in proposal.thread
+        "thread": [_shown_entry(n, entry) for n, entry in enumerate(proposal.thread, 1)],
+        "open_comments": [
+            n
+            for n, entry in enumerate(proposal.thread, 1)
+            if proposals.is_comment(entry) and entry.resolved is None
         ],
     }
     outdated = proposals.outdated_files(suite, proposal)
@@ -197,11 +212,22 @@ def _shown_proposal(suite: SuiteSpec, proposal: Proposal) -> dict[str, Any]:
     return shown
 
 
+def _shown_entry(number: int, entry: ThreadEntry) -> dict[str, Any]:
+    unused = {name for name in ("resolved", "reopened_at") if getattr(entry, name) is None}
+    shown = {
+        **entry.model_dump(exclude={"delivered_at", "picks", *unused}),
+        "picks": [pick.for_agent() for pick in entry.picks],
+    }
+    if proposals.is_comment(entry):
+        shown["comment"] = number
+    return shown
+
+
 def _unread(proposal: Proposal) -> bool:
-    return any(e.author == "person" and e.delivered_at is None for e in proposal.thread)
+    return any(proposals.awaits_delivery(entry) for entry in proposal.thread)
 
 
-def _from_the_person(proposal_id: str, entry: ThreadEntry) -> str:
+def _from_the_person(proposal_id: str, number: int, entry: ThreadEntry) -> str:
     did = {
         "comment": "commented on",
         "sent_back": "sent back",
@@ -209,8 +235,17 @@ def _from_the_person(proposal_id: str, entry: ThreadEntry) -> str:
         "accepted": "accepted",
         "rejected": "rejected",
     }.get(entry.event, entry.event)
+    if entry.reopened_at:
+        did = "reopened a comment on"
     said = f": {entry.text}" if entry.text else "."
     message = f"From the person, who {did} proposal {proposal_id}{said}{_picked(entry.picks)}"
+    if proposals.is_comment(entry) and entry.resolved is None:
+        message += (
+            f"\n\n(From sift: this is comment {number}. Once it is dealt with, name it under "
+            "resolves in propose_change or reply_to_proposal.)"
+        )
+    if entry.resolved is not None:
+        message += "\n\n(From sift: the person has marked this comment as resolved since.)"
     if entry.event == "sent_back":
         # Codex answered one with a new proposal, and the person then had two.
         message += (
@@ -291,7 +326,7 @@ class _Watch(Middleware):
             except (EvalInvalidError, OSError, proposals.ProposalConflictError):
                 # The result the agent asked for matters more. The next call tries again.
                 continue
-            messages += [_from_the_person(proposal_id, entry) for proposal_id, entry in entries]
+            messages += [_from_the_person(*entry) for entry in entries]
             messages += [
                 _asked_by_the_person(request)
                 for request in agent_requests.take_new(suite, agent)
@@ -730,6 +765,7 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
         request_id: Annotated[
             str | None, Field(description="The person's request that this change answers.")
         ] = None,
+        resolves: ResolvedComments = [],  # noqa: B006
     ) -> str:
         """Propose a change to a grader. Nothing is changed until a person accepts it.
 
@@ -754,6 +790,7 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
             sentence=sentence,
             examples=examples,
             proposal_id=proposal_id,
+            resolves=resolves,
             preview_secs=min(30.0, wait_secs),
         )
         return _answer(
@@ -801,10 +838,15 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
         withdraw: Annotated[
             bool, Field(description="Take the proposal back. The text says why.")
         ] = False,
+        resolves: ResolvedComments = [],  # noqa: B006
     ) -> str:
         """Answer the person's comment, or withdraw the proposal."""
+        if withdraw and resolves:
+            raise ValueError("A withdrawal resolves no comment. Leave out resolves")
         suite = the_eval(eval_name)
-        reply = proposals.withdraw if withdraw else proposals.add_comment
+        reply = (
+            proposals.withdraw if withdraw else partial(proposals.add_comment, resolves=resolves)
+        )
         return _answer(
             _shown_proposal(suite, reply(suite, proposal_id, text, agent=_agent_name(ctx)))
         )

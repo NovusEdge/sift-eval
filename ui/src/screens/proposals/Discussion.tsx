@@ -1,9 +1,7 @@
-import { PickTags } from "@/components/sift/PickTags"
-import type { Proposal, ProposalRevision } from "@/lib/api"
+import type { ProposalRevision } from "@/lib/api"
 import { Link, trialPath } from "@/lib/route"
-import { useNow } from "@/lib/useNow"
 
-import { namedTrials, reasonParts, threadEntries } from "./page"
+import { namedTrials, reasonParts } from "./page"
 
 const HEADING = "mb-2.5 text-base font-medium"
 
@@ -45,35 +43,6 @@ export function Reason({ revision }: { revision: ProposalRevision }) {
             )
         )}
       </p>
-    </section>
-  )
-}
-
-export function Comments({ proposal }: { proposal: Proposal }) {
-  const now = useNow()
-  return (
-    <section>
-      <h2 className={HEADING}>Comments</h2>
-      <ol className="flex flex-col gap-3.5">
-        {threadEntries(proposal, now).map((entry, index) => (
-          <li key={index}>
-            <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 wrap-anywhere">
-              <span className="font-medium">{entry.who}</span>
-              <span className="text-xs text-muted">{entry.what}</span>
-            </p>
-            {entry.text && (
-              <p className="mt-1 leading-relaxed wrap-anywhere whitespace-pre-wrap">
-                {entry.text}
-              </p>
-            )}
-            {entry.picks.length > 0 && (
-              <div className="mt-2">
-                <PickTags picks={entry.picks} />
-              </div>
-            )}
-          </li>
-        ))}
-      </ol>
     </section>
   )
 }

@@ -110,7 +110,7 @@ export function sendFailure(
 /** For something the person sent that the server did not say it has. */
 export function savingFailure(
   error: unknown,
-  sent: "answer" | "request"
+  sent: "answer" | "request" | "change"
 ): Failure {
   const message = error instanceof Error ? error.message : String(error)
   // Only a 4xx is the server saying no. Anything else can follow the write.

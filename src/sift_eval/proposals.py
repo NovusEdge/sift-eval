@@ -126,6 +126,22 @@ class Revision(_Saved):
         return hashlib.sha256(self.model_dump_json().encode("utf-8")).hexdigest()
 
 
+class Resolution(_Saved):
+    at: str
+    agent: str | None
+    """None when the person resolved it."""
+    revision: int | None
+    """The revision that dealt with it, counted from 1. None for a reply, or the person."""
+    note: str = ""
+
+
+class Resolves(_Saved):
+    """A comment that a revision or a reply of an agent deals with."""
+
+    comment: int = Field(description="The number the comment came with")
+    note: str = Field(description="One line for the person on how it was dealt with")
+
+
 class ThreadEntry(_Saved):
     at: str
     author: Literal["person", "agent"]
@@ -135,6 +151,9 @@ class ThreadEntry(_Saved):
     picks: list[Pick] = []
     delivered_at: str | None = None
     """When an agent was given it. Stays empty on an agent's own entry."""
+    resolved: Resolution | None = None
+    reopened_at: str | None = None
+    """When the person last reopened it. Stays empty while no agent has been given it at all."""
 
 
 class Acceptance(_Saved):
@@ -178,6 +197,21 @@ class Proposal(_WithId):
         """What the checks of `revision` answered, when it was written and when it was tried."""
         tryout = self.tryout_of(revision)
         return [*revision.evidence.answers, *(tryout.answers if tryout else [])]
+
+
+def is_comment(entry: ThreadEntry) -> bool:
+    """Whether it can be resolved. It is addressed by its place in the thread, counted from 1,
+    which holds because the thread is only appended to."""
+    said = bool(entry.text or entry.picks)
+    return entry.author == "person" and entry.event in ("comment", "sent_back") and said
+
+
+def awaits_delivery(entry: ThreadEntry) -> bool:
+    """Whether an agent still has to be given it."""
+    if entry.author != "person" or entry.delivered_at is not None:
+        return False
+    # A send-back also changed the state, which the agent has to hear of once.
+    return entry.resolved is None or (entry.event == "sent_back" and entry.reopened_at is None)
 
 
 def grader_sha256(text: bytes) -> str:
@@ -459,6 +493,41 @@ def _dropped_examples(
     ]
 
 
+def _comment(proposal: Proposal, number: int) -> ThreadEntry:
+    numbers = [n for n, entry in enumerate(proposal.thread, 1) if is_comment(entry)]
+    if number not in numbers:
+        there = ", ".join(map(str, numbers)) or "none"
+        raise ProposalRefusedError(
+            f"There is no comment {number}. The numbers of the comments are: {there}"
+        )
+    return proposal.thread[number - 1]
+
+
+def _checked_resolves(resolves: Sequence[Resolves]) -> list[Resolves]:
+    checked = []
+    for one in resolves:
+        note = _checked_text(one.note, "note of a resolved comment")
+        if len(note.splitlines()) > 1:
+            raise ProposalRefusedError("The note of a resolved comment has more than one line")
+        checked.append(Resolves(comment=one.comment, note=note))
+    return checked
+
+
+def _resolve(
+    proposal: Proposal, resolves: Sequence[Resolves], *, agent: str | None, revision: int | None
+) -> None:
+    # Every number before the first mark.
+    entries = [(_comment(proposal, one.comment), one.note) for one in resolves]
+    for entry, note in entries:
+        # The person can have resolved or reopened it while the agent worked. The agent has
+        # not dealt with a reopening that it was not told of.
+        was_told = entry.reopened_at is None or entry.delivered_at is not None
+        if entry.resolved is None and was_told:
+            entry.resolved = Resolution(
+                at=utc_now_iso(), agent=agent, revision=revision, note=note
+            )
+
+
 def propose_change(
     suite: SuiteSpec,
     *,
@@ -472,12 +541,13 @@ def propose_change(
     examples: Sequence[Example] = (),
     proposal_id: str | None = None,
     asked: ThreadEntry | None = None,
+    resolves: Sequence[Resolves] = (),
     preview_secs: float = 30.0,
 ) -> Proposal:
     """Save a new proposal, or a new revision of the one with `proposal_id`.
 
     A revision without a `sentence` keeps that of the one before it. `asked` is the request
-    that the change answers.
+    that the change answers. `resolves` names comments that this revision deals with.
     """
     title = _checked_title(title)
     reason = _checked_text(reason, "reason")
@@ -487,10 +557,16 @@ def propose_change(
     changed = {check.name for check in changed_checks(old, new)}
     _require_examples_that_show_something(suite, examples, changed)
     dropped: list[Example] = []
-    if proposal_id is not None:
+    resolves = _checked_resolves(resolves)
+    if proposal_id is None:
+        if resolves:
+            raise ProposalRefusedError("A new proposal has no comments to resolve")
+    else:
         # Before the preview, which can take its whole time.
         revised = read_proposal(suite, proposal_id)
         _require_revisable(revised, change)
+        for one in resolves:
+            _comment(revised, one.comment)
         dropped = _dropped_examples(revised.revisions, examples, changed)
         sentence = sentence or revised.revisions[-1].sentence
     stop_at = time.monotonic() + preview_secs
@@ -534,6 +610,8 @@ def propose_change(
     with _changing(suite, proposal_id) as proposal:
         _require_revisable(proposal, change)
         proposal.revisions.append(revision)
+        # Counted here: another revision can have come during the preview.
+        _resolve(proposal, resolves, agent=agent, revision=len(proposal.revisions))
         proposal.thread += requests
         proposal.state = "open"
     return proposal
@@ -596,12 +674,43 @@ def add_comment(
     *,
     agent: str | None = None,
     picks: Sequence[Pick] = (),
+    resolves: Sequence[Resolves] = (),
 ) -> Proposal:
-    """Add a comment by `agent`, or by the person when it is None. The state stays."""
+    """Add a comment by `agent`, or by the person when it is None. The state stays.
+
+    `resolves` names comments that the agent's reply deals with.
+    """
     text = _checked_text(text, "comment")
     picks = _checked_picks(suite, picks)
+    resolves = _checked_resolves(resolves)
     with _changing(suite, proposal_id) as proposal:
+        _resolve(proposal, resolves, agent=agent, revision=None)
         _record_answer(proposal, "comment", proposal.state, text, agent, picks)
+    return proposal
+
+
+def resolve_comment(suite: SuiteSpec, proposal_id: str, comment: int) -> Proposal:
+    """The person marks a comment as dealt with."""
+    with _changing(suite, proposal_id) as proposal:
+        _require_state(proposal, "open", "sent_back")
+        entry = _comment(proposal, comment)
+        if entry.resolved is not None:
+            raise ProposalConflictError(f"Comment {comment} is resolved already")
+        entry.resolved = Resolution(at=utc_now_iso(), agent=None, revision=None)
+    return proposal
+
+
+def reopen_comment(suite: SuiteSpec, proposal_id: str, comment: int) -> Proposal:
+    """The person says a resolved comment still stands. An agent is given it again."""
+    with _changing(suite, proposal_id) as proposal:
+        _require_state(proposal, "open", "sent_back")
+        entry = _comment(proposal, comment)
+        if entry.resolved is None:
+            raise ProposalConflictError(f"Comment {comment} is not resolved")
+        entry.resolved = None
+        if entry.delivered_at or entry.reopened_at:
+            entry.reopened_at = utc_now_iso()
+        entry.delivered_at = None
     return proposal
 
 
@@ -731,8 +840,9 @@ def save_tryout_answers(
 
 def take_undelivered(
     suite: SuiteSpec, leave_to: Collection[str] = ()
-) -> list[tuple[str, ThreadEntry]]:
-    """What the person said that no agent has been given yet. It counts as given now.
+) -> list[tuple[str, int, ThreadEntry]]:
+    """What the person said that no agent has been given yet, each with its proposal and its
+    place in the thread. It counts as given now.
 
     What was said about a proposal whose last revision is by an agent in `leave_to` stays.
 
@@ -740,17 +850,17 @@ def take_undelivered(
     proposal does not lose the answers already marked in others.
     """
 
-    def waiting(proposal: Proposal) -> list[ThreadEntry]:
+    def waiting(proposal: Proposal) -> list[tuple[int, ThreadEntry]]:
         if proposal.revisions[-1].agent in leave_to:
             return []
-        return [e for e in proposal.thread if e.author == "person" and e.delivered_at is None]
+        return [(n, e) for n, e in enumerate(proposal.thread, 1) if awaits_delivery(e)]
 
-    taken: list[tuple[str, ThreadEntry]] = []
+    taken: list[tuple[str, int, ThreadEntry]] = []
     for proposal_id in [p.id for p in reversed(list_proposals(suite)[0]) if waiting(p)]:
         try:
             with _changing(suite, proposal_id) as proposal:
                 entries = waiting(proposal)
-                for entry in entries:
+                for _, entry in entries:
                     entry.delivered_at = utc_now_iso()
         except (
             OSError,
@@ -759,7 +869,7 @@ def take_undelivered(
             ProposalUnreadableError,
         ):
             continue
-        taken.extend((proposal_id, entry) for entry in entries)
+        taken.extend((proposal_id, number, entry) for number, entry in entries)
     return taken
 
 

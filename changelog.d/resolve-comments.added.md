@@ -1,0 +1,1 @@
+- Comments on a proposal can be resolved. An agent says which of your comments a revision or a reply deals with, and how, and you can resolve or reopen one with a click. A reopened comment goes to the agent again. Accept and Reject name the comments that are still open. See [docs/ui-spec.md](docs/ui-spec.md#proposals).

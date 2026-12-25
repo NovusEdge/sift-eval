@@ -216,6 +216,43 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  "/api/evals/{eval_name}/proposals/{proposal_id}/comments/{comment}/reopen": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Post Comment Reopen
+     * @description The agent is given the comment again.
+     */
+    post: operations["post_comment_reopen"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  "/api/evals/{eval_name}/proposals/{proposal_id}/comments/{comment}/resolve": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Post Comment Resolve */
+    post: operations["post_comment_resolve"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   "/api/evals/{eval_name}/proposals/{proposal_id}/reject": {
     parameters: {
       query?: never
@@ -1753,6 +1790,20 @@ export interface components {
        */
       removed: true
     }
+    /** Resolution */
+    Resolution: {
+      /** Agent */
+      agent: string | null
+      /** At */
+      at: string
+      /**
+       * Note
+       * @default
+       */
+      note: string
+      /** Revision */
+      revision: number | null
+    }
     /** Review */
     Review: {
       /** Notes */
@@ -2177,6 +2228,9 @@ export interface components {
        * @default []
        */
       picks: components["schemas"]["Pick"][]
+      /** Reopened At */
+      reopened_at?: string | null
+      resolved?: components["schemas"]["Resolution"] | null
       /**
        * Text
        * @default
@@ -3070,6 +3124,90 @@ export interface operations {
         }
       }
     }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ProposalDetail"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  post_comment_reopen: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+        proposal_id: string
+        comment: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ProposalDetail"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  post_comment_resolve: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+        proposal_id: string
+        comment: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
     responses: {
       /** @description Successful Response */
       200: {
