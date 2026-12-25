@@ -520,6 +520,8 @@ function writeDetail(plan: TrialPlan): TrialDetail {
         timeout_secs: TIMEOUT_SECS,
       },
       warnings: [],
+      in_sandbox: false,
+      hidden_tests_in_reach: task.hasHiddenTests,
       env_kept_out: [],
       agent_env: [],
       trace_written_by: SIFT_VERSION,
@@ -852,6 +854,8 @@ function configReport(details: TrialDetail[]): ConfigReport {
     agent_settings: {},
     agent_env: [],
     read_by_an_earlier_parser: 0,
+    hidden_tests_in_reach: details.filter((d) => d.run.hidden_tests_in_reach)
+      .length,
     cpst_usd:
       costs.length > 0 && passed > 0
         ? costs.reduce((a, b) => a + b, 0) / passed

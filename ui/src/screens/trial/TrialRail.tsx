@@ -223,6 +223,11 @@ function Facts({ run, batchName }: { run: RunRecord; batchName?: string }) {
           <AgentLoaded key={run.trial_id} loaded={loaded} />
         </Fact>
       )}
+      {run.hidden_tests_in_reach && (
+        <Fact name="Hidden tests" detail="the agent ran without a sandbox">
+          could be opened
+        </Fact>
+      )}
       <Fact name="Experiment">{run.experiment ?? UNTRACKED}</Fact>
       <BatchFact
         batchId={run.batch_id}

@@ -406,6 +406,9 @@ class RunRecord:
     # The eval folder when the trial ran, an absolute path. It can move before a grading.
     # None on trials saved before sift recorded it.
     suite_dir: str | None = None
+    # Whether the config's sandbox was around the agent. A Python target runs outside it.
+    # None on trials saved before this was recorded, and on one that sift could not start.
+    in_sandbox: bool | None = None
 
     @property
     def agent_id(self) -> str:
@@ -427,6 +430,29 @@ class RunRecord:
         canonical = json.dumps(parts, sort_keys=True, separators=(",", ":"), default=str)
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
 
+    @property
+    def hidden_tests_in_reach(self) -> bool:
+        """Whether the agent could open the task's hidden tests: it ran as the person who
+        started sift, with no sandbox. Not whether it did.
+
+        Like `agent_id` it is worked out, so older trials have it too. For those from before
+        `in_sandbox` the config decides, which is wrong for a Python target with a sandbox.
+        """
+        in_sandbox = self.in_sandbox
+        if in_sandbox is None:
+            in_sandbox = bool(self.config_snapshot.get("sandbox"))
+        # A trial sift could not start ran no agent.
+        ran = self.status != "infra_error"
+        return ran and not in_sandbox and bool(self.task_snapshot.get("overlay"))
+
+    def described(self) -> dict[str, Any]:
+        """The record with what is worked out from it, for a reader and never for run.json."""
+        return {
+            **self.to_dict(),
+            "agent_id": self.agent_id,
+            "hidden_tests_in_reach": self.hidden_tests_in_reach,
+        }
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "schema_version": self.schema_version,
@@ -439,6 +465,7 @@ class RunRecord:
             "trace_written_by": self.trace_written_by,
             "trace_from": self.trace_from,
             "suite_dir": self.suite_dir,
+            "in_sandbox": self.in_sandbox,
             "suite": self.suite,
             "task": self.task,
             "config": self.config,
@@ -494,6 +521,7 @@ class RunRecord:
             trace_written_by=data.get("trace_written_by"),
             trace_from=data.get("trace_from"),
             suite_dir=data.get("suite_dir"),
+            in_sandbox=data.get("in_sandbox"),
         )
 
 

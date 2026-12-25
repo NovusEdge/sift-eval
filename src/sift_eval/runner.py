@@ -701,6 +701,7 @@ def _finalize_trial(
     error: str | None,
     usage: dict[str, Any] | None,
     ws_meta: dict[str, Any] | None,
+    in_sandbox: bool,
     warnings: list[str] | None = None,
     agent: dict[str, Any] | None = None,
     env_kept_out: list[str] | None = None,
@@ -743,6 +744,7 @@ def _finalize_trial(
         trace_written_by=trace_written_by,
         trace_from=trace_origin(trace_parser) if trace_written_by == "sift" else None,
         suite_dir=str(suite.root_dir),
+        in_sandbox=in_sandbox,
     )
     atomic_write_json(run_dir / "run.json", rec.to_dict())
     return run_dir, rec
@@ -1033,6 +1035,7 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
             error=error,
             usage=usage,
             ws_meta=ws_meta,
+            in_sandbox=cfg.sandbox is not None,
             warnings=warnings,
             agent=agent,
             env_kept_out=env_kept_out,
@@ -1163,6 +1166,7 @@ async def _run_python_trial(
             usage=usage,
             ws_meta=ws_meta,
             # A Python target is started by the caller's own code, which sift cannot isolate.
+            in_sandbox=False,
             warnings=[*found_warnings, *_isolation_warnings(cfg, None)],
             trace_written_by="sift",
         )
