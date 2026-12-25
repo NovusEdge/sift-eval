@@ -5,6 +5,7 @@ An eval is a folder of TOML files. This page lists every key each file takes.
 ```
 my-eval/
   eval.toml
+  intent.md     optional, what a good result is, in prose
   tasks/        one .toml per task, or .jsonl with one task per line
   configs/      one .toml per agent setup
   graders/      one .toml per grader
@@ -32,6 +33,31 @@ default_config = "haiku"
 default_grader = "default"
 runs_dir = "runs"
 ```
+
+## intent.md
+
+What a good result is, in your own words. It holds what you would not tell the agent under test and what no check says yet, so it is where an eval starts and what its checks are written from.
+
+```markdown
+# Intent
+
+Changes to this shop API follow the style of the existing code and add no
+dependency.
+
+## fix-free-item
+
+A free item is accepted, and a negative price is still refused.
+Special-casing zero does not count as a fix. The tests are not edited.
+```
+
+- The text before the first `##` heading applies to every task. The text under `## <task name>` adds to it for that task.
+- `##` is only for task names; any other heading takes `###` or more. Text under a `##` heading that names no task applies to no task.
+- A line belongs here when it would still be true after every check was replaced. Commands, patterns and thresholds go in the grader, and instructions to the agent in the task's `prompt`.
+- Each eval has its own file. A project with several intents has several evals.
+
+The exact form of an intent is the outcomes a grader declares and the checks that observe them. Where the two differ, the prose is what you meant and the grader has to change.
+
+`sift init` writes a short one, and never overwrites one that exists. `sift validate` warns about headings that would not reach a task. Nothing else in sift reads the file: no runner is given it and no grade depends on it. [design.md](design.md#an-evals-intent-is-prose-beside-its-checks) says how far it is kept from the agent under test.
 
 ## Task
 

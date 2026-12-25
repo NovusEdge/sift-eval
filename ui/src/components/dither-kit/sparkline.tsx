@@ -21,6 +21,8 @@ export type SparklineProps = {
   /** Play the entrance sweep — off by default for a calm spark. */
   animate?: boolean
   className?: string
+  /** Where the y axis ends, in place of the largest value. */
+  yMax?: number
 }
 
 /**
@@ -38,6 +40,7 @@ export function Sparkline({
   bloomOnHover = false,
   animate = false,
   className,
+  yMax,
 }: SparklineProps) {
   // Memoized explicitly so the chart works without React Compiler: `rows`
   // identity drives the entrance-replay revision, so a fresh array every
@@ -57,6 +60,7 @@ export function Sparkline({
       bloomOnHover={bloomOnHover}
       margins={{ top: 0, right: 0, bottom: 0, left: 0 }}
       className={className}
+      yMax={yMax}
     >
       <Area dataKey="v" variant={variant} />
     </AreaChart>

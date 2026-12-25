@@ -11,7 +11,7 @@ import {
 
 function serverAnswers(response: Response) {
   const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(response)
-  vi.stubGlobal("location", { search: "" })
+  vi.stubGlobal("location", { search: "", pathname: "/e/shop" })
   vi.stubGlobal("fetch", fetchMock)
   return fetchMock
 }
@@ -73,7 +73,7 @@ describe("requests to the server", () => {
     })
 
     const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe("/api/decisions")
+    expect(url).toBe("/api/evals/shop/decisions")
     expect(init).toMatchObject({
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -85,7 +85,7 @@ describe("requests to the server", () => {
     const fetchMock = serverAnswers(Response.json({}))
     await fetchEvidence("t", "file:src/b.py ", {})
     expect(fetchMock.mock.calls[0][0]).toBe(
-      "/api/undecided/evidence?task=t&behaviour=file%3Asrc%2Fb.py+"
+      "/api/evals/shop/undecided/evidence?task=t&behaviour=file%3Asrc%2Fb.py+"
     )
   })
 
@@ -107,10 +107,12 @@ describe("requests to the server", () => {
   })
 
   it("sends only the filters that are set, a config as an exact slug", async () => {
-    const fetchMock = serverAnswers(Response.json([]))
-    await fetchTrials({ config: "default@gpt x", task: "", verdict: "fail" })
+    const listed = [{ trial_id: "a" }]
+    const fetchMock = serverAnswers(Response.json({ trials: listed }))
+    const sent = { config: "default@gpt x", task: "", verdict: "fail" } as const
+    await expect(fetchTrials(sent)).resolves.toEqual(listed)
     expect(fetchMock.mock.calls[0][0]).toBe(
-      "/api/trials?config_slug=default%40gpt+x&verdict=fail"
+      "/api/evals/shop/trials?config_slug=default%40gpt+x&verdict=fail"
     )
   })
 })

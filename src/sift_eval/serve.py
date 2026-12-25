@@ -238,12 +238,76 @@ def _find_eval_folders(served_paths: Sequence[Path]) -> list[_EvalFolder]:
     return sorted(found, key=lambda entry: (entry.name or "", str(entry.path)))
 
 
+def _project_name(folder: Path) -> str:
+    """The folder an eval belongs to: the one that holds it, or holds its `evals` folder."""
+    holder = folder.parent
+    return (holder.parent if holder.name == "evals" else holder).name
+
+
+def _lead_config(reports: dict[str, Any], trials_by_config: Counter[str]) -> str | None:
+    """The config the UI's Overview draws in the accent: the best pass rate among configs
+    with enough graded trials to rely on, else among all. The rule is `leadOf` in the UI."""
+
+    def graded(slug: str) -> int:
+        counts = reports[slug]["counts"]
+        return counts["pass"] + counts["fail"] + counts["uncertain"]
+
+    reliable = [slug for slug in reports if graded(slug) >= _MIN_LEAD_TRIALS]
+    rated = [
+        slug for slug in reliable or reports if reports[slug]["suite_pass_rate"] is not None
+    ]
+    # `max` keeps the first of equals, so a tie on rate and trials goes by name.
+    return max(
+        sorted(rated),
+        key=lambda slug: (round(reports[slug]["suite_pass_rate"], 9), trials_by_config[slug]),
+        default=None,
+    )
+
+
+def _pass_rate_by_batch(
+    runs: list[tuple[Path, RunRecord]], grader_name: str
+) -> list[float]:
+    """The pass rate of each batch these trials came from, oldest batch first."""
+    batches: dict[str, dict[str, list[bool]]] = {}
+    for trial_dir, run in sorted(runs, key=lambda item: item[1].started_at):
+        if run.batch_id is None or run.status == "infra_error":
+            continue
+        grade = read_grade(trial_dir, grader_name)
+        if grade is not None and grade.verdict in ("pass", "fail", "uncertain"):
+            tasks = batches.setdefault(run.batch_id, {})
+            tasks.setdefault(run.task, []).append(grade.verdict == "pass")
+    return [
+        sum(sum(passed) / len(passed) for passed in tasks.values()) / len(tasks)
+        for tasks in batches.values()
+    ]
+
+
+def _lead_entry(
+    slug: str, report: dict[str, Any], runs: list[tuple[Path, RunRecord]], grader_name: str
+) -> dict[str, Any]:
+    own = [(trial_dir, run) for trial_dir, run in runs if run.config_slug == slug]
+    newest = max((run for _, run in own), key=lambda run: run.started_at)
+    counts = report["counts"]
+    return {
+        "config": slug,
+        "program": (newest.agent or {}).get("program"),
+        "model": (newest.agent or {}).get("model") or newest.model,
+        "pass_rate": report["suite_pass_rate"],
+        "graded": counts["pass"] + counts["fail"] + counts["uncertain"],
+        "stale_trials": counts["stale"],
+        "batch_pass_rates": _pass_rate_by_batch(own, grader_name),
+    }
+
+
 def _trial_figures(suite: SuiteSpec, grader_name: str) -> dict[str, Any]:
     """What an eval's list entry says about its saved trials. Reads every one of them."""
     runs, _ = discover_runs(suite.runs_dir, suite.name)
     trials_by_config = Counter(run.config_slug for _, run in runs)
+    reports = build_report(suite, grader_name)["configs"]
     pass_rates = {}
-    for slug, report in build_report(suite, grader_name)["configs"].items():
+    failed_by_task: Counter[str] = Counter()
+    graded_by_task: Counter[str] = Counter()
+    for slug, report in reports.items():
         counts = report["counts"]
         pass_rates[slug] = {
             "suite_pass_rate": report["suite_pass_rate"],
@@ -252,16 +316,31 @@ def _trial_figures(suite: SuiteSpec, grader_name: str) -> dict[str, Any]:
             "graded": counts["pass"] + counts["fail"] + counts["uncertain"],
             "trials": trials_by_config[slug],
         }
+        for task, tally in report["tasks"].items():
+            failed_by_task[task] += tally["fail"]
+            graded_by_task[task] += tally["n"]
+    worst = max(
+        sorted(task for task in failed_by_task if failed_by_task[task]),
+        key=lambda task: (failed_by_task[task] / graded_by_task[task], failed_by_task[task]),
+        default=None,
+    )
+    lead = _lead_config(reports, trials_by_config)
     return {
         "trial_count": len(runs),
         "last_run_at": max((run.started_at for _, run in runs), default=None),
         "pass_rates": pass_rates,
+        "lead": None if lead is None else _lead_entry(lead, reports[lead], runs, grader_name),
+        "worst_task": None
+        if worst is None
+        else {"task": worst, "failed": failed_by_task[worst], "graded": graded_by_task[worst]},
+        "tasks_failing_every_time": sum(
+            1 for task, graded in graded_by_task.items() if graded and failed_by_task[task] == graded
+        ),
     }
 
 
-# Per eval folder and grader: the fingerprint of the saved trials, and the figures read
-# from them when it was taken.
-_TrialFiguresCache = dict[tuple[Path, str], tuple[tuple[int, ...], dict[str, Any]]]
+# Per eval folder and grader: what the figures were read from, and the figures.
+_TrialFiguresCache = dict[tuple[Path, str], tuple[tuple[Any, ...], dict[str, Any]]]
 
 
 def _eval_list_entry(
@@ -269,6 +348,7 @@ def _eval_list_entry(
 ) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "path": str(folder.path),
+        "project": _project_name(folder.path),
         "name": folder.name,
         "error": folder.error,
         "task_count": None,
@@ -276,15 +356,31 @@ def _eval_list_entry(
         "last_run_at": None,
         "grader": None,
         "pass_rates": None,
+        "lead": None,
+        "worst_task": None,
+        "tasks_failing_every_time": None,
     }
     if folder.error is not None:
         return entry
     try:
         suite = load_suite(folder.path)
         grader_name = grader or suite.default_grader
+        grader_spec = suite.graders.get(grader_name)
+        # Which trials are stale changes with the grader and the hidden tests, with no
+        # trial file touched, so their hashes are part of what the figures were read from.
+        hashes = (
+            tuple(
+                current_grader_hash(suite, grader_spec, task, {}) for task in sorted(suite.tasks)
+            )
+            if grader_spec is not None
+            else ()
+        )
         # Taken before the trials are read: a trial saved in between makes the next
         # request read them again, never keeps figures that lack it.
-        fingerprint = saved_trials_fingerprint(suite.runs_dir, suite.name, grader_name)
+        fingerprint = (
+            saved_trials_fingerprint(suite.runs_dir, suite.name, grader_name),
+            hashes,
+        )
         cached = figures_cache.get((folder.path, grader_name))
         if cached is None or cached[0] != fingerprint:
             cached = (fingerprint, _trial_figures(suite, grader_name))
@@ -378,6 +474,9 @@ def _query_time(query: dict[str, list[str]], name: str) -> datetime | None:
 
 # The `code` in an error body when the handler names none. A client branches on the
 # code, so these values and the ones passed explicitly must not change.
+# As `MIN_TRIALS` in the UI: with fewer graded trials a config does not lead.
+_MIN_LEAD_TRIALS = 3
+
 _DEFAULT_ERROR_CODES = {
     400: "invalid_request",
     403: "forbidden",
@@ -576,10 +675,8 @@ class _SiftRequestHandler(BaseHTTPRequestHandler):
 
     def _route(self, method: str, segments: list[str], query: dict[str, list[str]]) -> None:
         if method == "GET" and segments[0] != "api":
-            # The UI calls the routes without an eval name, as the built-in page does.
             ui_dir = _packaged_ui_dir()
-            is_single_eval = cast(_SiftHTTPServer, self.server).single_eval_dir is not None
-            if is_single_eval and (ui_dir / "index.html").is_file():
+            if (ui_dir / "index.html").is_file():
                 self._send_ui_file(ui_dir, segments)
                 return
         if method == "GET" and segments == [""]:
@@ -1065,8 +1162,9 @@ def create_server(
 ) -> ThreadingHTTPServer:
     """A server for the evals under `paths`: each an eval, or a folder whose children are evals.
 
-    Started on exactly one eval, it also serves the built-in page and the routes without
-    an eval name, and that eval must load. Otherwise it starts with whatever it finds,
+    A packaged web UI is served whatever is found. Started on exactly one eval, it also
+    serves the routes without an eval name, and the built-in page where there is no
+    packaged UI, and that eval must load. Otherwise it starts with whatever it finds,
     which may be nothing.
 
     Bound to a non-loopback `host`, it refuses every write unless `allow_remote_writes`.
@@ -1108,7 +1206,7 @@ def serve_paths(
             "Pass --allow-remote-writes to accept writes from anyone who can reach the port.",
             flush=True,
         )
-    if server.single_eval_dir is None:
+    if server.single_eval_dir is None and not (_packaged_ui_dir() / "index.html").is_file():
         print(
             "Serving a folder of evals: they are listed at /api/evals. "
             "The built-in page needs one eval: sift serve <eval>",

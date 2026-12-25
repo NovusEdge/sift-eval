@@ -1,10 +1,11 @@
-import type { ReactNode } from "react"
+import { type ReactNode, useContext } from "react"
 import {
   Bot,
   ChartNoAxesColumn,
   FlaskConical,
   Grid2x2X,
   LayoutDashboard,
+  LayoutGrid,
   type LucideIcon,
   Moon as MoonIcon,
   PanelLeftClose,
@@ -16,8 +17,15 @@ import {
 
 import { Moon } from "@/components/fabricui/moon"
 import { Skeleton } from "@/components/fabricui/skeleton"
-import { usesFixtures } from "@/lib/api"
-import { Link, matchRoute, type ScreenPath, useRoute } from "@/lib/route"
+import { type EvalEntry, usesFixtures } from "@/lib/api"
+import {
+  evalIn,
+  Link,
+  matchRoute,
+  type ScreenPath,
+  usePathname,
+  useRoute,
+} from "@/lib/route"
 import {
   announceStoredText,
   textStore,
@@ -27,7 +35,8 @@ import {
 import { useIsAnyRequestLoading } from "@/lib/useApi"
 import { cn } from "@/lib/utils"
 
-import { useEvalData } from "./evalData"
+import { type EvalData, EvalDataContext } from "./evalData"
+import { EvalSwitcher } from "./EvalSwitcher"
 import { Logo } from "./Logo"
 import { StarLink } from "./StarLink"
 
@@ -57,7 +66,9 @@ const ROW =
   "flex w-full items-center gap-3 overflow-hidden rounded px-2.5 text-sm whitespace-nowrap outline-none transition-[height,color] duration-200 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
 const QUIET_ROW = "text-muted hover:text-text"
 
-export function Sidebar() {
+/** Outside an `EvalDataContext`, on the home, it has no eval and so no screens. */
+export function Sidebar({ evals }: { evals?: EvalEntry[] }) {
+  const data = useContext(EvalDataContext)
   const isCollapsed = useStoredText(collapsedStore) === "true"
 
   function toggle() {
@@ -90,28 +101,42 @@ export function Sidebar() {
         >
           <Logo markOnly={isCollapsed} />
         </Link>
-        <EvalName isHidden={isCollapsed} />
-        <nav aria-label="Screens" className={cn("mt-6", listGap)}>
-          {SCREENS.map((item) => (
-            <NavLink
-              key={item.path}
-              item={item}
-              isCollapsed={isCollapsed}
-              className={rowHeight}
-            />
-          ))}
-        </nav>
+        {data ? (
+          <>
+            <EvalName data={data} evals={evals} isCollapsed={isCollapsed} />
+            <nav aria-label="Screens" className={cn("mt-6", listGap)}>
+              {SCREENS.map((item) => (
+                <NavLink
+                  key={item.path}
+                  item={item}
+                  isCollapsed={isCollapsed}
+                  className={rowHeight}
+                />
+              ))}
+            </nav>
+          </>
+        ) : (
+          <p
+            title="All evals"
+            className={cn(ROW, "bg-raised font-medium", rowHeight)}
+          >
+            <LayoutGrid aria-hidden className="size-5 shrink-0 text-accent" />
+            <FadingText isHidden={isCollapsed}>All evals</FadingText>
+          </p>
+        )}
       </div>
       <div className={listGap}>
         <StarLink className={cn(ROW, QUIET_ROW, rowHeight)}>
           <FadingText isHidden={isCollapsed}>Star on GitHub</FadingText>
         </StarLink>
         <ModeSwitch isCollapsed={isCollapsed} className={rowHeight} />
-        <NavLink
-          item={SETTINGS}
-          isCollapsed={isCollapsed}
-          className={rowHeight}
-        />
+        {data && (
+          <NavLink
+            item={SETTINGS}
+            isCollapsed={isCollapsed}
+            className={rowHeight}
+          />
+        )}
         <button
           type="button"
           onClick={toggle}
@@ -152,13 +177,22 @@ function ModeSwitch({
   )
 }
 
-function EvalName({ isHidden }: { isHidden: boolean }) {
+/** The eval's name: a switcher when several are served. */
+function EvalName({
+  data: { summary, trials },
+  evals,
+  isCollapsed: isHidden,
+}: {
+  data: EvalData
+  evals: EvalEntry[] | undefined
+  isCollapsed: boolean
+}) {
   const { settings } = useSettings()
-  const { summary, trials } = useEvalData()
   const isLoading = useIsAnyRequestLoading()
   const failedRefetch = [summary, trials].find(
     ({ data, error }) => data && error
   )
+  const current = evalIn(usePathname())
   const name = summary.data?.suite
 
   let activity = "Idle"
@@ -166,20 +200,34 @@ function EvalName({ isHidden }: { isHidden: boolean }) {
   else if (failedRefetch)
     activity = `Could not refresh: ${failedRefetch.error?.message}`
 
+  const moon = (
+    <span className="flex shrink-0">
+      <Moon
+        // It caches its colours by the name of the preset, which a change of mode keeps.
+        key={settings.mode}
+        size={28}
+        state={isLoading ? "thinking" : "idle"}
+        label={activity}
+        title={isHidden && name ? `${name}: ${activity}` : activity}
+      />
+    </span>
+  )
+  if (current !== null && evals && evals.length > 1) {
+    return (
+      <EvalSwitcher
+        evals={evals}
+        current={current}
+        isCollapsed={isHidden}
+        mark={moon}
+      />
+    )
+  }
+
   return (
     // Padding and gap put the 28px moon on the centre line of the rows' 20px icons, and
     // the name where their labels start.
     <div className="flex min-h-7 items-center gap-2 overflow-hidden px-1.5">
-      <span className="flex shrink-0">
-        <Moon
-          // It caches its colours by the name of the preset, which a change of mode keeps.
-          key={settings.mode}
-          size={28}
-          state={isLoading ? "thinking" : "idle"}
-          label={activity}
-          title={isHidden && name ? `${name}: ${activity}` : activity}
-        />
-      </span>
+      {moon}
       <FadingText isHidden={isHidden}>
         {summary.loading ? (
           <Skeleton width={120} />

@@ -52,7 +52,7 @@ Two properties make the loop affordable and trustworthy:
 | Agreement between people and grades | Shipped | `sift report --disagreements`, see [cli.md](cli.md#comparing-grades-with-human-reviews) |
 | List of behaviours no check reads | Shipped | `sift report --undecided` with `decisions/<grader>.toml`, see [cli.md](cli.md#listing-what-no-decision-covers). How a run stopped is not listed |
 | Saved runs that are wrong on purpose, to test the eval | Proposed | none |
-| Intent as its own input | Proposed | a task has a `prompt`, which is the instruction to the agent, not a statement of what a good outcome is |
+| Intent as its own input | Partly shipped | `intent.md` in the eval folder, see [reference.md](reference.md#intentmd). `sift init` writes one and `sift validate` checks its headings. No check, reviewer or agent is given it by sift yet |
 | Eval-shaping agent | Proposed | none |
 | Records complete enough to learn from | Shipped | The bundled runners record each trial's steps in `trace.jsonl` by default, and the report counts trials without one; a Python target or custom runner still has to record its own. After a failed required check the later checks still record an answer, except judge checks, which wait for `--all-checks`. A run saves the sift version, and the agent program's version and the model the provider reports when the runner supplies them |
 | Forecast of a trial's answers | Proposed | none |
@@ -69,14 +69,13 @@ Each step is useful without the ones after it.
    - **Answers (shipped).** A failed required check still fails the trial, but it no longer stops the checks after it: the ones that cost nothing run anyway and are saved as not counted, and judge calls run on request with `sift grade --regrade --all-checks`.
    - **Versions (shipped).** A run keeps a copy of the task and the agent config and a hash of the starting files, and a grade keeps a hash of the eval. A run also saves the sift version, the agent program's version and the model the provider reports; see [design.md](design.md#running-a-trial-and-grading-it-are-separate-steps). Codex does not print its model, so that field is empty for it. A provider can still change a model behind the same name, and no field shows that.
 3. **List what no check reads.** After grading, print the tools called and files changed that no check covers, with the number of trials that show each. A person adds a check for a line or marks it ignored, and `sift grade --regrade` rescores the same trials. Keep saved runs that are wrong on purpose, such as a no-op or a run that deletes the tests, and fail the eval when one of them passes. [formalism.md](formalism.md) part 6 gives the stop rule. This step needs step 2. The list is shipped as `sift report --undecided`; the wrong-on-purpose runs and the stop rule are not.
-4. **Give intent a home.** Add a place for intent that is separate from the prompt, so a grader and a reviewer can both be held to the same description of a good outcome.
+4. **Give intent a home.** Keep intent apart from the prompt, so a grader and a reviewer can both be held to the same description of a good outcome. The place is shipped: `intent.md` in the eval folder. Showing it to a reviewer and giving it to a judge are not.
 5. **Shape evals from intent.** An agent reads the intent, the starting state and the uncovered behaviours from step 3, and proposes changes to graders, rubric questions and overlay tests. Its output is a diff for a person to accept, not an edit applied directly. After a change is accepted, `sift grade --regrade` rescores the existing trials.
 6. **Forecast a trial from saved trials.** Before a trial is graded, say how likely each answer is. The forecast comes from counts over earlier trials of the same task and, where steps are recorded, from the trials that began the same way. It is saved before the result is known. The gap between forecast and result ranks trials for review, and a gap that grows over many trials suggests the agent has changed. A forecast never replaces a grade in the pass rate. This step needs step 2 and not steps 3 to 5.
 7. **Train a forecaster (optional).** Once step 2 has collected enough trials, train a model to make the same forecast. Keep it only if it beats step 6 on trials held back from training. It has to be retrained when the agent changes.
 
 ## Open questions
 
-- Where does intent live: a field in the task TOML, or a separate document the task points to?
 - How fine is a behaviour: tool names and file paths only, or also tool arguments and what a diff changes inside a file? A finer list catches more and gives the person more lines to decide.
 - Who writes the wrong-on-purpose runs, and how is one checked to be what it claims?
 - Who reviews the shaping agent's changes once there are too many to read one by one?

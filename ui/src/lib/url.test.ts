@@ -6,7 +6,31 @@ import {
   readFilters,
   writeFilters,
 } from "./filterQuery"
-import { buildUrl, findingIn, matchRoute, trialPath } from "./route"
+import {
+  buildUrl,
+  evalIn,
+  findingIn,
+  inEval,
+  matchRoute,
+  screenPathIn,
+  trialPath,
+} from "./route"
+
+describe("an eval's part of the address", () => {
+  it("keeps a screen's path inside the eval it is opened from", () => {
+    const here = "/e/my%20eval/failures"
+    expect(evalIn(here)).toBe("my eval")
+    expect(inEval("/agents", here)).toBe("/e/my%20eval/agents")
+    expect(inEval("/", here)).toBe("/e/my%20eval")
+    expect(inEval(here, here)).toBe(here)
+  })
+
+  it("does not take the Eval screen for an eval's prefix", () => {
+    expect(evalIn("/eval/blind-spots")).toBeNull()
+    expect(screenPathIn("/eval/blind-spots")).toBe("/eval/blind-spots")
+    expect(screenPathIn("/e/shop")).toBe("/")
+  })
+})
 
 describe("matchRoute", () => {
   it("matches a screen with or without a trailing slash", () => {

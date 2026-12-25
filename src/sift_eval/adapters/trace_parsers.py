@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+import re
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sift_eval.models import TraceRecorder
+from sift_eval.store import parse_time
 
 KNOWN_PARSERS = ("claude", "codex", "pi", "opencode")
 
@@ -11,7 +14,7 @@ KNOWN_PARSERS = ("claude", "codex", "pi", "opencode")
 # saves the number its trace was written with, so a report can say which trials an
 # earlier parser read. tests/test_reparse.py fails when the parsers' output changes and
 # this number does not.
-PARSER_REVISION = 1
+PARSER_REVISION = 2
 
 
 def resolve_parser(configured: str, agent: dict[str, Any] | None) -> str:
@@ -38,6 +41,37 @@ def _as_float(v: Any) -> float | None:
         return float(v)
     except (ValueError, TypeError, OverflowError):
         return None
+
+
+def _as_whole(v: Any) -> int | None:
+    """A number the program printed, or None: an absent exit code must not read as 0."""
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+def _iso_utc(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _time_from_text(v: Any) -> str | None:
+    try:
+        return _iso_utc(parse_time(v))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _time_from_epoch_ms(v: Any, *, plus_ms: int = 0) -> str | None:
+    if _as_whole(v) is None:
+        return None
+    try:
+        epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+        return _iso_utc(epoch + timedelta(milliseconds=v + plus_ms))
+    except OverflowError:
+        return None
+
+
+# How Claude Code opens the result of a Bash command that ran and failed. It prints no
+# field for the code, and a call it refused to run has no such line.
+_CLAUDE_EXIT_LINE = re.compile(r"Exit code (\d+)(?:\n|$)")
 
 
 def _parse_json_lines(raw_text: str) -> list[dict[str, Any]]:
@@ -221,6 +255,7 @@ def _read_codex_items(rows: list[dict[str, Any]], rec: TraceRecorder) -> str:
             "" if output is None else output,
             is_error=failed,
             turn=call["turn"],
+            exit_code=_as_whole(item.get("exit_code")),
         )
         if not open_wrapper:
             result_arrived = True
@@ -306,8 +341,10 @@ def parse_agent_output(
         # One reply is printed as one row for each content block, all with its message id.
         # Looked up and not compared with the row before, since subagents' rows interleave.
         turn_of_reply: dict[str, int] = {}
+        bash_calls: set[str] = set()
         for row in rows:
             rtype = row.get("type")
+            at = _time_from_text(row.get("timestamp"))
             if rtype == "assistant":
                 message = row.get("message")
                 reply_id = str(message.get("id") or "") if isinstance(message, dict) else ""
@@ -320,26 +357,39 @@ def parse_agent_output(
                     btype = block.get("type")
                     if btype == "tool_use":
                         raw_inp = block.get("input")
+                        if block.get("name") == "Bash":
+                            bash_calls.add(str(block.get("id", "")))
                         rec.tool_call(
                             str(block.get("id", "")),
                             str(block.get("name", "")),
                             raw_inp if isinstance(raw_inp, dict) else {},
                             turn=reply_turn,
+                            at=at,
                         )
                     elif btype == "text":
                         txt = str(block.get("text", ""))
                         if txt:
                             last_text = txt
-                            rec.message("assistant", txt, turn=reply_turn)
+                            rec.message("assistant", txt, turn=reply_turn, at=at)
             elif rtype == "user":
                 for block in _message_blocks(row):
                     if block.get("type") == "tool_result":
+                        cid = str(block.get("tool_use_id", ""))
+                        content = block.get("content", "")
+                        failed = bool(block.get("is_error", False))
+                        exit_line = (
+                            _CLAUDE_EXIT_LINE.match(content)
+                            if failed and cid in bash_calls and isinstance(content, str)
+                            else None
+                        )
                         rec.tool_result(
-                            str(block.get("tool_use_id", "")),
+                            cid,
                             str(block.get("name", "")),
-                            block.get("content", ""),
-                            is_error=bool(block.get("is_error", False)),
+                            content,
+                            is_error=failed,
                             turn=max(turn, 1),
+                            at=at,
+                            exit_code=int(exit_line[1]) if exit_line else None,
                         )
             elif rtype == "result":
                 if isinstance(row.get("result"), str):
@@ -373,6 +423,17 @@ def parse_agent_output(
                 cache_reported = cache_reported or "cached_input_tokens" in u
 
     elif kind == "pi":
+        # The exit code is only on the execution's end row, not on the result message.
+        exit_codes: dict[str, int] = {}
+        for row in rows:
+            result = row.get("result")
+            if row.get("type") != "tool_execution_end" or not isinstance(result, dict):
+                continue
+            structured = result.get("structuredContent")
+            if isinstance(structured, dict):
+                code = _as_whole(structured.get("exit_code"))
+                if code is not None:
+                    exit_codes[str(row.get("toolCallId", ""))] = code
         for row in rows:
             rtype = str(row.get("type", ""))
             if rtype == "message_end":
@@ -383,6 +444,13 @@ def parse_agent_output(
                 role = str(msg.get("role", ""))
                 if role == "assistant":
                     turn += 1
+                    # A reply's timestamp is when it began.
+                    took = _as_whole(msg.get("durationMs"))
+                    replied_at = (
+                        None
+                        if took is None
+                        else _time_from_epoch_ms(msg.get("timestamp"), plus_ms=took)
+                    )
                     content = msg.get("content")
                     for block in content if isinstance(content, list) else []:
                         if not isinstance(block, dict):
@@ -391,7 +459,7 @@ def parse_agent_output(
                             txt = str(block.get("text", ""))
                             if txt:
                                 last_text = txt
-                                rec.message("assistant", txt, turn=turn)
+                                rec.message("assistant", txt, turn=turn, at=replied_at)
                         elif block.get("type") == "toolCall":
                             raw_pi_args = block.get("arguments")
                             rec.tool_call(
@@ -399,6 +467,7 @@ def parse_agent_output(
                                 str(block.get("name", "")),
                                 raw_pi_args if isinstance(raw_pi_args, dict) else {},
                                 turn=turn,
+                                at=replied_at,
                             )
                     raw_u = msg.get("usage")
                     u = raw_u if isinstance(raw_u, dict) else {}
@@ -414,12 +483,16 @@ def parse_agent_output(
                         if cost_val is not None:
                             total_cost = (total_cost or 0.0) + cost_val
                 elif role == "toolResult":
+                    cid = str(msg.get("toolCallId", ""))
                     rec.tool_result(
-                        str(msg.get("toolCallId", "")),
+                        cid,
                         str(msg.get("toolName", "")),
                         msg.get("content", ""),
                         is_error=bool(msg.get("isError", False)),
                         turn=max(turn, 1),
+                        ms=_as_whole(msg.get("durationMs")),
+                        at=_time_from_epoch_ms(msg.get("timestamp")),
+                        exit_code=exit_codes.get(cid),
                     )
 
     elif kind == "opencode":
@@ -436,16 +509,30 @@ def parse_agent_output(
                 txt = part.get("text")
                 if isinstance(txt, str) and txt:
                     last_text = txt
-                    rec.message("assistant", txt, turn=max(turn, 1))
+                    raw_time = part.get("time")
+                    ended = raw_time.get("end") if isinstance(raw_time, dict) else None
+                    rec.message(
+                        "assistant", txt, turn=max(turn, 1), at=_time_from_epoch_ms(ended)
+                    )
             elif rtype == "tool_use":
                 raw_state = part.get("state")
                 state: dict[str, Any] = raw_state if isinstance(raw_state, dict) else {}
                 cid = str(part.get("callID", ""))
                 name = str(part.get("tool", ""))
                 raw_input = state.get("input")
+                raw_time = state.get("time")
+                times: dict[str, Any] = raw_time if isinstance(raw_time, dict) else {}
+                started, ended = _as_whole(times.get("start")), _as_whole(times.get("end"))
                 rec.tool_call(
-                    cid, name, raw_input if isinstance(raw_input, dict) else {}, turn=max(turn, 1)
+                    cid,
+                    name,
+                    raw_input if isinstance(raw_input, dict) else {},
+                    turn=max(turn, 1),
+                    at=_time_from_epoch_ms(started),
                 )
+                raw_metadata = state.get("metadata")
+                metadata = raw_metadata if isinstance(raw_metadata, dict) else {}
+                exit_code = _as_whole(metadata.get("exit")) if name == "bash" else None
                 failed = state.get("status") == "error"
                 rec.tool_result(
                     cid,
@@ -453,6 +540,9 @@ def parse_agent_output(
                     state.get("error", "") if failed else state.get("output", ""),
                     is_error=failed,
                     turn=max(turn, 1),
+                    ms=None if started is None or ended is None else ended - started,
+                    at=_time_from_epoch_ms(ended),
+                    exit_code=exit_code,
                 )
             elif rtype == "step_finish":
                 raw_tokens = part.get("tokens")

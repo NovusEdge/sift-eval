@@ -221,6 +221,7 @@ _GRADER_HEAD = 'name = "default"\n\n[[checks]]\nname = "c"\nrequired = true\n'
         ('type = "output"\nregex = "("\n', "'regex'"),
         ('type = "command"\ncmd = "true"\nstdout_regex = "["\n', "'stdout_regex'"),
         ('type = "diff_guard"\nimmutable_paths = "tests/**"\n', "'immutable_paths'"),
+        ('type = "diff_guard"\nrequired_paths = "tests/**"\n', "'required_paths'"),
         ('type = "my_own"\n', "my_own"),
     ],
 )
@@ -499,6 +500,84 @@ def test_a_decisions_file_that_does_not_parse_is_an_error(suite: Path, capsys):
 
     assert code == 1
     assert "default.toml" in " ".join(_problems(result, "decisions"))
+
+
+def _intent_warnings(capsys, suite: Path, content: str | bytes) -> list[str]:
+    """What validate says of the text as the eval's intent.md. It must never be an error."""
+    data = content.encode() if isinstance(content, str) else content
+    (suite / "intent.md").write_bytes(data)
+    code, result = _validate(capsys, suite)
+    assert (code, result["ok"]) == (0, True)
+    return _problems(result, "intent.md", "warning")
+
+
+def test_a_section_of_the_intent_must_name_a_task(suite: Path, capsys):
+    text = "# Intent\n\nNo new dependency.\n\n## {}\n\nThe cause is fixed.\n\n### Notes\n"
+
+    [warning] = _intent_warnings(capsys, suite, text.format("exampl-task"))
+
+    assert warning.startswith("line 5: ")
+    assert "did you mean 'example-task'" in warning
+    assert _intent_warnings(capsys, suite, text.format("example-task")) == []
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "\ufeff## exampl-task\n\nThe cause is fixed.\n",
+        "## exampl-task\r\n\r\nThe cause is fixed.\r\n",
+        "   ## exampl-task ##\n\nThe cause is fixed.\n",
+    ],
+    ids=["byte order mark", "windows line endings", "indented and closed"],
+)
+def test_a_task_heading_is_found_however_the_file_was_written(content, suite: Path, capsys):
+    [warning] = _intent_warnings(capsys, suite, content)
+    assert "'exampl-task'" in warning
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["# example-task\n", "### example-task\n", "example-task\n---\n", "example-task\n====\n"],
+)
+def test_a_task_name_under_another_kind_of_heading_is_reported(content, suite: Path, capsys):
+    # Its text would count as shared, and so apply to every task.
+    [warning] = _intent_warnings(capsys, suite, content + "\nThe cause is fixed.\n")
+    assert "'## example-task'" in warning
+
+
+def test_a_heading_inside_a_fence_of_the_intent_is_text(suite: Path, capsys):
+    # The three backticks inside a fence of four neither close it nor open another.
+    fenced = "````markdown\n```\n## not-a-task\n```\n## not-a-task\n````\n\n~~~\n## not-a-task\n~~~\n"
+    assert _intent_warnings(capsys, suite, fenced + "\n## example-task\n") == []
+
+    [warning] = _intent_warnings(capsys, suite, "Text\n\n```\n## example-task\n")
+    assert warning.startswith("line 3: ")
+
+
+def test_two_sections_of_the_intent_for_one_task_are_reported(suite: Path, capsys):
+    [warning] = _intent_warnings(capsys, suite, "## example-task\n\nA.\n\n## example-task\n\nB.\n")
+    assert warning.startswith("line 5: ") and "line 1" in warning
+
+
+def test_an_intent_that_cannot_be_read_does_not_fail_the_eval(suite: Path, capsys):
+    # Windows PowerShell 5.1 writes UTF-16 with `>`.
+    assert len(_intent_warnings(capsys, suite, "## example-task\n".encode("utf-16"))) == 1
+
+    (suite / "intent.md").unlink()
+    (suite / "intent.md").mkdir()
+    code, result = _validate(capsys, suite)
+    assert code == 0
+    assert len(_problems(result, "intent.md", "warning")) == 1
+
+
+def test_an_intent_file_that_only_some_systems_find_is_reported(suite: Path, capsys):
+    (suite / "intent.md").unlink()
+    (suite / "Intent.md").write_text("The cause is fixed.\n")
+
+    code, result = _validate(capsys, suite)
+
+    assert code == 0
+    assert len(_problems(result, "Intent.md", "warning")) == 1
 
 
 def test_a_folder_with_no_eval_is_the_callers_mistake(tmp_path: Path, capsys):

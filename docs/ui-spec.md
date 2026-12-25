@@ -1,14 +1,14 @@
 # sift UI: design spec
 
-The web UI for one sift eval. It reads the review server (`sift serve`) and writes one thing through it: the decisions made on the Blind spots tab of Eval. `docs/ui-discussion.md` holds the history behind each decision; this file is what gets built.
+The web UI for the sift evals one server is started on. It reads the review server (`sift serve`) and writes one thing through it: the decisions made on the Blind spots tab of Eval. `docs/ui-discussion.md` holds the history behind each decision; this file is what gets built.
 
 ## Scope
 
-Version 1 covers the single eval that `sift serve` loads.
+Version 1 covers each eval `sift serve` finds, one at a time.
 
 | In | Out, and why |
 |---|---|
-| Overview, Failures, Trial panel, Eval with Blind spots, Agents, Experiments, Settings, Dashboards | Evals home, first-run folder, cross-eval views: the server serves one suite and lists none |
+| Home, eval switcher, Overview, Failures, Trial panel, Eval with Blind spots, Agents, Experiments, Settings, Dashboards | Creating an eval, cross-eval views |
 | Expanded chart dialog, trust marks, step strip | Running batches: sift writes no batch record at start |
 | Loading and empty state for every screen | Decisions for single tasks: made in the hand-edited file |
 | | Search, sounds, step graph with subagents, saving human reviews |
@@ -61,11 +61,21 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 
 ## Shell
 
-- A left sidebar, 232px expanded and 72px collapsed. Top: the sift logo (mark alone when collapsed), which links to Overview. Then the eval's name beside a 28px moon, then Overview, Dashboards, Failures, Eval, Agents, Experiments.
+- A left sidebar, 232px expanded and 72px collapsed. Top: the sift logo (mark alone when collapsed), which links to Overview. Then the eval's name beside a 28px moon (the switcher when several evals are served, see Home and switcher), then Overview, Dashboards, Failures, Eval, Agents, Experiments.
 - At the bottom, in this order: "Star on GitHub", a link to the repository that opens in a new tab; the mode switch, named after the mode a click changes to; Settings; the collapse control. Each shows its icon alone when collapsed.
 - The star beside the GitHub mark fills and twinkles once shortly after the page loads, and again on hover and focus. It never loops, and does not move under reduced motion. No star count is fetched: the UI calls no outside service.
 - A filter bar in the header of every screen but Settings: batch, experiment, config, task, then "More", which holds the agent filter and the two dates. A filter under More that has a value is shown in the bar, so nothing set is hidden; it moves there when More closes. It has a row of its own under the screen's title, aligned with the content's left edge, and wraps on a narrow window. A screen's own controls sit at the right end of the title's row. It lives in the URL query, so a link carries it. The config filter means exactly one config: it is sent as `config_slug`, so `fast` does not include `fast@model`. A batch is listed by its start time (UTC) and short id.
 - Dates go to the server as `since` and `until` on the summary, the trial list and the undecided routes, so every figure follows the date filter.
+
+## Addresses
+
+An eval's name is always in the address: `/e/<name>/<screen>`, with Overview at `/e/<name>`. `/` is the home when several evals are served, and goes to the eval when one is. An address without the prefix, such as `/failures?config=a`, goes to the same screen of the one eval served, filters kept, and to the home when several are. A name the server does not have shows "No eval named x" and a link to the home. Going to another eval or to the home drops the filters.
+
+## Home and switcher
+
+The home has a card for each eval, the last run first: a moon, the name, the time of its last run, and the folder the eval belongs to; the lead config (chosen as Overview chooses it) with its model, its pass rate in large type, a warning mark when its grades are stale, and a sparkline of its pass rate in each batch on a scale of 0 to 100%; the counts of configs, tasks and trials; and how many tasks fail every time, else the task with the highest share of failed trials. The whole card is one link to the eval's Overview. An eval that could not be loaded shows its error and is no link. One with no trials shows the `sift run` command for it. The sidebar there has no screens and no Settings.
+
+The switcher is the eval's name in the sidebar, with its folder under it; collapsed, the moon alone. It opens a list of the evals with a search field: a mark, the name, the folder, the last run and the lead's pass rate, the current eval ticked, and last "All evals". The arrow keys move, Enter goes, Escape closes and the focus returns to the name. A switch keeps the screen, except that a trial goes to Failures. With one eval served the name is plain text.
 
 ## Screens
 
@@ -287,7 +297,7 @@ What the UI keeps goes into two files that `sift serve` reads and writes, with a
 | File | Holds |
 |---|---|
 | the person's (`/api/preferences`) | `settings` (the values above), `sidebarCollapsed`, `agentsView`, `pageSizes` |
-| the eval's (`/api/settings`) | `dashboards`, `cardViews`, `overviewLayout`, `overviewView`, `evalLayout` |
+| the eval's (`/api/evals/<name>/settings`) | `dashboards`, `cardViews`, `overviewLayout`, `overviewView`, `evalLayout` |
 
 - The file wins over the browser when it is read. A value the browser holds and the file lacks is added to the file, which is how settings kept before the files existed move into them.
 - A change is saved after a short pause. Where the file changed since it was read, the file's values are kept except those changed in this browser.
@@ -336,19 +346,22 @@ A bare figure: the mean of `cost_usd` over trials that have one, shown in US dol
 
 ## Data
 
+Every source but `/api/evals` is under `/api/evals/<name>/`.
+
 | Need | Source |
 |---|---|
-| Pass rates, counts, per-task and per-check tallies | `/api/summary`, filtered by `batch`, `experiment`, `agent` |
-| Trials with verdict, cost, start time, batch, experiment, agent | `/api/trials` |
-| One trial: checks, diff, trace, run record | `/api/trial/<task>/<config>/<trial>` |
-| Change against the previous batch, average cost, time series | Computed in the UI from `/api/trials` |
-| Check order, type and required mark; task prompt, tags, hidden tests | `/api/evals/<name>/definition` |
+| The evals, and what a card and the switcher show | `/api/evals` |
+| Pass rates, counts, per-task and per-check tallies | `summary`, filtered by `batch`, `experiment`, `agent` |
+| Trials with verdict, cost, start time, batch, experiment, agent | `trials` |
+| One trial: checks, diff, trace, run record | `trial/<task>/<config>/<trial>` |
+| Change against the previous batch, average cost, time series | Computed in the UI from `trials` |
+| Check order, type and required mark; task prompt, tags, hidden tests | `definition` |
 | Date range | `since` and `until` on the summary and the trial list |
-| Behaviours to decide and decided, with their verdicts, and incomplete records | `/api/undecided/grades` with `decided=1`, filtered by `task`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
-| What a trial shows of a behaviour | `/api/undecided/evidence` |
-| Decisions from both files; saving and removing one | `/api/decisions`, `/api/decisions/remove` |
-| What a pattern would cover | `/api/decisions/coverage` |
+| Behaviours to decide and decided, with their verdicts, and incomplete records | `undecided/grades` with `decided=1`, filtered by `task`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
+| What a trial shows of a behaviour | `undecided/evidence` |
+| Decisions from both files; saving and removing one | `decisions`, `decisions/remove` |
+| What a pattern would cover | `decisions/coverage` |
 
 ## Served by sift, not yet used by the UI
 
-Several evals at once (`/api/evals` and the prefixed routes). Still to come from sift: a batch record at batch start.
+Still to come from sift: a batch record at batch start.
