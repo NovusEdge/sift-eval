@@ -1,7 +1,6 @@
 import { CopyText } from "@/components/sift/CopyText"
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { fetchProposals, fetchRequests } from "@/lib/api"
-import { programName } from "@/lib/data/agentName"
 import { useLiveApi } from "@/lib/live"
 import { useOpenEval } from "@/shell/connectedAgents"
 import { ScreenFrame } from "@/shell/ScreenFrame"
@@ -30,7 +29,6 @@ export function Proposals() {
     "proposals"
   )
   const { name, entry, agents } = useOpenEval()
-  const [connected] = agents
   return (
     <ScreenFrame
       title="Proposals"
@@ -49,7 +47,7 @@ export function Proposals() {
               entries={data.proposals}
               requests={data.requests}
               evalName={name ?? ""}
-              agent={connected ? programName(connected.client) : null}
+              agents={agents}
               onChanged={() => refetch()}
             />
           )}

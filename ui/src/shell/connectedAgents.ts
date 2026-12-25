@@ -26,6 +26,21 @@ export function facesOf<Agent>(agents: readonly Agent[]) {
   return { faces: agents.slice(0, shown), more: agents.length - shown }
 }
 
+/**
+ * Who gets a message: the agent the person chose, else the usual one, else the only one there
+ * is. Null when it goes to whoever calls sift first, as it does once the chosen one has gone.
+ */
+export function recipientOf<Agent extends { id: string }>(
+  agents: readonly Agent[],
+  chosen: string | null,
+  usual: string | null = null
+): Agent | null {
+  const withId = (id: string | null) => agents.find((agent) => agent.id === id)
+  return (
+    withId(chosen) ?? withId(usual) ?? (agents.length === 1 ? agents[0] : null)
+  )
+}
+
 /** The eval on the screen and the agents that serve it. `name` is null on the home. */
 export function useOpenEval(): {
   name: string | null

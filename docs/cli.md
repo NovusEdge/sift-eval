@@ -268,10 +268,10 @@ codex mcp add sift -- sift mcp /path/to/evals
 | `read_trial` | One trial's record and check results. The diff, trace, output and check logs come in parts |
 | `list_unchecked` | Behaviours no check or decision covers. With a behaviour named, the trials that show it |
 | `list_check_types` | What each check type looks at, its settings, and whether a proposal with one comes with a preview |
-| `read_requests` | The user's [requests](reference.md#requests) that nobody has answered. With `wait`, returns when a new one comes |
+| `read_requests` | The user's [requests](reference.md#requests) that nobody has answered. `yours` is false for one that another connected agent holds or was chosen for, which this agent cannot answer. With `wait`, returns when a new one comes for this agent |
 | `close_request` | Ends a request that needs no change, with a reason for the user |
 | `propose_change` | A new [proposal](reference.md#proposals), or a new revision of one. It needs a short `title` and a `reason`. With `request_id`, it answers a request. It can carry the user's `sentence` and up to 10 `examples`: trials with the answer each should get. A revision names the user's comments it deals with under `resolves`, each with a line on how. The reply says which examples the check gets wrong, how many trials of each task it fails, and the verdicts that would change |
-| `read_proposal` | Its state, preview and comments, with the numbers of the comments that are still open. With `wait`, returns when the user answers |
+| `read_proposal` | Its state, preview and comments, with the numbers of the comments that are still open. `yours` is false for a comment that is for another connected agent, which this agent cannot resolve. With `wait`, returns when the user answers |
 | `reply_to_proposal` | Adds a comment, which can also resolve comments of the user, or withdraws the proposal |
 | `try_on_examples` | Runs the checks that have no preview on the examples and on trials sift picked, once the user has allowed it for this revision. No saved grade changes |
 | `regrade` | Grades the saved trials again with an accepted grader, and reports the verdicts that changed |

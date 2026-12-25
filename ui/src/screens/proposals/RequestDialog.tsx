@@ -3,7 +3,11 @@ import { useState } from "react"
 
 import { PickTags } from "@/components/sift/PickTags"
 import { Button } from "@/components/ui/button"
-import { type AgentRequest, withdrawRequest } from "@/lib/api"
+import {
+  type AgentRequest,
+  type ConnectedAgent,
+  withdrawRequest,
+} from "@/lib/api"
 import { Link, proposalPath } from "@/lib/route"
 import { useNow } from "@/lib/useNow"
 
@@ -16,21 +20,21 @@ import { isOpenRequest, requestMeta, requestOutcome } from "./requestList"
 export function RequestDialog({
   request,
   evalName,
-  agent,
+  agents,
   onClose,
   onChanged,
 }: {
   request: AgentRequest
   evalName: string
-  /** The connected agent's name, or null when none serves this eval. */
-  agent: string | null
+  /** Those that serve this eval now. */
+  agents: readonly ConnectedAgent[]
   onClose: () => void
   onChanged: () => void
 }) {
   const now = useNow()
   const [isSending, setSending] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
-  const outcome = requestOutcome(request, agent)
+  const outcome = requestOutcome(request, agents)
   const isOpen = isOpenRequest(request)
 
   async function withdraw() {
@@ -65,7 +69,7 @@ export function RequestDialog({
             {request.text}
           </p>
           <PickTags picks={request.picks} />
-          {isOpen && !agent ? (
+          {isOpen && agents.length === 0 ? (
             <ContinueNotice
               what="your request"
               prompt={requestPrompt(request.id, evalName)}

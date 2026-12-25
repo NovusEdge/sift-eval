@@ -103,6 +103,7 @@ def _shown_revision(
         digest=revision.digest,
         created_at=revision.created_at,
         agent=revision.agent,
+        agent_id=revision.agent_id,
         sentence=revision.sentence,
         sentence_in_intent=(
             None if revision.sentence is None else _in_intent(revision.sentence, intent)
@@ -160,15 +161,29 @@ def _picks(body: dict[str, Any]) -> list[Pick]:
         ) from exc
 
 
-def _answered(request: Request, body: bytes, answer: Callable[..., Proposal]) -> Response:
+def _to(body: dict[str, Any]) -> str | None:
+    """The session that a message is addressed to, when it names one."""
+    if "to" not in body:
+        return None
+    value = _string(body, "to")
+    if not value:
+        raise _ApiError(400, "invalid_request", "Field 'to' must not be empty")
+    return value
+
+
+def _answered(
+    request: Request, body: bytes, answer: Callable[..., Proposal], *, addressed: bool = False
+) -> Response:
     """Gives the person's answer, one of those that name the revision they read."""
     suite, data = _load_eval(request), _json_object(request, body)
+    more = {"to": _to(data)} if addressed else {}
     proposal = answer(
         suite,
         _param(request, "proposal_id"),
         _string(data, "text", default=""),
         digest=_string(data, "digest"),
         picks=_picks(data),
+        **more,
     )
     return _shown(suite, proposal)
 
@@ -226,8 +241,8 @@ def get_proposal(request: Request) -> Response:
 def post_proposal_comment(request: Request, body: _Body) -> Response:
     suite, data = _load_eval(request), _json_object(request, body)
     proposal_id = _param(request, "proposal_id")
-    text, picks = _string(data, "text"), _picks(data)
-    return _shown(suite, proposals.add_comment(suite, proposal_id, text, picks=picks))
+    text, picks, to = _string(data, "text"), _picks(data), _to(data)
+    return _shown(suite, proposals.add_comment(suite, proposal_id, text, picks=picks, to=to))
 
 
 _COMMENT = _PROPOSAL + "/comments/{comment:segment}"
@@ -259,7 +274,7 @@ def post_comment_reopen(request: Request) -> Response:
     openapi_extra=models.SEND_BACK_BODY,
 )
 def post_proposal_send_back(request: Request, body: _Body) -> Response:
-    return _answered(request, body, proposals.send_back)
+    return _answered(request, body, proposals.send_back, addressed=True)
 
 
 @proposal_router.post(

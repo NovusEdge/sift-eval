@@ -7,7 +7,8 @@ import { picksToSend } from "@/composer/picks"
 import { RequestBar } from "@/composer/RequestBar"
 import { useKnownTrials } from "@/composer/useKnownTrials"
 import type { Proposal, ProposalRevision } from "@/lib/api"
-import { agentNames } from "@/lib/data/agentName"
+import { programName } from "@/lib/data/agentName"
+import { recipientOf, useOpenEval } from "@/shell/connectedAgents"
 
 import { AcceptDialog, RejectDialog } from "./AcceptDialog"
 import { AnswerBar } from "./AnswerBar"
@@ -100,7 +101,14 @@ export function ProposalColumns({
       setAsking(null)
     },
   })
-  const agentName = agentNames(proposal.agent).program
+  const { agents } = useOpenEval()
+  const lastSender = proposal.revisions.at(-1)?.agent_id ?? null
+  // An answer that closes the proposal takes no address, whoever the bar has chosen.
+  const told = recipientOf(agents, null, lastSender)
+  const message = draft.text.trim()
+  const delivery =
+    message &&
+    ` ${told ? programName(told.client) : "The next agent to call sift"} gets your message.`
 
   const startedBy = agent && `${agent}, when it next calls sift`
   const hasUndelivered = proposal.thread.some(awaitsAgent)
@@ -162,7 +170,7 @@ export function ProposalColumns({
             onChange={setDraft}
             known={known}
             isSending={isSending}
-            agentName={agentName}
+            agentId={lastSender}
             onAnswer={answer}
             blockOf={blockOf}
           />
@@ -202,13 +210,14 @@ export function ProposalColumns({
         {...dialogOf("accept")}
         revision={revision}
         scope={scope}
+        delivery={delivery}
         startedBy={startedBy ?? "You, with sift grade --regrade"}
       />
       <RejectDialog
         {...dialogOf("reject")}
         revision={revision}
-        agentName={agentName}
-        message={draft.text.trim()}
+        delivery={delivery}
+        message={message}
       />
     </div>
   )

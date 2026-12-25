@@ -126,13 +126,15 @@ DECISION_BODY = _object(
 REMOVAL_BODY = _object(["behaviour"], behaviour=_TEXT, match=_MATCH, tasks=_NAMES)
 _DIGEST = {**_TEXT, "description": "That of the revision the person read"}
 _PICKS = {"type": "array", "items": {"$ref": "#/components/schemas/Pick"}}
-COMMENT_BODY = _object(["text"], text=_TEXT, picks=_PICKS)
-SEND_BACK_BODY = _object(["text", "digest"], text=_TEXT, digest=_DIGEST, picks=_PICKS)
+_TO = {**_TEXT, "description": "The id of a connected agent, to be the only one given this"}
+COMMENT_BODY = _object(["text"], text=_TEXT, picks=_PICKS, to=_TO)
+SEND_BACK_BODY = _object(["text", "digest"], text=_TEXT, digest=_DIGEST, picks=_PICKS, to=_TO)
 ANSWER_BODY = _object(["digest"], text=_TEXT, digest=_DIGEST, picks=_PICKS)
 REQUEST_BODY = _object(
     ["text"],
     text=_TEXT,
     picks=_PICKS,
+    to=_TO,
     page={**_TEXT, "description": "The screen it was written on, as a path inside the eval"},
 )
 NEW_EVAL_BODY = _object(
@@ -827,6 +829,10 @@ class ShownRevision(_Answer):
     digest: str = Field(description="What an answer names, so that it is one to this text")
     created_at: str
     agent: str
+    agent_id: str | None = Field(
+        default=None,
+        description="The session that sent it, as GET /api/agents names it. Null in an old file"
+    )
     sentence: str | None = Field(
         description="What the person said a good result is, which the change is for"
     )

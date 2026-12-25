@@ -3,7 +3,9 @@ import { Check, type LucideIcon, MessageSquare, Send, X } from "lucide-react"
 import { Composer, ComposerIcon } from "@/composer/Composer"
 import { type Draft, isBlank } from "@/composer/drafts"
 import type { KnownTrials } from "@/composer/picks"
+import { programName } from "@/lib/data/agentName"
 import { AgentsInBar } from "@/shell/AgentLine"
+import { recipientOf, useOpenEval } from "@/shell/connectedAgents"
 
 import type { Answer } from "./answering"
 
@@ -28,7 +30,7 @@ export function AnswerBar({
   onChange,
   known,
   isSending,
-  agentName,
+  agentId,
   onAnswer,
   blockOf,
 }: {
@@ -36,11 +38,13 @@ export function AnswerBar({
   onChange: (change: Partial<Draft>) => void
   known: KnownTrials
   isSending: boolean
-  /** Of the agent that proposed it. */
-  agentName: string
+  /** Of the session that sent the last revision, which gets the answer unless one is chosen. */
+  agentId: string | null
   onAnswer: (answer: Answer) => void
   blockOf: (answer: Answer) => string | null
 }) {
+  const { agents } = useOpenEval()
+  const recipient = recipientOf(agents, draft.to, agentId)
   const hasText = draft.text.trim() !== ""
   // Picks alone are the start of an answer too, and Ctrl+Enter must not accept on them.
   const isEmpty = isBlank(draft)
@@ -58,9 +62,15 @@ export function AnswerBar({
       onChange={onChange}
       known={known}
       label="Your answer to the agent"
-      placeholder={`Answer ${agentName}`}
+      placeholder={`Answer ${recipient ? programName(recipient.client) : "the agent"}`}
       askLabel="Put this in your answer"
-      who={<AgentsInBar />}
+      who={
+        <AgentsInBar
+          to={draft.to}
+          usual={agentId}
+          onChoose={(to) => onChange({ to })}
+        />
+      }
       isSending={isSending}
       onSubmit={() => {
         if (whyOff(main) === null) onAnswer(main)

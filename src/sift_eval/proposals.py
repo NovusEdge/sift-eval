@@ -16,6 +16,7 @@ from typing import Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from sift_eval.agent_activity import connected_agents, has_left
 from sift_eval.check_answers import (
     MOST_EXAMPLES,
     Answer,
@@ -90,6 +91,13 @@ class _WithId(_Saved):
 _WithIdT = TypeVar("_WithIdT", bound=_WithId)
 
 
+class AgentSession(_Saved):
+    """One running `sift mcp`. Several can run one program, so the name alone says too little."""
+
+    id: str
+    client: str
+
+
 class FileChange(_Saved):
     path: str
     """In the eval folder, with forward slashes."""
@@ -104,6 +112,8 @@ class FileChange(_Saved):
 class Revision(_Saved):
     created_at: str
     agent: str
+    agent_id: str | None = None
+    """The session that sent it. A comment with no address goes to it."""
     sentence: str | None = None
     """What the person said a good result is, in their words, which the change is for."""
     title: str | None = None
@@ -123,7 +133,9 @@ class Revision(_Saved):
     def digest(self) -> str:
         """Names all a person read before an answer. A number would not: the agent can
         edit the file, and the revision would keep its number."""
-        return hashlib.sha256(self.model_dump_json().encode("utf-8")).hexdigest()
+        # Not something a person reads, and newer than saved digests.
+        read = self.model_dump_json(exclude={"agent_id"})
+        return hashlib.sha256(read.encode("utf-8")).hexdigest()
 
 
 class Resolution(_Saved):
@@ -149,8 +161,14 @@ class ThreadEntry(_Saved):
     event: Event
     text: str = ""
     picks: list[Pick] = []
+    to: AgentSession | None = None
+    """The session the person addressed it to."""
     delivered_at: str | None = None
     """When an agent was given it. Stays empty on an agent's own entry."""
+    delivered_to: AgentSession | None = None
+    """The session that was given it. Empty in a file from before sessions were saved."""
+    agents_said_before: int | None = None
+    """How many revisions and replies the proposal had when it was given."""
     resolved: Resolution | None = None
     reopened_at: str | None = None
     """When the person last reopened it. Stays empty while no agent has been given it at all."""
@@ -212,6 +230,86 @@ def awaits_delivery(entry: ThreadEntry) -> bool:
         return False
     # A send-back also changed the state, which the agent has to hear of once.
     return entry.resolved is None or (entry.event == "sent_back" and entry.reopened_at is None)
+
+
+def connected_ids(session_id: str | None) -> set[str]:
+    """The sessions that are connected, the calling one among them even when it could not
+    write its activity file."""
+    own = {session_id} if session_id else set()
+    return own | {agent.id for agent in connected_agents(session_id)}
+
+
+def may_take(session_id: str | None, connected: Collection[str], owner: str | None) -> bool:
+    """Whether a session may be given, or answer, a message that is for `owner`."""
+    return owner is None or owner == session_id or owner not in connected
+
+
+def addressee(session_id: str | None) -> AgentSession | None:
+    """None for a session that is gone, so that any can take the message."""
+    return next(
+        (
+            AgentSession(id=agent.id, client=agent.client)
+            for agent in connected_agents()
+            if agent.id == session_id
+        ),
+        None,
+    )
+
+
+def _agents_said(proposal: Proposal) -> int:
+    replies = sum(entry.author == "agent" for entry in proposal.thread)
+    return len(proposal.revisions) + replies
+
+
+def _left_unanswered(proposal: Proposal, entry: ThreadEntry, connected: Collection[str]) -> bool:
+    """Whether the session that was given it left before an agent wrote anything more."""
+    # Not told by the place in the thread: a comment comes beside the result of a call, which
+    # can be a reply that was written without it.
+    return (
+        proposal.state in ("open", "sent_back")
+        and is_comment(entry)
+        and entry.resolved is None
+        and entry.delivered_to is not None
+        and entry.agents_said_before == _agents_said(proposal)
+        and has_left(entry.delivered_to.id, connected)
+    )
+
+
+def _is_owed(proposal: Proposal, entry: ThreadEntry, connected: Collection[str]) -> bool:
+    return awaits_delivery(entry) or _left_unanswered(proposal, entry, connected)
+
+
+def _meant_for(proposal: Proposal, entry: ThreadEntry) -> AgentSession | None:
+    if entry.to:
+        return entry.to
+    latest = proposal.revisions[-1]
+    return AgentSession(id=latest.agent_id, client=latest.agent) if latest.agent_id else None
+
+
+def would_be_given(
+    proposal: Proposal, session_id: str | None, connected: Collection[str]
+) -> list[tuple[int, ThreadEntry]]:
+    """The entries that this session's next call is given, each with its place in the thread."""
+    return [
+        (number, entry)
+        for number, entry in enumerate(proposal.thread, 1)
+        if _is_owed(proposal, entry, connected)
+        and other_owner(proposal, entry, session_id, connected) is None
+    ]
+
+
+def other_owner(
+    proposal: Proposal,
+    entry: ThreadEntry,
+    session_id: str | None,
+    connected: Collection[str],
+) -> AgentSession | None:
+    """The other connected session that has the entry, or will be given it."""
+    is_owed = _is_owed(proposal, entry, connected)
+    owner = _meant_for(proposal, entry) if is_owed else entry.delivered_to
+    if owner is None or may_take(session_id, connected, owner.id):
+        return None
+    return owner
 
 
 def grader_sha256(text: bytes) -> str:
@@ -283,7 +381,10 @@ def _grader_path(suite: SuiteSpec, change: FileChange) -> Path:
     """The file to change. Only one that a grader was loaded from, so a path in a
     proposal's file cannot name anything else."""
     for grader in suite.graders.values():
-        if grader.source_path is not None and _shown_path(suite, grader.source_path) == change.path:
+        if (
+            grader.source_path is not None
+            and _shown_path(suite, grader.source_path) == change.path
+        ):
             return grader.source_path
     raise ProposalConflictError(f"{change.path} is not a grader of this eval")
 
@@ -410,7 +511,9 @@ def _require_trial(suite: SuiteSpec, trial: TrialName) -> None:
 
 def _loaded(text: str, path: Path, name: str) -> GraderSpec:
     grader, problems = grader_from_text(text, path)
-    errors = [f"{problem.file}: {problem.message}" for problem in problems if problem.severity == ERROR]
+    errors = [
+        f"{problem.file}: {problem.message}" for problem in problems if problem.severity == ERROR
+    ]
     if errors or grader is None:
         raise ProposalRefusedError("The new text is not a working grader. " + "; ".join(errors))
     if grader.name != name:
@@ -513,12 +616,31 @@ def _checked_resolves(resolves: Sequence[Resolves]) -> list[Resolves]:
     return checked
 
 
-def _resolve(
-    proposal: Proposal, resolves: Sequence[Resolves], *, agent: str | None, revision: int | None
-) -> None:
-    # Every number before the first mark.
+def _entries_to_resolve(
+    proposal: Proposal, resolves: Sequence[Resolves], agent_id: str | None
+) -> list[tuple[ThreadEntry, str]]:
+    """Each comment with the note on it, once this session may resolve them all."""
     entries = [(_comment(proposal, one.comment), one.note) for one in resolves]
-    for entry, note in entries:
+    connected = connected_ids(agent_id) if entries else ()
+    for one, (entry, _) in zip(resolves, entries, strict=True):
+        owner = other_owner(proposal, entry, agent_id, connected)
+        if owner is not None and entry.resolved is None:
+            raise ProposalConflictError(
+                f"Comment {one.comment} is for {owner.client}, in another session that is "
+                "connected. Leave it out of resolves."
+            )
+    return entries
+
+
+def _resolve(
+    proposal: Proposal,
+    resolves: Sequence[Resolves],
+    *,
+    agent: str | None,
+    agent_id: str | None,
+    revision: int | None,
+) -> None:
+    for entry, note in _entries_to_resolve(proposal, resolves, agent_id):
         # The person can have resolved or reopened it while the agent worked. The agent has
         # not dealt with a reopening that it was not told of.
         was_told = entry.reopened_at is None or entry.delivered_at is not None
@@ -543,6 +665,7 @@ def propose_change(
     asked: ThreadEntry | None = None,
     resolves: Sequence[Resolves] = (),
     preview_secs: float = 30.0,
+    agent_id: str | None = None,
 ) -> Proposal:
     """Save a new proposal, or a new revision of the one with `proposal_id`.
 
@@ -565,8 +688,7 @@ def propose_change(
         # Before the preview, which can take its whole time.
         revised = read_proposal(suite, proposal_id)
         _require_revisable(revised, change)
-        for one in resolves:
-            _comment(revised, one.comment)
+        _entries_to_resolve(revised, resolves, agent_id)
         dropped = _dropped_examples(revised.revisions, examples, changed)
         sentence = sentence or revised.revisions[-1].sentence
     stop_at = time.monotonic() + preview_secs
@@ -586,6 +708,7 @@ def propose_change(
     revision = Revision(
         created_at=now,
         agent=agent,
+        agent_id=agent_id,
         sentence=sentence,
         title=title,
         reason=reason,
@@ -609,9 +732,11 @@ def propose_change(
         return proposal
     with _changing(suite, proposal_id) as proposal:
         _require_revisable(proposal, change)
+        # Counted here: another revision can have come during the preview. Resolved before this
+        # one is added, which would make its session the one that comments are for.
+        number = len(proposal.revisions) + 1
+        _resolve(proposal, resolves, agent=agent, agent_id=agent_id, revision=number)
         proposal.revisions.append(revision)
-        # Counted here: another revision can have come during the preview.
-        _resolve(proposal, resolves, agent=agent, revision=len(proposal.revisions))
         proposal.thread += requests
         proposal.state = "open"
     return proposal
@@ -652,6 +777,7 @@ def _record_answer(
     text: str,
     agent: str | None = None,
     picks: Sequence[Pick] = (),
+    to: AgentSession | None = None,
 ) -> None:
     author: Literal["person", "agent"] = "person" if agent is None else "agent"
     proposal.thread.append(
@@ -662,6 +788,7 @@ def _record_answer(
             event=event,
             text=text,
             picks=list(picks),
+            to=to,
         )
     )
     proposal.state = state
@@ -673,19 +800,22 @@ def add_comment(
     text: str,
     *,
     agent: str | None = None,
+    agent_id: str | None = None,
     picks: Sequence[Pick] = (),
     resolves: Sequence[Resolves] = (),
+    to: str | None = None,
 ) -> Proposal:
     """Add a comment by `agent`, or by the person when it is None. The state stays.
 
-    `resolves` names comments that the agent's reply deals with.
+    `resolves` names comments that the agent's reply deals with. `to` is the session that the
+    person's comment is for.
     """
     text = _checked_text(text, "comment")
     picks = _checked_picks(suite, picks)
     resolves = _checked_resolves(resolves)
     with _changing(suite, proposal_id) as proposal:
-        _resolve(proposal, resolves, agent=agent, revision=None)
-        _record_answer(proposal, "comment", proposal.state, text, agent, picks)
+        _resolve(proposal, resolves, agent=agent, agent_id=agent_id, revision=None)
+        _record_answer(proposal, "comment", proposal.state, text, agent, picks, addressee(to))
     return proposal
 
 
@@ -711,6 +841,7 @@ def reopen_comment(suite: SuiteSpec, proposal_id: str, comment: int) -> Proposal
         if entry.delivered_at or entry.reopened_at:
             entry.reopened_at = utc_now_iso()
         entry.delivered_at = None
+        entry.delivered_to = None
     return proposal
 
 
@@ -723,7 +854,13 @@ def withdraw(suite: SuiteSpec, proposal_id: str, text: str, *, agent: str) -> Pr
 
 
 def send_back(
-    suite: SuiteSpec, proposal_id: str, text: str, *, digest: str, picks: Sequence[Pick] = ()
+    suite: SuiteSpec,
+    proposal_id: str,
+    text: str,
+    *,
+    digest: str,
+    picks: Sequence[Pick] = (),
+    to: str | None = None,
 ) -> Proposal:
     """`digest`, here and in the other answers, is that of the revision the person read."""
     text = _checked_text(text, "comment")
@@ -731,7 +868,7 @@ def send_back(
     with _changing(suite, proposal_id) as proposal:
         _require_state(proposal, "open")
         _require_as_read(proposal, digest)
-        _record_answer(proposal, "sent_back", "sent_back", text, picks=picks)
+        _record_answer(proposal, "sent_back", "sent_back", text, picks=picks, to=addressee(to))
     return proposal
 
 
@@ -839,29 +976,30 @@ def save_tryout_answers(
 
 
 def take_undelivered(
-    suite: SuiteSpec, leave_to: Collection[str] = ()
+    suite: SuiteSpec, session: AgentSession | None = None
 ) -> list[tuple[str, int, ThreadEntry]]:
-    """What the person said that no agent has been given yet, each with its proposal and its
-    place in the thread. It counts as given now.
-
-    What was said about a proposal whose last revision is by an agent in `leave_to` stays.
+    """What the person said that `session` is to be given, each with its proposal and its
+    place in the thread. It counts as given to it now.
 
     What cannot be marked as given is left for a later call, so that an error for one
     proposal does not lose the answers already marked in others.
     """
+    session_id = session.id if session else None
 
     def waiting(proposal: Proposal) -> list[tuple[int, ThreadEntry]]:
-        if proposal.revisions[-1].agent in leave_to:
-            return []
-        return [(n, e) for n, e in enumerate(proposal.thread, 1) if awaits_delivery(e)]
+        return would_be_given(proposal, session_id, connected_ids(session_id))
 
     taken: list[tuple[str, int, ThreadEntry]] = []
     for proposal_id in [p.id for p in reversed(list_proposals(suite)[0]) if waiting(p)]:
         try:
             with _changing(suite, proposal_id) as proposal:
+                # Who is connected is read again under the lock: a session that has just
+                # connected can have been given one of these.
                 entries = waiting(proposal)
                 for _, entry in entries:
                     entry.delivered_at = utc_now_iso()
+                    entry.delivered_to = session
+                    entry.agents_said_before = _agents_said(proposal)
         except (
             OSError,
             ProposalConflictError,

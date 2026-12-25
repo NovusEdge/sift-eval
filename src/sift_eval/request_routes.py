@@ -7,7 +7,7 @@ from fastapi import APIRouter, Request, Response
 from sift_eval import agent_requests
 from sift_eval import api_models as models
 from sift_eval.agent_requests import AgentRequest
-from sift_eval.proposal_routes import _picks, _string
+from sift_eval.proposal_routes import _picks, _string, _to
 from sift_eval.serve_http import _Body, _json_object, _json_reply, _load_eval, _param
 
 request_router = APIRouter()
@@ -31,6 +31,7 @@ def post_request(request: Request, body: _Body) -> Response:
         _string(data, "text"),
         picks=_picks(data),
         page=_string(data, "page", default=""),
+        to=_to(data),
     )
     return _json_reply(asked.model_dump(), 201)
 

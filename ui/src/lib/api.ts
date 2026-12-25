@@ -335,14 +335,14 @@ export type ProposalAnswer = "accept" | "send-back" | "reject" | "try"
 export function answerProposal(
   id: string,
   answer: ProposalAnswer,
-  body: { digest: string; text: string; picks: PagePick[] }
+  body: { digest: string; text: string; picks: PagePick[]; to?: string }
 ): Promise<Proposal> {
   return postJson<Proposal>(proposalRoute(id, answer), body)
 }
 
 export function commentOnProposal(
   id: string,
-  body: { text: string; picks: PagePick[] }
+  body: { text: string; picks: PagePick[]; to?: string }
 ): Promise<Proposal> {
   return postJson<Proposal>(proposalRoute(id, "comment"), body)
 }
@@ -374,6 +374,8 @@ export function askAgent(body: {
   text: string
   picks: PagePick[]
   page: string
+  /** The id of a connected agent, when only that one is to be given it. */
+  to?: string
 }): Promise<AgentRequest> {
   return postJson<AgentRequest>(evalRoute("requests"), body)
 }

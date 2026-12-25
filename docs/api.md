@@ -228,24 +228,24 @@ A [proposal](reference.md#proposals) is a change to a grader that an agent wrote
 |---|---|---|
 | `GET /api/evals/<name>/proposals` | | `proposals`, newest first, each with its `state`, `title`, `reason`, `paths`, number of `revisions`, when it was last `updated_at`, how many saved trials its preview `compared`, and how many `verdict_changes` that found, with those `pass_to_fail` and `fail_to_pass`. `signs` is how many lines its last revision has in `look_at`, and `answer_text` what was written with the answer that sent it back or closed it, or `null`. `unreadable` says what is wrong with each file in `proposals/` that holds no proposal |
 | `GET /api/evals/<name>/proposals/<id>` | | One proposal |
-| `POST /api/evals/<name>/proposals/<id>/comment` | `text` | Adds a comment. The state stays |
-| `POST /api/evals/<name>/proposals/<id>/send-back` | `digest`, `text` | Asks the agent for a new revision |
+| `POST /api/evals/<name>/proposals/<id>/comment` | `text`, optional `to` | Adds a comment. The state stays |
+| `POST /api/evals/<name>/proposals/<id>/send-back` | `digest`, `text`, optional `to` | Asks the agent for a new revision |
 | `POST /api/evals/<name>/proposals/<id>/try` | `digest`, optional `text` | Lets the agent's `sift mcp` run the checks that have no answers yet. The state stays |
 | `POST /api/evals/<name>/proposals/<id>/accept` | `digest`, optional `text` | Replaces the grader's file with the new text |
 | `POST /api/evals/<name>/proposals/<id>/reject` | `digest`, optional `text` | Ends the proposal |
 | `POST /api/evals/<name>/proposals/<id>/comments/<n>/resolve` | | Marks a comment as dealt with. `<n>` is its place in `thread`, counted from 1. Refused with `409` when it is resolved already, or the proposal is closed |
 | `POST /api/evals/<name>/proposals/<id>/comments/<n>/reopen` | | Opens a resolved comment, which an agent is then given again. Refused with `409` when it is open, or the proposal is closed |
 
-Each `POST` that has a `text` also takes `picks`, the things on a page that the text is about ([fields](#requests)).
+Each `POST` that has a `text` also takes `picks`, the things on a page that the text is about ([fields](#requests)). `to` chooses the agent that is given a comment or a send-back ([rules](#requests)). The other answers go to the agent that sent the last revision while it is connected, and otherwise to the next one that calls.
 
 All but the first answer with the proposal as it then is:
 
-- `revisions`, oldest first. Each has its `digest`, `title` (`null` in a proposal from before there were titles), `reason`, the `preview` of the verdicts it would change (its `per_task` counts the `compared` trials of each task and those of them that pass now), and in `files` a unified `diff` of each file, with the whole file as context. The four fields below belong to a revision too.
+- `revisions`, oldest first. Each has its `digest`, the `agent` and `agent_id` that sent it, `title` (`null` in a proposal from before there were titles), `reason`, the `preview` of the verdicts it would change (its `per_task` counts the `compared` trials of each task and those of them that pass now), and in `files` a unified `diff` of each file, with the whole file as context. The four fields below belong to a revision too.
   - `sentence`, what the user said a good result is, and `sentence_in_intent`, whether `intent.md` holds it now, line breaks aside. Both are `null` when the agent gave none.
   - `examples`, the trials the agent named. Each has the `check`, the `expected` answer, `why`, and the check's `verdict` and `notes`. `outcome` is `right`, `wrong`, or `not_known` when the check was not run or gave neither pass nor fail. `dropped` marks an example that only an earlier revision named. `reviews` holds what people said of the whole trial.
   - `evidence`, the answers of each new or changed check. `per_task` counts the `trials`, `fails` and trials with `no_answer`, and says how many trials that pass today (`passing`) it fails (`passing_failed`). For a grader that has graded no trial yet, those are the trials that pass with the eval's default grader. `picks` are trials that sift chose, one per task. `answers` holds the check's answer on each example and pick, with `cut_off` when the saved diff was cut short. `not_run` says why a check was not run when it was proposed; `answers` gains its answers when it is tried. `not_reached` is how many trials the time limit left out of the counts.
   - `look_at`, a line for each thing in these that points to a wrong check, such as a task whose passing trials all fail.
-- `thread`, the comments and answers of both sides, with the `picks` of each. A proposal or revision that answers a request has the request in it, as the event `asked`. `delivered_at` is when an agent was given a comment, and `null` until then. A comment or a send-back by the person has `resolved` once it is dealt with: when (`at`), by which `agent` (`null` for the person), in which `revision` (counted from 1, `null` when it was no revision) and the agent's `note`. `reopened_at` is when the person last reopened it, and `null` when no agent had been given it before.
+- `thread`, the comments and answers of both sides, with the `picks` of each. A proposal or revision that answers a request has the request in it, as the event `asked`. `delivered_at` is when an agent was given a comment, and `null` until then. `to` is the agent the person chose, and `delivered_to` the one that was given it, each with the `id` and `client` of its session. A comment or a send-back by the person has `resolved` once it is dealt with: when (`at`), by which `agent` (`null` for the person), in which `revision` (counted from 1, `null` when it was no revision) and the agent's `note`. `reopened_at` is when the person last reopened it, and `null` when no agent had been given it before.
 - `outdated`, the files that changed after the last revision was written. While it names one, `accept` and `try` are refused.
 - `tryout`, trying the last revision before it is accepted: on how many `trials`, how many are `remaining`, and `allowed_at`, which is `null` until the user allows it. A try runs the `commands` and `judge_checks` in `regrade_scope`, each trial in a copy, and changes no saved grade. A new revision needs a new permission. It is `null` when every check was run already, or no trial is named or picked.
 - `regrade_scope`, what grading the saved trials again would take: how many `trials`, the `commands` it would run, and the `judge_checks` it would ask, each with its `provider`, its `model` and the `endpoint` the check names. `trials` is `null` when a saved grade cannot be read. The whole of it is `null` for a proposal that was rejected or withdrawn, for an accepted one whose grader has changed since, and when the grader is gone or does not load.
@@ -263,10 +263,10 @@ A [request](reference.md#requests) asks an agent for a change before there is a 
 | Route | Body | Does |
 |---|---|---|
 | `GET /api/evals/<name>/requests` | | `requests`, newest first, and `unreadable`, what is wrong with each file in `requests/` that holds none |
-| `POST /api/evals/<name>/requests` | `text`, optional `picks` and `page` | Saves a request and answers 201 with it. A connected agent gets it with its next call |
+| `POST /api/evals/<name>/requests` | `text`, optional `picks`, `page` and `to` | Saves a request and answers 201 with it. A connected agent gets it with its next call |
 | `POST /api/evals/<name>/requests/<id>/withdraw` | | Ends a request that has no answer yet |
 
-`page` is the screen the request was written on, as a path inside the eval. Each of the `picks`, at most 50, has:
+`page` is the screen the request was written on, as a path inside the eval. `to` is the `id` of a [connected agent](#agents-and-live-events), and only that one is given the request while it is connected. With the id of an agent that has gone, any agent can take it. Each of the `picks`, at most 50, has:
 
 - `kind`: `trials`, `finding`, `check`, `task`, `config`, `lines` (of a file or a proposal's diff) or `text`.
 - `title` and `detail`, how the pick is shown.
@@ -277,7 +277,7 @@ A [request](reference.md#requests) asks an agent for a change before there is a 
 
 ## Agents and live events
 
-`GET /api/agents` answers with `agents`: each connected agent whose `sift mcp` serves one of this server's evals, the one that acted last first. An agent has its `client` and `client_version`, `started_at`, the `paths` it serves, and its last 50 `calls`, each with `at`, the `tool` and what the call was `about`. An agent that was killed is listed for up to 45 seconds more.
+`GET /api/agents` answers with `agents`: each connected agent whose `sift mcp` serves one of this server's evals, the one that acted last first. An agent has an `id`, new each time its `sift mcp` starts, its `client` and `client_version`, `started_at`, the `paths` it serves, and its last 50 `calls`, each with `at`, the `tool` and what the call was `about`. An agent that was killed is listed for up to 45 seconds more.
 
 `GET /api/events` is a stream of server-sent events that says what to read again. Each event's data is `{"changed": [...]}`, which names one or more of these:
 

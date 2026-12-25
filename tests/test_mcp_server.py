@@ -3,7 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -41,21 +42,32 @@ TRIAL = {"task": "t1", "config_slug": "default", "trial_id": "20261225T100000Z-a
 Call = Callable[..., Awaitable[tuple[Any, list[str]]]]
 
 
+@asynccontextmanager
+async def _connected(
+    path: Path, *, wait_secs: float = 5, name: str | None = None
+) -> AsyncIterator[Call]:
+    """A connected agent. A call gives the answer and the comments beside it."""
+    server = create_mcp_server([path], wait_secs=wait_secs)
+    client_info = Implementation(name=name, version="1") if name else None
+    async with Client(server, client_info=client_info) as client:
+
+        async def call(tool: str, **arguments: Any) -> tuple[Any, list[str]]:
+            result = await client.call_tool(tool, arguments, raise_on_error=False)
+            texts = [part.text for part in result.content]
+            # Some clients show the model nothing else when there is a structured part.
+            assert result.structured_content is None
+            return texts[0] if result.is_error else json.loads(texts[0]), texts[1:]
+
+        yield call
+
+
 def _with_agent(
     path: Path, work: Callable[[Call], Awaitable[None]], *, wait_secs: float = 5
 ) -> None:
-    """Run `work` as a connected agent. A call gives the answer and the comments beside it."""
+    """Run `work` as a connected agent."""
 
     async def main() -> None:
-        async with Client(create_mcp_server([path], wait_secs=wait_secs)) as client:
-
-            async def call(tool: str, **arguments: Any) -> tuple[Any, list[str]]:
-                result = await client.call_tool(tool, arguments, raise_on_error=False)
-                texts = [part.text for part in result.content]
-                # Some clients show the model nothing else when there is a structured part.
-                assert result.structured_content is None
-                return texts[0] if result.is_error else json.loads(texts[0]), texts[1:]
-
+        async with _connected(path, wait_secs=wait_secs) as call:
             await work(call)
 
     asyncio.run(main())
@@ -179,8 +191,10 @@ def test_a_comment_reaches_the_agent_that_made_the_proposal(root: Path) -> None:
                 assert len((await other.call_tool("list_evals")).content) == 1
                 assert "Why?" in (await maker.call_tool("list_evals")).content[1].text
                 await asyncio.to_thread(proposals.add_comment, suite, proposal_id, "Still there?")
-            # The one that made it is gone, so another agent can take it up.
-            assert "Still there?" in (await other.call_tool("list_evals")).content[1].text
+            # The one that made it is gone, so another agent can take up both: nobody
+            # answered the first.
+            [_, first, second] = (await other.call_tool("list_evals")).content
+            assert "Why?" in first.text and "Still there?" in second.text
 
     asyncio.run(main())
 
