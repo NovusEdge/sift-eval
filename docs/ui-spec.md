@@ -1,6 +1,6 @@
 # sift UI: design spec
 
-The web UI for the sift evals one server is started on. It reads the review server (`sift serve`) and writes one thing through it: the decisions made on the Blind spots tab of Eval. `docs/ui-discussion.md` holds the history behind each decision; this file is what gets built.
+The web UI for the sift evals one server is started on. It reads the review server (`sift serve`) and writes through it the decisions made on the Blind spots tab of Eval, its own settings, and a new eval. `docs/ui-discussion.md` holds the history behind each decision; this file is what gets built.
 
 ## Scope
 
@@ -8,7 +8,7 @@ Version 1 covers each eval `sift serve` finds, one at a time.
 
 | In | Out, and why |
 |---|---|
-| Home, eval switcher, Overview, Failures, Trial, Eval with Blind spots, Agents, Experiments, Settings, Dashboards | Creating an eval, cross-eval views |
+| Home, new eval, eval switcher, Overview, Failures, Trial, Eval with Blind spots, Agents, Experiments, Settings, Dashboards | Editing tasks or checks, starting a run, cross-eval views |
 | Expanded chart dialog, trust marks, step strip | Running batches: sift writes no batch record at start |
 | Loading and empty state for every screen | Decisions for single tasks: made in the hand-edited file |
 | | Search, sounds, step graph with subagents, saving human reviews |
@@ -69,19 +69,29 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 
 ## Addresses
 
-An eval's name is always in the address: `/e/<name>/<screen>`, with Overview at `/e/<name>`. `/` is the home when several evals are served, and goes to the eval when one is. An address without the prefix, such as `/failures?config=a`, goes to the same screen of the one eval served, filters kept, and to the home when several are. A name the server does not have shows "No eval named x" and a link to the home. Going to another eval or to the home drops the filters.
+An eval's name is always in the address: `/e/<name>/<screen>`, with Overview at `/e/<name>`. `/` is the home when several evals are served or a new one can be created, and goes to the eval when one is served and none can be. An address without the prefix, such as `/failures?config=a`, goes to the same screen of the one eval served, filters kept, and to the home when several are. A name the server does not have shows "No eval named x" and a link to the home. Going to another eval or to the home drops the filters.
 
 ## Home and switcher
 
-The home has a card for each eval, the last run first: a moon, the name, the time of its last run, and the folder the eval belongs to; the lead config (chosen as Overview chooses it) with its model, its pass rate in large type, a warning mark when its grades are stale, and a sparkline of its pass rate in each batch on a scale of 0 to 100%; the counts of configs, tasks and trials; and how many tasks fail every time, else the task with the highest share of failed trials. The whole card is one link to the eval's Overview. An eval that could not be loaded shows its error and is no link. One with no trials shows the `sift run` command for it. The sidebar there has no screens and no Settings.
+The home has a card for each eval, the last run first: a moon, the name, the time of its last run, and the folder the eval belongs to; the lead config (chosen as Overview chooses it) with its model, its pass rate in large type, a warning mark when its grades are stale, and a sparkline of its pass rate in each batch on a scale of 0 to 100%; the counts of configs, tasks and trials; and how many tasks fail every time, else the task with the highest share of failed trials. The whole card is one link to the eval's Overview. An eval that could not be loaded shows its error and is no link. One with no trials says "Next: write tasks" and gives the guide file for an agent: the end of its path, with the whole path on hover and in the copy. The sidebar there has no screens and no Settings.
 
-The switcher is the eval's name in the sidebar, with its folder under it; collapsed, the moon alone. It opens a list of the evals with a search field: a mark, the name, the folder, the last run and the lead's pass rate, the current eval ticked, and last "All evals". The arrow keys move, Enter goes, Escape closes and the focus returns to the name. A switch keeps the screen, except that a trial goes to Failures. With one eval served the name is plain text.
+The switcher is the eval's name in the sidebar, with its folder under it; collapsed, the moon alone. It opens a list of the evals with a search field: a mark, the name, the folder, the last run and the lead's pass rate, the current eval ticked, and last "All evals". The arrow keys move, Enter goes, Escape closes and the focus returns to the name. A switch keeps the screen, except that a trial goes to Failures. With one eval served and none to create, the name is plain text.
+
+## New eval
+
+The server can create an eval in a served path that is a folder of evals; a server started on a single eval has none, and shows no button. Where it can, the home has a "New eval" button in its header, and with no evals the same button is the main action, over the folder's path.
+
+The button opens a dialog: name, template ("Coding agent", "Python agent", one line each), agent (coding agent only), and the folder's path with the name on it, a select when several folders are offered. The name is checked while typed against the server's rules, and against the names of the evals listed; the server's refusal is shown under the field, and any other failure under the form with its reason. The dialog stays open while it creates. On success the UI opens the new eval's Overview.
+
+Beside the form, under 900px below it, is Fabric Kit's Folder, open: one paper for each file the current choices write, and the name on its front. The list is `ui/src/lib/data/initFiles.json`, which a Python test compares with what is written. The vendored component differs from the published one where its comments say so.
 
 ## Screens
 
 ### Overview
 
-The screen opens on the newest batch. Under the filters is one sentence about what is shown, and at its right a "charts" / "table" switch, kept for each eval (see Settings). "charts" is the four cards below, "table" the table of configs.
+An eval with no trials shows three steps and no filters: "Write tasks" with the task count and the guide file (no tick, since a starter task cannot be told from a written one), "Run" with its command, and "Read results" with `sift report`. Each command or path has a copy button.
+
+With trials, the screen opens on the newest batch. Under the filters is one sentence about what is shown, and at its right a "charts" / "table" switch, kept for each eval (see Settings). "charts" is the four cards below, "table" the table of configs.
 
 - The batch picker leads the filter bar. With no `batch` in the address it reads "Newest batch · <time> · <short id>" and the screen shows the newest batch among the trials the other filters let through. It offers that entry, "All batches" (`batch=all` in the address, which no other screen filters by) and every batch. A link out of the screen from a chart, a radar or a config's dialog carries the batch looked at. Trials of no batch are shown when no trial has one, and with "All batches". Other screens have no default batch.
 - The sentence: "Batch 6f148c ran 6 configs on 11 tasks: 88 trials, 38 passed, 50 failed." With several batches it starts "4 batches ran", and undecided trials, grading errors and trials without a grade are added when there are any.
@@ -380,7 +390,8 @@ Every source but `/api/evals` is under `/api/evals/<name>/`.
 
 | Need | Source |
 |---|---|
-| The evals, and what a card and the switcher show | `/api/evals` |
+| The evals, what a card and the switcher show, the folders that take a new eval | `/api/evals` |
+| Creating an eval | `POST /api/evals` |
 | Pass rates, counts, per-task and per-check tallies | `summary`, filtered by `batch`, `experiment`, `agent` |
 | Trials with verdict, cost, start time, batch, experiment, agent | `trials` |
 | One trial: checks, diff, trace, run record | `trial/<task>/<config>/<trial>` |

@@ -1,0 +1,21 @@
+{
+  "coding-agent": [
+    "eval.toml",
+    "intent.md",
+    "AGENTS.md",
+    "runners/run-{agent}.py",
+    "configs/default.toml",
+    "configs/{agent}.toml",
+    "graders/default.toml",
+    "tasks/example.toml"
+  ],
+  "python-agent": [
+    "eval.toml",
+    "intent.md",
+    "AGENTS.md",
+    "run_eval.py",
+    "configs/default.toml",
+    "graders/default.toml",
+    "tasks/cases.jsonl"
+  ]
+}

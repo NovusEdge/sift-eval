@@ -1,4 +1,5 @@
 import { Sparkline } from "@/components/dither-kit/sparkline"
+import { CopyText } from "@/components/sift/CopyText"
 import { formatDayTime, formatPercent } from "@/components/sift/format"
 import { ModelName } from "@/components/sift/ModelName"
 import { Tile } from "@/components/sift/Tile"
@@ -6,6 +7,7 @@ import { TrustMark } from "@/components/sift/TrustMark"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { EvalEntry } from "@/lib/api"
 import { evalTitle } from "@/lib/data/evalList"
+import { firstRunCommands, pathEnd } from "@/lib/data/newEval"
 import { evalPath, Link } from "@/lib/route"
 import { EvalMoon } from "@/shell/EvalMoon"
 
@@ -89,10 +91,12 @@ function Lead({ entry }: { entry: EvalEntry }) {
           <p className="font-sans text-sm">Nothing graded</p>
         ) : (
           <>
-            <p className="font-sans text-sm">No trials yet</p>
-            <code className="break-all text-muted">
-              {runCommand(entry.path)}
-            </code>
+            <p className="font-sans text-sm font-medium">Next: write tasks</p>
+            <p className="text-muted">Give this to your agent</p>
+            <CopyText
+              text={firstRunCommands(entry).guide}
+              shown={entry.guide_path ? pathEnd(entry.guide_path) : undefined}
+            />
           </>
         )}
       </div>
@@ -132,11 +136,6 @@ function Lead({ entry }: { entry: EvalEntry }) {
       </div>
     </div>
   )
-}
-
-/** A path with a space would reach `sift run` as two. */
-function runCommand(path: string): string {
-  return /\s/.test(path) ? `sift run "${path}"` : `sift run ${path}`
 }
 
 function Count({ value, noun }: { value: number | null; noun: string }) {

@@ -26,6 +26,24 @@ from sift_eval.verdict import outcome_observers
 # As `MIN_TRIALS` in the UI: with fewer graded trials a config does not lead.
 _MIN_LEAD_TRIALS = 3
 
+# What `sift init` writes for an agent to read, and what a python eval is run with.
+GUIDE_FILE = "AGENTS.md"
+_RUN_SCRIPT_FILE = "run_eval.py"
+
+
+def creatable_folders(served_paths: Sequence[Path]) -> list[Path]:
+    """The served folders a new eval can be made in. A path that is itself an eval is not
+    one: nothing beneath it is ever listed."""
+    return [path for path in served_paths if path.is_dir() and not _has_eval_toml(path)]
+
+
+def _file_in(folder: Path, name: str) -> str | None:
+    """The path of a file in an eval's folder, or None where it has none."""
+    try:
+        return str(folder / name) if (folder / name).is_file() else None
+    except OSError:
+        return None
+
 
 def served_folders(paths: Sequence[Path]) -> list[Path]:
     """The paths a command was given, resolved, each one once."""
@@ -256,6 +274,8 @@ def eval_list_entry(
         "worst_task": None,
         "tasks_failing_every_time": None,
         "open_proposals": None,
+        "guide_path": _file_in(folder.path, GUIDE_FILE),
+        "run_script_path": _file_in(folder.path, _RUN_SCRIPT_FILE),
     }
     if folder.error is not None:
         return entry

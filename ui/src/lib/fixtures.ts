@@ -271,6 +271,8 @@ export function fixtureEvals(): EvalEntry[] {
       worst_task: null,
       tasks_failing_every_time: null,
       open_proposals: null,
+      guide_path: null,
+      run_script_path: null,
     },
   ]
 }
