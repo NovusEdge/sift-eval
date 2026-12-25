@@ -49,7 +49,12 @@ def find_trial_dir(suite: SuiteSpec, task: str, config_slug: str, trial_id: str)
     if not trial_dir.is_relative_to(suite_root):
         raise TrialAddressError("Trial path escapes suite runs directory")
     if not (trial_dir / "run.json").is_file():
-        raise TrialNotFoundError("Trial not found")
+        places = [
+            f"task {path.parts[-4]} and config {path.parts[-3]}"
+            for path in sorted(suite_root.glob(f"*/*/{trial_id}/run.json"))
+        ]
+        where = f". There is one with this id under {'; '.join(places)}" if places else ""
+        raise TrialNotFoundError(f"Trial not found{where}")
     return trial_dir
 
 

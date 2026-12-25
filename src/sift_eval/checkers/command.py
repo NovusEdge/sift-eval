@@ -45,7 +45,10 @@ def check_command(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     expect_exit = int(check.config.get("expect_exit", 0))
     reasons: list[str] = []
     if proc.exit_code != expect_exit:
-        reasons.append(f"exit_code={proc.exit_code} (expected {expect_exit})")
+        printed = (proc.stdout.strip() or proc.stderr.strip()).splitlines()
+        # Notes are cut at 1000 characters, and the other reasons come after this one.
+        last_line = f": {printed[-1].strip()[:300]}" if printed else ""
+        reasons.append(f"exit_code={proc.exit_code} (expected {expect_exit}){last_line}")
 
     stdout_contains = check.config.get("stdout_contains")
     if stdout_contains is not None and str(stdout_contains) not in proc.stdout:
