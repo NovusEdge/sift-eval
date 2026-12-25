@@ -1,13 +1,19 @@
 import { Pager } from "@/components/sift/Pager"
 import { usePaged } from "@/components/sift/paging"
-import type { TaskDefinition, TrialListItem } from "@/lib/api"
+import {
+  fetchKnownRuns,
+  type TaskDefinition,
+  type TrialListItem,
+} from "@/lib/api"
 import { groupBy } from "@/lib/data/groupBy"
 import { rateWarning } from "@/lib/data/trust"
 import { useFilters } from "@/lib/filters"
 import { useSettings } from "@/lib/settings"
+import { useApi } from "@/lib/useApi"
 import { useEvalData } from "@/shell/evalData"
 
 import { tasksByPassRate } from "./checkResults"
+import { waitingText } from "./knownRuns"
 import { TaskTable } from "./TaskTable"
 
 /** The eval's tasks with their pass rates under the filters, worst first. */
@@ -20,6 +26,10 @@ export function TaskList({
   trials: TrialListItem[] | null
 }) {
   const { filters } = useFilters()
+  const known = useApi(fetchKnownRuns, [], { refetchOnFocus: true })
+  const runs = known.data?.runs ?? []
+  const waiting = waitingText(runs)
+  const knownProblem = known.error?.message ?? known.data?.unreadable.join("; ")
   // The unfiltered summary, as on Overview: no filter changes which trials are stale.
   const { summary } = useEvalData()
   const threshold = useSettings().settings.regressionThreshold / 100
@@ -54,7 +64,18 @@ export function TaskList({
         <span className="text-xs text-muted">
           {tasks.length} {tasks.length === 1 ? "task" : "tasks"}
           {tasks.length > 0 && ` · ${hiddenText}`}
+          {waiting && (
+            <>
+              {" · "}
+              <span className="text-undecided">{waiting}</span>
+            </>
+          )}
         </span>
+        {knownProblem && (
+          <p role="alert" className="w-full text-xs wrap-anywhere text-muted">
+            Known runs left out: {knownProblem}
+          </p>
+        )}
       </header>
       <div className="overflow-x-auto rounded-xl border border-line bg-surface px-4">
         <TaskTable
@@ -69,6 +90,10 @@ export function TaskList({
                 ])
               ),
             marksHiddenTests: isMixed,
+          }}
+          known={{
+            of: groupBy(runs, (run) => run.task),
+            onConfirmed: () => known.refetch(),
           }}
         />
       </div>

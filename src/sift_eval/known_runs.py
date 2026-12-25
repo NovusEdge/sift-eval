@@ -4,13 +4,16 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import tempfile
+import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from sift_eval.eval_hashes import known_run_hash
 from sift_eval.grader import _JUDGE_CHECK_TYPES, grade_trial
 from sift_eval.models import GradeRecord, GraderSpec, RunRecord, SuiteSpec, UnknownNameError
 from sift_eval.runner import run_suite
@@ -31,6 +34,7 @@ KNOWN_KEYS = frozenset(
     {"why", "verdict", "grader", "suggested", "trial_folder", "checks"}
 )
 ANSWERS = ("pass", "fail")
+_SUGGESTED_NOTE = "# Counts once a person removes this line."
 # The agent program's raw output, which no check reads and which is most of a trial's size,
 # and what belongs to earlier gradings.
 _NOT_COPIED = frozenset({"grades", ".grades.lock", "stdout.txt", "stderr.txt", TRAJECTORY_FILE})
@@ -111,6 +115,47 @@ def load_known_runs(suite: SuiteSpec) -> list[KnownRun]:
     return [parse_known_run(_load_toml(path), path) for path in known_run_files(suite.root_dir)]
 
 
+class KnownRunNotFoundError(LookupError):
+    pass
+
+
+class KnownRunChangedError(Exception):
+    """It is not what the person read."""
+
+
+def find_known_run(suite: SuiteSpec, task: str, name: str) -> KnownRun:
+    """Both names can come from a request, so they are looked up and make no path."""
+    for path in known_run_files(suite.root_dir):
+        if (path.parent.parent.name, path.parent.name) == (task, name):
+            return parse_known_run(_load_toml(path), path)
+    raise KnownRunNotFoundError(f"The eval has no known run {task}/{name}")
+
+
+def confirm_known_run(suite: SuiteSpec, task: str, name: str, *, digest: str) -> KnownRun:
+    """Make a suggested run count. `digest` is the known_run_hash of what the person read."""
+    known = find_known_run(suite, task, name)
+    if known_run_hash(known.folder) != digest:
+        raise KnownRunChangedError(f"{task}/{name} changed after it was read. Read it again")
+    if not known.suggested:
+        return known
+    path = known.folder / KNOWN_FILE
+    kept = [
+        line
+        for line in path.read_text(encoding="utf-8").splitlines(keepends=True)
+        if line.strip() != _SUGGESTED_NOTE and not re.match(r"\s*suggested\s*=", line)
+    ]
+    text = "".join(kept)
+    try:
+        confirmed = parse_known_run(tomllib.loads(text), path)
+    except ValueError:
+        confirmed = None
+    # The line can also stand inside a string that covers several.
+    if confirmed != replace(known, suggested=False):
+        raise ValueError(f"Remove 'suggested = true' from {path} by hand; sift cannot tell it apart")
+    atomic_write_text(path, text)
+    return confirmed
+
+
 def _toml_string(text: str) -> str:
     # A JSON string is a TOML string, except that TOML wants DEL escaped too.
     return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")
@@ -131,7 +176,7 @@ def _known_toml(
     if grader is not None:
         lines.append(f"grader = {_toml_string(grader)}")
     if suggested:
-        lines += ["# Counts once a person removes this line.", "suggested = true"]
+        lines += [_SUGGESTED_NOTE, "suggested = true"]
     if trial_folder is not None:
         lines += [
             "# Where the trial lay. overlay_guard and eval_guard compare it with the trace.",

@@ -142,6 +142,9 @@ ACCEPT_BODY = _object(
         "description": "Make known runs of the examples whose outcome is right. Default: false",
     },
 )
+CONFIRM_BODY = _object(
+    ["digest"], digest={**_TEXT, "description": "That of the known run the person read"}
+)
 REQUEST_BODY = _object(
     ["text"],
     text=_TEXT,
@@ -714,6 +717,34 @@ class CoveringDecision(Decision):
 
 class ListedDecision(CoveringDecision):
     stale: bool
+
+
+class KnownRunEntry(_Answer):
+    task: str
+    name: str
+    why: str = Field(description="How the right answer is known")
+    verdict: Literal["pass", "fail"] | None = Field(
+        description="What the whole trial has to be graded. Null when only checks are named"
+    )
+    checks: dict[str, Literal["pass", "fail"]] = Field(
+        description="What single checks have to answer"
+    )
+    grader: str | None = Field(description="The one grader it is about. Null for any")
+    suggested: bool = Field(description="No person has confirmed it, so it fails nothing yet")
+    has_steps: bool = Field(description="False for a run made from a patch")
+
+
+class KnownRunDetail(KnownRunEntry):
+    digest: str | None = Field(
+        description="Of its files, to confirm it with. Null when one cannot be read"
+    )
+    diff: str
+    output: str
+
+
+class KnownRunList(_Answer):
+    runs: list[KnownRunEntry]
+    unreadable: list[str] = Field(description="What is wrong with each file that holds no run")
 
 
 class DecisionList(_Answer):

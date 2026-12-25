@@ -121,6 +121,9 @@ It is a write, so the [rules for writes](#refused-requests) apply. It decides wh
 | `POST /api/evals/<name>/decisions` | Saves a decision and returns it as saved |
 | `POST /api/evals/<name>/decisions/coverage` | For the decision in the body, the undecided lines it would cover: `{"covered": [{"task", "behaviour", "trials"}]}`. Saves nothing |
 | `POST /api/evals/<name>/decisions/remove` | Removes a saved decision |
+| `GET /api/evals/<name>/known` | `runs`, the eval's [known runs](reference.md#known-runs), each with the keys of its `known.toml` except `trial_folder`, its `task` and `name`, and `has_steps`, false for one made from a patch. `unreadable` says what is wrong with each `known.toml` that cannot be read |
+| `GET /api/evals/<name>/known/<task>/<run>` | One known run, with its `diff`, its `output` and a `digest` of its files |
+| `POST /api/evals/<name>/known/<task>/<run>/confirm` | Makes a run that an agent suggested count. The body is the `digest` that was read, and the answer is the run as it then is |
 
 ## Batch names
 
@@ -335,6 +338,8 @@ An error is a JSON body with a message and a `code` that does not change between
 | `trial_not_found` | 404 | No saved trial at that task, config and id |
 | `trial_being_graded` | 409 | A review was sent while `sift grade` is grading the trial; send it again afterwards |
 | `decision_not_found` | 404 | `decisions/remove` names a decision the JSON file does not hold |
+| `known_run_not_found` | 404 | The eval has no known run of that task and name |
+| `known_run_changed` | 409 | The known run is not what was read; read it again before you confirm it |
 | `invalid_batch_name` | 400 | The name breaks the [rules for a batch's name](design.md#batch-names) |
 | `batch_not_found` | 404 | No saved trial of the eval has that batch id |
 | `batch_busy` | 409 | Another process held the batch records for 10 seconds; send it again |

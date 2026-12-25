@@ -145,6 +145,60 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  "/api/evals/{eval_name}/known": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Known Runs */
+    get: operations["list_known_runs"]
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  "/api/evals/{eval_name}/known/{task}/{name}": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Known Run */
+    get: operations["get_known_run"]
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  "/api/evals/{eval_name}/known/{task}/{name}/confirm": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Post Known Run Confirm
+     * @description Makes a run that an agent suggested count.
+     */
+    post: operations["post_known_run_confirm"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   "/api/evals/{eval_name}/proposals": {
     parameters: {
       query?: never
@@ -1534,6 +1588,103 @@ export interface components {
       task: string
       /** Why */
       why: string
+    }
+    /** KnownRunDetail */
+    KnownRunDetail: {
+      /**
+       * Checks
+       * @description What single checks have to answer
+       */
+      checks: {
+        [key: string]: "pass" | "fail"
+      }
+      /** Diff */
+      diff: string
+      /**
+       * Digest
+       * @description Of its files, to confirm it with. Null when one cannot be read
+       */
+      digest: string | null
+      /**
+       * Grader
+       * @description The one grader it is about. Null for any
+       */
+      grader: string | null
+      /**
+       * Has Steps
+       * @description False for a run made from a patch
+       */
+      has_steps: boolean
+      /** Name */
+      name: string
+      /** Output */
+      output: string
+      /**
+       * Suggested
+       * @description No person has confirmed it, so it fails nothing yet
+       */
+      suggested: boolean
+      /** Task */
+      task: string
+      /**
+       * Verdict
+       * @description What the whole trial has to be graded. Null when only checks are named
+       */
+      verdict: ("pass" | "fail") | null
+      /**
+       * Why
+       * @description How the right answer is known
+       */
+      why: string
+    }
+    /** KnownRunEntry */
+    KnownRunEntry: {
+      /**
+       * Checks
+       * @description What single checks have to answer
+       */
+      checks: {
+        [key: string]: "pass" | "fail"
+      }
+      /**
+       * Grader
+       * @description The one grader it is about. Null for any
+       */
+      grader: string | null
+      /**
+       * Has Steps
+       * @description False for a run made from a patch
+       */
+      has_steps: boolean
+      /** Name */
+      name: string
+      /**
+       * Suggested
+       * @description No person has confirmed it, so it fails nothing yet
+       */
+      suggested: boolean
+      /** Task */
+      task: string
+      /**
+       * Verdict
+       * @description What the whole trial has to be graded. Null when only checks are named
+       */
+      verdict: ("pass" | "fail") | null
+      /**
+       * Why
+       * @description How the right answer is known
+       */
+      why: string
+    }
+    /** KnownRunList */
+    KnownRunList: {
+      /** Runs */
+      runs: components["schemas"]["KnownRunEntry"][]
+      /**
+       * Unreadable
+       * @description What is wrong with each file that holds no run
+       */
+      unreadable: string[]
     }
     /** LeadConfig */
     LeadConfig: {
@@ -3120,6 +3271,137 @@ export interface operations {
         }
         content: {
           "application/json": components["schemas"]["EvalDefinition"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  list_known_runs: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["KnownRunList"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  get_known_run: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+        task: string
+        name: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["KnownRunDetail"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  post_known_run_confirm: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+        task: string
+        name: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description That of the known run the person read */
+          digest: string
+        }
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["KnownRunDetail"]
         }
       }
       /** @description Client Error */
