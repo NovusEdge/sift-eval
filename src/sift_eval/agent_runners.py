@@ -56,7 +56,7 @@ _CONFIG_PARTS: dict[str, tuple[str, str, bool, tuple[str, ...]]] = {
         "# run-opencode.py also reads this, set under [env] at the end of this file:\n"
         "#   SIFT_OPENCODE_AUTO  default 1, which passes --auto and approves what opencode's\n"
         "#                       own config does not deny; 0 rejects those requests\n",
-        False,
+        True,
         ("HOME", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_CLOUD_PROJECT"),
     ),
 }

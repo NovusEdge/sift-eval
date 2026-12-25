@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Portable sift runner for the opencode CLI (cross-OS).
 
-Written against opencode 1.18.33, and run with that version against a stand-in model
-provider, not a real one. Report a mismatch with a later version as a bug.
+Written against opencode 1.18.33. Report a mismatch with a later version as a bug.
 
 WARNING: --auto approves every permission request opencode's own config does not deny,
 which gives the agent shell and file access on the host. Pair with a sandbox wrapper
@@ -11,6 +10,14 @@ have opencode reject what it would otherwise ask about. opencode then stops the 
 at the first rejected request and still exits 0, so the trial is recorded as ok with
 whatever the agent had said so far.
 Exits 75 (EX_TEMPFAIL) on missing binary or transient auth/rate-limit/network errors.
+
+With SIFT_AGENT_SETTINGS=isolated (agent_settings = "isolated" in the config) opencode
+starts with home, config, data and state folders of its own: none of the opencode.json,
+plugins, MCP servers, agents, skills or instruction files of the person running sift, the
+skills in ~/.agents/skills and ~/.claude/skills included. The workspace's own still load.
+The saved login is linked in. HOME stays, and so do the settings of git, uv and the other
+tools the agent runs. A provider that only the person's opencode.json defines is missing:
+define it in OPENCODE_CONFIG_CONTENT under [env] in the config.
 """
 
 from __future__ import annotations
@@ -19,12 +26,37 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import threading
 from collections.abc import Mapping
+from pathlib import Path
 
 EX_TEMPFAIL = 75
+# The OPENCODE_ variables of the calling shell that an isolated start keeps, from the names
+# in opencode 1.18.33. The others change what the agent does.
+_OPENCODE_ENV_A_TRIAL_NEEDS = frozenset(
+    {
+        # The login.
+        "OPENCODE_API_KEY",
+        "OPENCODE_AUTH_CONTENT",
+        "OPENCODE_CONSOLE_TOKEN",
+        # Where the list of models comes from, which a machine without network sets.
+        "OPENCODE_DISABLE_MODELS_FETCH",
+        "OPENCODE_MODELS_PATH",
+        "OPENCODE_MODELS_URL",
+        # Facts about the machine.
+        "OPENCODE_DISABLE_AUTOUPDATE",
+        "OPENCODE_GIT_BASH_PATH",
+    }
+)
+_XDG_FOLDERS = {
+    "XDG_CONFIG_HOME": ".config",
+    "XDG_DATA_HOME": ".local/share",
+    "XDG_STATE_HOME": ".local/state",
+}
 TRANSIENT_STATUS_CODES = {401, 403, 429, 502, 503, 529}
 TRANSIENT_RE = re.compile(
     r"((HTTP[/ ]+(1\.[01] )?|status[_ ]?(code)?[ :=]+|error[_ ]?(code)?[ :=]+)"
@@ -76,8 +108,90 @@ def _without_sift_variables(env: Mapping[str, str]) -> dict[str, str]:
     return {name: value for name, value in env.items() if not name.upper().startswith("SIFT_")}
 
 
-def _write_agent_json(program: str, binary: str) -> None:
-    """Tell sift which agent program and version ran, through agent.json in the run directory."""
+def _drop_opencode_settings(env: dict[str, str]) -> list[str]:
+    """Remove from ``env`` the OPENCODE_ variables neither a login nor the config needs,
+    and return their names."""
+    asked_for_by_the_config = {
+        name.strip() for name in env.get("SIFT_PASSTHROUGH_ENV", "").split(",")
+    }
+    dropped = sorted(
+        name
+        for name in env
+        if name.startswith("OPENCODE_")
+        and name not in _OPENCODE_ENV_A_TRIAL_NEEDS
+        and name not in asked_for_by_the_config
+    )
+    for name in dropped:
+        del env[name]
+    return dropped
+
+
+def _link_other_programs_folders(persons: Path, trials: Path) -> None:
+    """The commands an agent runs read the XDG folders too: uv keeps its Pythons in one and
+    git its settings in another. Those must be there, or a trial fails for lack of them."""
+    try:
+        for entry in persons.iterdir():
+            if entry.name.lower() != "opencode":
+                os.symlink(entry, trials / entry.name, target_is_directory=entry.is_dir())
+    except OSError:
+        # The folder does not exist, or this is Windows, which lets only some users make
+        # links and where programs seldom keep anything in these folders.
+        pass
+
+
+def _link_login(saved: Path, link: Path) -> None:
+    """opencode renews a login by writing into its file, so through a link the renewal
+    reaches the person's own file. After a renewal in a copy, that file would hold a
+    refresh token that no longer works."""
+    try:
+        os.symlink(saved, link)
+    except OSError:
+        os.link(saved, link)
+
+
+def _isolate(env: dict[str, str], root: Path) -> None:
+    """Point opencode at folders under ``root`` that hold nothing of the person's setup."""
+    # Only opencode reads this variable. A new HOME would do the same for opencode, and
+    # take away the settings and caches of every other program the agent runs.
+    env["OPENCODE_TEST_HOME"] = str(root / "home")
+    (root / "home").mkdir()
+    for variable, default in _XDG_FOLDERS.items():
+        persons = Path(env.get(variable) or Path.home() / default).absolute()
+        trials = root / variable.lower()
+        (trials / "opencode").mkdir(parents=True)
+        _link_other_programs_folders(persons, trials)
+        env[variable] = str(trials)
+        # Resolved, because a hard link to a link is not one to the login.
+        saved_login = (persons / "opencode" / "auth.json").resolve()
+        if variable == "XDG_DATA_HOME" and saved_login.is_file():
+            _link_login(saved_login, trials / "opencode" / "auth.json")
+
+
+def _uses_only_folders_in(root: Path, binary: str, env: Mapping[str, str]) -> bool:
+    """Whether opencode itself says so. OPENCODE_TEST_HOME is in none of its docs, and a
+    version without it would load the person's skills and say nothing."""
+    try:
+        res = subprocess.run(
+            [binary, "debug", "paths"],
+            env=_without_sift_variables(env),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    folders = dict(line.split(None, 1) for line in res.stdout.splitlines() if " " in line.strip())
+    return all(
+        Path(folders.get(name, "")).is_relative_to(root)
+        for name in ("home", "config", "data", "state")
+    )
+
+
+def _write_agent_json(program: str, binary: str, settings: str, env_kept_out: list[str]) -> None:
+    """Tell sift which agent program and version ran, whose settings it started with and
+    which variables it was started without, through agent.json in the run directory."""
     run_dir = os.environ.get("SIFT_RUN_DIR")
     if not run_dir:
         return
@@ -99,7 +213,10 @@ def _write_agent_json(program: str, binary: str) -> None:
         pass
     try:
         with open(os.path.join(run_dir, "agent.json"), "w", encoding="utf-8") as fh:
-            json.dump({"program": program, "version": version, "settings": "user"}, fh)
+            report = {"program": program, "version": version, "settings": settings}
+            if env_kept_out:
+                report["env_kept_out"] = env_kept_out
+            json.dump(report, fh)
     except OSError:
         pass
 
@@ -161,13 +278,40 @@ def main() -> int:
         print("opencode not found on PATH", file=sys.stderr)
         return EX_TEMPFAIL
 
-    if os.environ.get("SIFT_AGENT_SETTINGS") == "isolated":
-        # Running on would save a trial that looks isolated and is not.
-        print("run-opencode.py cannot start opencode with isolated agent settings", file=sys.stderr)
-        return EX_TEMPFAIL
+    env = dict(os.environ)
+    if env.get("SIFT_AGENT_SETTINGS") != "isolated":
+        _write_agent_json("opencode", opencode_bin, "user", [])
+        return _run_opencode(opencode_bin, prompt, env)
 
-    _write_agent_json("opencode", opencode_bin)
+    # sift stops a runner at the time limit with SIGTERM, which ends Python without the
+    # cleanup below unless it is turned into an exit.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    root: Path | None = None
+    try:
+        try:
+            root = Path(tempfile.mkdtemp(prefix="sift-opencode-"))
+            env_kept_out = _drop_opencode_settings(env)
+            _isolate(env, root)
+        except OSError as exc:
+            # opencode never started, so this is not the agent's failure.
+            print(f"Could not set up isolated folders for opencode: {exc}", file=sys.stderr)
+            return EX_TEMPFAIL
+        if not _uses_only_folders_in(root, opencode_bin, env):
+            # Running on would save a trial that looks isolated and is not.
+            print(
+                "This version of opencode does not keep to the folders of an isolated start, "
+                "according to `opencode debug paths`",
+                file=sys.stderr,
+            )
+            return EX_TEMPFAIL
+        _write_agent_json("opencode", opencode_bin, "isolated", env_kept_out)
+        return _run_opencode(opencode_bin, prompt, env)
+    finally:
+        if root is not None:
+            shutil.rmtree(root, ignore_errors=True)
 
+
+def _run_opencode(opencode_bin: str, prompt: str, env: dict[str, str]) -> int:
     # --thinking makes opencode print the model's reasoning, which the trajectory records.
     # --dir, because opencode takes its working folder from PWD and not from the folder
     # it is started in. sift sets PWD too; this holds when the runner is started without it.
@@ -181,7 +325,7 @@ def main() -> int:
     if effort:
         args.extend(["--variant", effort])
 
-    res = _run_passing_output_on(args, prompt)
+    res = _run_passing_output_on(args, prompt, env)
 
     if res.returncode != 0:
         # A rejected command's own text must not read as a provider failure.
