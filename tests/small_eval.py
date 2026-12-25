@@ -86,5 +86,6 @@ def save_trial(
     if trace is not None:
         write_trace_jsonl(trial_dir / "trace.jsonl", trace)
     if diff:
-        (trial_dir / "diff.patch").write_text(diff, encoding="utf-8")
+        # As sift writes it, on Windows too.
+        (trial_dir / "diff.patch").write_text(diff, encoding="utf-8", newline="\n")
     return trial_dir
