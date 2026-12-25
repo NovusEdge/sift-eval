@@ -175,6 +175,7 @@ function Screen({ route, search }: { route: Route; search: string }) {
         />
       )
     case "eval":
+    case "eval-canvas":
     case "blind-spots":
       return <Eval view={route.screen} />
     case "agents":

@@ -8,7 +8,12 @@ import { SplitBar } from "@/components/sift/SplitBar"
 import { Tag } from "@/components/sift/Tag"
 import { cn } from "@/lib/utils"
 
-import type { ChainCheck, CheckResults } from "./checkResults"
+import {
+  type ChainCheck,
+  type CheckResults,
+  RAN_ON,
+  REQUIRED_MEANING,
+} from "./checkResults"
 
 /** Of `Results` with its counts on one line, so that a card keeps its height while it loads. */
 const RESULTS_HEIGHT = 118
@@ -49,16 +54,12 @@ export function CheckCard({
 }
 
 function RequiredMark() {
-  const label = "Required: failing this check settles the verdict"
   return (
-    <span role="img" title={label} aria-label={label}>
+    <span role="img" title={REQUIRED_MEANING} aria-label={REQUIRED_MEANING}>
       <Diamond aria-hidden className="size-4 fill-current" />
     </span>
   )
 }
-
-const RAN_ON =
-  "Trials this check ran on, without those where an earlier required check had failed or could not be graded"
 
 /** Failures first, as the large figure, over the trials counted. */
 export function Results({
