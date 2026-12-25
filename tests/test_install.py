@@ -320,7 +320,7 @@ def test_update_installs_over_this_install_and_keeps_what_it_had(
     assert uv_kwargs["env"]["UV_TOOL_DIR"] == str(tmp_path / "tools")
     assert uv_kwargs["env"]["UV_TOOL_BIN_DIR"] == str(tmp_path / "bin")
     assert uv_kwargs["env"]["PATH"] == os.environ["PATH"]
-    assert check_call == [str(sift), "--version"]
+    assert (Path(check_call[0]), check_call[1:]) == (sift, ["--version"])
     result = json.loads(capsys.readouterr().out)
     assert (result["updated"], result["scheduled"], "log" in result) == (True, False, False)
 

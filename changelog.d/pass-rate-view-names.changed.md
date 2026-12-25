@@ -1,0 +1,1 @@
+- The Overview pass rate card's switch reads "by latest", "by difficulty", "by batch".

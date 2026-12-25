@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -13,6 +14,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn, TypeVar
+
+from sift_eval.cross_os import IS_WINDOWS, is_given_as_path
 
 _T = TypeVar("_T")
 
@@ -235,11 +238,15 @@ def end_by_signal(signum: int) -> NoReturn:
     os._exit(128 + signum)
 
 
-def _normalize_argv(argv: Sequence[str]) -> list[str]:
-    cmd = list(argv)
-    if os.name == "nt" and cmd and cmd[0].lower().endswith(".py"):
-        return [sys.executable, *cmd]
-    return cmd
+def _as_windows_starts_it(argv: Sequence[str], env: Mapping[str, str]) -> list[str]:
+    program, *arguments = argv
+    if not is_given_as_path(program):
+        # npm, npx and most agent CLIs are .cmd files, and for a bare name Windows itself
+        # looks for an .exe only.
+        program = shutil.which(program, path=env.get("PATH")) or program
+    if program.lower().endswith(".py"):
+        return [sys.executable, program, *arguments]
+    return [program, *arguments]
 
 
 def run_process(
@@ -267,9 +274,15 @@ def run_process(
         child_env = dict(os.environ if env is None else env)
         child_env["PWD"] = os.path.abspath(cwd)
         child_env.pop("OLDPWD", None)
+        command = list(argv)
+        if IS_WINDOWS:
+            command = _as_windows_starts_it(command, child_env)
+            # The output is read as UTF-8 below. A Python program writes cp1252 to a file
+            # there, and one that prints a check mark ends with a UnicodeEncodeError.
+            child_env.setdefault("PYTHONIOENCODING", "utf-8")
         _check_not_stopped()
         proc = subprocess.Popen(
-            _normalize_argv(argv),
+            command,
             cwd=str(cwd),
             env=child_env,
             stdin=subprocess.DEVNULL,

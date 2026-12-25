@@ -3,6 +3,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -50,7 +51,8 @@ def _get_gcloud_access_token() -> str:
                 return tok
     try:
         res = subprocess.run(
-            ["gcloud", "auth", "print-access-token"],
+            # On Windows it is gcloud.cmd, which is not found by the bare name.
+            [shutil.which("gcloud") or "gcloud", "auth", "print-access-token"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,

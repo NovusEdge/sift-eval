@@ -75,33 +75,28 @@ def test_trace_recorder_events_and_usage_summary():
 
 
 def test_timeout_kills_process_group(tmp_path: Path):
-    pid_file = tmp_path / "child.pid"
+    child = (
+        "import pathlib, time\n"
+        "while True:\n"
+        "    pathlib.Path('beat').write_text(str(time.monotonic()))\n"
+        "    time.sleep(0.05)\n"
+    )
     script = (
-        "import pathlib, subprocess, sys, time\n"
-        f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
-        f"pathlib.Path({str(pid_file)!r}).write_text(str(p.pid))\n"
+        "import subprocess, sys, time\n"
+        f"subprocess.Popen([sys.executable, '-c', {child!r}])\n"
         "time.sleep(60)\n"
     )
     res = run_process(
         [sys.executable, "-c", script],
         cwd=tmp_path,
-        timeout_secs=0.4,
+        timeout_secs=1.5,
         grace_secs=0.2,
     )
     assert res.timed_out is True
     assert res.exit_code != 0
-    child_pid = int(pid_file.read_text().strip())
-    # Give kernel a brief moment to reap the killed child process
-    deadline = time.monotonic() + 1.0
-    alive = True
-    while time.monotonic() < deadline:
-        try:
-            os.kill(child_pid, 0)
-        except ProcessLookupError:
-            alive = False
-            break
-        time.sleep(0.05)
-    assert alive is False
+    last = (tmp_path / "beat").read_text()
+    time.sleep(0.3)
+    assert (tmp_path / "beat").read_text() == last
 
 
 @pytest.mark.skipif(os.name == "nt", reason="process groups are POSIX")
@@ -127,6 +122,24 @@ def test_an_agent_that_ignores_sigterm_does_not_outlive_its_runner(tmp_path: Pat
     last = (tmp_path / "beat").read_text()
     time.sleep(0.5)
     assert (tmp_path / "beat").read_text() == last
+
+
+def test_a_program_can_print_what_the_systems_own_encoding_lacks(tmp_path: Path):
+    # Windows gives a Python program that prints to a pipe cp1252, which has no check mark.
+    res = run_process([sys.executable, "-c", "print('passed \\u2713')"], cwd=tmp_path)
+
+    assert (res.exit_code, res.stdout.strip()) == (0, "passed \u2713"), res.stderr
+
+
+@pytest.mark.skipif(os.name != "nt", reason="npm and its like are .cmd files on Windows only")
+def test_a_command_on_path_can_be_a_cmd_file(tmp_path: Path):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "runtests.cmd").write_text("@echo started %1\n")
+    env = dict(os.environ, PATH=f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+
+    res = run_process(["runtests", "unit"], cwd=tmp_path, env=env)
+
+    assert res.stdout.strip() == "started unit"
 
 
 def test_background_child_does_not_time_out(tmp_path: Path):

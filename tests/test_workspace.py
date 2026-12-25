@@ -2,11 +2,13 @@ import os
 import shutil
 import subprocess
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
 
 from sift_eval import workspace as workspace_module
+from sift_eval.cross_os import remove_folder
 from sift_eval.patch import patch_files
 from sift_eval.workspace import (
     MaterializeError,
@@ -159,7 +161,7 @@ def test_global_gitignore_has_no_effect(
     global_ignore = tmp_path / "global_ignore"
     global_ignore.write_text("*.secret\n")
     gitconfig = tmp_path / "gitconfig"
-    gitconfig.write_text(f"[core]\n\texcludesFile = {global_ignore}\n")
+    gitconfig.write_text(f"[core]\n\texcludesFile = {global_ignore.as_posix()}\n")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
 
     ws = provision_workspace(str(fixture), ignore_globs=())
@@ -220,7 +222,7 @@ _LEFT_BY_THE_AGENT = {
     "replaced baseline": _replace_the_baseline_commit,
     "index linked outside": _link_the_index_outside,
     "nested repository": _make_a_nested_repository_with_a_file_watcher,
-    "no .git": lambda workspace, outside: shutil.rmtree(workspace / ".git"),
+    "no .git": lambda workspace, outside: remove_folder(workspace / ".git"),
 }
 
 
@@ -266,12 +268,12 @@ def test_a_repository_that_came_with_the_fixture_is_not_asked_for_its_status(
     fixture.mkdir()
     (fixture / "a.py").write_text("one\n")
     # Read as a pattern, this folder's name would also keep `new.py` out of the diff.
-    _make_repository(fixture / "n*")
+    _make_repository(fixture / "n[e]w.py")
     ws = provision_workspace(str(fixture), ignore_globs=())
     try:
         (ws.path / "a.py").write_text("two\n")
         (ws.path / "new.py").write_text("new\n")
-        _set_a_file_watcher(ws.path / "n*", outside)
+        _set_a_file_watcher(ws.path / "n[e]w.py", outside)
 
         captured = capture_diff(ws, max_diff_bytes=1 << 20)
     finally:
@@ -535,7 +537,41 @@ def test_the_users_own_git_settings_do_not_reach_the_workspace(tmp_path: Path, m
     assert (changed.path, changed.added, changed.removed) == ("a.py", 1, 1)
 
 
+@pytest.mark.parametrize("left_by_agent", ["hidden", "hidden/test_a.py/own.py"])
+def test_an_overlay_file_takes_its_path_from_whatever_the_agent_left_there(
+    tmp_path: Path, left_by_agent: str
+):
+    fixture = _make_fixture_repo(tmp_path / "fixture")
+    overlay = tmp_path / "overlay"
+    (overlay / "hidden").mkdir(parents=True)
+    (overlay / "hidden" / "test_a.py").write_text("assert True\n")
+    ws = provision_workspace(str(fixture), ignore_globs=())
+    try:
+        (ws.path / left_by_agent).parent.mkdir(parents=True, exist_ok=True)
+        (ws.path / left_by_agent).write_text("the agent's\n")
+        captured = capture_diff(ws, max_diff_bytes=1 << 20)
+    finally:
+        ws.remove()
+    patch = tmp_path / "diff.patch"
+    patch.write_bytes(captured.patch_bytes)
+
+    graded = materialize_for_grading(
+        str(fixture), ws.baseline_tree_sha, (), patch, overlay_dir=overlay
+    )
+
+    try:
+        assert (graded / "hidden" / "test_a.py").read_text() == "assert True\n"
+    finally:
+        remove_folder(graded, ignore_errors=True)
+
+
 def test_materialize_rejects_overlay_symlinks(tmp_path: Path):
+    # Git for Windows writes a link in a patch as a text file, which the overlay replaces.
+    link_is_refused = (
+        nullcontext()
+        if os.name == "nt"
+        else pytest.raises(MaterializeError, match="overlay target traverses symlink")
+    )
     fixture = _make_fixture_repo(tmp_path / "fixture")
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -556,7 +592,7 @@ def test_materialize_rejects_overlay_symlinks(tmp_path: Path):
     patch1 = tmp_path / "symlink_file.patch"
     patch1.write_bytes(diff1.patch_bytes)
 
-    with pytest.raises(MaterializeError, match="overlay target traverses symlink"):
+    with link_is_refused:
         materialize_for_grading(
             str(fixture),
             ws1.baseline_tree_sha,
@@ -581,7 +617,7 @@ def test_materialize_rejects_overlay_symlinks(tmp_path: Path):
     patch2 = tmp_path / "symlink_dir.patch"
     patch2.write_bytes(diff2.patch_bytes)
 
-    with pytest.raises(MaterializeError, match="overlay target traverses symlink"):
+    with link_is_refused:
         materialize_for_grading(
             str(fixture),
             ws2.baseline_tree_sha,
