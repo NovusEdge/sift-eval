@@ -9,6 +9,7 @@ import {
   linePick,
   MOST_PICKS,
   picksToSend,
+  promptPick,
   shownDetail,
   textPick,
   toggled,
@@ -198,6 +199,15 @@ describe("joinLines", () => {
   it("keeps the text within what the server takes", () => {
     const long = joinLines([at(1, "x".repeat(9_000)), at(2, "y".repeat(9_000))])
     expect(long.text!.length).toBeLessThanOrEqual(10_000)
+  })
+})
+
+describe("promptPick", () => {
+  it("names the task and carries its prompt, up to the most a pick holds", () => {
+    expect(promptPick("list-pagination", "GET /items takes two")).toMatchObject(
+      { kind: "task", name: "list-pagination", text: "GET /items takes two" }
+    )
+    expect(promptPick("long", "x".repeat(20_000)).text).toHaveLength(10_000)
   })
 })
 

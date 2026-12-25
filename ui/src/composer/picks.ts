@@ -188,6 +188,19 @@ export function joinLines(lines: readonly PagePick[]): PagePick {
   }
 }
 
+/**
+ * A task's prompt as the eval has it. A thing of its own, because most prompts are longer
+ * than the bare text a person can point at.
+ */
+export const promptPick = (task: string, prompt: string): PagePick => ({
+  kind: "task",
+  name: task,
+  title: `Prompt of ${task}`,
+  detail: "the task's prompt",
+  trials: [],
+  text: prompt.slice(0, MOST_TEXT),
+})
+
 /** For what sift has no data for: the words themselves, and the screen they are on. */
 export const textPick = (text: string, screen: string): PagePick => ({
   kind: "text",
