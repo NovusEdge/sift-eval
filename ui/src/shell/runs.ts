@@ -3,11 +3,13 @@ import {
   useContext,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
 } from "react"
 
 import { type BatchProgress, fetchBatchProgress } from "@/lib/api"
+import { runningIds } from "@/lib/data/runProgress"
 import { useLiveApi } from "@/lib/live"
 
 /** A run that was killed stops reporting, and nothing then says that it has stopped. */
@@ -45,6 +47,11 @@ export const RunsContext = createContext<Runs>({
 })
 
 export const useRuns = () => useContext(RunsContext)
+
+export function useRunningIds(): ReadonlySet<string> {
+  const { batches } = useRuns()
+  return useMemo(() => runningIds(batches), [batches])
+}
 
 /** Held above the screens, so that going to another one does not restart a bar's time. */
 export function useRunsData(evalName: string): Runs {

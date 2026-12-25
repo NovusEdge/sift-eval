@@ -10,6 +10,7 @@ import { type Filters, useFilters } from "@/lib/filters"
 import { useSettings } from "@/lib/settings"
 import { type ApiState, combineAnswers, useApi } from "@/lib/useApi"
 import { useEvalData } from "@/shell/evalData"
+import { useRunningIds } from "@/shell/runs"
 import { ScreenBody, ScreenFrame } from "@/shell/ScreenFrame"
 
 import { AgentGrid } from "./agents/AgentGrid"
@@ -75,6 +76,7 @@ function AgentList({
   const [query, setQuery] = useState("")
   const [view, setView] = useAgentsView()
   const { task, config } = filters
+  const running = useRunningIds()
   const rows = useMemo(() => {
     // A previous batch is comparable only over the same task and config.
     const baseline = evalTrials.filter(
@@ -86,9 +88,18 @@ function AgentList({
       trials.data ?? [],
       baseline,
       summary,
-      regressionThreshold / 100
+      regressionThreshold / 100,
+      running
     )
-  }, [trials.data, evalTrials, summary, task, config, regressionThreshold])
+  }, [
+    trials.data,
+    evalTrials,
+    summary,
+    task,
+    config,
+    regressionThreshold,
+    running,
+  ])
   const shown = rows.filter((row) => matchesQuery(row.agent, query))
 
   const shownTrials = trials.data ?? NO_TRIALS

@@ -19,6 +19,7 @@ import {
   shakyTrialIds,
   suitePassRate,
 } from "@/lib/data/passRate"
+import { finishedTrials } from "@/lib/data/runProgress"
 import {
   changeWarning,
   hasTooFewTrials,
@@ -42,6 +43,8 @@ export type ConfigFigures = {
   warning: TrustWarning | null
   /** Null without a graded batch and a graded one before it. */
   lastBatch: LastBatch | null
+  /** Every graded trial with a batch is in one that is still running. */
+  isOnlyRunning: boolean
 }
 
 /**
@@ -84,14 +87,18 @@ export function figuresByConfig(
   baseline: readonly TrialListItem[],
   summary: ShakyTrials,
   /** A share: 5 points is 0.05. */
-  threshold: number
+  threshold: number,
+  running: ReadonlySet<string> = new Set()
 ): ConfigFigures[] {
-  const baselineBatches = groupByBatch(baseline)
+  const baselineBatches = groupByBatch(finishedTrials(baseline, running))
   const shakyIds = shakyTrialIds(summary)
   return [...groupBy(trials, (trial) => trial.config_slug)]
     .map(([config, own]) => {
       const count = (verdict: TrialListItem["verdict"]) =>
         own.filter((trial) => trial.verdict === verdict).length
+      const finished = finishedTrials(own, running)
+      const hasBatch = (trial: TrialListItem) =>
+        isGraded(trial) && trial.batch_id !== null
       return {
         config,
         averageCostUsd: averageCost(own),
@@ -104,11 +111,12 @@ export function figuresByConfig(
         warning: rateWarning(own, summary, { threshold, comparedWith: null }),
         lastBatch: lastBatchOf(
           config,
-          own,
+          finished,
           baselineBatches,
           summary,
           threshold
         ),
+        isOnlyRunning: own.some(hasBatch) && !finished.some(hasBatch),
       }
     })
     .sort(byConfig)

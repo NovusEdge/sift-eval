@@ -1,6 +1,7 @@
 import type { TrialListItem } from "@/lib/api"
 import { groupBy } from "@/lib/data/groupBy"
 import { isGraded, suitePassRate } from "@/lib/data/passRate"
+import { finishedPoints } from "@/lib/data/runProgress"
 import { passRateSeries } from "@/lib/data/series"
 
 import { startLabels } from "./points"
@@ -105,12 +106,18 @@ export function tasksForm(
 
 export function batchForm(
   trials: readonly TrialListItem[],
-  configs: readonly string[]
+  configs: readonly string[],
+  running: ReadonlySet<string> = new Set()
 ): FormData & { batchIds: string[] } {
   // Untracked trials come from any number of runs, so they have no one place in time. A
   // batch of other configs only would be an empty place on the axis.
-  const points = passRateSeries(
-    trials.filter((t) => t.batch_id !== null && configs.includes(t.config_slug))
+  const points = finishedPoints(
+    passRateSeries(
+      trials.filter(
+        (t) => t.batch_id !== null && configs.includes(t.config_slug)
+      )
+    ),
+    running
   )
   return {
     batchIds: points.map(({ batchId }) => batchId),

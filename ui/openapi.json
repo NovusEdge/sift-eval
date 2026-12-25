@@ -2347,7 +2347,7 @@
         "additionalProperties": false,
         "properties": {
           "batch_pass_rates": {
-            "description": "Over each of its batches, oldest first",
+            "description": "Over each of its batches, oldest first. A running batch is left out, here and in the other figures of the lead, while the eval has another batch",
             "items": {
               "type": "number"
             },
