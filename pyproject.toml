@@ -12,8 +12,9 @@ license-files = ["LICENSE"]
 authors = [{ name = "Aliasgar Khimani", email = "novusedge0@gmail.com" }]
 requires-python = ">=3.11"
 # Every import of these is guarded, so an install with `--no-deps` still runs: rich and
-# rich-argparse style the terminal, and only `sift serve` needs fastapi and uvicorn.
-# Neither takes its `standard` extra, which would add compiled packages.
+# rich-argparse style the terminal, and only `sift serve` needs fastapi, uvicorn and
+# pydantic. Neither of the first two takes its `standard` extra, which would add compiled
+# packages.
 dependencies = [
     "rich>=15.0",
     "rich-argparse>=1.8",

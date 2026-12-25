@@ -22,6 +22,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 # `serve._packaged_ui_dir` is looked up on the module at each request, so that a test
 # can put its own UI in place of it.
+from sift_eval import api_models as models
 from sift_eval import serve
 from sift_eval.eval_folders import (
     EvalInvalidError,
@@ -429,7 +430,7 @@ def _put_document(request: Request, body: bytes, path: Path) -> Response:
 server_router = APIRouter()
 
 
-@server_router.get("/api/evals")
+@server_router.get("/api/evals", response_model=models.EvalList)
 def list_evals(request: Request) -> Response:
     state = _state(request)
     entries = [
@@ -439,12 +440,14 @@ def list_evals(request: Request) -> Response:
     return _json_reply({"evals": entries})
 
 
-@server_router.get("/api/preferences")
+@server_router.get("/api/preferences", response_model=dict[str, Any])
 def get_preferences() -> Response:
     return _get_document(_preferences_path())
 
 
-@server_router.put("/api/preferences")
+@server_router.put(
+    "/api/preferences", response_model=models.Saved, openapi_extra=models.DOCUMENT_BODY
+)
 def put_preferences(request: Request, body: _Body) -> Response:
     return _put_document(request, body, _preferences_path())
 
@@ -455,22 +458,22 @@ def put_preferences(request: Request, body: _Body) -> Response:
 eval_router = APIRouter()
 
 
-@eval_router.get("/settings")
+@eval_router.get("/settings", response_model=dict[str, Any])
 def get_settings(request: Request) -> Response:
     return _get_document(_load_eval(request).root_dir / SETTINGS_FILE_NAME)
 
 
-@eval_router.put("/settings")
+@eval_router.put("/settings", response_model=models.Saved, openapi_extra=models.DOCUMENT_BODY)
 def put_settings(request: Request, body: _Body) -> Response:
     return _put_document(request, body, _load_eval(request).root_dir / SETTINGS_FILE_NAME)
 
 
-@eval_router.get("/definition")
+@eval_router.get("/definition", response_model=models.EvalDefinition)
 def get_definition(request: Request) -> Response:
     return _json_reply(eval_definition(_load_eval(request)))
 
 
-@eval_router.get("/summary")
+@eval_router.get("/summary", response_model=models.Summary)
 def get_summary(request: Request) -> Response:
     suite, grader_name = _load_eval_and_grader(request)
     query = _query(request)
@@ -498,7 +501,7 @@ def get_summary(request: Request) -> Response:
     )
 
 
-@eval_router.get("/trials")
+@eval_router.get("/trials", response_model=models.TrialList)
 def get_trials(request: Request) -> Response:
     suite, grader_name = _load_eval_and_grader(request)
     query = _query(request)
@@ -546,17 +549,17 @@ def _undecided_report(request: Request, *, with_verdicts: bool) -> Response:
     return _json_reply(report)
 
 
-@eval_router.get("/undecided")
+@eval_router.get("/undecided", response_model=models.UndecidedReport)
 def get_undecided(request: Request) -> Response:
     return _undecided_report(request, with_verdicts=False)
 
 
-@eval_router.get("/undecided/grades")
+@eval_router.get("/undecided/grades", response_model=models.UndecidedReport)
 def get_undecided_grades(request: Request) -> Response:
     return _undecided_report(request, with_verdicts=True)
 
 
-@eval_router.get("/undecided/evidence")
+@eval_router.get("/undecided/evidence", response_model=models.BehaviourEvidence)
 def get_evidence(request: Request) -> Response:
     suite, grader_name = _load_eval_and_grader(request)
     query = _query(request)
@@ -596,7 +599,7 @@ def _decision_in_body(
         raise _ApiError(400, "invalid_request", str(exc)) from exc
 
 
-@eval_router.get("/decisions")
+@eval_router.get("/decisions", response_model=models.DecisionList)
 def list_decisions(request: Request) -> Response:
     suite, grader_name = _load_eval_and_grader(request)
     try:
@@ -618,7 +621,9 @@ def list_decisions(request: Request) -> Response:
     )
 
 
-@eval_router.post("/decisions")
+@eval_router.post(
+    "/decisions", response_model=models.Decision, openapi_extra=models.DECISION_BODY
+)
 def post_decision(request: Request, body: _Body) -> Response:
     suite, grader_name = _load_eval_and_grader(request)
     decision = _decision_in_body(request, body, suite, grader_name)
@@ -629,7 +634,11 @@ def post_decision(request: Request, body: _Body) -> Response:
     return _json_reply(decision_entry(saved))
 
 
-@eval_router.post("/decisions/coverage")
+@eval_router.post(
+    "/decisions/coverage",
+    response_model=models.DecisionCoverage,
+    openapi_extra=models.DECISION_BODY,
+)
 def post_decision_coverage(request: Request, body: _Body) -> Response:
     """What saving the decision in the body would take off the undecided list. Saves nothing."""
     suite, grader_name = _load_eval_and_grader(request)
@@ -648,7 +657,9 @@ def post_decision_coverage(request: Request, body: _Body) -> Response:
     return _json_reply({"covered": covered})
 
 
-@eval_router.post("/decisions/remove")
+@eval_router.post(
+    "/decisions/remove", response_model=models.Removed, openapi_extra=models.REMOVAL_BODY
+)
 def post_decision_removal(request: Request, body: _Body) -> Response:
     suite, grader_name = _load_eval_and_grader(request)
     data = _json_object(request, body)
@@ -697,7 +708,7 @@ def _trial_dir(request: Request, suite: SuiteSpec) -> Path:
         raise _ApiError(400, "invalid_request", str(exc)) from exc
 
 
-@eval_router.get(_TRIAL_PATH)
+@eval_router.get(_TRIAL_PATH, response_model=models.TrialDetail)
 def get_trial(request: Request) -> Response:
     suite, grader_name = _load_eval_and_grader(request)
     trial_dir = _trial_dir(request, suite)
@@ -712,7 +723,11 @@ def get_trial(request: Request) -> Response:
     )
 
 
-@eval_router.post(_TRIAL_PATH + "/annotate")
+@eval_router.post(
+    _TRIAL_PATH + "/annotate",
+    response_model=models.HumanAnnotation,
+    openapi_extra=models.REVIEW_BODY,
+)
 def post_annotation(request: Request, body: _Body) -> Response:
     suite = _load_eval(request)
     data = _json_object(request, body)
@@ -804,6 +819,9 @@ def build_app(state: ServeState) -> FastAPI:
         docs_url=None,
         redoc_url=None,
         redirect_slashes=False,
+        # The names the schema's operations, and so the generated types, go by.
+        generate_unique_id_function=lambda route: route.name,
+        responses={"4XX": {"model": models.ErrorAnswer}, "5XX": {"model": models.ErrorAnswer}},
         # A request names the eval and the trial read, and none of that may leave the
         # machine because the environment configures an OpenTelemetry exporter.
         telemetry={
@@ -819,6 +837,7 @@ def build_app(state: ServeState) -> FastAPI:
         app.add_exception_handler(error, _handle_error)
     app.include_router(server_router)
     app.include_router(eval_router, prefix="/api/evals/{eval_name:segment}")
-    app.include_router(eval_router, prefix="/api")
-    app.include_router(page_router)
+    # The same routes without the eval's name: the schema describes the named ones.
+    app.include_router(eval_router, prefix="/api", include_in_schema=False)
+    app.include_router(page_router, include_in_schema=False)
     return app

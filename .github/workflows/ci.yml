@@ -96,6 +96,13 @@ jobs:
         with:
           node-version: 26
       - run: pnpm install --frozen-lockfile
+      # The schema comes from the Python models and the types from the schema, so this
+      # job needs both languages. A difference means a model changed without its types.
+      - uses: astral-sh/setup-uv@v5
+      - name: The committed API types are current
+        run: |
+          pnpm gen:api
+          git diff --exit-code -- openapi.json src/lib/api.generated.ts
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test

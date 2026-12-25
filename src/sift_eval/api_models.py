@@ -1,0 +1,681 @@
+"""What `sift serve` answers, as types: its OpenAPI schema and the UI's types come from here.
+
+No request runs these. A handler sends the JSON it built, and tests/test_api_models.py
+compares the two, so a wrong model is a failing test and not a page that does not open.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, with_config
+from typing_extensions import NotRequired, TypedDict
+
+RunStatus = Literal["ok", "agent_error", "infra_error"]
+GradeVerdict = Literal["pass", "fail", "uncertain", "error"]
+TrialVerdict = Literal["pass", "fail", "uncertain", "error", "ungraded"]
+CheckVerdict = Literal["pass", "fail", "uncertain", "error", "skipped"]
+HumanVerdict = Literal["pass", "fail", "uncertain"]
+
+
+class _Answer(BaseModel):
+    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
+
+
+# For a record that an agent, a runner or an older sift wrote. Without it, a TypedDict
+# is as strict as the model it is in.
+_open_record = with_config(ConfigDict(extra="ignore"))
+
+
+class ErrorAnswer(_Answer):
+    error: str
+    code: str = Field(description="Stable, for a client to branch on. docs/api.md lists them")
+
+
+class Saved(_Answer):
+    saved: Literal[True]
+
+
+class Removed(_Answer):
+    removed: Literal[True]
+
+
+# Request bodies. Documentation only: the handlers read a body themselves, so that the
+# order of the refusals and their messages stay theirs.
+
+
+def _body(schema: dict[str, Any]) -> dict[str, Any]:
+    return {"requestBody": {"required": True, "content": {"application/json": {"schema": schema}}}}
+
+
+def _object(required: list[str], **properties: dict[str, Any]) -> dict[str, Any]:
+    return _body({"type": "object", "required": required, "properties": properties})
+
+
+_TEXT = {"type": "string"}
+_NAMES = {"type": "array", "items": _TEXT}
+_MATCH = {"type": "string", "enum": ["exact", "pattern"]}
+
+DOCUMENT_BODY = _body({"type": "object", "additionalProperties": True})
+REVIEW_BODY = _object(
+    ["reviewer", "verdict"],
+    reviewer=_TEXT,
+    verdict={"type": "string", "enum": ["pass", "fail", "uncertain"]},
+    notes={"type": ["string", "null"]},
+)
+DECISION_BODY = _object(
+    ["behaviour"],
+    behaviour=_TEXT,
+    match=_MATCH,
+    check={**_TEXT, "description": "A decision names a check or is `ignored`"},
+    ignored={"type": "boolean"},
+    tasks=_NAMES,
+)
+REMOVAL_BODY = _object(["behaviour"], behaviour=_TEXT, match=_MATCH, tasks=_NAMES)
+
+
+# The list of evals
+
+
+class ConfigPassRate(_Answer):
+    suite_pass_rate: float | None
+    pooled_pass_rate: float | None
+    graded: int = Field(description="The trials the rates are worked out from")
+    trials: int
+
+
+class LeadConfig(_Answer):
+    config: str
+    program: str | None
+    model: str | None
+    pass_rate: float
+    graded: int
+    stale_trials: int
+    batch_pass_rates: list[float] = Field(description="Over each of its batches, oldest first")
+
+
+class WorstTask(_Answer):
+    task: str
+    failed: int
+    graded: int
+
+
+class EvalListEntry(_Answer):
+    path: str
+    project: str = Field(description="The folder the eval belongs to")
+    name: str | None = Field(description="Null when eval.toml could not be read")
+    error: str | None = Field(
+        description="Why the eval cannot be served, and then every figure is null"
+    )
+    task_count: int | None
+    trial_count: int | None
+    last_run_at: str | None
+    grader: str | None
+    pass_rates: dict[str, ConfigPassRate] | None = Field(
+        description="One entry for each config with a trial"
+    )
+    lead: LeadConfig | None = Field(description="Null when no trial is graded")
+    worst_task: WorstTask | None = Field(
+        description="The task with the highest share of failed trials, null when none failed"
+    )
+    tasks_failing_every_time: int | None
+
+
+class EvalList(_Answer):
+    evals: list[EvalListEntry]
+
+
+# What the eval's files define
+
+
+class TaskDefinition(_Answer):
+    name: str
+    prompt: str
+    tags: list[str]
+    has_hidden_tests: bool
+
+
+class CheckDefinition(_Answer):
+    name: str
+    type: str
+    layer: str
+    required: bool
+
+
+class OutcomeDefinition(_Answer):
+    name: str
+    kind: Literal["wanted", "forbidden", "watched"]
+    unobserved: bool
+    checks: list[str]
+
+
+class GraderDefinition(_Answer):
+    name: str
+    checks: list[CheckDefinition] = Field(description="In the order the grader runs them")
+    outcomes: list[OutcomeDefinition]
+
+
+class EvalDefinition(_Answer):
+    name: str
+    description: str
+    default_config: str = Field(description="Can name a config the eval does not define")
+    default_grader: str = Field(description="Can name a grader the eval does not define")
+    configs: list[str]
+    tasks: list[TaskDefinition]
+    graders: list[GraderDefinition]
+
+
+# The report
+
+
+class TrialRef(_Answer):
+    config_slug: str
+    task: str
+    trial_id: str
+    run_dir: str
+
+
+class StaleTrial(TrialRef):
+    stored_hash: str
+    expected_hash: str
+
+
+class UncertainTrial(TrialRef):
+    checks: list[str] = Field(description="The checks that came back uncertain")
+
+
+class CheckTally(_Answer):
+    ran: int
+    fail: int = Field(description="Trials the check failed, those another check errored on too")
+    uncertain: int
+    error: int
+    failed_trials: int = Field(description="Of `fail`, the trials that were graded fail")
+
+
+class CheckReport(CheckTally):
+    layer: str
+    tasks: dict[str, CheckTally]
+
+
+class AgentSummary(_Answer):
+    program: str | None
+    version: str | None
+    model: str | None
+    trials: int
+
+
+class TaskReport(_Answer):
+    n: int
+    c: int
+    pass_rate: float | None
+    pass_at_1: float | None = Field(alias="pass@1")
+    pass_pow_1: float | None = Field(alias="pass^1")
+    fail: int
+    uncertain: int
+    error: int
+    infra_error: int
+
+
+class ConfigCounts(_Answer):
+    passed: int = Field(alias="pass")
+    fail: int
+    uncertain: int
+    error: int
+    ungraded: int
+    stale: int
+    no_steps: int
+    agent_error: int
+    infra_error: int
+
+
+class PassInterval(_Answer):
+    low: float
+    high: float
+    level: float
+
+
+class PassRange(_Answer):
+    low: float
+    high: float
+
+
+class CostRuns(_Answer):
+    reported: int
+    total: int
+
+
+class AgentEnvironment(_Answer):
+    names: list[str]
+    trials: int
+
+
+class ConfigReport(_Answer):
+    counts: ConfigCounts
+    graded_verdicts: dict[str, int]
+    suite_pass_rate: float | None
+    pooled_pass_rate: float | None
+    pass_interval: PassInterval | None
+    pass_range: PassRange | None
+    pass_at_1: float | None = Field(alias="pass@1")
+    pass_pow_1: float | None = Field(alias="pass^1")
+    cpst_usd: float | None
+    cost_runs: CostRuns
+    duration_p50_ms: float | None
+    duration_p95_ms: float | None
+    agents: dict[str, AgentSummary] = Field(description="Keyed by agent id")
+    batches: dict[str, int] = Field(description='Trials per batch id, "untracked" for none')
+    experiments: dict[str, int] = Field(description='Trials per experiment, "untracked" for none')
+    agent_settings: dict[str, int]
+    agent_env: list[AgentEnvironment]
+    read_by_an_earlier_parser: int
+    layers: dict[str, dict[str, float | None]]
+    checks: dict[str, CheckReport] = Field(
+        description="Without a check's results on trials an earlier required check had failed"
+    )
+    tasks: dict[str, TaskReport]
+
+
+class Comparison(_Answer):
+    a: str
+    b: str
+    method: str
+    p_value: float
+    separated: bool
+    better: str | None
+    tasks_compared: int
+    a_higher: int
+    b_higher: int
+
+
+class Review(_Answer):
+    reviewer: str
+    verdict: HumanVerdict
+    notes: str
+
+
+class HumanReviewTrial(TrialRef):
+    outcome: Literal["disagree", "undecided", "split"]
+    sift_verdict: GradeVerdict | None
+    stale: bool
+    reviews: list[Review]
+
+
+class HumanReviewCounts(_Answer):
+    reviewed: int
+    agree: int
+    disagree: int
+    undecided: int
+    split: int
+    not_compared: int
+
+
+class HumanReview(_Answer):
+    counts: HumanReviewCounts
+    trials: list[HumanReviewTrial]
+
+
+class Summary(_Answer):
+    suite: str
+    grader: str
+    k: int
+    incomplete_dirs: int
+    expected_tasks: list[str]
+    tasks: list[str]
+    configs: dict[str, ConfigReport]
+    comparisons: list[Comparison]
+    all_passed: bool
+    uncertain_trials: list[UncertainTrial]
+    stale_trials: list[StaleTrial]
+    human_review: HumanReview
+
+
+# Trials
+
+
+class TrialListItem(_Answer):
+    task: str
+    config: str
+    config_slug: str
+    trial_id: str
+    batch_id: str | None
+    experiment: str | None
+    agent_id: str
+    status: RunStatus
+    verdict: TrialVerdict
+    duration_ms: int
+    cost_usd: float | None
+    started_at: str
+    human_annotations_count: int
+    record_gaps: list[str] = Field(description="How the saved record is incomplete")
+
+
+class TrialList(_Answer):
+    trials: list[TrialListItem]
+
+
+@_open_record
+class MessageEvent(TypedDict):
+    type: Literal["message"]
+    role: str
+    content: Any
+    turn: int
+    # ISO 8601 in UTC. This and the other such fields are absent where the program
+    # printed none.
+    at: NotRequired[str]
+
+
+@_open_record
+class ToolCallEvent(TypedDict):
+    type: Literal["tool_call"]
+    id: str
+    # A runner can write the trace itself, and a call that lacks either is served.
+    name: NotRequired[str]
+    args: NotRequired[dict[str, Any]]
+    turn: int
+    at: NotRequired[str]
+
+
+@_open_record
+class ToolResultEvent(TypedDict):
+    type: Literal["tool_result"]
+    id: str
+    name: str
+    output: Any
+    is_error: NotRequired[bool]
+    turn: int
+    at: NotRequired[str]
+    ms: Annotated[NotRequired[int], Field(description="How long the call ran")]
+    exit_code: Annotated[NotRequired[int], Field(description="What a shell command returned")]
+
+
+@_open_record
+class UsageEvent(TypedDict):
+    type: Literal["usage"]
+    input_tokens: int
+    output_tokens: int
+    model: NotRequired[str]
+    cost_usd: NotRequired[float]
+
+
+@_open_record
+class UnknownItemEvent(TypedDict):
+    """An item of Codex's that sift does not read. No check counts it."""
+
+    type: Literal["unknown_item"]
+    id: str
+    turn: int
+    item: NotRequired[dict[str, Any]]
+
+
+TraceEvent = MessageEvent | ToolCallEvent | ToolResultEvent | UsageEvent | UnknownItemEvent
+
+
+@_open_record
+class TaskSnapshot(TypedDict, total=False):
+    name: str
+    prompt: str
+    workspace: str | None
+    immutable_paths: list[str]
+    overlay: str | None
+    tags: list[str]
+    expected: dict[str, Any]
+    extra: dict[str, Any]
+
+
+@_open_record
+class RunAgent(TypedDict, total=False):
+    program: str | None
+    version: str | None
+    model: str | None
+    settings: str
+    loaded: dict[str, Any]
+
+
+@_open_record
+class ChangedFiles(TypedDict, total=False):
+    added: list[str]
+    modified: list[str]
+    deleted: list[str]
+
+
+@_open_record
+class RunWorkspace(TypedDict, total=False):
+    source: str
+    path: str
+    baseline_tree_sha: str
+    changed_files: ChangedFiles
+    has_diff: bool
+    diff_truncated: bool
+    diff_capture_failed: bool
+    # The lists are cut at a length; the counts are of everything.
+    ignored_paths: list[str]
+    ignored_paths_count: int
+    uncaptured_paths: list[str]
+    uncaptured_paths_count: int
+
+
+@_open_record
+class RunUsage(TypedDict, total=False):
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    cost_usd: float
+    cost_from: str
+
+
+class RunRecord(_Answer):
+    schema_version: int
+    sift_version: str | None
+    agent: RunAgent | None
+    agent_id: str
+    batch_id: str | None
+    experiment: str | None
+    suite: str
+    suite_dir: str | None
+    task: str
+    config: str
+    config_slug: str
+    model: str | None
+    trial_id: str
+    started_at: str
+    finished_at: str
+    duration_ms: int
+    status: RunStatus
+    exit_code: int | None
+    timed_out: bool
+    error: str | None
+    usage: RunUsage | None
+    workspace: RunWorkspace | None
+    task_snapshot: TaskSnapshot = Field(description="Empty on a record saved without one")
+    config_snapshot: dict[str, Any]
+    warnings: list[str]
+    env_kept_out: list[str]
+    agent_env: list[str] | None
+    trace_written_by: str | None
+    trace_from: dict[str, Any] | None
+
+
+@_open_record
+class CheckSettings(TypedDict):
+    name: str
+    type: str
+    layer: str
+    required: bool
+    needs_workspace: bool
+    use_sandbox: bool
+    timeout_secs: float
+    config: dict[str, Any]
+    outcome: NotRequired[str]
+
+
+@_open_record
+class GraderSettings(TypedDict):
+    name: str
+    checks: list[CheckSettings]
+
+
+@_open_record
+class HashInputs(TypedDict, total=False):
+    grader: GraderSettings
+    sift_version: str
+    exec_scripts: dict[str, str]
+    overlay_files: dict[str, str]
+    task: Annotated[TaskSnapshot, Field(description="The fields of the task the checks read")]
+
+
+class CheckResult(TypedDict):
+    name: str
+    type: str
+    layer: str
+    verdict: CheckVerdict
+    counted: Annotated[
+        bool, Field(description="False when an earlier required check had failed the trial")
+    ]
+    score: float | None
+    metrics: dict[str, Any]
+    notes: str
+    details: dict[str, Any]
+    assumptions: NotRequired[list[dict[str, Any]]]
+
+
+class GradeRecord(_Answer):
+    schema_version: int
+    grader: str
+    grader_hash: str
+    hash_inputs: HashInputs = Field(description="Empty on a grade saved without them")
+    verdict: GradeVerdict
+    graded_verdict: dict[str, Any] | None
+    graded_at: str
+    run_status: RunStatus
+    checks: list[CheckResult]
+    checker_errors: list[str]
+
+
+class HumanAnnotation(_Answer):
+    reviewer: str
+    verdict: HumanVerdict
+    notes: str
+    annotated_at: str
+
+
+class TrialDetail(_Answer):
+    run: RunRecord
+    grade: GradeRecord | None
+    stale: bool = Field(description="The grader has changed since this trial was graded")
+    diff: str = Field(description="Empty when no diff was captured")
+    output: str
+    stderr: str
+    trace: list[TraceEvent]
+    human_annotations: dict[str, HumanAnnotation] = Field(description="Keyed by reviewer")
+
+
+# Decisions, and the behaviours none of them covers
+
+
+# An answer of its own too, so it carries its own strictness.
+@with_config(ConfigDict(extra="forbid"))
+class Decision(TypedDict):
+    behaviour: str
+    match: Literal["exact", "pattern"]
+    check: NotRequired[str]
+    ignored: NotRequired[Literal[True]]
+    tasks: NotRequired[list[str]]
+    decided_at: NotRequired[str]
+
+
+class CoveringDecision(Decision):
+    source: Literal["file", "saved"]
+
+
+class ListedDecision(CoveringDecision):
+    stale: bool
+
+
+class DecisionList(_Answer):
+    grader: str
+    decisions_file: str
+    saved_decisions_file: str
+    decisions: list[ListedDecision]
+
+
+class CoveredBehaviour(_Answer):
+    task: str
+    behaviour: str
+    trials: int
+
+
+class DecisionCoverage(_Answer):
+    covered: list[CoveredBehaviour]
+
+
+class UndecidedRow(TypedDict):
+    behaviour: str
+    trials: int
+    verdicts: NotRequired[dict[str, int]]
+
+
+class DecidedRow(UndecidedRow):
+    decisions: list[CoveringDecision]
+
+
+class UndecidedTask(TypedDict):
+    trials: int
+    verdicts: NotRequired[dict[str, int]]
+    undecided: list[UndecidedRow]
+    decided: NotRequired[list[DecidedRow]]
+
+
+class StaleDecision(_Answer):
+    behaviour: str
+    check: str | None
+    gone: str = Field(description='What the eval no longer has, such as "check no_network"')
+    tasks: list[str]
+
+
+class UndecidedReport(_Answer):
+    suite: str
+    grader: str
+    decisions_file: str
+    tasks: dict[str, UndecidedTask]
+    incomplete_dirs: int
+    unused_decisions: list[str] | None = Field(
+        description="Null under a filter, where a decision can look unused while others use it"
+    )
+    stale_decisions: list[StaleDecision]
+    custom_ignore_globs: list[str]
+
+
+class EvidenceCall(_Answer):
+    name: str
+    turn: int | None
+    args_json: str = Field(description="Does not parse when `truncated`")
+    truncated: bool
+
+
+class EvidenceDiff(_Answer):
+    lines: list[str]
+    truncated: bool
+    added: int
+    removed: int
+    binary: bool
+    renamed_from: str | None
+
+
+class EvidenceTrial(TypedDict):
+    config_slug: str
+    trial_id: str
+    started_at: str
+    verdict: TrialVerdict
+    record_gaps: list[str]
+    call_count: NotRequired[int]
+    calls: NotRequired[list[EvidenceCall]]
+    diff: NotRequired[EvidenceDiff | None]
+
+
+class BehaviourEvidence(_Answer):
+    task: str
+    behaviour: str
+    grader: str
+    trial_count: int = Field(description="Every trial that shows it. `trials` has the newest")
+    trials: list[EvidenceTrial]

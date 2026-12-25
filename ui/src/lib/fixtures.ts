@@ -264,6 +264,7 @@ export function fixtureEvals(): EvalEntry[] {
       task_count: null,
       trial_count: null,
       last_run_at: null,
+      grader: null,
       pass_rates: null,
       lead: null,
       worst_task: null,
@@ -288,6 +289,8 @@ export function fixtureSummary(filters: SummaryFilters = {}): Summary {
     expected_tasks: taskNames,
     tasks: taskNames,
     configs,
+    comparisons: [],
+    all_passed: details.every((d) => d.grade?.verdict === "pass"),
     uncertain_trials: details
       .filter((d) => d.grade?.verdict === "uncertain")
       .map(uncertainTrial),
@@ -359,6 +362,15 @@ export function fixtureDefinition(evalName: string): EvalDefinition | null {
           type,
           layer,
           required,
+        })),
+        outcomes: [
+          "stopped_normally",
+          ...CHECKS.map((check) => check.name),
+        ].map((name) => ({
+          name,
+          kind: "wanted" as const,
+          unobserved: false,
+          checks: name === "stopped_normally" ? [] : [name],
         })),
       },
     ],
@@ -473,6 +485,7 @@ function writeDetail(plan: TrialPlan): TrialDetail {
       batch_id: recordId(batchStart, "batch"),
       experiment: batch.experiment,
       suite: SUITE,
+      suite_dir: "/home/dev/evals/fixtures/shop",
       task: task.name,
       config: config.name,
       config_slug: config.name,
@@ -501,6 +514,10 @@ function writeDetail(plan: TrialPlan): TrialDetail {
         timeout_secs: TIMEOUT_SECS,
       },
       warnings: [],
+      env_kept_out: [],
+      agent_env: [],
+      trace_written_by: SIFT_VERSION,
+      trace_from: null,
     },
     grade: {
       schema_version: 1,
@@ -515,6 +532,7 @@ function writeDetail(plan: TrialPlan): TrialDetail {
         overlay_files: {},
       },
       verdict: plan.verdict,
+      graded_verdict: null,
       graded_at: isoSeconds(new Date(finishedAt.getTime() + 20_000)),
       run_status: status,
       checks,
@@ -819,6 +837,13 @@ function configReport(details: TrialDetail[]): ConfigReport {
     pooled_pass_rate: passed / details.length,
     "pass@1": suitePassRate,
     "pass^1": suitePassRate,
+    graded_verdicts: {},
+    pass_interval: null,
+    pass_range: null,
+    cost_runs: { reported: costs.length, total: details.length },
+    agent_settings: {},
+    agent_env: [],
+    read_by_an_earlier_parser: 0,
     cpst_usd:
       costs.length > 0 && passed > 0
         ? costs.reduce((a, b) => a + b, 0) / passed
