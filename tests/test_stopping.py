@@ -90,10 +90,12 @@ def _sift(*args: str, notes: Path) -> Iterator[subprocess.Popen[str]]:
 
 
 @pytest.mark.parametrize("jobs", [1, 2])
-@pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+# By name: Windows has no SIGHUP, and also reads this line of a test it skips.
+@pytest.mark.parametrize("name", ["SIGINT", "SIGTERM", "SIGHUP"])
 def test_a_stopped_run_ends_its_agents_and_starts_no_other_trial(
-    tmp_path: Path, sig: signal.Signals, jobs: int
+    tmp_path: Path, name: str, jobs: int
 ) -> None:
+    sig = signal.Signals[name]
     root = make_eval(tmp_path / "orders")
     command, notes = _slow_command(tmp_path)
     (root / "configs" / "default.toml").write_text(
@@ -108,7 +110,7 @@ def test_a_stopped_run_ends_its_agents_and_starts_no_other_trial(
         assert len(_started(notes)) == jobs
         # Ended by the signal, so that a shell script or a supervisor sees what happened.
         assert sift.returncode == -sig
-        assert stderr == f"sift run: stopped by {sig.name}\n"
+        assert stderr == f"sift run: stopped by {name}\n"
 
     runs = root / "runs" / "orders"
     # A trial that was stopped is no failure of the agent, and the next run makes it up.

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from sift_eval.models import SCHEMA_VERSION, RunRecord, TraceRecorder
-from sift_eval.proc import run_process
+from sift_eval.proc import run_process, worker_pool
 
 
 def test_run_record_roundtrip():
@@ -142,10 +142,11 @@ def test_background_child_does_not_time_out(tmp_path: Path):
     assert res.duration_ms < 2000
 
 
-def test_ignored_sigterm_becomes_sigkill(tmp_path: Path):
+def test_a_command_that_ignores_the_request_to_end_is_killed(tmp_path: Path):
     script = (
         "import signal, time\n"
-        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        # The request is SIGTERM, and Ctrl-Break on Windows.
+        "signal.signal(getattr(signal, 'SIGBREAK', signal.SIGTERM), signal.SIG_IGN)\n"
         "print('started', flush=True)\n"
         "time.sleep(60)\n"
     )
@@ -153,11 +154,27 @@ def test_ignored_sigterm_becomes_sigkill(tmp_path: Path):
     res = run_process(
         [sys.executable, "-c", script],
         cwd=tmp_path,
-        timeout_secs=0.3,
+        timeout_secs=1.0,
         grace_secs=0.2,
     )
     elapsed = time.monotonic() - started
     assert res.timed_out is True
     assert res.exit_code != 0
     assert "started" in res.stdout
-    assert elapsed < 3.0
+    assert elapsed < 5.0
+
+
+def test_ctrl_c_ends_the_commands_of_a_pool_and_starts_no_queued_one(tmp_path: Path):
+    script = "import pathlib, sys, time; pathlib.Path(sys.argv[1]).touch(); time.sleep(60)"
+    with pytest.raises(KeyboardInterrupt), worker_pool(2) as pool:
+        for name in ("a", "b", "c", "d"):
+            pool.submit(
+                run_process, [sys.executable, "-c", script, name], cwd=tmp_path, timeout_secs=60
+            )
+        deadline = time.monotonic() + 20
+        while len(list(tmp_path.iterdir())) < 2 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        asked = time.monotonic()
+        raise KeyboardInterrupt
+    assert time.monotonic() - asked < 15
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["a", "b"]
