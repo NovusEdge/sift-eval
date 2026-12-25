@@ -20,6 +20,7 @@ from sift_eval.agent_runners import AGENTS, add_runner, runner_paths
 from sift_eval.batches import batch_name
 from sift_eval.eval_folders import GUIDE_FILE, find_eval_folders
 from sift_eval.grader import grade_suite
+from sift_eval.known_runs import ANSWERS, add_known_patch, add_known_run
 from sift_eval.metrics import (
     COMPARE_MODES,
     UNTRACKED,
@@ -42,7 +43,7 @@ from sift_eval.remembered_folders import (
 )
 from sift_eval.reparse import reparse_suite
 from sift_eval.runner import run_suite
-from sift_eval.selfcheck import grade_unchanged_runs
+from sift_eval.selfcheck import check_grader
 from sift_eval.serve import DEFAULT_PORT, serve_paths
 from sift_eval.store import (
     _validate_name,
@@ -470,9 +471,7 @@ def _selfcheck_line(row: dict[str, Any]) -> str:
 
 
 def _cmd_selfcheck(args: argparse.Namespace) -> int:
-    result = grade_unchanged_runs(
-        args.suite, config=args.config, grader=args.grader, tasks=args.task
-    )
+    result = check_grader(args.suite, config=args.config, grader=args.grader, tasks=args.task)
     for warning in result["warnings"]:
         print(f"Warning: {warning}", file=sys.stderr)
     if args.json:
@@ -485,7 +484,59 @@ def _cmd_selfcheck(args: argparse.Namespace) -> int:
     not_failing = sum(1 for row in result["tasks"] if row["verdict"] != "fail")
     if not_failing:
         print(f"{not_failing} of {len(result['tasks'])} task(s) do not fail a run that changes nothing")
+    if result["known"]:
+        print("Known runs:")
+        names = [f"{row['task']}/{row['name']}" for row in result["known"]]
+        width = max(map(len, names))
+        for name, row in zip(names, result["known"], strict=True):
+            print(f"  {name:<{width}}  {_known_run_line(row)}")
+    if result["without_known_good"]:
+        print(
+            "No known run has to pass for: "
+            f"{', '.join(result['without_known_good'])}. A grader that fails every trial of "
+            "these tasks would not be noticed here."
+        )
     return 0 if result["ok"] else 1
+
+
+def _known_run_line(row: dict[str, Any]) -> str:
+    if row["wrong"]:
+        line = "WRONG: " + escape_unprintable("; ".join(row["wrong"]))
+    else:
+        asked = [f"graded {row['verdict']}"] if row["expected"]["verdict"] else []
+        asked += [f"{name} {answer}" for name, answer in row["expected"]["checks"].items()]
+        line = f"right ({', '.join(asked)})"
+    return line + (" [suggested, not counted]" if row["suggested"] else "")
+
+
+def _check_answer_arg(text: str) -> tuple[str, str]:
+    name, equals, answer = text.rpartition("=")
+    if not equals or not name or answer not in ANSWERS:
+        raise argparse.ArgumentTypeError(f"{text!r} is not NAME=pass or NAME=fail")
+    return name, answer
+
+
+def _cmd_known_add(args: argparse.Namespace) -> int:
+    suite = load_suite(Path(args.suite))
+    expectation = {
+        "why": args.why,
+        "verdict": args.verdict,
+        "checks": dict(args.check or ()),
+        "grader": args.grader,
+        "suggested": args.suggest,
+    }
+    if args.patch is None:
+        if args.task or args.config:
+            raise ValueError("--task and --config go with --patch: a trial has its own")
+        folder = add_known_run(suite, args.name, Path(args.trial), **expectation)
+    else:
+        if not args.task:
+            raise ValueError("--patch needs --task, the task whose workspace it changes")
+        folder = add_known_patch(
+            suite, args.name, args.task, Path(args.patch), config=args.config, **expectation
+        )
+    _print_encodable(f"{folder}\n")
+    return 0
 
 
 def _cmd_reparse(args: argparse.Namespace) -> int:
@@ -1213,12 +1264,50 @@ def build_parser() -> argparse.ArgumentParser:
     p_gate.add_argument("--runs-dir", default=None, help=runs_dir_help)
     p_gate.set_defaults(func=_cmd_gate)
 
-    selfcheck_help = "Check that a run which changes nothing fails every task"
+    known_help = "Keep trials whose right answer is known, for `sift selfcheck` to grade"
+    p_known = sub.add_parser("known", help=known_help, description=known_help)
+    known_sub = p_known.add_subparsers(dest="known_command", required=True)
+    known_add_help = "Copy a saved trial, or make one from a patch, into the eval's known/ folder"
+    p_known_add = known_sub.add_parser("add", help=known_add_help, description=known_add_help)
+    p_known_add.add_argument("suite", help=suite_help)
+    p_known_add.add_argument("name", help="A name for the run, such as special-cases-zero")
+    source = p_known_add.add_mutually_exclusive_group(required=True)
+    source.add_argument("--trial", metavar="DIR", help="The folder of a saved trial")
+    source.add_argument(
+        "--patch", metavar="FILE", help="A diff to apply to the workspace of --task"
+    )
+    p_known_add.add_argument("-t", "--task", default=None, help="With --patch: the task")
+    p_known_add.add_argument(
+        "-c", "--config", default=None, help="With --patch: the config it is recorded under"
+    )
+    p_known_add.add_argument(
+        "--verdict", choices=ANSWERS, default=None, help="What the trial has to be graded"
+    )
+    p_known_add.add_argument(
+        "--check",
+        metavar="NAME=ANSWER",
+        type=_check_answer_arg,
+        action="append",
+        help="What one check has to answer, pass or fail; repeatable",
+    )
+    p_known_add.add_argument(
+        "-g", "--grader", default=None, help="The one grader this is about. Default: any"
+    )
+    p_known_add.add_argument("--why", required=True, help="How the right answer is known")
+    p_known_add.add_argument(
+        "--suggest",
+        action="store_true",
+        help="Leave it for a person to confirm. Until then it is graded and fails nothing",
+    )
+    p_known_add.set_defaults(func=_cmd_known_add)
+
+    selfcheck_help = "Check a grader on a run that changes nothing and on the known runs"
     p_self = sub.add_parser(
         "selfcheck",
         help=selfcheck_help,
         description=selfcheck_help
-        + ". Starts no agent and saves no trial. Exits 1 when a task passes or cannot be graded.",
+        + ". Starts no agent and saves no trial. Exits 1 when a task does not fail the run that "
+        "changes nothing, or a known run gets a wrong answer.",
     )
     p_self.add_argument("suite", help=suite_help)
     p_self.add_argument("-c", "--config", default=None, help="Config whose sandbox the checks run in")

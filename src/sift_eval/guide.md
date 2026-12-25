@@ -17,7 +17,7 @@ The eval folder (`eval.toml`, `intent.md`, `tasks/`, `configs/`, `graders/`, `de
 2. If you are building the eval, start from `intent.md`: what a good result is, in the words of whoever the eval is for. If it is missing or still the text `sift init` wrote, ask them and write down the answer. Text before the first `##` heading applies to every task, and `## <task name>` adds to it for one task. Write the checks from it, and tell them which parts no check covers.
 3. Edit the task, config and grader files. https://github.com/NovusEdge/sift-eval/blob/main/docs/reference.md lists every key.
 4. `sift validate <folder>` reports problems in the files without starting a trial. Correct every error.
-5. `sift selfcheck <folder>` grades a trial in which the agent did nothing. Every task must fail it: a task that passes has checks that hold before any work is done, so it measures nothing.
+5. `sift selfcheck <folder>` grades a trial in which the agent did nothing. Every task must fail it: a task that passes has checks that hold before any work is done, so it measures nothing. It also grades the known runs in `known/`, trials whose right answer is known. Add a correct solution for each task with `sift known add <folder> <name> --patch <file> -t <task> --verdict pass --why "..." --suggest`, and the shortcuts you know of with `--verdict fail`. Keep `--suggest`: a run you add counts only after the person has confirmed it, which they do by removing `suggested = true` from its `known.toml`. Tell them which ones wait.
 6. `sift run <folder> -g -n 3` runs each task until it has three trials, and grades the new ones. One trial per task says little, because an agent that passes one time in three can look the same as one that always passes. `-n` counts trials already saved and the report pools them, so after changing a task or config give `run`, `grade`, `report` and `gate` the same new folder for trials with `--runs-dir`. A relative path there starts from the folder you are in.
 7. `sift report <folder> --json` gives the results. `sift gate <folder> --min-pass-rate 0.8` turns them into an exit code.
 
@@ -42,7 +42,7 @@ Do not edit the grader's file, even when you can: the person would not see what 
 | Code | Meaning | What to do |
 |---|---|---|
 | 0 | The command ran. Where it answers a question, the answer is yes | Go on |
-| 1 | The command ran and the answer is no: a gate that missed, an error found by `validate`, a task that does not fail `selfcheck`, a `run` with an infra error, a `compare` that judged no pair | Read the output. It is a result, not a malfunction. After an infra error, fix its cause and run the same command again; `-n` does not count that trial. `gate` still fails on it until `--max-infra-errors` allows it or the trials are in a new `--runs-dir` |
+| 1 | The command ran and the answer is no: a gate that missed, an error found by `validate`, a `selfcheck` that found a task or a known run graded wrongly, a `run` with an infra error, a `compare` that judged no pair | Read the output. It is a result, not a malfunction. After an infra error, fix its cause and run the same command again; `-n` does not count that trial. `gate` still fails on it until `--max-infra-errors` allows it or the trials are in a new `--runs-dir` |
 | 2 | The command could not run because of what it was given | Read stderr, or `error.message` under `--json`. Correct the input and run it again |
 | 3 | sift itself failed | Report it with the traceback from stderr |
 
@@ -52,7 +52,7 @@ Under `--json` a command that could not run prints `{"error": {"kind": "...", "m
 
 A pass rate is worth quoting when all of these hold. When one does not, say so next to the number.
 
-- `sift selfcheck <folder>` exits 0.
+- `sift selfcheck <folder>` exits 0, and names no task without a known run that has to pass.
 - Every trial has a current grade: `stale_trials` in the report is empty and `ungraded` is 0. After a change to a grader, a hidden test or a script a check runs, run `sift grade <folder> --regrade`.
 - The config has `agent_settings = "isolated"` (Claude Code, Codex and opencode only), so the plugins, skills and hooks of whoever started the run took no part, except that Codex still loads skills from `.agents/skills` in the home folder. `agent_settings` in each config of the report counts the trials by setting.
 - The hidden tests were out of the agent's reach, which only a `sandbox` that mounts neither the eval folder nor the overlay folder ensures. Without a sandbox the grader needs an `overlay_guard` check, which catches a tool call that names the hidden tests' folder and not every read; an `eval_guard` check also catches one that names any other part of the eval folder, the trial's own workspace and trial folder aside. `sift run <folder>` then still warns about the hidden tests: say so next to the number.
