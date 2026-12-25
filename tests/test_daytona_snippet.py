@@ -7,11 +7,17 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DAYTONA_PY = REPO_ROOT / "snippets" / "sandboxes" / "daytona.py"
 
 
 def _write_fake_daytona(bin_dir: Path, log_path: Path, state_dir: Path) -> Path:
+    if os.name == "nt":
+        # The real one is an .exe. A script on PATH there is a .cmd file, and that cannot
+        # be given the arguments of several lines that the wrapper passes.
+        pytest.skip("needs a stand-in that is an .exe")
     script = bin_dir / "daytona"
     script.write_text(
         f"#!{sys.executable}\n"

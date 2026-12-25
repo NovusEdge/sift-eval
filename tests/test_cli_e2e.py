@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+from stand_ins import OPENCODE_PATHS, add_agent_program, add_program
 
 from sift_eval.cli import main
 from sift_eval.store import load_suite
@@ -17,6 +18,8 @@ from sift_eval.store import load_suite
 REPO_ROOT = Path(__file__).resolve().parent.parent
 # With forward slashes: a backslash in a TOML string starts an escape.
 PYTHON = Path(sys.executable).as_posix()
+# What Path.home() reads.
+HOME_VARIABLE = "USERPROFILE" if os.name == "nt" else "HOME"
 
 
 def test_cli_full_lifecycle(tmp_path: Path, capsys):
@@ -173,16 +176,9 @@ def test_snippet_scripts_are_executable():
 
 def test_bundled_runners_write_agent_json(tmp_path: Path):
     fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
     for name in ("claude", "codex", "pi", "opencode"):
-        script = fake_bin / name
-        script.write_text(
-            "#!/usr/bin/env bash\n"
-            f'if [[ "$1" == "--version" ]]; then echo "{name} 9.9.9"; echo "second line"; exit 0; fi\n'
-            "cat > /dev/null\n"
-        )
-        script.chmod(0o755)
-    env = dict(os.environ, PATH=f"{fake_bin}:{os.environ.get('PATH', '')}", SIFT_PROMPT="hi")
+        add_agent_program(fake_bin, name)
+    env = dict(os.environ, PATH=f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}", SIFT_PROMPT="hi")
     env.update(ANTHROPIC_API_KEY="dummy", OPENAI_API_KEY="dummy")
 
     for name in ("claude", "codex", "pi", "opencode"):
@@ -200,46 +196,26 @@ def test_bundled_runners_write_agent_json(tmp_path: Path):
         }
 
 
-def _fake_agent_program(fake_bin: Path, name: str, body: str) -> None:
-    """A stand-in for an agent CLI on PATH: it answers --version, then runs `body`."""
-    fake_bin.mkdir(exist_ok=True)
-    script = fake_bin / name
-    script.write_text(
-        "#!/usr/bin/env bash\n"
-        f'if [[ "$1" == "--version" ]]; then echo "{name} 9.9.9"; exit 0; fi\n'
-        f"cat > /dev/null\n{body}\n"
-    )
-    script.chmod(0o755)
-
-
-# What `opencode debug paths` prints, for a stand-in opencode on PATH.
-FAKE_OPENCODE_PATHS = (
-    'if [[ "$1 $2" == "debug paths" ]]; then\n'
-    '  echo "home       ${OPENCODE_TEST_HOME:-$HOME}"\n'
-    '  echo "data       $XDG_DATA_HOME/opencode"\n'
-    '  echo "config     $XDG_CONFIG_HOME/opencode"\n'
-    '  echo "state      $XDG_STATE_HOME/opencode"\n'
-    "  exit 0\n"
-    "fi"
-)
-
-
 @pytest.mark.skipif(os.name != "posix", reason="stops a process group")
 def test_a_runner_passes_on_what_the_agent_prints_while_it_still_runs(tmp_path: Path):
     """sift stops a runner at the time limit, and what the agent printed until then is the
     trial's trace. A real opencode trial whose model call stalled once kept none of it."""
     fake_bin = tmp_path / "bin"
-    still_working = 'echo \'{"type":"first step"}\'; echo "a note" >&2; sleep 30'
+    still_working = (
+        "print('{\"type\":\"first step\"}', flush=True)\n"
+        "print('a note', file=sys.stderr, flush=True)\n"
+        "time.sleep(30)"
+    )
     env = dict(
         os.environ,
-        PATH=f"{fake_bin}:{os.environ.get('PATH', '')}",
+        PATH=f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
         ANTHROPIC_API_KEY="dummy",
         OPENAI_API_KEY="dummy",
         SIFT_PROMPT="fix it",
         SIFT_RUN_DIR=str(tmp_path),
     )
     for name in ("claude", "codex", "pi", "opencode"):
-        _fake_agent_program(fake_bin, name, still_working)
+        add_agent_program(fake_bin, name, still_working)
         runner = subprocess.Popen(
             [sys.executable, str(REPO_ROOT / "snippets" / "runners" / f"run-{name}.py")],
             env=env,
@@ -274,23 +250,26 @@ def test_a_runner_starts_the_agent_program_without_sift_variables(
 ):
     """They hold the task file, the config and where the trial's record is kept."""
     fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
     seen = tmp_path / "seen.txt"
-    program = fake_bin / name
     # Every start is recorded, the one for --version included.
-    program.write_text(
-        "#!/usr/bin/env bash\n"
-        f"env >> {str(seen)!r}\n"
-        f'if [[ "$1" == "--version" ]]; then echo "{name} 9.9.9"; exit 0; fi\n'
-        f"{FAKE_OPENCODE_PATHS}\n"
-        "cat > /dev/null\necho ran\n"
+    add_program(
+        fake_bin,
+        name,
+        "import os, pathlib, sys\n"
+        f"with open({str(seen)!r}, 'a', encoding='utf-8') as fh:\n"
+        "    fh.writelines(f'{name}={value}\\n' for name, value in os.environ.items())\n"
+        "if sys.argv[1:2] == ['--version']:\n"
+        f"    print('{name} 9.9.9')\n"
+        "    sys.exit()\n"
+        f"{OPENCODE_PATHS}"
+        "sys.stdin.read()\n"
+        "print('ran')\n",
     )
-    program.chmod(0o755)
     trial_dir = tmp_path / "trial"
     trial_dir.mkdir()
     env = dict(
         os.environ,
-        PATH=f"{fake_bin}:{os.environ.get('PATH', '')}",
+        PATH=f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
         ANTHROPIC_API_KEY="dummy",
         OPENAI_API_KEY="dummy",
         # With a key Codex's isolated start copies no login.
@@ -317,7 +296,7 @@ def test_a_runner_starts_the_agent_program_without_sift_variables(
     )
 
     assert runner.stdout == "ran\n", runner.stderr
-    given = seen.read_text().splitlines()
+    given = seen.read_text(encoding="utf-8").splitlines()
     assert given.count("KEEP_ME=yes") >= 2
     assert [line for line in given if line.upper().startswith("SIFT_")] == []
     # The runner itself still knows the folder: it reports the agent program there.
@@ -343,15 +322,17 @@ def test_isolated_agent_settings_reach_claude_code_and_the_record(tmp_path: Path
         "skills": ["mermaid", "project-skill"],
         "mcp_servers": [{"name": "linear", "status": "connected"}],
     }
-    _fake_agent_program(
+    add_agent_program(
         tmp_path / "bin",
         "claude",
-        f"echo \"$CLAUDE_CONFIG_DIR|$CLAUDE_CODE_OAUTH_TOKEN\" >> {str(seen)!r}\n"
-        f"echo {json.dumps(json.dumps({'type': 'system', 'subtype': 'hook_started'}))}\n"
-        f"echo {json.dumps(json.dumps(init_event))}",
+        "given = [os.environ.get(f'CLAUDE_{name}', '') for name in ('CONFIG_DIR', 'CODE_OAUTH_TOKEN')]\n"
+        f"with open({str(seen)!r}, 'a') as fh:\n"
+        "    fh.write('|'.join(given) + '\\n')\n"
+        "print(json.dumps({'type': 'system', 'subtype': 'hook_started'}))\n"
+        f"print(json.dumps({init_event!r}))",
     )
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv(HOME_VARIABLE, str(home))
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"):
         monkeypatch.delenv(name, raising=False)
 
@@ -446,16 +427,16 @@ def test_an_isolated_claude_trial_starts_without_the_callers_claude_settings(
     starts `sift run` they look like the person's own, and they change how the agent
     of a trial behaves."""
     seen = tmp_path / "seen.txt"
-    _fake_agent_program(
+    add_agent_program(
         tmp_path / "bin",
         "claude",
-        f"env | cut -d= -f1 | grep '^CLAUDE' | sort | tr '\\n' ' ' >> {str(seen)!r}\n"
-        f"echo >> {str(seen)!r}",
+        f"with open({str(seen)!r}, 'a') as fh:\n"
+        "    print(*sorted(name for name in os.environ if name.startswith('CLAUDE')), file=fh)",
     )
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
     # The runner looks for a saved login in the home folder before it starts the agent.
     (tmp_path / "home" / ".claude").mkdir(parents=True)
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv(HOME_VARIABLE, str(tmp_path / "home"))
     agent_program_prefixes = ("CLAUDE", "ANTHROPIC_", "CODEX_", "OPENAI_")
     for name in [name for name in os.environ if name.startswith(agent_program_prefixes)]:
         monkeypatch.delenv(name)
@@ -517,17 +498,21 @@ def test_isolated_codex_runs_on_a_copy_of_the_login_and_keeps_a_renewal(tmp_path
     seen = tmp_path / "seen.txt"
     # The stand-in writes down its CODEX_HOME and what is in it. Told to, it renews the
     # login there the way Codex does, by a rename, or writes one to the person's own file.
-    _fake_agent_program(
+    add_agent_program(
         tmp_path / "bin",
         "codex",
-        f'{{ echo "$CODEX_HOME"; ls "$CODEX_HOME" | tr "\\n" " "; echo; '
-        f'cat "$CODEX_HOME/auth.json" 2>/dev/null; }} > {str(seen)!r}\n'
-        'if [[ -n "${FAKE_RENEWED:-}" ]]; then\n'
-        '  printf "%s" "$FAKE_RENEWED" > "$CODEX_HOME/auth.json.new"\n'
-        '  mv "$CODEX_HOME/auth.json.new" "$CODEX_HOME/auth.json"\n'
-        "fi\n"
-        f'if [[ -n "${{FAKE_OWN_RENEWAL:-}}" ]]; then printf "%s" "$FAKE_OWN_RENEWAL" > {str(saved_login)!r}; fi\n'
-        'if [[ -n "${FAKE_HANGS:-}" ]]; then sleep 30; fi',
+        "home = pathlib.Path(os.environ['CODEX_HOME'])\n"
+        "login = home / 'auth.json'\n"
+        "held = ' '.join(path.name for path in home.iterdir())\n"
+        "text = login.read_text() if login.exists() else ''\n"
+        f"pathlib.Path({str(seen)!r}).write_text(f'{{home}}\\n{{held}}\\n{{text}}')\n"
+        "if os.environ.get('FAKE_RENEWED'):\n"
+        "    (home / 'auth.json.new').write_text(os.environ['FAKE_RENEWED'])\n"
+        "    (home / 'auth.json.new').replace(login)\n"
+        "if os.environ.get('FAKE_OWN_RENEWAL'):\n"
+        f"    pathlib.Path({str(saved_login)!r}).write_text(os.environ['FAKE_OWN_RENEWAL'])\n"
+        "if os.environ.get('FAKE_HANGS'):\n"
+        "    time.sleep(30)",
     )
     env = {
         key: value
@@ -536,7 +521,7 @@ def test_isolated_codex_runs_on_a_copy_of_the_login_and_keeps_a_renewal(tmp_path
     }
     env.update(
         PATH=f"{tmp_path / 'bin'}{os.pathsep}{env['PATH']}",
-        HOME=str(home),
+        **{HOME_VARIABLE: str(home)},
         SIFT_PROMPT="hi",
         SIFT_AGENT_SETTINGS="isolated",
     )
@@ -597,7 +582,7 @@ def test_isolated_codex_runs_on_a_copy_of_the_login_and_keeps_a_renewal(tmp_path
     assert refresh_token_saved() == "r3"
 
     # When the renewed login cannot be saved, the only copy of it is kept and named.
-    if os.geteuid() != 0:
+    if os.name == "posix" and os.geteuid() != 0:
         (home / ".codex").chmod(0o500)
         try:
             unsaved = run_codex(FAKE_RENEWED=renewed)
@@ -611,13 +596,20 @@ def test_isolated_codex_runs_on_a_copy_of_the_login_and_keeps_a_renewal(tmp_path
     # Stopped at the time limit, the runner still removes the copy of the login.
     saved_login.write_text(fresh)
     seen.unlink()
+    in_its_own_group = (
+        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}
+    )
     hanging = subprocess.Popen(
-        [sys.executable, runner], env=dict(env, FAKE_HANGS="1"), stderr=subprocess.DEVNULL
+        [sys.executable, runner],
+        env=dict(env, FAKE_HANGS="1"),
+        stderr=subprocess.DEVNULL,
+        **in_its_own_group,
     )
     deadline = time.monotonic() + 20
     while not (seen.exists() and seen.read_text().strip()) and time.monotonic() < deadline:
         time.sleep(0.05)
-    hanging.terminate()
+    # As sift asks a runner to stop.
+    hanging.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
     hanging.wait(timeout=20)
     assert not Path(seen.read_text().splitlines()[0]).exists()
 
@@ -648,7 +640,7 @@ def test_isolated_codex_runs_on_a_copy_of_the_login_and_keeps_a_renewal(tmp_path
     assert run_codex(old_but_valid, SIFT_CONFIG_JSON=ten_minute_trial).returncode == 0
 
     seen.unlink()
-    _fake_agent_program(tmp_path / "bin", "pi", f"touch {str(seen)!r}")
+    add_agent_program(tmp_path / "bin", "pi", f"pathlib.Path({str(seen)!r}).touch()")
     runner = str(REPO_ROOT / "snippets" / "runners" / "run-pi.py")
     refused = subprocess.run([sys.executable, runner], env=env, capture_output=True, text=True)
     assert refused.returncode == 75
@@ -667,18 +659,17 @@ def test_isolated_opencode_starts_without_the_persons_setup(tmp_path: Path):
     login.write_text("old login")
     seen = tmp_path / "seen.json"
     # It renews the login the way opencode does, by writing into the file.
-    _fake_agent_program(
+    add_agent_program(
         tmp_path / "bin",
         "opencode",
-        f"{FAKE_OPENCODE_PATHS}\n"
-        f"""{sys.executable} - <<'PY'
-import json, os, pathlib
+        OPENCODE_PATHS
+        + f"""
 config, data = (pathlib.Path(os.environ[f"XDG_{{name}}_HOME"]) for name in ("CONFIG", "DATA"))
 login = data / "opencode" / "auth.json"
 json.dump(
     {{
         "opencode_home": os.environ["OPENCODE_TEST_HOME"],
-        "home": os.environ["HOME"],
+        "home": str(pathlib.Path.home()),
         "variables": sorted(name for name in os.environ if name.startswith("OPENCODE_")),
         "config": [path.name for path in (config / "opencode").iterdir()],
         "git": (config / "git" / "config").read_text(),
@@ -686,8 +677,7 @@ json.dump(
     }},
     open({str(seen)!r}, "w"),
 )
-login.write_text("renewed login")
-PY""",
+login.write_text("renewed login")""",
     )
     inherited = {
         name: value
@@ -697,7 +687,7 @@ PY""",
     env = dict(
         inherited,
         PATH=f"{tmp_path / 'bin'}{os.pathsep}{inherited['PATH']}",
-        HOME=str(home),
+        **{HOME_VARIABLE: str(home)},
         OPENCODE_CONFIG=str(home / "mine.json"),
         OPENCODE_API_KEY="a login",
         OPENCODE_ENABLE_EXA="1",
@@ -732,11 +722,11 @@ PY""",
 
     # A version that takes its home folder from somewhere else would load the skills again.
     seen.unlink()
-    _fake_agent_program(
+    add_agent_program(
         tmp_path / "bin",
         "opencode",
-        FAKE_OPENCODE_PATHS.replace("${OPENCODE_TEST_HOME:-$HOME}", "$HOME")
-        + f"\ntouch {str(seen)!r}",
+        OPENCODE_PATHS.replace("OPENCODE_TEST_HOME", "UNKNOWN_TO_THIS_VERSION")
+        + f"pathlib.Path({str(seen)!r}).touch()",
     )
     assert run_opencode().returncode == 75
     assert not seen.exists()
@@ -744,13 +734,10 @@ PY""",
 
 def test_claude_runner_rate_limit_exits_75(tmp_path: Path):
     fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
-    fake_claude = fake_bin / "claude"
-    fake_claude.write_text("#!/usr/bin/env bash\necho 'HTTP 429 rate_limit_error' >&2\nexit 1\n")
-    fake_claude.chmod(0o755)
+    add_program(fake_bin, "claude", "import sys\nsys.exit('HTTP 429 rate_limit_error')\n")
 
     env = dict(os.environ)
-    env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
+    env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
     env["ANTHROPIC_API_KEY"] = "dummy"
     env["SIFT_PROMPT"] = "hello"
     env["SIFT_RUN_DIR"] = str(tmp_path)
@@ -784,18 +771,16 @@ def test_the_nix_wrapper_does_not_start_a_check_whose_workspace_has_no_flake(tmp
 
 def test_docker_sandbox_keeps_exit_codes(tmp_path: Path):
     fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
     docker_log = tmp_path / "docker.log"
-    fake_docker = fake_bin / "docker"
-    fake_docker.write_text(
-        "#!/usr/bin/env bash\n"
-        f"echo \"$1\" >> {str(docker_log)!r}\n"
-        "if [[ \"$1\" == \"run\" ]]; then\n"
-        "  exit \"${FAKE_DOCKER_RC:-0}\"\n"
-        "fi\n"
-        "exit 0\n"
+    add_program(
+        fake_bin,
+        "docker",
+        "import os, sys\n"
+        f"with open({str(docker_log)!r}, 'a') as fh:\n"
+        "    print(sys.argv[1], file=fh)\n"
+        "if sys.argv[1] == 'run':\n"
+        "    sys.exit(int(os.environ['FAKE_DOCKER_RC']))\n",
     )
-    fake_docker.chmod(0o755)
 
     ws = tmp_path / "ws"
     ws.mkdir()
@@ -803,7 +788,7 @@ def test_docker_sandbox_keeps_exit_codes(tmp_path: Path):
     rdir.mkdir()
 
     env = dict(os.environ)
-    env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
+    env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
     env["SIFT_DOCKER_IMAGE"] = "my-agent-image:latest"
     env["FAKE_DOCKER_RC"] = "42"
     res = subprocess.run(
@@ -830,7 +815,7 @@ def test_docker_sandbox_keeps_exit_codes(tmp_path: Path):
 
     # Runner mode without SIFT_DOCKER_IMAGE must exit 75
     env_no_img = dict(os.environ)
-    env_no_img["PATH"] = f"{fake_bin}:{env_no_img.get('PATH', '')}"
+    env_no_img["PATH"] = f"{fake_bin}{os.pathsep}{env_no_img.get('PATH', '')}"
     env_no_img.pop("SIFT_DOCKER_IMAGE", None)
     res_no_img = subprocess.run(
         [
@@ -854,22 +839,24 @@ def test_docker_sandbox_keeps_exit_codes(tmp_path: Path):
     assert "SIFT_DOCKER_IMAGE is required" in res_no_img.stderr
 
 
+def _add_docker_that_logs_its_run(fake_bin: Path, args_log: Path) -> None:
+    add_program(
+        fake_bin,
+        "docker",
+        "import sys\n"
+        "if sys.argv[1] == 'run':\n"
+        f"    with open({str(args_log)!r}, 'w', encoding='utf-8') as fh:\n"
+        "        print(*sys.argv[1:], sep='\\n', file=fh)\n",
+    )
+
+
 def test_docker_checker_mode_disables_network(tmp_path: Path):
     fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
     args_log = tmp_path / "docker_args.log"
-    fake_docker = fake_bin / "docker"
-    fake_docker.write_text(
-        "#!/usr/bin/env bash\n"
-        "if [[ \"$1\" == \"run\" ]]; then\n"
-        f"  printf '%s\\n' \"$@\" > {str(args_log)!r}\n"
-        "fi\n"
-        "exit 0\n"
-    )
-    fake_docker.chmod(0o755)
+    _add_docker_that_logs_its_run(fake_bin, args_log)
 
     env = dict(os.environ)
-    env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
+    env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
     env["SIFT_DOCKER_IMAGE"] = "my-agent-image:latest"
 
     for mode, offline in (("checker", True), ("runner", False)):
@@ -1030,20 +1017,11 @@ def test_docker_missing_and_multiline_prompt(
 
     # (b) Multi-line SIFT_PROMPT containing "\nSIFT_FAKE=1" must NOT pass "-e SIFT_FAKE"
     fake_bin = tmp_path / "fake_bin"
-    fake_bin.mkdir()
     args_log = tmp_path / "docker_args.log"
-    fake_docker = fake_bin / "docker"
-    fake_docker.write_text(
-        "#!/usr/bin/env bash\n"
-        "if [[ \"$1\" == \"run\" ]]; then\n"
-        f"  printf '%s\\n' \"$@\" > {str(args_log)!r}\n"
-        "fi\n"
-        "exit 0\n"
-    )
-    fake_docker.chmod(0o755)
+    _add_docker_that_logs_its_run(fake_bin, args_log)
 
     env = dict(os.environ)
-    env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
+    env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
     env["SIFT_DOCKER_IMAGE"] = "my-agent-image:latest"
     env["SIFT_PROMPT"] = "Fix the bug\nSIFT_FAKE=1\nThanks"
     env.pop("SIFT_FAKE", None)
@@ -1076,24 +1054,27 @@ def test_docker_missing_and_multiline_prompt(
 
 def test_runner_scripts_flags_and_exit_75(tmp_path: Path):
     fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
     args_log = tmp_path / "args.log"
     stdin_log = tmp_path / "stdin.log"
 
     for name in ("claude", "codex", "pi", "opencode"):
-        script = fake_bin / name
-        script.write_text(
-            "#!/usr/bin/env bash\n"
-            f"printf '%s\\n' \"$@\" > {str(args_log)!r}\n"
-            f"cat > {str(stdin_log)!r}\n"
-            "if [[ -n \"${FAKE_STDOUT:-}\" ]]; then printf '%s\\n' \"$FAKE_STDOUT\"; fi\n"
-            "if [[ -n \"${FAKE_STDERR:-}\" ]]; then printf '%s\\n' \"$FAKE_STDERR\" >&2; fi\n"
-            "exit \"${FAKE_RC:-0}\"\n"
+        add_program(
+            fake_bin,
+            name,
+            "import os, sys\n"
+            f"with open({str(args_log)!r}, 'w', encoding='utf-8') as fh:\n"
+            "    print(*sys.argv[1:], sep='\\n', file=fh)\n"
+            f"with open({str(stdin_log)!r}, 'wb') as fh:\n"
+            "    fh.write(sys.stdin.buffer.read())\n"
+            "if os.environ.get('FAKE_STDOUT'):\n"
+            "    print(os.environ['FAKE_STDOUT'])\n"
+            "if os.environ.get('FAKE_STDERR'):\n"
+            "    print(os.environ['FAKE_STDERR'], file=sys.stderr)\n"
+            "sys.exit(int(os.environ.get('FAKE_RC', '0')))\n",
         )
-        script.chmod(0o755)
 
     base_env = dict(os.environ)
-    base_env["PATH"] = f"{fake_bin}:{base_env.get('PATH', '')}"
+    base_env["PATH"] = f"{fake_bin}{os.pathsep}{base_env.get('PATH', '')}"
     base_env["ANTHROPIC_API_KEY"] = "dummy"
     base_env["OPENAI_API_KEY"] = "dummy"
     base_env["SIFT_PROMPT"] = "fix it"

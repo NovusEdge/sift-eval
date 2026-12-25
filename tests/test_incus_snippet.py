@@ -1,17 +1,22 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import signal
 import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 INCUS_PY = REPO_ROOT / "snippets" / "sandboxes" / "incus.py"
 
 
 def _make_fake_incus(tmp_path: Path) -> tuple[Path, Path]:
+    if os.name == "nt":
+        pytest.skip("an Incus host is a Linux machine")
     fake_bin = tmp_path / "fake_bin"
     fake_bin.mkdir(exist_ok=True)
     log_file = tmp_path / "incus_calls.jsonl"
