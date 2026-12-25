@@ -30,9 +30,18 @@ import type { TrialListItem } from "@/lib/api"
 import { distinctAgents } from "@/lib/data/agents"
 import { failuresGrid, type GridCell, runOrder } from "@/lib/data/grid"
 import { isGraded } from "@/lib/data/passRate"
+import {
+  cellKey,
+  type PlannedCell,
+  plannedCells,
+  plannedText,
+  withPlannedConfigs,
+} from "@/lib/data/plannedCells"
+import { useFilters } from "@/lib/filters"
 import { navigate, trialPath } from "@/lib/route"
 import { cn } from "@/lib/utils"
 import { useEvalData } from "@/shell/evalData"
+import { useRuns } from "@/shell/runs"
 
 import {
   columnLayout,
@@ -56,17 +65,30 @@ type Mark = { id: string; column: number }
 /**
  * Tasks against configs, worst task first: passed over graded trials of each cell. Configs that
  * do not fit the width are on further pages. The heads are one tab stop and the cells another,
- * and the arrow keys, Home and End move through them and across pages.
+ * and the arrow keys, Home and End move through them and across pages. A cell that a running
+ * batch still works on has a mark.
  */
 export function TaskTable({ trials }: { trials: TrialListItem[] }) {
-  const { rows } = useMemo(() => failuresGrid(trials), [trials])
-  const configs = useConfigs(trials)
+  const planned = usePlannedCells(trials)
+  const { rows } = useMemo(
+    () => failuresGrid(trials, [...planned.values()]),
+    [trials, planned]
+  )
+  const configs = useConfigs(trials, planned)
   const [measure, width] = useWidth()
   const { task, column, count } = columnLayout(width, longestCell(rows))
   const paged = useConfigPage(configs.length, count)
   const shown = configs.slice(paged.start, paged.end)
   const cellsOf = (cells: GridCell[], of: Config[]) =>
     of.map((config) => cells.find((cell) => cell.config === config.slug)!)
+
+  const plannedOf = (task: string, cell: GridCell) =>
+    planned.get(cellKey(task, cell.config))
+  const isFocusable = (task: string, cell: GridCell) =>
+    cell.trials.length > 0 || plannedOf(task, cell) !== undefined
+  const isMarkDrawn = rows.some((row) =>
+    cellsOf(row.cells, shown).some((cell) => plannedOf(row.task, cell))
+  )
 
   const heads = useMarkNavigation(
     shown.map(({ slug }) => headId(slug)),
@@ -75,8 +97,8 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
   const cells = useMarkNavigation(
     rows.flatMap((row) =>
       cellsOf(row.cells, shown)
-        .filter((cell) => cell.trials.length > 0)
-        .map(cellId)
+        .filter((cell) => isFocusable(row.task, cell))
+        .map((cell) => cellKey(row.task, cell.config))
     ),
     nextMarkByPosition
   )
@@ -119,7 +141,9 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
   const cellLines = () =>
     rows.map((row) =>
       cellsOf(row.cells, configs).flatMap((cell, at) =>
-        cell.trials.length > 0 ? [{ id: cellId(cell), column: at }] : []
+        isFocusable(row.task, cell)
+          ? [{ id: cellKey(row.task, cell.config), column: at }]
+          : []
       )
     )
 
@@ -198,12 +222,13 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
                     {row.task}
                   </TableHead>
                   {cellsOf(row.cells, shown).map((cell) => {
-                    const hasTrials = cell.trials.length > 0
+                    const id = cellKey(row.task, cell.config)
+                    const hasFocus = isFocusable(row.task, cell)
                     return (
                       <TableCell
                         key={cell.config}
-                        data-mark-id={hasTrials ? cellId(cell) : undefined}
-                        {...(hasTrials &&
+                        data-mark-id={hasFocus ? id : undefined}
+                        {...(cell.trials.length > 0 &&
                           pickable(`cell:${row.task}/${cell.config}`, () =>
                             trialsPick(cell.trials)
                           ))}
@@ -212,9 +237,8 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
                         <Cell
                           task={row.task}
                           cell={cell}
-                          tabIndex={
-                            hasTrials ? cells.tabIndexOf(cellId(cell)) : -1
-                          }
+                          planned={plannedOf(row.task, cell)}
+                          tabIndex={hasFocus ? cells.tabIndexOf(id) : -1}
                         />
                       </TableCell>
                     )
@@ -226,21 +250,56 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
           </Table>
         </Tooltip.Provider>
       </div>
+      {isMarkDrawn && <MarkLegend />}
       <Pager paged={paged} unit="configs" className="pt-3" />
     </section>
   )
 }
 
-/** Each config of the trials in column order, with the agent of its newest trial. */
-function useConfigs(trials: TrialListItem[]): Config[] {
-  const summary = useEvalData().summary.data
+/** The cells a running batch still works on, by `cellKey`. */
+function usePlannedCells(
+  trials: TrialListItem[]
+): ReadonlyMap<string, PlannedCell> {
+  const { batches } = useRuns()
+  const { filters } = useFilters()
+  return useMemo(
+    () =>
+      new Map(
+        plannedCells(batches, trials, filters).map((cell) => [
+          cellKey(cell.task, cell.config),
+          cell,
+        ])
+      ),
+    [batches, trials, filters]
+  )
+}
+
+/**
+ * Each config in column order, with the agent of its newest trial. A config that is only
+ * planned has the agent of its newest trial outside the filters, if it has one.
+ */
+function useConfigs(
+  trials: TrialListItem[],
+  planned: ReadonlyMap<string, PlannedCell>
+): Config[] {
+  const {
+    summary: { data: summary },
+    trials: { data: evalTrials },
+  } = useEvalData()
   return useMemo(() => {
-    const slugs = configOrder(trials)
+    const slugs = withPlannedConfigs(configOrder(trials), [...planned.values()])
     const labels = headNames(slugs)
     return slugs.map((slug, at) => {
       const own = trials.filter((trial) => trial.config_slug === slug)
-      const newest = own.reduce((a, b) => (runOrder(a) > runOrder(b) ? a : b))
-      const agent = summary && distinctAgents([newest], summary)[0]
+      const known =
+        own.length > 0
+          ? own
+          : (evalTrials ?? []).filter((trial) => trial.config_slug === slug)
+      const newest = known.toSorted((a, b) =>
+        runOrder(a) > runOrder(b) ? -1 : 1
+      )[0]
+      const agent =
+        summary && newest ? distinctAgents([newest], summary)[0] : undefined
       return {
         slug,
         label: labels[at],
@@ -249,7 +308,7 @@ function useConfigs(trials: TrialListItem[]): Config[] {
         failed: own.filter((trial) => trial.verdict === "fail").length,
       }
     })
-  }, [trials, summary])
+  }, [trials, planned, summary, evalTrials])
 }
 
 /** The width of an element, 0 until it is measured. */
@@ -291,13 +350,12 @@ function useConfigPage(total: number, size: number) {
 
 const headId = (slug: string) => `head:${slug}`
 
-/** A cell with trials is named by its first: no two cells share a trial. */
-const cellId = (cell: GridCell) => cell.trials[0].trial_id
-
 function longestCell(rows: { cells: GridCell[] }[]): number {
   return Math.max(
     0,
-    ...rows.flatMap(({ cells }) => cells.map((cell) => cellText(cell).length))
+    ...rows.flatMap(({ cells }) =>
+      cells.map((cell) => (cell.trials.length > 0 ? cellText(cell).length : 0))
+    )
   )
 }
 
@@ -374,20 +432,39 @@ function ConfigHead({
 function Cell({
   task,
   cell,
+  planned,
   tabIndex,
 }: {
   task: string
   cell: GridCell
+  planned: PlannedCell | undefined
   tabIndex: number
 }) {
   const { config, trials, passed } = cell
-  if (trials.length === 0) return null
+  const still = plannedText(planned)
+  const mark = planned && <RunMark isRunning={planned.running > 0} />
+  if (trials.length === 0) {
+    if (!planned) return null
+    return (
+      <span
+        ref={keepFocusOnResult}
+        role="img"
+        tabIndex={tabIndex}
+        title={still}
+        aria-label={`${task}, ${config}: ${still}`}
+        className="inline-flex rounded-sm p-1 outline-ring focus-visible:outline-2"
+      >
+        {mark}
+      </span>
+    )
+  }
   const graded = trials.filter(isGraded).length
   const toOpen = trials.find((trial) => trial.verdict !== "pass") ?? trials[0]
-  const meaning =
+  const result =
     graded === 0
       ? `no verdict on ${trials.length}`
       : `${passed} of ${graded} passed`
+  const meaning = still ? `${result}, ${still}` : result
   return (
     <button
       type="button"
@@ -396,11 +473,52 @@ function Cell({
       aria-label={`${task}, ${config}: ${meaning}`}
       onClick={() => navigate(trialPath(task, config, toOpen.trial_id))}
       className={cn(
-        "cursor-pointer rounded-sm px-0.5 py-0.5 outline-ring hover:bg-raised focus-visible:outline-2",
+        // Under the figure: beside it, in a 36px column, it reads as the next cell's.
+        "inline-flex cursor-pointer flex-col items-center rounded-sm px-0.5 py-px outline-ring hover:bg-raised focus-visible:outline-2",
         graded === 0 && "text-muted"
       )}
     >
       {cellText(cell)}
+      {mark}
     </button>
+  )
+}
+
+/** The first result turns a waiting cell's mark into a button, and the focus goes with it. */
+function keepFocusOnResult(mark: HTMLElement | null) {
+  const cell = mark?.parentElement
+  return () => {
+    if (document.activeElement !== mark) return
+    queueMicrotask(() => cell?.querySelector("button")?.focus())
+  }
+}
+
+/** A square outlined in the accent for a running trial, dashed for one still to start. */
+function RunMark({ isRunning }: { isRunning: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "inline-block size-2 shrink-0 border",
+        isRunning
+          ? "border-accent motion-safe:animate-pulse"
+          : "border-dashed border-muted"
+      )}
+    />
+  )
+}
+
+function MarkLegend() {
+  return (
+    <ul className="flex gap-4 pt-3 text-xs text-muted">
+      <li className="flex items-center gap-1.5">
+        <RunMark isRunning />
+        running
+      </li>
+      <li className="flex items-center gap-1.5">
+        <RunMark isRunning={false} />
+        waiting
+      </li>
+    </ul>
   )
 }

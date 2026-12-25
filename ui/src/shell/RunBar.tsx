@@ -79,24 +79,30 @@ const MOON: Record<
   finished: { state: "done", label: "Finished" },
 }
 
-function RunBar({ batch }: { batch: BatchProgress }) {
+export function BatchMoon({ state }: { state: BatchProgress["state"] }) {
   const { settings } = useSettings()
+  return (
+    <span className="flex shrink-0">
+      {/* It caches its colours, so a change of mode needs a new one. */}
+      <Moon
+        key={settings.mode}
+        size={20}
+        state={MOON[state].state}
+        paused={state !== "running"}
+        label={MOON[state].label}
+      />
+    </span>
+  )
+}
+
+function RunBar({ batch }: { batch: BatchProgress }) {
   const { setFilters } = useFilters()
   const name = runName(batch)
   const { state, batch_id } = batch
   return (
     <div className="@container">
       <div className="flex items-center gap-3 rounded-sm border border-line px-3 py-1.5 font-mono text-xs">
-        <span className="flex shrink-0">
-          {/* It caches its colours, so a change of mode needs a new one. */}
-          <Moon
-            key={settings.mode}
-            size={20}
-            state={MOON[state].state}
-            paused={state !== "running"}
-            label={MOON[state].label}
-          />
-        </span>
+        <BatchMoon state={state} />
         <button
           type="button"
           title={name}
