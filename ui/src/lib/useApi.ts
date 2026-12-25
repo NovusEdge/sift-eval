@@ -43,6 +43,16 @@ export function refetchEverything(): void {
   writeListeners.forEach((askAgain) => askAgain())
 }
 
+const staleListeners = new Set<() => void>()
+
+/**
+ * Has every mounted request with `refetchOnFocus` ask again: those are the ones whose answer
+ * can change under the page.
+ */
+export function refetchWhatCanGoStale(): void {
+  staleListeners.forEach((askAgain) => askAgain())
+}
+
 /**
  * Runs the fetcher on mount and whenever `deps` change. They are compared as JSON, so an
  * object built during render, such as the filters, is a fine dependency.
@@ -69,13 +79,25 @@ export function useApi<T>(
   const [timesAskedAgain, setTimesAskedAgain] = useState(0)
   // A ref, not the effect's cleanup: `refetch` must drop the request before the next render.
   const latestRequest = useRef(0)
+  // For changes the server reports, which must not drop a request under way: one that takes
+  // longer than the gap between two reports would never be answered.
+  const isAsking = useRef(false)
+  const isBehind = useRef(false)
   const fetchCurrent = useEffectEvent(fetcher)
 
   useEffect(() => {
     if (!refetchOnFocus) return
     const askAgain = () => setTimesAskedAgain((times) => times + 1)
+    const askOnceAnswered = () => {
+      if (isAsking.current) isBehind.current = true
+      else askAgain()
+    }
     window.addEventListener("focus", askAgain)
-    return () => window.removeEventListener("focus", askAgain)
+    staleListeners.add(askOnceAnswered)
+    return () => {
+      window.removeEventListener("focus", askAgain)
+      staleListeners.delete(askOnceAnswered)
+    }
   }, [refetchOnFocus])
 
   useEffect(() => {
@@ -86,15 +108,22 @@ export function useApi<T>(
 
   useEffect(() => {
     const request = ++latestRequest.current
+    isAsking.current = true
+    isBehind.current = false
+    const settle = () => {
+      isAsking.current = false
+      if (isBehind.current) setTimesAskedAgain((times) => times + 1)
+    }
     trackRequest(fetchCurrent()).then(
       (data) => {
-        if (request === latestRequest.current) {
-          setAnswer({ key, data, error: null })
-        }
+        if (request !== latestRequest.current) return
+        setAnswer({ key, data, error: null })
+        settle()
       },
       (error: Error) => {
         if (request !== latestRequest.current) return
         setAnswer((previous) => answerAfterFailure(previous, key, error))
+        settle()
       }
     )
   }, [key, timesAskedAgain])

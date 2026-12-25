@@ -8,8 +8,10 @@ import { VerdictMark } from "@/components/sift/VerdictMark"
 import type { EvalEntry } from "@/lib/api"
 import { evalTitle } from "@/lib/data/evalList"
 import { firstRunCommands, pathEnd } from "@/lib/data/newEval"
+import { runningCount } from "@/lib/data/runProgress"
 import { evalPath, Link } from "@/lib/route"
 import { EvalMoon } from "@/shell/EvalMoon"
+import { useBatchProgress } from "@/shell/runs"
 
 /** One eval on the home. The whole card is one link to its Overview. */
 export function EvalCard({ entry }: { entry: EvalEntry }) {
@@ -54,6 +56,10 @@ const EMPTY =
   "flex min-h-0 flex-1 flex-col justify-center-safe gap-3 rounded-sm border border-dashed border-line px-4 py-3"
 
 function CardBody({ entry }: { entry: EvalEntry }) {
+  // ponytail: one progress request per eval listed. With many evals, put the count on the
+  // eval list route instead.
+  const batches = useBatchProgress(entry.error ? null : entry.name)
+  const running = runningCount(batches)
   if (entry.error) {
     return (
       <div className={`${EMPTY} overflow-y-auto`}>
@@ -76,10 +82,27 @@ function CardBody({ entry }: { entry: EvalEntry }) {
         <Count value={entry.trial_count} noun="trial" />
       </p>
       <p className="mt-3 flex h-4 items-center justify-between gap-3">
-        {entry.lead && <Failures entry={entry} />}
+        {running ? (
+          <Running {...running} />
+        ) : (
+          entry.lead && <Failures entry={entry} />
+        )}
         <WaitingProposals entry={entry} />
       </p>
     </>
+  )
+}
+
+function Running({ finished, planned }: { finished: number; planned: number }) {
+  return (
+    <span
+      className="flex items-center gap-2"
+      title={`Running: ${finished} of ${planned} trials finished`}
+    >
+      <EvalMoon size={16} isWorking />
+      <span className="sr-only">Running, trials finished:</span>
+      {finished} / {planned}
+    </span>
   )
 }
 
