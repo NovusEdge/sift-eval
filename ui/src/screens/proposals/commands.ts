@@ -1,9 +1,8 @@
 import { argument, isWindowsPath } from "@/lib/data/newEval"
 
-export const connectCommands = (path: string) =>
-  ["claude", "codex", "opencode"].map(
-    (program) => `${program} mcp add sift -- sift mcp ${argument(path)}`
-  )
+/** Registers sift's tools with each agent program the person has, and remembers the eval. */
+export const connectCommand = (path: string) =>
+  `sift connect --evals ${argument(path)}`
 
 /**
  * The grader that `sift grade` has to be told, from the proposal's grader and the one the
