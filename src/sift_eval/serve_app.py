@@ -23,22 +23,29 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 # `serve._packaged_ui_dir` is looked up on the module at each request, so that a test
 # can put its own UI in place of it.
 from sift_eval import serve
+from sift_eval.eval_folders import (
+    EvalInvalidError,
+    EvalNameSharedError,
+    EvalNotFoundError,
+    TrialFiguresCache,
+    eval_definition,
+    eval_list_entry,
+    find_eval_folders,
+    load_eval,
+    load_named_eval,
+)
 from sift_eval.metrics import build_report, current_grader_hash
 from sift_eval.models import VALID_HUMAN_VERDICTS, RunRecord, SuiteSpec
 from sift_eval.patch import read_patch
 from sift_eval.serve import (
     _DEFAULT_ERROR_CODES,
     _DEFAULT_EVIDENCE_TRIALS,
-    _LOAD_ERRORS,
     _MAX_BODY_BYTES,
     _MAX_EVIDENCE_TRIALS,
     _REVIEW_SAVE_WAIT_SECS,
     _UI_CONTENT_TYPES,
     _ApiError,
     _config_filters,
-    _eval_definition,
-    _eval_list_entry,
-    _find_eval_folders,
     _is_loopback_host,
     _query_flag,
     _query_time,
@@ -46,7 +53,6 @@ from sift_eval.serve import (
     _read_text_if_exists,
     _render_dashboard_html,
     _resolve_trial_dir,
-    _TrialFiguresCache,
     _ui_file,
     _validate_trial_segments,
 )
@@ -54,7 +60,6 @@ from sift_eval.store import (
     _validate_name,
     atomic_write_json,
     discover_runs,
-    load_suite,
     read_grade,
     read_human_annotations,
     read_trace_jsonl,
@@ -106,7 +111,7 @@ class ServeState:
     accepts_writes: bool
     # Lives as long as the server. Handlers run in several threads: each reads or stores
     # one whole entry, so two may work out the same figures, and nothing is lost by that.
-    trial_figures_cache: _TrialFiguresCache
+    trial_figures_cache: TrialFiguresCache
 
 
 # Answers.
@@ -303,27 +308,23 @@ def _query(request: Request) -> dict[str, list[str]]:
 def _load_eval(request: Request) -> SuiteSpec:
     """The eval a request addresses: by name, or the one the server was started on."""
     state = _state(request)
-    if "eval_name" not in request.path_params:
-        if state.single_eval_dir is None:
-            raise _ApiError(
-                404,
-                "not_found",
-                "This route exists only when the server is started on one eval. "
-                "List the evals at /api/evals and use /api/evals/<name>/...",
-            )
-        eval_dir = state.single_eval_dir
-    else:
-        eval_name = _param(request, "eval_name")
-        matches = [f for f in _find_eval_folders(state.served_paths) if f.name == eval_name]
-        if not matches:
-            raise _ApiError(404, "eval_not_found", f"No eval named {eval_name!r}")
-        if matches[0].error is not None:
-            raise _ApiError(409, "eval_name_shared", matches[0].error)
-        eval_dir = matches[0].path
     try:
-        return load_suite(eval_dir)
-    except _LOAD_ERRORS as exc:
-        raise _ApiError(500, "eval_invalid", f"Cannot load {eval_dir}: {exc}") from exc
+        if "eval_name" in request.path_params:
+            return load_named_eval(state.served_paths, _param(request, "eval_name"))
+        if state.single_eval_dir is not None:
+            return load_eval(state.single_eval_dir)
+    except EvalNotFoundError as exc:
+        raise _ApiError(404, "eval_not_found", str(exc)) from exc
+    except EvalNameSharedError as exc:
+        raise _ApiError(409, "eval_name_shared", str(exc)) from exc
+    except EvalInvalidError as exc:
+        raise _ApiError(500, "eval_invalid", str(exc)) from exc
+    raise _ApiError(
+        404,
+        "not_found",
+        "This route exists only when the server is started on one eval. "
+        "List the evals at /api/evals and use /api/evals/<name>/...",
+    )
 
 
 def _load_eval_and_grader(request: Request) -> tuple[SuiteSpec, str]:
@@ -431,8 +432,8 @@ server_router = APIRouter()
 def list_evals(request: Request) -> Response:
     state = _state(request)
     entries = [
-        _eval_list_entry(folder, state.grader, state.trial_figures_cache)
-        for folder in _find_eval_folders(state.served_paths)
+        eval_list_entry(folder, state.grader, state.trial_figures_cache)
+        for folder in find_eval_folders(state.served_paths)
     ]
     return _json_reply({"evals": entries})
 
@@ -465,7 +466,7 @@ def put_settings(request: Request, body: _Body) -> Response:
 
 @eval_router.get("/definition")
 def get_definition(request: Request) -> Response:
-    return _json_reply(_eval_definition(_load_eval(request)))
+    return _json_reply(eval_definition(_load_eval(request)))
 
 
 @eval_router.get("/summary")
