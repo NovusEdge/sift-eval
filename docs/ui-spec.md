@@ -280,7 +280,7 @@ A tile grid the person arranges. A custom chart is a measure, a grouping and a c
 - Theme: accent presets, periwinkle and lavender to start.
 - Mode: dark or light. It is the same saved value as the sidebar's switch.
 - Regression threshold, default 5 points. It sets the UI's warning marks only.
-- Currency: a symbol and a rate, default `$` and 1. sift records dollars.
+- Currency: USD or EUR, default USD. sift records dollars, so only EUR has a rate: "Euros for one US dollar", which starts at the European Central Bank's reference rate of 2026-12-24 (0.935) and can be changed. A symbol saved from when the symbol was typed by hand reads as USD.
 - Show the provider a model was run through, off by default: the host's logo (Nebius, opencode, OpenRouter) after the model's name, with its name on hover, or the name for a host without a logo.
 
 What the UI keeps goes into two files that `sift serve` reads and writes, with a copy in the browser's storage:

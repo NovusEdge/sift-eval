@@ -6,6 +6,11 @@ export type Currency = {
   rate: number
 }
 
+export const USD: Currency = { symbol: "$", rate: 1 }
+// The European Central Bank's reference rate of 2026-12-24, 1 euro for 1.0695 dollars. It is
+// only where the rate starts: Settings lets the person correct it.
+export const EUR: Currency = { symbol: "€", rate: 0.935 }
+
 /** Dollars per trial over the trials that recorded a cost, or null when none did. */
 export function averageCost(trials: readonly TrialListItem[]): number | null {
   const costs = trials.flatMap((trial) => trial.cost_usd ?? [])

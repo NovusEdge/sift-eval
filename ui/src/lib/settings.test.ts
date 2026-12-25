@@ -1,5 +1,6 @@
 import { expect, it } from "vitest"
 
+import { EUR, USD } from "./data/cost"
 import { parseSettings, textStore } from "./settings"
 
 const parse = (saved: unknown) => parseSettings(JSON.stringify(saved))
@@ -9,7 +10,7 @@ it("keeps every value that can be used, the limits of the threshold included", (
     theme: "lavender",
     mode: "light",
     regressionThreshold: 100,
-    currency: { symbol: "kr ", rate: 10.92 },
+    currency: { symbol: "€", rate: 0.92 },
     showProvider: true,
   }
   expect(parse(saved)).toEqual(saved)
@@ -23,15 +24,17 @@ it.each([150, -1, "7", null])("falls back from a threshold of %s", (points) => {
   expect(settings.regressionThreshold).toBe(5)
 })
 
-it.each(["", "  ", 3])(
-  "falls back from a currency symbol of '%s'",
+// A symbol typed by hand, from before the choice was dollars or euros, came with its own rate.
+it.each(["", "kr ", 3])(
+  "reads a currency symbol of '%s' as dollars",
   (symbol) => {
-    expect(parse({ currency: { symbol, rate: 2 } }).currency).toEqual({
-      symbol: "$",
-      rate: 2,
-    })
+    expect(parse({ currency: { symbol, rate: 10.92 } }).currency).toEqual(USD)
   }
 )
+
+it("starts euros at the built-in rate when the saved one cannot be used", () => {
+  expect(parse({ currency: { symbol: "€", rate: 0 } }).currency).toEqual(EUR)
+})
 
 it("reads an empty or broken store as the defaults", () => {
   for (const stored of [null, "{", "null", "[]", '{"currency":null}']) {

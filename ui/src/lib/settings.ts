@@ -2,7 +2,7 @@ import { useMemo, useSyncExternalStore } from "react"
 
 import type { ThemeMode, ThemeName } from "@/components/theme-provider"
 
-import type { Currency } from "./data/cost"
+import { type Currency, EUR, USD } from "./data/cost"
 
 const STORAGE_KEY = "sift.settings"
 
@@ -20,7 +20,7 @@ const DEFAULTS: Settings = {
   theme: "periwinkle",
   mode: "dark",
   regressionThreshold: 5,
-  currency: { symbol: "$", rate: 1 },
+  currency: USD,
   showProvider: false,
 }
 
@@ -30,6 +30,11 @@ export function useSettings() {
   const isSaved = useSyncExternalStore(subscribe, store.isStored)
   const settings = useMemo(() => parseSettings(saved), [saved])
   return { settings, isSaved, updateSettings }
+}
+
+/** Euros for one dollar. */
+export function isEuroRate(rate: unknown): rate is number {
+  return typeof rate === "number" && Number.isFinite(rate) && rate > 0
 }
 
 /** In points. A pass rate cannot move by more than 100 of them. */
@@ -123,16 +128,11 @@ function withDefaults(saved: SavedSettings): Settings {
     regressionThreshold: isThreshold(threshold)
       ? threshold
       : DEFAULTS.regressionThreshold,
-    currency: {
-      symbol:
-        typeof symbol === "string" && symbol.trim()
-          ? symbol
-          : DEFAULTS.currency.symbol,
-      rate:
-        typeof rate === "number" && Number.isFinite(rate) && rate > 0
-          ? rate
-          : DEFAULTS.currency.rate,
-    },
+    // Dollars or euros. Any other symbol is from when the symbol was typed by hand.
+    currency:
+      symbol === EUR.symbol
+        ? { symbol: EUR.symbol, rate: isEuroRate(rate) ? rate : EUR.rate }
+        : USD,
     showProvider: saved?.showProvider === true,
   }
 }

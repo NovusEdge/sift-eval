@@ -3,8 +3,8 @@ import { type ReactNode, useId, useState } from "react"
 
 import type { ThemeMode, ThemeName } from "@/components/theme-provider"
 import { Input } from "@/components/ui/input"
-import { formatCost } from "@/lib/data/cost"
-import { isThreshold, useSettings } from "@/lib/settings"
+import { type Currency, EUR, formatCost, USD } from "@/lib/data/cost"
+import { isEuroRate, isThreshold, useSettings } from "@/lib/settings"
 import { useLocalOnlyReason } from "@/lib/settingsFile"
 import { cn } from "@/lib/utils"
 import { ScreenFrame } from "@/shell/ScreenFrame"
@@ -17,6 +17,12 @@ const THEMES: { name: ThemeName; label: string }[] = [
 const MODES: { name: ThemeMode; label: string }[] = [
   { name: "dark", label: "Dark" },
   { name: "light", label: "Light" },
+]
+
+/** `start` is what picking the currency sets: for euros, the rate it starts at. */
+const CURRENCIES: { label: string; start: Currency }[] = [
+  { label: "USD", start: USD },
+  { label: "EUR", start: EUR },
 ]
 
 export function Settings() {
@@ -80,30 +86,49 @@ export function Settings() {
         </SettingRow>
 
         <SettingRow title="Currency">
-          <div className="flex flex-wrap items-start gap-4">
-            <SymbolField
-              value={currency.symbol}
-              onChange={(symbol) =>
-                updateSettings({ currency: { ...currency, symbol } })
-              }
-            />
-            <NumberField
-              label="Rate per US dollar"
-              value={currency.rate}
-              isAllowed={(rate) => rate > 0}
-              requirement="Enter a number above 0."
-              onChange={(rate) =>
-                updateSettings({ currency: { ...currency, rate } })
-              }
-            />
+          <div
+            role="radiogroup"
+            aria-label="Currency"
+            className="flex flex-wrap gap-6"
+          >
+            {CURRENCIES.map(({ label, start }) => (
+              <label
+                key={label}
+                className="flex cursor-pointer items-center gap-2 text-sm"
+              >
+                <input
+                  type="radio"
+                  name="currency"
+                  value={label}
+                  checked={start.symbol === currency.symbol}
+                  onChange={() => updateSettings({ currency: start })}
+                  className="size-4 accent-accent"
+                />
+                {label}
+              </label>
+            ))}
           </div>
-          <Note>
-            sift records dollars. A cost of 1 dollar shows as{" "}
-            <span className="font-mono text-text">
-              {formatCost(1, currency)}
-            </span>
-            .
-          </Note>
+          {/* sift records dollars, so only euros need a rate. */}
+          {currency.symbol === EUR.symbol && (
+            <>
+              <NumberField
+                label="Euros for one US dollar"
+                value={currency.rate}
+                isAllowed={isEuroRate}
+                requirement="Enter a number above 0."
+                onChange={(rate) =>
+                  updateSettings({ currency: { ...currency, rate } })
+                }
+              />
+              <Note>
+                sift records dollars. A cost of 1 dollar shows as{" "}
+                <span className="font-mono text-text">
+                  {formatCost(1, currency)}
+                </span>
+                .
+              </Note>
+            </>
+          )}
         </SettingRow>
 
         <SettingRow title="Provider">
@@ -230,36 +255,6 @@ function Field({
       </label>
       {children(id)}
     </div>
-  )
-}
-
-/** Saves each keystroke. The store reads an empty symbol as `$`. */
-function SymbolField({
-  value,
-  onChange,
-}: {
-  value: string
-  onChange: (symbol: string) => void
-}) {
-  /** What is typed. Without it, emptying the field to type another symbol would fill in `$`. */
-  const [draft, setDraft] = useState<string | null>(null)
-  return (
-    <Field label="Symbol">
-      {(id) => (
-        <Input
-          id={id}
-          value={draft ?? value}
-          maxLength={8}
-          autoComplete="off"
-          onChange={({ target }) => {
-            setDraft(target.value)
-            onChange(target.value)
-          }}
-          onBlur={() => setDraft(null)}
-          className="w-24 font-mono"
-        />
-      )}
-    </Field>
   )
 }
 
