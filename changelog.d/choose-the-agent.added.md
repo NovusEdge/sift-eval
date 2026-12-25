@@ -1,1 +1,0 @@
-- With several agents connected, a click on their avatars in the prompt bar chooses which one gets your message. One agent holds a request until it answers or disconnects, and then the next agent gets it. Two sessions of the same program count as two agents. See [docs/reference.md](docs/reference.md#requests).

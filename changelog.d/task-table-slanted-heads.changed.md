@@ -1,1 +1,0 @@
-- The By task table on Failures no longer scrolls sideways. Config names stand slanted over their logos, a tooltip gives the full name, model and agent, and configs that do not fit go on further pages, the most failed first.

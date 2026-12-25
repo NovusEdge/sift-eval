@@ -1,1 +1,0 @@
-- With several batches running or stopped, the run bar shows one of them and a count that opens the others.

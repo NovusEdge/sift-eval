@@ -1,2 +1,0 @@
-- Ctrl-C, SIGTERM and SIGHUP stop `sift run`, `sift grade` and `sift selfcheck` with everything they started. Before, Ctrl-C with `-j 2` ran every queued trial first, and with `-j 1`, or after SIGTERM, the agents went on working after sift had ended. See [docs/cli.md](docs/cli.md#stopping-a-command).
-- An agent that ignores SIGTERM no longer outlives a runner that was stopped at the time limit, and on Windows a command that does not end by itself at the time limit is ended.

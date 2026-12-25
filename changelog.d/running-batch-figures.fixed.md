@@ -1,1 +1,0 @@
-- A batch that is still running is no longer treated as final: Overview and the home card stay on the newest finished one, and no change is drawn for it or taken from it.
