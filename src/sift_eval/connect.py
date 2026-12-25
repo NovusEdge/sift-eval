@@ -6,9 +6,12 @@ configuration file and need not know its format.
 
 from __future__ import annotations
 
+import os
+import shlex
 import shutil
 import subprocess
 import sys
+from collections.abc import Sequence
 
 _NAME = "sift"
 # What each program is given to register a server for the person, in every project. The
@@ -37,6 +40,11 @@ def sift_command() -> str:
     """sift by its full path: a client starts its servers and commands with a PATH of its
     own, which need not hold the folder sift is installed in."""
     return shutil.which("sift") or sys.argv[0]
+
+
+def command_line(argv: Sequence[str]) -> str:
+    """The command as a person, or an agent's shell tool, would type it on this system."""
+    return subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
 
 
 def _server_command() -> list[str]:

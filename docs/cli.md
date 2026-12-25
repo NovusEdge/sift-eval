@@ -22,6 +22,7 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift folders [--json]`, `sift folders add PATH`, `sift folders remove PATH` | List, add to and take from the [remembered folders](#remembered-folders) |
 | `sift mcp [path ...] [--no-remembered]` | [Give an agent sift's tools](#connecting-an-agent), over the Model Context Protocol on stdin and stdout. A path is an eval or a folder of evals. The [remembered folders](#remembered-folders) are served too, read when the server starts, and the current folder by the same rule as for `sift serve`. Needs `fastmcp`, which is installed with sift; an install with `--no-deps` exits 2 and names it |
 | `sift wait [path ...] [--session ID] [--no-remembered]` | [Return when you have written to an agent](#an-agent-that-has-nothing-to-do): block until a request or a comment waits for the `sift mcp` session `ID`, print one line and exit 0. For an agent that a finished background command wakes. Exits 1 when that session has ended |
+| `sift agent [program\|off] [--model M] [--command LINE] [--env NAME=VALUE]` | Choose [the agent that `sift serve` starts itself](#the-agent-that-sift-starts) when you write in the UI and no agent takes it: `opencode`, `claude` or `codex`, or another program with its own command line. With no program, shows the choice |
 | `sift connect [program ...] [--evals PATH]` | [Register `sift mcp`](#connecting-an-agent) with Claude Code, Codex and opencode for every project, through each program's own command, and remember the current folder's evals. A program is `claude`, `codex` or `opencode`; with none it is each one on `PATH`. Exits 1 when a program refused |
 | `sift update [--check] [--from SOURCE] [--json]` | [Update the installed sift](#the-installed-sift) to the published build of `main`. No eval is touched |
 | `sift info [--json]` | Show how the [installed sift](#the-installed-sift) was installed |
@@ -305,9 +306,42 @@ No tool accepts a proposal, starts a trial, or changes a file of the eval other 
 
 You read and answer proposals on the Threads screen of `sift serve`. A new request or answer reaches the agent with the result of its next call to any of these tools.
 
+### The agent that sift starts
+
+sift gives an agent what you wrote with the result of a call, and cannot make an agent call. A session you left open and idle therefore never sees your message. So choose an agent once, and `sift serve` starts it itself:
+
+```bash
+sift agent opencode --model nebius/deepseek-ai/DeepSeek-V4.1-Flash-1017
+sift agent            # shows the choice
+sift agent off
+```
+
+From then on a request, or what you say about a proposal, that no agent takes starts that program for one turn, on the machine that runs `sift serve`. It reads what waits, answers and exits, and you see its calls and its answer on the page as you do for any agent. No session has to be open, and nothing runs or is spent while you write nothing. The choice is kept in `agent.json` in sift's [configuration folder](api.md#ui-settings) and is read each second, so it takes effect without a restart.
+
+- **Only sift's tools.** The program is started in an empty folder with `sift mcp` for that one eval, and with its own tools for commands and files turned off where it has a switch for that.
+- **One turn for a message.** An agent that exits and leaves a message unanswered is not started for it again; the page says why, with the program's last line of error output. What you write next, or another choice of agent, starts a turn again. A turn is stopped after 15 minutes.
+- **A connected agent comes first.** With an agent of your own connected to the eval, sift waits 30 seconds for it to take the message; with none, 2 seconds.
+- **Not on a server that takes no writes**, which is one bound to another address than loopback without `--allow-remote-writes`.
+
+sift has the command for three programs. Each uses your own login for that program, and the model name is the one the program itself takes:
+
+| Program | What sift runs | Seen working |
+|---|---|---|
+| `opencode` | `opencode run`, with sift's server and a permission rule that denies every other tool, in `OPENCODE_CONFIG_CONTENT` | 2026-12-26, opencode 1.18.33 on DeepSeek V4.1 Flash |
+| `claude` | `claude -p --tools "" --strict-mcp-config --mcp-config … --allowedTools mcp__sift` | Not yet run for real |
+| `codex` | `codex exec --sandbox read-only`, with sift's server and `approval_policy="never"` given by `-c` | Not yet run for real |
+
+For any other program, give its own command line for one turn. `{prompt}` is replaced by what sift asks of the agent, and `{sift}` by the command of sift's server for the eval:
+
+```bash
+sift agent pi --command "pi -p --no-builtin-tools --tools 'mcp__sift__*' {prompt}"
+```
+
+A program that takes no server on its command line, as pi, has to know sift's from its own configuration (`pi mcp add sift -- sift mcp`), and then finds the evals of your remembered folders. `--env NAME=VALUE` sets a variable for the agent, for example a configuration folder of its own; it is saved as plain text, so a key belongs in the environment that `sift serve` is started in.
+
 ### An agent that has nothing to do
 
-sift gives an agent what you wrote with the result of a call, and cannot start a call. An agent that has answered everything and ended its turn makes none, so your next message waits until you prompt the agent, and the page says so: "Claude Code gets it with its next call, and has made none for 18 min".
+An agent of your own that has answered everything and ended its turn makes no call, so your next message waits for it, and the page says so: "Claude Code gets it with its next call, and has made none for 18 min". With [an agent that sift starts](#the-agent-that-sift-starts) that wait ends after 30 seconds. Without one, it lasts until you prompt the agent.
 
 `sift wait` closes that gap for an agent that a finished command can wake, as Claude Code is by one it started in the background:
 

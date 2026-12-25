@@ -6,7 +6,7 @@ import {
   ApiError,
   type EvalEntry,
   type EvalList,
-  fetchConnectedAgents,
+  fetchAgentList,
   fetchEvalList,
   fetchSummary,
   fetchTrials,
@@ -59,7 +59,7 @@ export function App() {
   const { settings } = useSettings()
   // Live, for the number of proposals that wait on each eval.
   const evals = useLiveApi(() => fetchEvalList(), [], "proposals")
-  const agents = useLiveApi(() => fetchConnectedAgents(), [], "agents")
+  const agents = useLiveApi(() => fetchAgentList(), [], "agents")
   // A trial saved or graded changes figures on every screen.
   useOnChange("trials", refetchWhatCanGoStale)
 
@@ -80,7 +80,8 @@ export function App() {
     <ThemeProvider theme={settings.theme} mode={settings.mode}>
       <AgentsContext
         value={{
-          agents: agents.data ?? [],
+          agents: agents.data?.agents ?? [],
+          started: agents.data?.started ?? null,
           evals: evals.data?.evals ?? [],
           isKnown: !agents.loading && !evals.loading,
         }}

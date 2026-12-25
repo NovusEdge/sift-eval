@@ -160,6 +160,19 @@ def test_sift_wait_ends_when_the_person_writes_to_the_session(root: Path) -> Non
     _with_agent(root, work)
 
 
+def test_an_agent_that_sift_started_for_one_turn_is_not_kept_waiting(root: Path) -> None:
+    async def work() -> None:
+        async with _connected(root, wait_secs=30, started=True) as call:
+            clock = asyncio.get_running_loop().time
+            asked_at = clock()
+            listed, _ = await call("read_requests", wait=True)
+            assert clock() - asked_at < 5
+            # It has no later turn to be woken for, so it is given no command to wait with.
+            assert "--session" not in listed["when_idle"]
+
+    asyncio.run(work())
+
+
 def test_a_withdrawn_request_is_not_given_out_or_answered(root: Path) -> None:
     request_id = _ask(root)
     suite = load_suite(root)
