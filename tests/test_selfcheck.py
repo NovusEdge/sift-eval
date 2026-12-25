@@ -46,7 +46,7 @@ def test_selfcheck_names_the_task_that_passes_with_no_work_done(tmp_path: Path, 
     }
     assert result["tasks"][0]["checks"] == {"add_works": "fail"}
     # Its trials are not the eval's: a report would count them as real ones.
-    assert not (suite / "runs").exists()
+    assert not list((suite / "runs").rglob("run.json"))
 
     # The task that needs work passes the check by itself.
     assert main(["selfcheck", str(suite), "-t", "fix-add"]) == 0

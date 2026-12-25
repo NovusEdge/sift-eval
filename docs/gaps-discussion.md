@@ -1,6 +1,6 @@
 # Eval gaps discussion
 
-Working notes on what sift still needs before a person can trust an eval that an agent helped write. An outside review named these gaps on 2026-12-25, and each was checked against the code. Gap 5, most of gap 1 and half of gap 2 are built. The user agreed to the order and to the answers under [Settled](#settled). The details of each design can still change when it is built.
+Working notes on what sift still needs before a person can trust an eval that an agent helped write. An outside review named these gaps on 2026-12-25, and each was checked against the code. Gaps 4 and 5, most of gap 1 and half of gap 2 are built. The user agreed to the order and to the answers under [Settled](#settled). The details of each design can still change when it is built.
 
 ## Order
 
@@ -9,7 +9,7 @@ Working notes on what sift still needs before a person can trust an eval that an
 | 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Built, except two smaller parts |
 | 2 | A reviewer and a judge do not see the intent | [Intent where trials are judged](#2-intent-where-trials-are-judged) | | Built for judges, not for reviewers |
 | 3 | An agent can propose only a change to one grader file | [Proposals for hidden tests and tasks](#3-proposals-for-hidden-tests-and-tasks) | 1 | Proposed |
-| 4 | Nothing says when an eval is good enough to stop | [Stop rule](#4-stop-rule) | 1 | Rule settled in [formalism.md](formalism.md#6-refinement-and-the-loop), batches save what it needs, command proposed |
+| 4 | Nothing says when an eval is good enough to stop | [Stop rule](#4-stop-rule) | 1 | Built as a command, not in the UI |
 | 5 | A trial that could reach its hidden tests looks like any other | [Hidden tests without a sandbox](#5-hidden-tests-without-a-sandbox) | | Built, a light wrapper is open |
 | 6 | A judge's probabilities are not checked | [Judge calibration](#6-judge-calibration) | 1, and labels | Waits for data |
 | 7 | `why.md` calls sift one small package | [Wording](#7-wording) | | Proposed |
@@ -63,26 +63,14 @@ A proposal's examples become known runs when the person accepts it, unless they 
 
 ## 4. Stop rule
 
-**Today.** `sift report --undecided` lists what no decision covers. Nobody is told when to stop, and the rule exists only in formalism.md.
+**Built.** `sift report --ready` says for each task and config whether the eval is ready, or names what is missing. [cli.md](cli.md#telling-when-an-eval-is-ready) has the conditions. Four points differ from the first design:
 
-**Proposed.** `sift report --ready` answers for each task and config, since the rule covers one task and one agent. It says "ready" or names what is missing:
+- It counts rounds from the batches on disk, so no check of a batch has to be recorded. A batch that was large enough is a round whether anyone looked at it or not.
+- It runs nothing. `sift selfcheck` saves what it found, and `--ready` asks for a new one when the grader or a known run has changed.
+- A new known run does not ask for a new batch, which would have made adding one cost 30 agent runs.
+- The figure it prints was described as holding "at 95% confidence" once the rule has stopped. The calculation does not give that. [formalism.md](formalism.md#6-refinement-and-the-loop) now says what it gives.
 
-1. The newest finished batch started after the last change to the eval.
-2. It has at least `trials` trials.
-3. It shows no undecided behaviour and no incomplete record.
-4. Its share of unknown verdicts is at most `max_unknown`.
-5. Every known run gets an answer it may get.
-
-```toml
-# eval.toml
-[ready]
-trials = 30
-max_unknown = 0.1
-```
-
-With 30 trials in the first round, at most 12% of further trials would show something undecided, at 95% confidence. The command prints that figure, and says that it does not bound how often a verdict is wrong.
-
-**What has to be recorded first.** Condition 1 needs to know what the eval was when a batch started. A batch now saves that, as [hashes](design.md#batch-progress) of the grader, the decisions and the known runs. Batches from before cannot get them, so `--ready` has to answer "not known" for those. The bound also depends on how many rounds were tried, so each check of a fresh batch has to be counted. That is not built.
+**Not built.** The UI does not show it, and `sift gate` has no option for it.
 
 ## 5. Hidden tests without a sandbox
 

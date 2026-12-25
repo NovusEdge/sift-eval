@@ -41,6 +41,7 @@ from sift_eval.models import (
     GradeRecord,
     GraderSpec,
     OutcomeSpec,
+    ReadySpec,
     RunRecord,
     SuiteSpec,
     TaskSpec,
@@ -537,6 +538,20 @@ def read_runs_location(suite_dir: Path) -> tuple[Path, str]:
     return _runs_dir(meta, eval_toml), _suite_name(meta, eval_toml.parent)
 
 
+def _parse_ready(meta: dict[str, Any]) -> ReadySpec:
+    table = meta.get("ready", {})
+    if not isinstance(table, dict):
+        raise ValueError("'ready' in eval.toml must be a table")
+    if unknown := sorted(table.keys() - {"trials", "max_unknown"}):
+        raise ValueError(f"[ready] in eval.toml has unknown key(s): {', '.join(unknown)}")
+    ready = ReadySpec(**table)
+    if type(ready.trials) is not int or ready.trials < 1:
+        raise ValueError("'trials' under [ready] in eval.toml must be a whole number from 1")
+    if type(ready.max_unknown) not in (int, float) or not 0 <= ready.max_unknown <= 1:
+        raise ValueError("'max_unknown' under [ready] in eval.toml must be from 0 to 1")
+    return ready
+
+
 def load_suite(
     suite_dir: Path, *, runs_dir_override: Path | None = None
 ) -> SuiteSpec:
@@ -614,6 +629,7 @@ def load_suite(
         tasks=tasks,
         configs=configs,
         graders=graders,
+        ready=_parse_ready(meta),
     )
 
 

@@ -34,7 +34,9 @@ from sift_eval.workspace import _git
 ERROR = "error"
 WARNING = "warning"
 
-_EVAL_KEYS = frozenset({"name", "description", "default_config", "default_grader", "runs_dir"})
+_EVAL_KEYS = frozenset(
+    {"name", "description", "default_config", "default_grader", "runs_dir", "ready"}
+)
 # A config key has the name of the ConfigSpec field it fills, so a key added to
 # _parse_config is known here as soon as it has its field.
 _CONFIG_KEYS = frozenset(f.name for f in dataclasses.fields(ConfigSpec)) - {"source_path"}

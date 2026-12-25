@@ -28,6 +28,7 @@ A relative path is resolved from the file that names it. Names of evals, tasks, 
 | `default_config` | string | `"default"` | The config `sift run` and `sift gate` use when none is named |
 | `default_grader` | string | `"default"` | The grader used when none is named |
 | `runs_dir` | path | `"runs"` | Where trials are saved. `--runs-dir` overrides it |
+| `ready` | table | | What `sift report --ready` asks of a batch: `trials` (default `30`), and `max_unknown` (default `0.1`), the largest share of them graded `uncertain` or `error`. Choose both before you run the batch. See [Telling when an eval is ready](cli.md#telling-when-an-eval-is-ready) |
 
 ```toml
 name = "shop-api"
