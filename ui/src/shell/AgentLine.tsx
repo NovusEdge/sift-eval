@@ -59,7 +59,7 @@ export function AgentLine({ isCompact }: { isCompact: boolean }) {
 
   return (
     <Popover.Root open={isOpen} onOpenChange={setOpen}>
-      <Popover.Trigger className="flex max-w-full min-w-0 cursor-pointer items-center h-8 gap-2.5 rounded-sm border border-line bg-raised px-2.5 text-sm outline-ring focus-visible:outline-2">
+      <Popover.Trigger className="flex h-8 max-w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-sm border border-line bg-raised px-2.5 text-sm outline-ring focus-visible:outline-2">
         <AgentMoon isWorking={isWorking} />
         <span className="font-medium whitespace-nowrap">{name}</span>
         {!isCompact && (
