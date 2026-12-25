@@ -6,6 +6,8 @@ import { ShareBar } from "@/components/sift/ShareBar"
 import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Tag } from "@/components/sift/Tag"
 import { TrustMark } from "@/components/sift/TrustMark"
+import { pickable } from "@/composer/pickable"
+import { countPick } from "@/composer/picks"
 import type { TaskDefinition } from "@/lib/api"
 import type { TrustWarning } from "@/lib/data/trust"
 import { cn } from "@/lib/utils"
@@ -83,6 +85,7 @@ function TaskRows({
     <Fragment>
       {/* The button has no handler of its own: its click, by key too, bubbles to the row. */}
       <tr
+        {...pickable(`task:${name}`, () => countPick("task", name))}
         onClick={toggle}
         className="cursor-pointer border-t border-line hover:bg-raised"
       >

@@ -334,13 +334,16 @@ export type ProposalAnswer = "accept" | "send-back" | "reject" | "try"
 export function answerProposal(
   id: string,
   answer: ProposalAnswer,
-  body: { digest: string; text: string }
+  body: { digest: string; text: string; picks: PagePick[] }
 ): Promise<Proposal> {
   return postJson<Proposal>(proposalRoute(id, answer), body)
 }
 
-export function commentOnProposal(id: string, text: string): Promise<Proposal> {
-  return postJson<Proposal>(proposalRoute(id, "comment"), { text })
+export function commentOnProposal(
+  id: string,
+  body: { text: string; picks: PagePick[] }
+): Promise<Proposal> {
+  return postJson<Proposal>(proposalRoute(id, "comment"), body)
 }
 
 function proposalRoute(id: string, answer?: string): string {
@@ -351,6 +354,15 @@ function proposalRoute(id: string, answer?: string): string {
 export async function fetchRequests(): Promise<AgentRequestList> {
   if (usesFixtures()) return { requests: [], unreadable: [] }
   return requestJson<AgentRequestList>(evalRoute("requests"))
+}
+
+/** `page` is the screen it is written on, as a path inside the eval with its filters. */
+export function askAgent(body: {
+  text: string
+  picks: PagePick[]
+  page: string
+}): Promise<AgentRequest> {
+  return postJson<AgentRequest>(evalRoute("requests"), body)
 }
 
 export function withdrawRequest(id: string): Promise<AgentRequest> {

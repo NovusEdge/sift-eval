@@ -47,9 +47,6 @@ export function newerRevision(
 
 export type Failure = { title: string; text: string; tone: "warn" | "error" }
 
-const NOT_SAVED = "Your answer was not saved"
-const MAY_BE_SAVED = "It is not known whether your answer was saved"
-
 const EVENTS = {
   comment: "comment",
   "send-back": "sent_back",
@@ -98,24 +95,39 @@ export function sendFailure(
   { sentDigest, fresh }: { sentDigest: string; fresh?: Proposal }
 ): Failure {
   const code = error instanceof ApiError ? error.code : null
-  const message = error instanceof Error ? error.message : String(error)
   const newer = fresh ? newerRevision(fresh, sentDigest) : null
   if (code === "proposal_conflict" && fresh && newer !== null) {
     const { program } = agentNames(fresh.agent)
     return {
       title: `Not sent: ${program} sent revision ${newer}`,
-      text: `Show it and read it before you answer. What you typed is still in the box.`,
+      text: `Show it and read it before you answer. What you typed is still in the bar.`,
       tone: "warn",
     }
   }
+  return savingFailure(error, "answer")
+}
+
+/** For something the person sent that the server did not say it has. */
+export function savingFailure(
+  error: unknown,
+  sent: "answer" | "request"
+): Failure {
+  const message = error instanceof Error ? error.message : String(error)
   // Only a 4xx is the server saying no. Anything else can follow the write.
   const isRefused =
     error instanceof ApiError && error.status >= 400 && error.status < 500
   if (!isRefused) {
-    return { title: MAY_BE_SAVED, text: message, tone: "error" }
+    return {
+      title: `It is not known whether your ${sent} was saved`,
+      text: message,
+      tone: "error",
+    }
   }
-  const text = code === "remote_writes_off" ? REMOTE_WRITES_OFF : message
-  return { title: NOT_SAVED, text, tone: "error" }
+  return {
+    title: `Your ${sent} was not saved`,
+    text: error.code === "remote_writes_off" ? REMOTE_WRITES_OFF : message,
+    tone: "error",
+  }
 }
 
 export function needsConfirmation(scope: RegradeScope | null): boolean {

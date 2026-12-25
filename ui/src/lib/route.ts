@@ -166,7 +166,11 @@ export function navigate(
   path: string,
   { replace = false, ...destination }: Destination & { replace?: boolean } = {}
 ) {
-  const url = addressOf(path, location, destination)
+  goToAddress(addressOf(path, location, destination), { replace })
+}
+
+/** Goes to a whole address, with the query it has and nothing of the current one. */
+export function goToAddress(url: string, { replace = false } = {}) {
   const isCurrent = url === location.pathname + location.search
   if (replace || isCurrent) history.replaceState(history.state, "", url)
   else {

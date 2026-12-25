@@ -1,6 +1,8 @@
 import type { ReactNode } from "react"
 
 import { shortBatchId as shortTrialId } from "@/components/sift/format"
+import { pickable } from "@/composer/pickable"
+import { trialKey, trialPick } from "@/composer/picks"
 import { Link, trialPath } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
@@ -57,13 +59,20 @@ type Trial = { task: string; config_slug: string; trial_id: string }
 /** A link to a trial, named by task, config and the end of its id. */
 export function TrialLink({
   trial,
+  picksAs,
   className,
 }: {
   trial: Trial
+  /** What the page says of the trial, where the link is all there is to pick. */
+  picksAs?: string
   className?: string
 }) {
   return (
     <Link
+      {...(picksAs &&
+        pickable(`trial:${trialKey(trial)}:${picksAs}`, () =>
+          trialPick(trial, picksAs)
+        ))}
       to={trialPath(trial.task, trial.config_slug, trial.trial_id)}
       className={cn(LINK, "font-mono wrap-anywhere", className)}
     >
