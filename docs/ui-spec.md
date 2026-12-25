@@ -75,7 +75,7 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 ## Shell
 
 - A left sidebar, 232px expanded and 72px collapsed. Top: the sift logo (mark alone when collapsed), which links to Overview. Then the eval's name beside a 28px moon (the switcher when several evals are served, see Home and switcher), then Overview, Dashboards, Failures, Eval, Agents, Experiments.
-- Eval holds three rows of its own: Checks and tasks, Blind spots with the number of behaviours to decide under the filters, and Proposals with the number that wait for the person. Both numbers are amber and show only when above zero. The rows are open on Eval's own screens, where the open one has the raised fill and Eval has the text colour without a fill. On every other screen they are folded, and Eval carries the number of waiting proposals. Collapsed, the icon has an amber dot when a proposal waits, and hover or keyboard focus opens the three rows beside it.
+- Eval holds three rows of its own: Checks & tasks, Blind spots with the number of behaviours to decide under the filters, and Proposals with the number that wait for the person. Both numbers are amber and show only when above zero. Each row has an icon before its name: a checked list, an eye in a frame and a file with a change. The rows are open on Eval's own screens, where the open one has the raised fill and Eval has the text colour without a fill. On every other screen they are folded, and Eval carries the number of waiting proposals. Collapsed, the icon has an amber dot when a proposal waits, and hover or keyboard focus opens the three rows beside it.
 - The connected agent's line, at the right end of the title's row on every screen: a moon, the agent's name and what it does now ("reading trial patch-item · codex-low"). Next to a screen's own button only the moon and the name show. Two agents read "2 agents" and the time of the last action; with none connected there is no line. A click opens the agent's last actions, each linked to the trial, check or proposal it was about. The names and actions come from `/api/agents`, which holds the calls made through `sift mcp`.
 - At the bottom, in this order: "Star on GitHub", a link to the repository that opens in a new tab; the mode switch, named after the mode a click changes to; Settings; the collapse control. Each shows its icon alone when collapsed.
 - The star beside the GitHub mark fills and twinkles once shortly after the page loads, and again on hover and focus. It never loops, and does not move under reduced motion. No star count is fetched: the UI calls no outside service.
@@ -244,9 +244,9 @@ An id with no trial says "Trial not found" with the way back.
 
 ### Eval
 
-Three screens, each a row under Eval in the sidebar and titled with that row's name: Checks and tasks at `/eval`, Blind spots at `/eval/blind-spots` and Proposals at `/eval/proposals`.
+Three screens, each a row under Eval in the sidebar and titled with that row's name: Checks & tasks at `/eval`, Blind spots at `/eval/blind-spots` and Proposals at `/eval/proposals`.
 
-Checks and tasks:
+Checks & tasks:
 
 - One line names the default grader and counts its checks ("Grader default · 6 checks in order"), then lists the other graders if the eval has any. Nothing on it can be picked.
 - Two columns: Checks, 400px, then Tasks. Where the content is narrower than 896px (a window of about 1200px with the sidebar open) they stack, checks first. The screen scrolls as one; neither column scrolls on its own.
@@ -258,7 +258,7 @@ Checks and tasks:
 - "Open in canvas", at the right of the title's row, leads to `/eval/canvas`, which shows the same checks on a canvas. "Back to table" leads back. It is kept until an eval can be sketched on the canvas.
 - Read only. The definition comes from `/api/evals/<name>/definition`, the counts from the summary and the trial list.
 
-Canvas (`/eval/canvas`, where the sidebar marks Checks and tasks):
+Canvas (`/eval/canvas`, where the sidebar marks Checks & tasks):
 
 - When there are behaviours to decide, a small amber pill under the agent's run ("14 behaviours no check reads"), joined to it by a dashed line, leads to Blind spots. It moves with the run stage and is not part of the saved arrangement.
 - A canvas of what a trial goes through, left to right: the tasks and configs, the agent's run, the default grader's checks in run order, and the verdict. It pans on a drag and zooms on a scroll. A stage moves on a drag; where the stages are put is kept per eval, and one button puts them back. Its tools are a rail at the middle of the left edge (`ToolRail`: a pill of round icon buttons in groups, each with its name on hover and focus): zoom in, zoom out and fit to the window; put the stages back; full screen. Full screen draws the canvas over the whole window, the tasks drawer still opens above it, and Escape or the same button leaves it. Fit starts the row to the right of the rail, so a row too wide for the window is cut at its end and not under the tools. The canvas shows no library attribution. The connections are the eval's and cannot be changed, but their lines follow the stages: a line joins the sides of two stages that face each other, and the lines from the required checks to the verdict share one run above every stage between them.

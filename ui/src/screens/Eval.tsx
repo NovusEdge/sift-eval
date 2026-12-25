@@ -25,7 +25,7 @@ export function Eval({ view }: { view: EvalView }) {
   const undecided = useUndecided()
   return (
     <ScreenFrame
-      title={view === "blind-spots" ? "Blind spots" : "Checks and tasks"}
+      title={view === "blind-spots" ? "Blind spots" : "Checks & tasks"}
       actions={view !== "blind-spots" && <CanvasSwitch view={view} />}
     >
       {view === "blind-spots" ? (
