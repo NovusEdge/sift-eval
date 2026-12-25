@@ -1,7 +1,29 @@
+import { modelParts } from "@/components/sift/modelProvider"
 import type { TrialListItem } from "@/lib/api"
 
-/** The most characters of a config's name that a column head prints, the ellipsis included. */
+/** The most characters that a column head prints, the ellipsis included. */
 export const NAME_LENGTH = 14
+
+/**
+ * What each column's head names: the config's model, or the config itself where the model is not
+ * known or would not tell it from another column. Two configs of one model both take their own
+ * names, and so does a config whose model is written like another config's name.
+ */
+export function headSubjects(
+  configs: readonly { slug: string; model: string | null }[]
+): string[] {
+  const models = configs.map(({ model }) =>
+    model ? modelParts(model).name : null
+  )
+  const isAlone = (name: string, own: number) =>
+    configs.every(
+      ({ slug }, at) => at === own || (models[at] !== name && slug !== name)
+    )
+  return configs.map(({ slug }, at) => {
+    const name = models[at]
+    return name !== null && isAlone(name, at) ? name : slug
+  })
+}
 
 /**
  * The text of each name's column head. A long name is cut at its end. Names that would then read

@@ -6,6 +6,7 @@ import {
   columnLayout,
   configOrder,
   headNames,
+  headSubjects,
   NAME_LENGTH,
   SPARE_WIDTH,
 } from "./taskTableColumns"
@@ -44,6 +45,25 @@ it("cuts names to length and never gives two heads the same text", () => {
   expect(labels[NAMES.indexOf("codex-low-isolated")]).toBe("codex-low-iso…")
   expect(labels[NAMES.indexOf("nebius-deepseek-flash")]).toBe("nebius-…-flash")
   expect(labels[NAMES.indexOf("nebius-deepseek-pro")]).toBe("nebius-…ek-pro")
+})
+
+it("names a head by its model only where that tells the column from the others", () => {
+  const subjects = headSubjects([
+    { slug: "nebius-kimi", model: "nebius/moonshot/Kimi-K3.1-Pro" },
+    { slug: "codex-low", model: "gpt-6-luna" },
+    { slug: "codex-high", model: "openai/gpt-6-luna" },
+    { slug: "script-rename", model: null },
+    { slug: "haiku", model: "claude-haiku-5-5" },
+    { slug: "relay", model: "haiku" },
+  ])
+  expect(subjects).toEqual([
+    "Kimi-K3.1-Pro",
+    "codex-low",
+    "codex-high",
+    "script-rename",
+    "claude-haiku-5-5",
+    "relay",
+  ])
 })
 
 it("still tells apart names that differ only in their middle", () => {
