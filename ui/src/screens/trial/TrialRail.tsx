@@ -210,7 +210,9 @@ function Facts({ run }: { run: RunRecord }) {
           {run.agent?.version ?? (run.agent?.program ? "?" : null)}
         </span>
         <span className="block text-xs text-muted">
-          {run.agent?.settings ?? "?"} settings
+          {run.agent?.settings
+            ? `${run.agent.settings} settings`
+            : "settings ?"}
         </span>
       </Fact>
       <Fact name="Model">{model ? <ModelName model={model} /> : "?"}</Fact>
