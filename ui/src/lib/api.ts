@@ -638,7 +638,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return response.json()
 }
 
-async function errorFrom(response: Response): Promise<ApiError> {
+export async function errorFrom(response: Response): Promise<ApiError> {
   const { status } = response
   if (PROXY_STATUSES.includes(status)) {
     return new ApiError(status, NOT_ANSWERING)

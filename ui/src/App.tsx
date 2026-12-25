@@ -5,6 +5,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { fetchSummary, fetchTrials } from "@/lib/api"
 import { findingIn, type Route, useRoute, useSearch } from "@/lib/route"
 import { useSettings } from "@/lib/settings"
+import { useSettingsFiles } from "@/lib/settingsFile"
 import { useApi } from "@/lib/useApi"
 import { Agents } from "@/screens/Agents"
 import { Dashboards } from "@/screens/Dashboards"
@@ -25,6 +26,7 @@ export function App() {
   const { settings } = useSettings()
   const summary = useApi(() => fetchSummary(), [], { refetchOnFocus: true })
   const trials = useApi(() => fetchTrials(), [], { refetchOnFocus: true })
+  useSettingsFiles(summary.data?.suite)
 
   return (
     <ThemeProvider theme={settings.theme} mode={settings.mode}>
