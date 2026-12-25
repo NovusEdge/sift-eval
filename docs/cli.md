@@ -279,7 +279,7 @@ opencode mcp add sift -- sift mcp /path/to/evals
 
 No tool accepts a proposal, starts a trial, or changes a file of the eval other than those in `proposals/` and `requests/`. A grader's checks can run commands. `regrade` runs those of an accepted grader, and `try_on_examples` those of a proposal that the user allowed to be tried.
 
-You read and answer proposals on the Proposals screen of `sift serve`. A new request or answer reaches the agent with the result of its next call to any of these tools.
+You read and answer proposals on the Threads screen of `sift serve`. A new request or answer reaches the agent with the result of its next call to any of these tools.
 
 Codex asks before each `regrade`, and `codex exec` refuses it, until `~/.codex/config.toml` allows it:
 
