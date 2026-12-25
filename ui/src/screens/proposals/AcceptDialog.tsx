@@ -5,7 +5,7 @@ import type { ProposalRevision, RegradeScope } from "@/lib/api"
 
 import { AnswerDialog } from "./AnswerDialog"
 import { BrokenRuns } from "./effect/KnownRuns"
-import { knownGroups, knownRunName } from "./effect/knownGroups"
+import { knownGroups, knownRunName, trialsToKeep } from "./effect/knownGroups"
 import { Notice } from "./effect/Notice"
 import { addedLines, gradedAgain, wrongSigns } from "./regrade"
 import { ScopeTable } from "./ScopeTable"
@@ -20,8 +20,10 @@ export function AcceptDialog({
   scope,
   delivery,
   startedBy,
+  onConfirm,
   ...asking
-}: Asking & {
+}: Omit<Asking, "onConfirm"> & {
+  onConfirm: (keepsExamples: boolean) => void
   revision: ProposalRevision
   scope: RegradeScope | null
   /** Says who gets what the person wrote. Empty without a text. */
@@ -35,9 +37,13 @@ export function AcceptDialog({
   const breaks = broken.map(knownRunName).join(" ")
   const [agreedTo, setAgreedTo] = useState("")
   if (!asking.isOpen && agreedTo) setAgreedTo("")
+  const keepable = trialsToKeep(revision.examples)
+  const [keeps, setKeeps] = useState(true)
+  if (!asking.isOpen && !keeps) setKeeps(true)
   return (
     <AnswerDialog
       {...asking}
+      onConfirm={() => onConfirm(keeps && keepable > 0)}
       isReady={agreedTo === breaks}
       title="Accept this change?"
       description={`${addedLines(revision.files)} ${
@@ -82,6 +88,26 @@ export function AcceptDialog({
               : `Accept it although it breaks these ${broken.length} runs`}
           </label>
         </BrokenRuns>
+      )}
+      {keepable > 0 && (
+        <label className="flex cursor-pointer items-start gap-2.5 leading-normal">
+          <Checkbox
+            className="mt-0.5"
+            checked={keeps}
+            onCheckedChange={(isChecked) => setKeeps(isChecked === true)}
+          />
+          <span>
+            <span className="font-medium">
+              {keepable === 1
+                ? "Keep the example it gets right as a known run"
+                : `Keep the ${keepable} examples it gets right as known runs`}
+            </span>
+            <span className="block text-muted">
+              A later change that turns one of these answers around is then
+              shown in red.
+            </span>
+          </span>
+        </label>
       )}
     </AnswerDialog>
   )

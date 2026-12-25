@@ -1,4 +1,4 @@
-import type { ProposalRevision } from "@/lib/api"
+import type { ProposalExample, ProposalRevision } from "@/lib/api"
 
 import { counted } from "./outcomes"
 
@@ -21,6 +21,24 @@ export function knownGroups(known: readonly KnownEffect[]): KnownGroups {
     notKnown: known.filter(({ effect }) => effect === "not_known"),
     notBroken: known.filter(({ effect }) => effect === "none").length,
   }
+}
+
+/** How many trials accepting can make known runs of. The server leaves the other examples out:
+ * where the check does not answer as the agent said, either can be wrong. */
+export function trialsToKeep(
+  examples: readonly Pick<
+    ProposalExample,
+    "task" | "config_slug" | "trial_id" | "outcome" | "dropped"
+  >[]
+): number {
+  const kept = examples.filter(
+    ({ outcome, dropped }) => outcome === "right" && !dropped
+  )
+  return new Set(
+    kept.map(({ task, config_slug, trial_id }) =>
+      [task, config_slug, trial_id].join("/")
+    )
+  ).size
 }
 
 export const knownRunName = ({

@@ -23,6 +23,7 @@ import { ContinueNotice } from "./ContinueNotice"
 import { Comments } from "./Comments"
 import { Asked, Reason } from "./Discussion"
 import { CheckAnswers } from "./effect/CheckAnswers"
+import { KeptExamples } from "./effect/KeptExamples"
 import { KnownRuns } from "./effect/KnownRuns"
 import { ProposalDiff } from "./effect/ProposalDiff"
 import { ProposalEffect } from "./effect/ProposalEffect"
@@ -76,9 +77,10 @@ export function ProposalColumns({
   const blockOf = (answer: Answer) =>
     answerBlock(answer, { state, outdated, newer, isSending })
 
-  async function post(answer: Answer) {
+  async function post(answer: Answer, keepsExamples?: boolean) {
     const wasTaken = await send(revision.digest, {
       answer,
+      keepsExamples,
       // A try is no answer, so what is in the bar stays there.
       draft: answer === "try" ? NO_DRAFT : draft,
       picks: answer === "try" ? [] : picksToSend(draft.picks, known),
@@ -97,8 +99,8 @@ export function ProposalColumns({
     blocked: blockOf(closing),
     openComments: openComments(proposal),
     onCancel: () => setAsking(null),
-    onConfirm: async () => {
-      await post(closing)
+    onConfirm: async (keepsExamples?: boolean) => {
+      await post(closing, keepsExamples)
       setAsking(null)
     },
   })
@@ -183,12 +185,15 @@ export function ProposalColumns({
 
       <div className="flex min-w-0 flex-col gap-8">
         {state === "accepted" ? (
-          <Regrade
-            proposal={proposal}
-            revision={revision}
-            agent={agent}
-            command={command}
-          />
+          <>
+            <Regrade
+              proposal={proposal}
+              revision={revision}
+              agent={agent}
+              command={command}
+            />
+            <KeptExamples kept={proposal.kept_examples} />
+          </>
         ) : (
           <Effect
             grader={grader}
