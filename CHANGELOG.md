@@ -9,6 +9,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - An eval can hold `intent.md`: what a good result is, in prose, for every task and under `## <task name>` for one. `sift init` writes a short one and never overwrites it, also not with `--force`. `sift validate` warns about a heading that names no task, a task's name under another kind of heading, and a file it cannot read. `sift guide` tells an agent that builds an eval to write the checks from it. No runner is given the file and no grade depends on it. See [docs/reference.md](docs/reference.md#intentmd).
 
 ### Changed
+- In the web UI a trial opens on a screen of its own, at `/e/<name>/trial/<task>/<config>/<trial id>`, in place of the panel that slid over Failures. Its steps are a table with one line per tool call, and a row opens to the whole command, its output and the diff of the file it changed. It also shows the warnings the run recorded. An address of the old panel still opens the trial.
 - `sift serve` serves the packaged web UI when started on a folder of evals or on several paths, not only on one eval.
 
 ## [0.2.0] - 2026-12-25
