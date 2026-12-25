@@ -18,6 +18,7 @@ from typing import Any
 
 from sift_eval import __version__
 from sift_eval.adapters.trace_parsers import (
+    CUT_OFF_WARNING,
     PARSER_REVISION,
     parse_agent_output,
     reported_model,
@@ -288,6 +289,17 @@ def _worked_outside_warning(trials: Sequence[tuple[Path, RunRecord]]) -> str | N
     return (
         f"{len(outside)} trial(s) wrote or ran commands outside their workspace, which their "
         f"diff does not show; see `sift inspect` on {', '.join(outside)}"
+    )
+
+
+def _cut_off_warning(trials: Sequence[tuple[Path, RunRecord]]) -> str | None:
+    """Such a trial is graded like any other, so its fail reads as a wrong answer."""
+    cut_off = [str(trial_dir) for trial_dir, run in trials if CUT_OFF_WARNING in run.warnings]
+    if not cut_off:
+        return None
+    return (
+        f"{len(cut_off)} trial(s) ended because the model reached its output token limit, "
+        f"not because the agent was done: {', '.join(cut_off)}"
     )
 
 
@@ -938,9 +950,9 @@ def _run_subprocess_trial(start: _TrialStart) -> tuple[Path, RunRecord]:
                     parser, output_text
                 )
                 warnings.extend(parse_warnings)
-                # A parser warns only when it could not read the output. Otherwise the
-                # file is written even with no event, so "made no tool call" differs
-                # from "not recorded".
+                # No event and a warning means the parser could not read the output.
+                # Otherwise the file is written even with no event, so "made no tool
+                # call" differs from "not recorded".
                 if events or not parse_warnings:
                     write_trace_jsonl(trace_file, events)
                     trace_written_by = "sift"
@@ -1303,6 +1315,7 @@ def run_suite(
                 ),
                 _workspace_location_warning(suite.root_dir, selected_tasks, selected_configs),
                 _worked_outside_warning(results),
+                _cut_off_warning(results),
                 sift_tools_warning(results),
                 checks_outside_sandbox_warning(grader_to_warn_about, selected_configs)
                 if grader_to_warn_about is not None

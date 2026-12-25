@@ -405,6 +405,10 @@ A run ends in one of three states:
 
 An agent that loops until the timeout has failed the task. If timeouts dropped out of the denominator, an agent that gave up on hard tasks would score higher than one that tried. Checks still run on `agent_error` trials so `diff_guard` can flag what the agent changed before it died.
 
+A trial can also end because the model reached its output token limit. opencode and pi (in the JSON mode `run-pi.py` uses) exit 0 then, so the trial is `ok` and is graded on what the agent had done by that point. It gets a warning, which `sift inspect` and the trial's page show, and `sift run` names all such trials once at the end. The verdict stays: running out of tokens can be the model's own doing. By their own code, Claude Code has the model continue and fails when that does not help, and Codex reports an error; no such trial of either has been seen.
+
+Six of 198 real opencode trials ended this way, each after 32,000 reasoning tokens and no answer. That limit is opencode 1.18.33's own: it asks for 32,000 output tokens or the model's maximum, whichever is lower, and the model in four of the six allows 131,072. `OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX` under `[env]` in the config raises it.
+
 A timed-out trial keeps its trace up to the stop, because the bundled runners pass on each line the agent prints as it arrives. A runner of your own should do the same: sift reads only what the runner had printed when it was stopped. A timeout is not always the agent's doing: in two real opencode runs the model provider stopped answering after the first tool results. The trace of such a trial ends on a tool result with nothing after it, which is how to tell it from an agent that kept working until the limit.
 
 The bundled runners exit 75 for problems that are not the agent's fault: a missing API key, HTTP 401, 403 or 429, a DNS failure. Those trials are not graded and do not count toward `-n`, and `sift gate` fails if there are more than `--max-infra-errors` (default 0).
