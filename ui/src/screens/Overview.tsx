@@ -1,3 +1,4 @@
+import { ChartNoAxesCombined, Table2 } from "lucide-react"
 import { useMemo, useState } from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
@@ -42,7 +43,10 @@ const DEFAULT_PLACES: CardPlace[] = [
   { id: "checks", x: 8, y: 8, w: 4, h: 8 },
 ]
 
-const VIEWS = [{ id: "charts" }, { id: "table" }] as const
+const VIEWS = [
+  { id: "charts", label: "Charts", icon: ChartNoAxesCombined },
+  { id: "table", label: "Table", icon: Table2 },
+] as const
 
 export function Overview() {
   // The summary only says which trials are stale or undecided, and no filter changes that.

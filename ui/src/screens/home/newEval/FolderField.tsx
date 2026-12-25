@@ -1,13 +1,12 @@
+import { FolderOpen } from "lucide-react"
 import { type KeyboardEvent, useState } from "react"
 
+import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { addFolder } from "@/lib/api"
 import { folderField, pathPlaceholder, separatorOf } from "@/lib/data/newEval"
 import { refetchEverything } from "@/lib/useApi"
-
-// No path is empty, so no folder has this value.
-const ANOTHER = ""
 
 /** Where the eval goes: an offered folder, or one typed here for the server to add. */
 export function FolderField({
@@ -61,16 +60,12 @@ export function FolderField({
           aria-label="Folder"
           autoFocus={hasTyped}
           value={folder}
-          onChange={(event) => {
-            if (event.target.value === ANOTHER) onWantsPathChange(true)
-            else onChoose(event.target.value)
-          }}
+          onChange={(event) => onChoose(event.target.value)}
           className="h-9 rounded-lg border border-line bg-surface px-2 font-mono text-xs outline-ring focus-visible:outline-2"
         >
           {field.options.map((path) => (
             <option key={path}>{path}</option>
           ))}
-          {field.canAdd && <option value={ANOTHER}>Another folder…</option>}
         </select>
       )}
       <div className="flex items-start gap-3">
@@ -79,17 +74,17 @@ export function FolderField({
           {folder && separatorOf(folder)}
           <span className="text-text">{name || "?"}</span>
         </p>
-        {field.kind === "single" && field.canAdd && (
-          <Button
+        {field.canAdd && (
+          <SymbolButton
             type="button"
-            variant="ghost"
-            size="sm"
-            autoFocus={hasTyped}
+            size="small"
+            label="Another folder"
+            // The list takes the focus back where there is one.
+            autoFocus={hasTyped && field.kind === "single"}
             onClick={() => onWantsPathChange(true)}
-            className="text-muted"
           >
-            Another folder…
-          </Button>
+            <FolderOpen />
+          </SymbolButton>
         )}
       </div>
     </>
