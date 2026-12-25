@@ -151,9 +151,11 @@ def _init_clean_baseline(ws_dir: Path, ignore_globs: Sequence[str]) -> tuple[str
         _git(["config", "user.name", "sift"], cwd=ws_dir)
         _git(["config", "user.email", "sift@local"], cwd=ws_dir)
         _git(["config", "core.autocrlf", "false"], cwd=ws_dir)
-        _git(["config", "core.excludesFile", os.devnull], cwd=ws_dir)
+        # Empty, which names no file. The agent's own git reads these too, and git for
+        # Windows ends `git add` with an error when the file is the null device.
+        _git(["config", "core.excludesFile", ""], cwd=ws_dir)
         # Not covered by GIT_CONFIG_GLOBAL: git reads ~/.config/git/attributes regardless.
-        _git(["config", "core.attributesFile", os.devnull], cwd=ws_dir)
+        _git(["config", "core.attributesFile", ""], cwd=ws_dir)
 
         exclude_file = ws_dir / ".git" / "info" / "exclude"
         exclude_file.parent.mkdir(parents=True, exist_ok=True)
