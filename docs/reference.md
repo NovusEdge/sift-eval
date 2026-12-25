@@ -210,9 +210,10 @@ A proposal is a change to a grader that an agent wrote and a person answers. Eac
 | `revisions` | What the agent sent, oldest first. Each has a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change. It can have the person's `sentence`, the `examples` the agent named, the `dropped_examples` that only earlier revisions named, and the `evidence`: what each new or changed check answers on saved trials ([fields](api.md#proposals)). A proposal written before sift had these four still loads |
 | `thread` | The comments and answers of both sides, each with the time an agent was given it |
 | `acceptance` | Set only while an acceptance replaces the grader: when it started and the comment given with it |
+| `tryout` | The last permission to try a revision: the revision's `digest`, `allowed_at`, and the `answers` of the checks so far |
 | `verdicts_before` | After an acceptance, the verdicts from before the saved trials were graded again |
 
-A person can accept an open proposal, send it back with a comment, or reject it. After it was sent back it waits for a new revision. The agent can withdraw it until it is answered. Each of the three answers carries a digest of the revision that was read, and is refused when there is a newer revision or the proposal's file was edited. Accepting is also refused when the grader's file changed since the proposal was written.
+A person can accept an open proposal, send it back with a comment, or reject it. After it was sent back it waits for a new revision. The agent can withdraw it until it is answered. When a check runs a command or calls a model, the person can first allow it to be tried on a few trials ([how](design.md#a-check-that-runs-a-command-is-tried-first)). Each of these four answers carries a digest of the revision that was read, and is refused when there is a newer revision or the proposal's file was edited. Accepting is also refused when the grader's file changed since the proposal was written.
 
 The old and new text are kept with `\n` line endings, and line endings do not count as a change. An accepted grader keeps the line endings its file had.
 

@@ -16,7 +16,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from sift_eval.check_answers import MOST_EXAMPLES, Evidence, Example, gather_evidence
+from sift_eval.check_answers import (
+    MOST_EXAMPLES,
+    Answer,
+    Evidence,
+    Example,
+    TrialName,
+    gather_evidence,
+)
 from sift_eval.models import GraderSpec, SuiteSpec
 from sift_eval.proposal_preview import (
     CheckFailedToRunError,
@@ -44,6 +51,7 @@ _MAX_GRADER_CHARS = 500_000
 _LOCK_WAIT_SECS = 10.0
 
 State = Literal["open", "sent_back", "accepted", "rejected", "withdrawn"]
+Event = Literal["comment", "sent_back", "try_allowed", "accepted", "rejected", "withdrawn"]
 
 
 class ProposalNotFoundError(LookupError):
@@ -105,7 +113,7 @@ class ThreadEntry(_Saved):
     at: str
     author: Literal["person", "agent"]
     agent: str | None = None
-    event: Literal["comment", "sent_back", "accepted", "rejected", "withdrawn"]
+    event: Event
     text: str = ""
     delivered_at: str | None = None
     """When an agent was given it. Stays empty on an agent's own entry."""
@@ -114,6 +122,17 @@ class ThreadEntry(_Saved):
 class Acceptance(_Saved):
     started_at: str
     text: str
+
+
+class Tryout(_Saved):
+    """The person's permission to run the checks of one revision, and what they answered.
+
+    Not part of the revision, whose digest names what the person read.
+    """
+
+    digest: str
+    allowed_at: str
+    answers: list[Answer] = []
 
 
 class Proposal(_Saved):
@@ -129,6 +148,18 @@ class Proposal(_Saved):
     match its own proposal would look like one a person accepted."""
     verdicts_before: dict[str, str] | None = None
     """The verdicts before the regrade, by task/config_slug/trial_id."""
+    tryout: Tryout | None = None
+    """The last one that was allowed."""
+
+    def tryout_of(self, revision: Revision) -> Tryout | None:
+        if self.tryout is not None and self.tryout.digest == revision.digest:
+            return self.tryout
+        return None
+
+    def answers_on(self, revision: Revision) -> list[Answer]:
+        """What the checks of `revision` answered, when it was written and when it was tried."""
+        tryout = self.tryout_of(revision)
+        return [*revision.evidence.answers, *(tryout.answers if tryout else [])]
 
 
 def grader_sha256(text: bytes) -> str:
@@ -353,7 +384,11 @@ def _require_examples_that_show_something(
 def _dropped_examples(
     earlier: Sequence[Revision], examples: Sequence[Example], changed: Collection[str]
 ) -> list[Example]:
-    """What `earlier` revisions named and this one does not, about a check it still changes."""
+    """What `earlier` revisions named and this one does not.
+
+    An example of a check that is gone stays too, unless the same trial is named with the same
+    answer for another one. A new name is no way to hide where a check was wrong.
+    """
 
     def named(example: Example) -> tuple[object, ...]:
         # With the answer, so that turning it around is no way to make an example right.
@@ -361,7 +396,13 @@ def _dropped_examples(
 
     before = {named(example): example for revision in earlier for example in revision.examples}
     now = {named(example) for example in examples}
-    return [e for name, e in before.items() if name not in now and e.check in changed]
+    asked = {(example.key, example.expected) for example in examples}
+    return [
+        example
+        for name, example in before.items()
+        if name not in now
+        and (example.check in changed or (example.key, example.expected) not in asked)
+    ]
 
 
 def propose_change(
@@ -452,7 +493,7 @@ def _require_revisable(proposal: Proposal, change: FileChange) -> None:
 
 def _record_answer(
     proposal: Proposal,
-    event: Literal["comment", "sent_back", "accepted", "rejected", "withdrawn"],
+    event: Event,
     state: State,
     text: str,
     agent: str | None = None,
@@ -530,6 +571,63 @@ def accept(suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: str) -
             raise
         proposal.acceptance = None
         _record_answer(proposal, "accepted", "accepted", text)
+    return proposal
+
+
+def tryout_trials(revision: Revision) -> list[TrialName]:
+    """The trials to try the checks of `revision` on. None when it has no check to try."""
+    if not revision.evidence.not_run:
+        return []
+    wanted = [*revision.examples, *revision.dropped_examples, *revision.evidence.picks]
+    by_key = {trial.key: trial for trial in wanted}
+    return [
+        TrialName(task=task, config_slug=config_slug, trial_id=trial_id)
+        for task, config_slug, trial_id in by_key
+    ]
+
+
+def allow_tryout(suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: str) -> Proposal:
+    """Let the agent's server run the checks that a proposal comes without answers for."""
+    text = _checked_text(text, "comment", required=False)
+    with _changing(suite, proposal_id) as proposal:
+        _require_state(proposal, "open")
+        _require_as_read(proposal, digest)
+        latest = proposal.revisions[-1]
+        if not tryout_trials(latest):
+            raise ProposalConflictError(
+                "There is nothing to try: each check was run already, or no trial is named"
+            )
+        if proposal.tryout_of(latest) is not None and tryout_left(proposal):
+            raise ProposalConflictError("Trying this revision is allowed already")
+        # Allowed again after it has ended, it starts over: a judge may not have answered.
+        proposal.tryout = Tryout(digest=digest, allowed_at=utc_now_iso())
+        _record_answer(proposal, "try_allowed", "open", text)
+    return proposal
+
+
+def tryout_left(proposal: Proposal) -> list[TrialName]:
+    """The trials still to be tried. Refused unless the person allowed the last revision."""
+    _require_state(proposal, "open")
+    latest = proposal.revisions[-1]
+    tryout = proposal.tryout_of(latest)
+    if tryout is None:
+        raise ProposalConflictError(
+            "The person has not allowed this revision to be tried. They do that in sift serve"
+        )
+    tried = {answer.key for answer in tryout.answers}
+    return [trial for trial in tryout_trials(latest) if trial.key not in tried]
+
+
+def save_tryout_answers(
+    suite: SuiteSpec, proposal_id: str, digest: str, answers: Sequence[Answer]
+) -> Proposal:
+    """`digest` is that of the revision whose checks gave the answers."""
+    with _changing(suite, proposal_id) as proposal:
+        tryout = proposal.tryout
+        if tryout is None or tryout.digest != digest:
+            raise ProposalConflictError("Trying this revision is no longer allowed")
+        tried = {answer.key for answer in tryout.answers}
+        tryout.answers += [answer for answer in answers if answer.key not in tried]
     return proposal
 
 

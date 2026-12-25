@@ -64,10 +64,25 @@ def _in_intent(sentence: str, intent: str) -> bool:
     return " ".join(sentence.split()) in " ".join(intent.split())
 
 
-def _shown_revision(suite: SuiteSpec, revision: Revision, intent: str) -> models.ShownRevision:
-    examples = shown_examples(
-        suite, revision.examples, revision.dropped_examples, revision.evidence.answers
+def _shown_tryout(proposal: Proposal) -> models.ShownTryout | None:
+    latest = proposal.revisions[-1]
+    trials = proposals.tryout_trials(latest)
+    if not trials:
+        return None
+    tryout = proposal.tryout_of(latest)
+    tried = {answer.key for answer in tryout.answers} if tryout else set()
+    return models.ShownTryout(
+        trials=len(trials),
+        remaining=sum(trial.key not in tried for trial in trials),
+        allowed_at=tryout.allowed_at if tryout else None,
     )
+
+
+def _shown_revision(
+    suite: SuiteSpec, proposal: Proposal, revision: Revision, intent: str
+) -> models.ShownRevision:
+    answers = proposal.answers_on(revision)
+    examples = shown_examples(suite, revision.examples, revision.dropped_examples, answers)
     return models.ShownRevision(
         digest=revision.digest,
         created_at=revision.created_at,
@@ -83,7 +98,7 @@ def _shown_revision(suite: SuiteSpec, revision: Revision, intent: str) -> models
         ],
         preview=revision.preview,
         examples=examples,
-        evidence=revision.evidence,
+        evidence=revision.evidence.model_copy(update={"answers": answers}),
         look_at=look_at(revision.evidence, examples),
     )
 
@@ -96,9 +111,12 @@ def _shown(suite: SuiteSpec, proposal: Proposal) -> Response:
         created_at=proposal.created_at,
         agent=proposal.agent,
         state=proposal.state,
-        revisions=[_shown_revision(suite, revision, intent) for revision in proposal.revisions],
+        revisions=[
+            _shown_revision(suite, proposal, revision, intent) for revision in proposal.revisions
+        ],
         thread=proposal.thread,
         outdated=proposals.outdated_files(suite, proposal),
+        tryout=_shown_tryout(proposal),
         regrade_scope=scope,
         regrade_progress=progress,
     )
@@ -113,7 +131,7 @@ def _string(body: dict[str, Any], field: str, default: str | None = None) -> str
 
 
 def _answered(request: Request, body: bytes, answer: Callable[..., Proposal]) -> Response:
-    """Gives the person's answer, one of the three that name the revision they read."""
+    """Gives the person's answer, one of those that name the revision they read."""
     suite, data = _load_eval(request), _json_object(request, body)
     proposal = answer(
         suite,
@@ -170,6 +188,16 @@ def post_proposal_comment(request: Request, body: _Body) -> Response:
 )
 def post_proposal_send_back(request: Request, body: _Body) -> Response:
     return _answered(request, body, proposals.send_back)
+
+
+@proposal_router.post(
+    _PROPOSAL + "/try",
+    response_model=models.ProposalDetail,
+    openapi_extra=models.ANSWER_BODY,
+)
+def post_proposal_try(request: Request, body: _Body) -> Response:
+    """Lets the agent's `sift mcp` run the checks that have no answers yet. Runs nothing here."""
+    return _answered(request, body, proposals.allow_tryout)
 
 
 @proposal_router.post(

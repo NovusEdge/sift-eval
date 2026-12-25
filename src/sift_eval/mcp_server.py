@@ -12,9 +12,10 @@ import difflib
 import json
 import threading
 from collections import Counter
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -27,6 +28,7 @@ from pydantic import Field
 from sift_eval import __version__, proposals
 from sift_eval.agent_activity import REFRESH_SECS, ActivityFile, connected_agents
 from sift_eval.check_answers import Example, look_at, shown_examples
+from sift_eval.check_tryout import try_rest
 from sift_eval.check_types import CHECK_TYPES, COMMON_SETTINGS
 from sift_eval.checkers.decision_model import missing_variables
 from sift_eval.eval_folders import (
@@ -74,8 +76,9 @@ at least one trial the check has to fail and one it has to pass.
 5. Read look_at, examples and per_task in the answer. Revise with proposal_id until each \
 example is right and no task fails that should not. An example you got wrong stays: change \
 the check, not the example.
-6. Call read_proposal with wait=true, again and again, until the person has answered. After \
-an acceptance, call regrade until nothing remains.
+6. Call read_proposal with wait=true, again and again, until the person has answered. A check \
+under not_run has no answers yet: when the person allows it, call try_on_examples, and read its \
+answer like that of propose_change. After an acceptance, call regrade until nothing remains.
 
 Change a grader only through propose_change, and never by editing its file, even when you \
 could: the person has to see the change and its effect first.
@@ -142,8 +145,8 @@ def _has_answer(proposal: Proposal) -> bool:
 
 def _shown_proposal(suite: SuiteSpec, proposal: Proposal) -> dict[str, Any]:
     latest = proposal.revisions[-1]
-    preview, evidence = latest.preview, latest.evidence
-    examples = shown_examples(suite, latest.examples, latest.dropped_examples, evidence.answers)
+    preview, evidence, answers = latest.preview, latest.evidence, proposal.answers_on(latest)
+    examples = shown_examples(suite, latest.examples, latest.dropped_examples, answers)
     picks = {pick.key for pick in evidence.picks}
     shown: dict[str, Any] = {
         "proposal_id": proposal.id,
@@ -160,7 +163,7 @@ def _shown_proposal(suite: SuiteSpec, proposal: Proposal) -> dict[str, Any]:
         ],
         "picked_by_sift": [
             {**answer.model_dump(exclude={"notes"}), "from_the_trial": answer.notes}
-            for answer in evidence.answers
+            for answer in answers
             if answer.key in picks
         ],
         "per_task": [count.model_dump() for count in evidence.per_task],
@@ -189,6 +192,7 @@ def _from_the_person(proposal_id: str, entry: ThreadEntry) -> str:
     did = {
         "comment": "commented on",
         "sent_back": "sent back",
+        "try_allowed": "allowed trying the checks of",
         "accepted": "accepted",
         "rejected": "rejected",
     }.get(entry.event, entry.event)
@@ -199,6 +203,8 @@ def _from_the_person(proposal_id: str, entry: ThreadEntry) -> str:
         message += (
             f"\n\n(From sift: to revise it, call propose_change with proposal_id={proposal_id}.)"
         )
+    if entry.event == "try_allowed":
+        message += "\n\n(From sift: call try_on_examples until remaining is 0.)"
     return message
 
 
@@ -295,34 +301,57 @@ def _short_config_report(report: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-class _Regrades:
-    """Grading again in the background, one eval at a time, until the server stops."""
+class _Background:
+    """Regrades and tries, one at a time, until the server stops."""
 
     def __init__(self) -> None:
-        self._pool = ThreadPoolExecutor(1, thread_name_prefix="regrade")
-        # By eval and grader: the proposal it is for, what stops it, and its end.
-        self._latest: dict[tuple[Path, str], tuple[str, threading.Event, Future[int]]] = {}
+        self._pool = ThreadPoolExecutor(1, thread_name_prefix="grading")
+        # By what it works on: the proposal it is for, what stops it, and its end.
+        self._latest: dict[
+            tuple[object, ...], tuple[str, threading.Event, Future[int]]
+        ] = {}
 
     def ensure_running(
-        self, suite: SuiteSpec, grader: GraderSpec, proposal_id: str
+        self,
+        key: tuple[object, ...],
+        proposal_id: str,
+        work: Callable[[Callable[[], bool]], int],
     ) -> Future[int]:
-        key = (suite.root_dir, grader.name)
+        """Start `work`, which gets a function that says when to stop, unless it is running.
+
+        Work with the same `key` for another proposal is stopped.
+        """
         if key in self._latest:
             latest_id, stop, latest = self._latest[key]
             if latest_id == proposal_id and not latest.done():
                 return latest
-            # Its grader is no longer the eval's, so what it has left would be graded twice.
             stop.set()
         stop = threading.Event()
-        running = self._pool.submit(regrade_trials, suite, grader, stop.is_set)
+        running = self._pool.submit(work, stop.is_set)
         self._latest[key] = (proposal_id, stop, running)
         return running
 
     def stop(self) -> None:
-        """Ends after the trial that is being graded. The next regrade takes up the rest."""
+        """Ends after the trial that is being graded. The next call takes up the rest."""
         for _, stop, _ in self._latest.values():
             stop.set()
         self._pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _require_judge_keys(suite: SuiteSpec, grader: GraderSpec, instead: str) -> None:
+    """Without its key a judge ends in an error, which would be saved like an answer.
+    Clients can start a server with only a few variables."""
+    missing = {
+        name
+        for check in grader.checks
+        if check.type == "decision_model"
+        for name in missing_variables(check.config)
+    }
+    if missing:
+        raise ValueError(
+            f"Nothing was graded: a check needs {', '.join(sorted(missing))}, which this server "
+            f"does not have. The person can set it for the server in your client's settings{instead}"
+        )
 
 
 def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> FastMCP:
@@ -331,7 +360,7 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
     `wait_secs` is how long a call may wait. Codex stops one after 60 seconds.
     """
     activity = ActivityFile(paths)
-    regrades = _Regrades()
+    background = _Background()
     figures_cache: TrialFiguresCache = {}
 
     async def keep_fresh() -> None:
@@ -346,7 +375,7 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
             yield {}
         finally:
             refreshing.cancel()
-            regrades.stop()
+            background.stop()
             activity.remove()
 
     # Its spans hold paths and error texts, and an exporter that the environment sets up
@@ -694,6 +723,10 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
         shown = {**await asyncio.to_thread(_shown_proposal, suite, proposal), "answered": answered}
         if not answered:
             shown["next"] = "No answer yet. Call read_proposal with wait=true again."
+        # The message about it comes once, and the agent may have lost it since.
+        if proposal.tryout_of(proposal.revisions[-1]) and proposal.state == "open":
+            if proposals.tryout_left(proposal):
+                shown["next"] = "The person allowed trying the checks. Call try_on_examples."
         return _answer(shown)
 
     @tool()
@@ -713,6 +746,40 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
             _shown_proposal(suite, reply(suite, proposal_id, text, agent=_agent_name(ctx)))
         )
 
+    async def wait_for(running: Future[int]) -> None:
+        await asyncio.wait([asyncio.wrap_future(running)], timeout=wait_secs)
+        if running.done():
+            # Raises what stopped it, such as a trial folder that is read-only.
+            running.result()
+
+    @tool()
+    async def try_on_examples(proposal_id: ProposalId, eval_name: EvalName = None) -> str:
+        """Run the checks of a proposal that have no preview, on its examples and on trials
+        sift picked. Only after the person allowed it. No saved grade changes.
+
+        Goes on in the background. Call it again until remaining is 0.
+        """
+        suite = await asyncio.to_thread(the_eval, eval_name)
+        proposal = await asyncio.to_thread(proposals.read_proposal, suite, proposal_id)
+        if proposals.tryout_left(proposal):
+            _require_judge_keys(suite, proposals.proposed_grader(suite, proposal), "")
+            key = (suite.root_dir, "try", proposal_id)
+            await wait_for(
+                background.ensure_running(key, proposal_id, partial(try_rest, suite, proposal_id))
+            )
+            proposal = await asyncio.to_thread(proposals.read_proposal, suite, proposal_id)
+        remaining = len(proposals.tryout_left(proposal))
+        return _answer(
+            {
+                **await asyncio.to_thread(_shown_proposal, suite, proposal),
+                "remaining": remaining,
+                "next": "Call try_on_examples again to wait for the rest."
+                if remaining
+                else "Read look_at, examples and picked_by_sift. Revise if one is wrong. "
+                "Otherwise call read_proposal with wait=true.",
+            }
+        )
+
     @tool(replaces=True)
     async def regrade(proposal_id: ProposalId, eval_name: EvalName = None) -> str:
         """Grade the saved trials again with an accepted grader.
@@ -722,25 +789,13 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
         suite = await asyncio.to_thread(the_eval, eval_name)
         proposal = await asyncio.to_thread(proposals.start_regrade, suite, proposal_id)
         grader = proposals.proposed_grader(suite, proposal)
-        # Without its key a judge ends in an error, which would replace a good grade and
-        # count as up to date. Clients can start a server with only a few variables.
-        missing = {
-            name
-            for check in grader.checks
-            if check.type == "decision_model"
-            for name in missing_variables(check.config)
-        }
-        if missing:
-            raise ValueError(
-                f"Not regraded: a check needs {', '.join(sorted(missing))}, which this server "
-                "does not have. The person can set it for the server in your client's "
-                f"settings, or run: sift grade {suite.root_dir} --regrade"
-            )
-        running = regrades.ensure_running(suite, grader, proposal_id)
-        await asyncio.wait([asyncio.wrap_future(running)], timeout=wait_secs)
-        if running.done():
-            # Raises what stopped the regrade, such as a trial folder that is read-only.
-            running.result()
+        _require_judge_keys(suite, grader, f", or run: sift grade {suite.root_dir} --regrade")
+        # Two accepted proposals for one grader: the first one's text is no longer the eval's,
+        # so what its regrade has left would be graded twice.
+        key = (suite.root_dir, grader.name)
+        await wait_for(
+            background.ensure_running(key, proposal_id, partial(regrade_trials, suite, grader))
+        )
         progress = await asyncio.to_thread(
             regrade_progress, suite, grader, proposal.verdicts_before or {}
         )

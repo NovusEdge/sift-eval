@@ -760,6 +760,14 @@ class ShownRevision(_Answer):
     )
 
 
+class ShownTryout(_Answer):
+    trials: int = Field(description="The examples and those sift picked")
+    remaining: int
+    allowed_at: str | None = Field(
+        description="Null until the person allows the last revision to be tried"
+    )
+
+
 class ProposalDetail(_Answer):
     id: str
     created_at: str
@@ -769,6 +777,10 @@ class ProposalDetail(_Answer):
     thread: list[ThreadEntry]
     outdated: list[str] = Field(
         description="Files that changed since. Accepting is refused until a new revision"
+    )
+    tryout: ShownTryout | None = Field(
+        description="Trying the last revision before it is accepted, which runs the commands "
+        "and judges in regrade_scope. Null when each of its checks was run already"
     )
     regrade_scope: RegradeScope | None = Field(
         description="What grading again would take. Null once answered with no, and once "
