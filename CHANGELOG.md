@@ -5,7 +5,8 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ## [Unreleased]
 
 ### Added
-- `sift mcp [path ...]` gives a coding agent tools over the Model Context Protocol: it reads reports, trials and unchecked behaviours, and proposes a change to a grader with the verdicts it would change. Only a person can accept a proposal, and `sift serve` does not show proposals yet. `fastmcp` and `platformdirs` are now installed with sift. See [docs/cli.md](docs/cli.md#connecting-an-agent).
+- `sift mcp [path ...]` gives a coding agent tools over the Model Context Protocol: it reads reports, trials and unchecked behaviours, and proposes a change to a grader with the verdicts it would change. Only a person can accept a proposal. `fastmcp` and `platformdirs` are now installed with sift. See [docs/cli.md](docs/cli.md#connecting-an-agent).
+- `sift serve` has routes to read an agent's proposals and to comment on, send back, accept or reject them, `GET /api/agents` for the agents connected through `sift mcp`, and `GET /api/events`, a stream that tells an open page when either changed. `GET /api/evals` gained `open_proposals`. The web UI does not show any of this yet. See [docs/api.md](docs/api.md#proposals).
 - `sift run` warns about a trial whose agent had the tools of `sift mcp`, with which it could read the graders.
 - [ui/openapi.json](ui/openapi.json) is an OpenAPI schema of the routes of `sift serve`, made from typed models of its answers. The web UI's types are generated from it. The answers themselves are unchanged.
 - The trial screen's steps show `exit N` for a command that exited non-zero, a Time column where the trace records how long calls ran, and in an open row when the call was made. A saved trial gets these fields from `sift reparse`.
@@ -22,6 +23,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - `sift validate` also reports an `output` check whose `contains` or `not_contains` is neither a string nor a list, and a `diff_guard` check whose `extra_patterns` or `allow_patterns` is not a list or holds a pattern that does not compile. Each of these ended a grading with a Python error.
 
 ### Fixed
+- On Windows, `sift grade --regrade` could end with `PermissionError` when a report or an open page read a grade at the moment it was replaced. It now waits up to 2 seconds for the reader.
 - A trial could be missing from a report or from the web UI for the moment in which `sift grade --regrade` put its new grade in place.
 
 ## [0.2.0] - 2026-12-25

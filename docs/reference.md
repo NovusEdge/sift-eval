@@ -200,7 +200,7 @@ timeout_secs = 300
 
 ## Proposals
 
-A proposal is a change to a grader that an agent wrote and a person answers. Each is one file, `proposals/<id>.json`. An agent writes them through [`sift mcp`](cli.md#connecting-an-agent). The screen on which a person answers them is planned in [issue 191](https://github.com/NovusEdge/sift-eval/issues/191).
+A proposal is a change to a grader that an agent wrote and a person answers. Each is one file, `proposals/<id>.json`. An agent writes them through [`sift mcp`](cli.md#connecting-an-agent). A person answers them through the [routes of `sift serve`](api.md#proposals); a screen for that is planned in [issue 196](https://github.com/NovusEdge/sift-eval/issues/196).
 
 | Key | Meaning |
 |---|---|

@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, with_config
 from typing_extensions import NotRequired, TypedDict
 
+from sift_eval.agent_activity import AgentActivity
 from sift_eval.proposal_preview import Preview
 from sift_eval.proposals import State, ThreadEntry
 from sift_eval.regrading import RegradeProgress, RegradeScope
@@ -740,3 +741,14 @@ class ProposalDetail(_Answer):
     regrade_progress: RegradeProgress | None = Field(
         description="Null until the agent has started the regrade"
     )
+
+
+# Agents, and what changed
+
+
+class AgentList(_Answer):
+    agents: list[AgentActivity] = Field(description="The one that acted last comes first")
+
+
+class Change(_Answer):
+    changed: list[Literal["agents", "proposals"]]

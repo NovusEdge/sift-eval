@@ -21,6 +21,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from sift_eval import api_models as models
 from sift_eval import serve
 from sift_eval.eval_folders import eval_definition, eval_list_entry, find_eval_folders
+from sift_eval.live_routes import live_router
 from sift_eval.metrics import build_report
 from sift_eval.models import VALID_HUMAN_VERDICTS, SuiteSpec
 from sift_eval.proposal_routes import proposal_router
@@ -692,6 +693,7 @@ def build_app(state: ServeState) -> FastAPI:
     for error in (_ApiError, HTTPException, RequestValidationError, *_PROPOSAL_ERRORS):
         app.add_exception_handler(error, _handle_error)
     app.include_router(server_router)
+    app.include_router(live_router)
     app.include_router(proposal_router, prefix="/api/evals/{eval_name:segment}/proposals")
     app.include_router(eval_router, prefix="/api/evals/{eval_name:segment}")
     # The same routes without the eval's name: the schema describes the named ones.

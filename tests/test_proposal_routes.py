@@ -153,7 +153,7 @@ def test_a_damaged_proposal_hides_no_other(root: Path) -> None:
 def test_a_proposal_whose_grader_changed_or_is_gone_is_still_shown(root: Path) -> None:
     other = GRADER.replace('name = "default"', 'name = "other"')
     file = root / "graders" / "other.toml"
-    file.write_text(other, encoding="utf-8")
+    file.write_text(other, encoding="utf-8", newline="\n")
     proposal = proposals.propose_change(
         load_suite(root),
         grader="other",

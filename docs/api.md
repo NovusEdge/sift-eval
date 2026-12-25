@@ -27,6 +27,7 @@
       "lead": {"config": "base", "program": "codex", "model": "gpt-x", "pass_rate": 0.75, "graded": 3, "stale_trials": 0, "batch_pass_rates": [0.75]},
       "worst_task": {"task": "t2", "failed": 1, "graded": 1},
       "tasks_failing_every_time": 1,
+      "open_proposals": 0,
       "error": null
     },
     {
@@ -41,6 +42,7 @@
       "lead": null,
       "worst_task": null,
       "tasks_failing_every_time": null,
+      "open_proposals": null,
       "error": "Name 'twin' is shared by: /home/you/evals/copy-a, /home/you/evals/copy-b"
     }
   ]
@@ -51,7 +53,9 @@
 
 `project` is the folder that holds the eval, or holds its `evals` folder. `lead` is the config with the best `suite_pass_rate` among those with at least 3 graded trials, or among all when none has that many; a tie goes to more trials, then to the name. Its `batch_pass_rates` has one rate for each batch it ran in, oldest first. `worst_task` is the task with the highest share of failed trials over every config, and `tasks_failing_every_time` counts the tasks whose every graded trial failed. `lead` is `null` with nothing graded, `worst_task` with nothing failed.
 
-The server keeps these figures between requests and reads the trials again when a `run.json` or a grade of that grader was added, removed or rewritten, which it finds out from the files' sizes and times without opening them, and when the grader or a task's hidden tests change. On an eval of 5,000 trials the first request took about 2.4 seconds and later ones under 0.1. While `sift run` is still going the rates cover only the trials saved so far, and nothing in the list says that a run is going.
+`open_proposals` is the number of [proposals](#proposals) that wait for the person's answer.
+
+The server keeps the figures about trials between requests and reads the trials again when a `run.json` or a grade of that grader was added, removed or rewritten, which it finds out from the files' sizes and times without opening them, and when the grader or a task's hidden tests change. On an eval of 5,000 trials the first request took about 2.4 seconds and later ones under 0.1. While `sift run` is still going the rates cover only the trials saved so far, and nothing in the list says that a run is going.
 
 An eval is addressed by the `name` in its `eval.toml`, or its folder's name when the file sets none. A folder reached by two of the paths, or through a symlink, is listed once.
 
@@ -160,13 +164,48 @@ With `decided=1` each task also has `decided`: the behaviours a decision covers,
 
 A trial whose `grade.json` cannot be read fails `undecided/grades` and `undecided/evidence` for its eval, as it fails `trials`.
 
+## Proposals
+
+A [proposal](reference.md#proposals) is a change to a grader that an agent wrote through `sift mcp`. A person reads and answers it here.
+
+| Route | Body | Does |
+|---|---|---|
+| `GET /api/evals/<name>/proposals` | | `proposals`, newest first, each with its `state`, `reason`, `paths`, number of `revisions` and number of `verdict_changes`. `unreadable` says what is wrong with each file in `proposals/` that holds no proposal |
+| `GET /api/evals/<name>/proposals/<id>` | | One proposal |
+| `POST /api/evals/<name>/proposals/<id>/comment` | `text` | Adds a comment. The state stays |
+| `POST /api/evals/<name>/proposals/<id>/send-back` | `digest`, `text` | Asks the agent for a new revision |
+| `POST /api/evals/<name>/proposals/<id>/accept` | `digest`, optional `text` | Replaces the grader's file with the new text |
+| `POST /api/evals/<name>/proposals/<id>/reject` | `digest`, optional `text` | Ends the proposal |
+
+The last five answer with the proposal as it then is:
+
+- `revisions`, oldest first. Each has its `digest`, `reason`, the `preview` of the verdicts it would change, and in `files` a unified `diff` of each file, with the whole file as context.
+- `thread`, the comments and answers of both sides. `delivered_at` is when an agent was given a comment, and `null` until then.
+- `outdated`, the files that changed after the last revision was written. While it names one, `accept` is refused.
+- `regrade_scope`, what grading the saved trials again would take: how many `trials`, and the `commands` and `judge_checks` it would run. It is `null` for a proposal that was rejected or withdrawn, and for an accepted one whose grader has changed since.
+- `regrade_progress`, once the agent has started to grade again: `trials`, how many are `remaining`, and the verdict `changes` so far.
+
+`digest` is that of the revision the person read. An answer is refused with `proposal_conflict` when the agent has sent a newer revision, or when the proposal's file was edited.
+
+Accepting grades nothing. The agent does that with its `regrade` tool, or a person with `sift grade --regrade`.
+
+## Agents and live events
+
+`GET /api/agents` answers with `agents`: each connected agent whose `sift mcp` serves one of this server's evals, the one that acted last first. An agent has its `client` and `client_version`, `started_at`, the `paths` it serves, and its last 50 `calls`, each with `at`, the `tool` and what the call was `about`. An agent that was killed is listed for up to 45 seconds more.
+
+`GET /api/events` is a stream of server-sent events that says what to read again. Each event's data is `{"changed": [...]}`, which names `agents`, `proposals` or both. `proposals` also covers a change to a grader's file, since it can make a proposal outdated.
+
+- The first event comes at once and names both. A page that reads everything on it misses nothing, also after it had to connect again.
+- A regrade writes grades and sends no event. A page that shows one asks again while `remaining` is over 0.
+- A browser keeps at most six connections open to one server over HTTP/1.1, over all its tabs. A page should close its stream while its tab is hidden.
+
 ## Graders
 
 `summary`, `trials`, `trial/...` and the `undecided` routes read grades and accept `?grader=<name>`, which must be a grader the eval defines. Without it the server uses `-g`, then the eval's `default_grader`. `-g` is not checked against each eval: an eval without that grader shows every trial as `ungraded`.
 
 ## Single eval
 
-Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`, `/api/definition`, `/api/settings`, `/api/undecided` and the two routes under it, and `/api/decisions` with `/api/decisions/coverage` and `/api/decisions/remove`. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
+Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`, `/api/definition`, `/api/settings`, `/api/undecided` and the two routes under it, and `/api/decisions` with `/api/decisions/coverage` and `/api/decisions/remove`. The routes of proposals exist only under the eval's name. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
 
 ## Web UI
 
@@ -189,6 +228,9 @@ An error is a JSON body with a message and a `code` that does not change between
 | `trial_not_found` | 404 | No saved trial at that task, config and id |
 | `trial_being_graded` | 409 | A review was sent while `sift grade` is grading the trial; send it again afterwards |
 | `decision_not_found` | 404 | `decisions/remove` names a decision the JSON file does not hold |
+| `proposal_not_found` | 404 | The eval has no proposal with that id |
+| `proposal_conflict` | 409 | The proposal, or the file it changes, is not in the state the request took it to be; read it again |
+| `proposal_unreadable` | 500 | The proposal's file cannot be read as one; the message names the file |
 | `settings_changed` | 412 | See [UI settings](#ui-settings) |
 | `precondition_required` | 428 | A `PUT` with no `If-Match` |
 | `settings_unreadable` | 500 | A `ui.json` cannot be read or is not a JSON object; the message names the file |
@@ -206,7 +248,7 @@ An error is a JSON body with a message and a `code` that does not change between
 `sift serve` has no login, so it checks two request headers to keep other websites open in the same browser away from the saved trials.
 
 - **Host.** Bound to a loopback address (the default, `127.0.0.1`), the server answers a request only when its `Host` header is `localhost` or a loopback IP. A page on a domain that its owner points at `127.0.0.1` is refused with 403, where it could otherwise read every prompt, diff and trace.
-- **Origin.** A write (saving a review, saving or removing a decision, or a `PUT` of UI settings) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header itself:
+- **Origin.** A write (saving a review, saving or removing a decision, answering a proposal, or a `PUT` of UI settings) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header itself:
 
 ```sh
 curl -X POST http://127.0.0.1:8765/api/trial/<task>/<config>/<trial-id>/annotate \

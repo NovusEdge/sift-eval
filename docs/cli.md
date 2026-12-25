@@ -232,7 +232,7 @@ codex mcp add sift -- sift mcp /path/to/evals
 
 No tool accepts a proposal, starts a trial, or changes a file of the eval other than those in `proposals/`. An accepted grader's checks can run commands, and `regrade` runs them.
 
-`sift serve` does not show proposals yet, so nobody can accept one: the routes and the screen are planned in [issue 195](https://github.com/NovusEdge/sift-eval/issues/195) and [issue 196](https://github.com/NovusEdge/sift-eval/issues/196). Until then an agent can read, preview and propose.
+`sift serve` has [routes](api.md#proposals) with which a person reads and answers proposals. The web UI has no screen for them yet; it is planned in [issue 196](https://github.com/NovusEdge/sift-eval/issues/196).
 
 Codex asks before each `regrade`, and `codex exec` refuses it, until `~/.codex/config.toml` allows it:
 

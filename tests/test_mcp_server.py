@@ -39,11 +39,6 @@ TRIAL = {"task": "t1", "config_slug": "default", "trial_id": "20261225T100000Z-a
 Call = Callable[..., Awaitable[tuple[Any, list[str]]]]
 
 
-@pytest.fixture(autouse=True)
-def _own_cache_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-
-
 def _with_agent(
     path: Path, work: Callable[[Call], Awaitable[None]], *, wait_secs: float = 5
 ) -> None:
