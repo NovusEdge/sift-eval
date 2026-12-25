@@ -20,6 +20,7 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift serve [path ...] [--no-remembered] [--host HOST] [--port PORT] [-g GRADER] [--allow-remote-writes]` | Local web UI and JSON API for diffs, traces and human review. A path is an eval or a folder of evals, and the [remembered folders](#remembered-folders) are served beside them; [api.md](api.md) lists the routes. Needs `fastapi`, `uvicorn` and `platformdirs`, which are installed with sift; an install with `--no-deps` exits 2 and names them |
 | `sift folders [--json]`, `sift folders add PATH`, `sift folders remove PATH` | List, add to and take from the [remembered folders](#remembered-folders) |
 | `sift mcp [path ...] [--no-remembered]` | [Give an agent sift's tools](#connecting-an-agent), over the Model Context Protocol on stdin and stdout. A path is an eval or a folder of evals. The [remembered folders](#remembered-folders) are served too, read when the server starts, and the current folder by the same rule as for `sift serve`. Needs `fastmcp`, which is installed with sift; an install with `--no-deps` exits 2 and names it |
+| `sift connect [program ...] [--evals PATH]` | [Register `sift mcp`](#connecting-an-agent) with Claude Code, Codex and opencode for every project, through each program's own command, and remember the current folder's evals. A program is `claude`, `codex` or `opencode`; with none it is each one on `PATH`. Exits 1 when a program refused |
 | `sift update [--check] [--from SOURCE] [--json]` | [Update the installed sift](#the-installed-sift) to the published build of `main`. No eval is touched |
 | `sift info [--json]` | Show how the [installed sift](#the-installed-sift) was installed |
 
@@ -252,16 +253,32 @@ The list shows only what the record holds:
 
 ## Connecting an agent
 
-`sift mcp` lets a coding agent read an eval's results and propose changes to its graders. Tell sift once where your evals are, and register the server once with no path:
+`sift mcp` lets a coding agent read an eval's results and propose changes to its graders. One command connects the agents you have:
 
 ```bash
-sift folders add /path/to/evals
+cd /path/to/evals
+sift connect
+```
+
+`sift connect` does two things:
+
+- It [remembers](#remembered-folders) the current folder when that holds evals. `--evals PATH` names another folder.
+- It registers `sift mcp` with Claude Code, Codex and opencode, whichever are on your `PATH`, for every project. `sift connect claude` registers with the ones you name.
+
+It asks each program through that program's own command, and writes none of their configuration files itself. A session of the program that is already open gets the tools when it is started again. The command exits 1 when a program refused, and says which on stderr.
+
+The agent then has the evals of every remembered folder, in whichever project it is started. Clients start their servers from different folders, so do not count on the current one: remember the folder, or name it.
+
+To register by hand, or to give an agent some evals only:
+
+```bash
 claude mcp add --scope user sift -- sift mcp
 codex mcp add sift -- sift mcp
 opencode mcp add sift -- sift mcp
+claude mcp add sift -- sift mcp --no-remembered /path/to/evals
 ```
 
-The agent then has the evals of every [remembered folder](#remembered-folders), in whichever project it is started. `--scope user` is what gives Claude Code the server in every project. Clients start their servers from different folders, so do not count on the current one: remember the folder, or name it. To give an agent some evals only, register `sift mcp --no-remembered /path/to/evals`, with an absolute path.
+`--scope user` is what gives Claude Code the server in every project.
 
 | Tool | Does |
 |---|---|

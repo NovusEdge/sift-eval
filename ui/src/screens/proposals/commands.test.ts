@@ -1,14 +1,12 @@
 import { describe, expect, it } from "vitest"
 
-import { connectCommands, graderToName, regradeCommand } from "./commands"
+import { connectCommand, graderToName, regradeCommand } from "./commands"
 
-describe("connectCommands", () => {
+describe("connectCommand", () => {
   it("quotes a path with a space", () => {
-    expect(connectCommands("/a b/evals")).toEqual([
-      "claude mcp add sift -- sift mcp '/a b/evals'",
-      "codex mcp add sift -- sift mcp '/a b/evals'",
-      "opencode mcp add sift -- sift mcp '/a b/evals'",
-    ])
+    expect(connectCommand("/a b/evals")).toBe(
+      "sift connect --evals '/a b/evals'"
+    )
   })
 })
 

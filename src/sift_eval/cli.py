@@ -15,7 +15,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
-from sift_eval import __version__, install, pretty
+from sift_eval import __version__, connect, install, pretty
 from sift_eval.agent_runners import AGENTS, add_runner, runner_paths
 from sift_eval.batches import batch_name
 from sift_eval.eval_folders import GUIDE_FILE, find_eval_folders
@@ -33,7 +33,13 @@ from sift_eval.metrics import (
 from sift_eval.models import RunRecord, SuiteSpec, UnknownNameError
 from sift_eval.pairwise import compare_configs, format_pairwise_text
 from sift_eval.proc import Stopped, end_by_signal, stopped_by_signals
-from sift_eval.remembered_folders import checked_folder, forget, remember, remembered_folders
+from sift_eval.remembered_folders import (
+    checked_folder,
+    forget,
+    remember,
+    remembered_folders,
+    same_folder,
+)
 from sift_eval.reparse import reparse_suite
 from sift_eval.runner import run_suite
 from sift_eval.selfcheck import grade_unchanged_runs
@@ -758,6 +764,38 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
     return serve_mcp([*paths, *remembered])
 
 
+def _cmd_connect(args: argparse.Namespace) -> int:
+    known = ", ".join(connect.PROGRAMS)
+    # Not as argparse `choices`: before Python 3.12 those refuse the empty list of no program.
+    for program in args.programs:
+        if program not in connect.PROGRAMS:
+            raise ValueError(f"sift connects {known}, and {program} is none of them")
+    programs = args.programs or connect.installed_programs()
+    if not programs:
+        raise OSError(f"found none of {known} on PATH")
+    here = Path.cwd().resolve()
+    # The current folder only when it holds evals: the command can be typed anywhere.
+    in_place_of_here = here if find_eval_folders([here]) else None
+    evals = _folder_typed(args.evals) if args.evals is not None else in_place_of_here
+    remembered = remembered_folders()
+    if evals is not None and not any(same_folder(evals, known) for known in remembered):
+        remember(evals)
+        remembered.append(evals)
+        _print_encodable(f"Remembered {evals}\n")
+    problems = {program: connect.register(program) for program in programs}
+    for program, problem in problems.items():
+        if problem is None:
+            print(f"{program}: connected. Its next session has sift's tools")
+        else:
+            print(f"{program}: not connected: {problem}", file=sys.stderr)
+    if not remembered:
+        print(
+            "No folder of evals is remembered yet, so an agent finds only the evals of the "
+            "folder it is started in. Run `sift folders add PATH`, or this command in that folder"
+        )
+    return 1 if any(problems.values()) else 0
+
+
 def _cmd_folders_list(args: argparse.Namespace) -> int:
     folders = [str(folder) for folder in remembered_folders()]
     if args.json:
@@ -768,11 +806,16 @@ def _cmd_folders_list(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_folders_add(args: argparse.Namespace) -> int:
+def _folder_typed(path: str) -> Path:
+    """A folder to remember, as a command names it."""
     # Against the folder the command is typed in, which the route has no like of. An
     # empty argument stays empty, to be refused.
-    raw = os.path.expanduser(args.path)
-    folder = checked_folder(os.path.abspath(raw) if raw else raw)
+    raw = os.path.expanduser(path)
+    return checked_folder(os.path.abspath(raw) if raw else raw)
+
+
+def _cmd_folders_add(args: argparse.Namespace) -> int:
+    folder = _folder_typed(args.path)
     remember(folder)
     _print_encodable(f"{folder}\n")
     return 0
@@ -1388,6 +1431,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="Serve only the paths given, or else the current folder",
     )
     p_mcp.set_defaults(func=_cmd_mcp)
+
+    p_connect = sub.add_parser(
+        "connect",
+        help="Give your coding agents sift's tools in every project, and remember this folder's evals",
+    )
+    p_connect.add_argument(
+        "programs",
+        nargs="*",
+        metavar="program",
+        help=f"One of {', '.join(connect.PROGRAMS)}. Default: each one found on PATH",
+    )
+    p_connect.add_argument(
+        "--evals",
+        metavar="PATH",
+        help="A folder of evals to remember. Default: the current folder, when it holds evals",
+    )
+    p_connect.set_defaults(func=_cmd_connect)
 
     for subparser in sub.choices.values():
         subparser.formatter_class = formatter

@@ -5,7 +5,7 @@ import { useLiveApi } from "@/lib/live"
 import { useOpenEval } from "@/shell/connectedAgents"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
-import { connectCommands } from "./commands"
+import { connectCommand } from "./commands"
 import { Notice } from "./effect/Notice"
 import { ProposalBoard } from "./ProposalBoard"
 
@@ -81,12 +81,11 @@ function NoProposals({ path }: { path: string }) {
       <p className="font-medium">No proposals yet</p>
       <p className="mt-1 max-w-2xl text-muted">
         An agent with sift's tools can propose a change to a grader. You accept
-        it here, or send it back. To connect one, run:
+        it here, or send it back. To connect Claude Code, Codex and opencode,
+        whichever you have, run:
       </p>
-      <div className="mt-3 flex max-w-2xl flex-col gap-2">
-        {connectCommands(path).map((command) => (
-          <CopyText key={command} text={command} />
-        ))}
+      <div className="mt-3 max-w-2xl">
+        <CopyText text={connectCommand(path)} />
       </div>
     </div>
   )
