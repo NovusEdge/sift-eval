@@ -167,6 +167,56 @@
   }
 }
 
+/* The frame on what a connected agent is reading: a light runs round its border, and the
+   frame glows in a slow pulse. `data-near` is the quieter one on what the thing belongs to. */
+@property --presence-turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes presence-turn {
+  to { --presence-turn: 360deg; }
+}
+@keyframes presence-glow {
+  50% { box-shadow: 0 0 18px 2px color-mix(in srgb, var(--color-accent) 55%, transparent); }
+}
+.agent-presence {
+  --presence-width: 2px;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--color-accent) 35%, transparent),
+    0 0 6px 0 color-mix(in srgb, var(--color-accent) 25%, transparent);
+}
+.agent-presence::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--presence-width));
+  padding: var(--presence-width);
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--presence-turn),
+    transparent 0 55%,
+    var(--color-accent) 80%,
+    white 90%,
+    var(--color-accent) 96%,
+    transparent 100%
+  );
+  /* The gradient shows only in the padding, which is the border. */
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+.agent-presence[data-near] {
+  --presence-width: 1px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 22%, transparent);
+  background-color: color-mix(in srgb, var(--color-accent) 5%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-presence { animation: presence-glow 2.4s ease-in-out infinite; }
+  .agent-presence::before { animation: presence-turn 2.4s linear infinite; }
+  .agent-presence[data-near] { animation: none; }
+  .agent-presence[data-near]::before { animation-duration: 4.8s; }
+}
+
 @theme inline {
   --font-sans: "Geist Variable", sans-serif;
   --font-mono: "Geist Mono Variable", monospace;

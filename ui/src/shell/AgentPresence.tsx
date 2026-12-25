@@ -63,7 +63,7 @@ function PresenceFrame({
   call,
 }: {
   selector: string
-  /** On what the thing belongs to, where the frame is dashed and the face smaller. */
+  /** On what the thing belongs to, where the frame is quieter and the face smaller. */
   isNear: boolean
   agent: ConnectedAgent
   call: AgentCall
@@ -95,10 +95,9 @@ function PresenceFrame({
     <div
       ref={frame}
       hidden
-      className={cn(
-        "group pointer-events-none fixed top-0 left-0 z-30 rounded-sm outline outline-accent",
-        isNear && "bg-accent/5 outline-accent/60 outline-dashed"
-      )}
+      data-near={isNear || undefined}
+      // The moving border and the glow are `.agent-presence` in index.css.
+      className="agent-presence group pointer-events-none fixed top-0 left-0 z-30 rounded-sm"
     >
       <span
         role="img"
