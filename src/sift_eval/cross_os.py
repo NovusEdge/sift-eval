@@ -1,4 +1,4 @@
-"""What Windows does differently with command lines and with removing folders."""
+"""What Windows does differently with command lines and with folders."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ from contextlib import suppress
 from pathlib import Path
 
 IS_WINDOWS = os.name == "nt"
+# stat.IO_REPARSE_TAG_MOUNT_POINT, which Python has on Windows only.
+_JUNCTION_TAG = 0xA0000003
 
 # Quoted text and an escaped quote, space or backslash mean the same on every system, so
 # that an eval's commands do. Any other backslash is matched outside the group.
@@ -34,6 +36,16 @@ def command_words(command: str, *, windows: bool = IS_WINDOWS) -> list[str]:
 def is_given_as_path(program: str, *, windows: bool = IS_WINDOWS) -> bool:
     """False for a bare name, which is looked up on PATH."""
     return "/" in program or (windows and "\\" in program)
+
+
+def is_folder_itself(status: os.stat_result) -> bool:
+    """Whether an `os.lstat` is of a folder, and not of a link to one.
+
+    The mode of a Windows junction is a folder's. Unlike a symbolic link, any user can
+    make one.
+    """
+    is_junction = getattr(status, "st_reparse_tag", 0) == _JUNCTION_TAG
+    return stat.S_ISDIR(status.st_mode) and not is_junction
 
 
 def remove_folder(folder: Path, *, ignore_errors: bool = False) -> None:

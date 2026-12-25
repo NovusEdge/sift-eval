@@ -19,7 +19,7 @@ from sift_eval.checkers import (
     runs_in_sandbox,
     what_the_sandbox_lacks,
 )
-from sift_eval.cross_os import remove_folder
+from sift_eval.cross_os import is_folder_itself, remove_folder
 from sift_eval.models import (
     SCHEMA_VERSION,
     CheckResult,
@@ -271,7 +271,7 @@ def _is_real_folder(path: Path) -> bool:
     # By lstat, and False on any error: up to Python 3.13, Path.is_dir() raises for a
     # link to a path the user may not look at, which a check's command can leave.
     try:
-        return stat.S_ISDIR(os.lstat(path).st_mode)
+        return is_folder_itself(os.lstat(path))
     except OSError:
         return False
 
@@ -320,7 +320,7 @@ def _read_grades_tree(
             before = None if saved is None else saved.get(below)
             try:
                 status = os.lstat(grades_root / below)
-                if stat.S_ISDIR(status.st_mode):
+                if is_folder_itself(status):
                     tree[below] = _A_FOLDER
                     if saved is None or before is _A_FOLDER:
                         folders.append(f"{below}/")
@@ -392,12 +392,12 @@ def _move_what_checks_wrote(left_in: Path, into: Path) -> None:
         if name in _FILES_OF_A_GRADE:
             continue
         try:
-            mode = os.lstat(left_in / name).st_mode
-            if stat.S_ISDIR(mode):
+            status = os.lstat(left_in / name)
+            if is_folder_itself(status):
                 # Moving a folder to another parent rewrites its `..`, which needs the
                 # right to write it: `chmod 555 artifacts` ended the whole grading pass.
                 _make_writable(left_in / name)
-            elif not stat.S_ISREG(mode):
+            elif not stat.S_ISREG(status.st_mode):
                 continue
             (left_in / name).rename(into / name)
         except OSError:
