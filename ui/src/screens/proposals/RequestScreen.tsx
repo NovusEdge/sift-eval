@@ -1,15 +1,14 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
-import { PickTags } from "@/components/sift/PickTags"
-import { Tag } from "@/components/sift/Tag"
-import { Button } from "@/components/ui/button"
-import { type AgentRequest, fetchRequests, withdrawRequest } from "@/lib/api"
 import { formatAgo } from "@/components/sift/format"
+import { PickTags } from "@/components/sift/PickTags"
+import { Button } from "@/components/ui/button"
+import { placeOf, placeText } from "@/composer/place"
+import { type AgentRequest, fetchRequests, withdrawRequest } from "@/lib/api"
 import { servesEval } from "@/lib/data/agentCalls"
 import { agentNames } from "@/lib/data/agentName"
 import { useLiveApi } from "@/lib/live"
-import { placeOf, placeText } from "@/composer/place"
 import {
   goToAddress,
   inEval,
@@ -25,7 +24,6 @@ import { useEvalData } from "@/shell/evalData"
 import { REQUEST_BOX } from "@/shell/presence"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
-import { titleAndRest } from "./cardText"
 import { requestPrompt } from "./commands"
 import { AgentMark } from "./Comments"
 import { ContinueNotice } from "./ContinueNotice"
@@ -33,35 +31,30 @@ import { AgentText } from "./Discussion"
 import { Notice } from "./effect/Notice"
 import { BackLink } from "./ProposalScreen"
 import {
-  hasLostItsAgent,
+  inOrderAsked,
   isOpenRequest,
   requestMeta,
   requestOutcome,
 } from "./requestList"
 
-const STATE_LABELS: Record<AgentRequest["state"], string> = {
-  asked: "Asked",
-  taken: "With the agent",
-  answered: "Answered",
-  declined: "Closed by the agent",
-  withdrawn: "Withdrawn",
-}
-
-/** One request: what the person asked, what keeps it waiting, and the agent that has it. */
+/**
+ * The conversation with the agent on this eval: everything the person asked, the oldest
+ * first, and what came of each. `id` is the message the page was opened for.
+ */
 export function RequestScreen({ id }: { id: string }) {
   const { data, error, loading, refetch } = useLiveApi(
     () => fetchRequests(),
     [],
     "proposals"
   )
-  const { agents, areAgentsKnown } = useOpenEval()
+  const { areAgentsKnown } = useOpenEval()
   // What the page says of a taken request follows whether its agent is still connected.
   const requests = areAgentsKnown ? data?.requests : undefined
-  const request = requests?.find((each) => each.id === id)
+  const isMissing = requests && !requests.some((each) => each.id === id)
 
-  if (requests && !request) {
+  if (isMissing) {
     return (
-      <ScreenFrame title="Request" showFilters={false}>
+      <ScreenFrame title="Chat" showFilters={false}>
         <div role="alert" className="m-auto max-w-lg text-center wrap-anywhere">
           <p>Request not found</p>
           <p className="mt-3">
@@ -75,39 +68,208 @@ export function RequestScreen({ id }: { id: string }) {
   }
   return (
     <ScreenFrame
-      title={request ? titleAndRest(request.text).title : "Request"}
-      documentTitle="Request"
+      title="Chat"
       showFilters={false}
       error={error}
-      data={request ?? null}
+      data={requests ?? null}
       loading={
         (loading || !areAgentsKnown) && <Skeleton shape="block" height={180} />
       }
-      titleAside={
-        request && (
-          <Tag className="font-sans">
-            {
-              STATE_LABELS[
-                hasLostItsAgent(request, agents) ? "asked" : request.state
-              ]
-            }
-          </Tag>
-        )
-      }
       back={<BackLink />}
-      belowTitle={request && <Meta request={request} />}
     >
-      {request && <Loaded request={request} onChanged={() => refetch()} />}
+      {requests && (
+        <Conversation
+          requests={inOrderAsked(requests)}
+          openedFor={id}
+          onChanged={() => refetch()}
+        />
+      )}
     </ScreenFrame>
   )
 }
 
-function Meta({ request }: { request: AgentRequest }) {
-  const now = useNow()
+function Conversation({
+  requests,
+  openedFor,
+  onChanged,
+}: {
+  requests: readonly AgentRequest[]
+  openedFor: string
+  onChanged: () => void
+}) {
+  const { name: evalName, agents } = useOpenEval()
+  const { evals } = useAgentsData()
+  const now = useNow(5_000)
+  const messages = useRef(new Map<string, HTMLLIElement>())
+  const newest = requests.at(-1)?.id
+  const shown = useRef({ openedFor: "", newest })
+
+  // The message the page was opened for, and from then on each one the person sends.
+  useEffect(() => {
+    const before = shown.current
+    const target =
+      before.openedFor !== openedFor
+        ? openedFor
+        : before.newest !== newest
+          ? newest
+          : undefined
+    shown.current = { openedFor, newest }
+    if (target)
+      messages.current.get(target)?.scrollIntoView({ block: "center" })
+  }, [openedFor, newest])
+
+  // The agent that works on the newest message it holds, with its latest calls to sift.
+  const worked = requests.findLast(({ state }) => state === "taken")
+  const holder = worked && agents.find(({ id }) => id === worked.agent_id)
+
+  return (
+    <div className="@container">
+      <div
+        className={cn(
+          "grid items-start gap-4",
+          holder ? "@4xl:grid-cols-[minmax(0,1fr)_24rem]" : "max-w-3xl"
+        )}
+      >
+        <ol className="flex min-w-0 flex-col gap-8">
+          {requests.map((request) => (
+            <li
+              key={request.id}
+              ref={(element) => {
+                if (element) messages.current.set(request.id, element)
+                else messages.current.delete(request.id)
+              }}
+              className="flex flex-col gap-3"
+            >
+              <Exchange request={request} now={now} onChanged={onChanged} />
+            </li>
+          ))}
+        </ol>
+        {holder && (
+          // Not told apart: which of its calls are for this message.
+          <div className="overflow-hidden rounded-xl border border-line bg-surface text-sm @4xl:sticky @4xl:top-0">
+            <AgentSection
+              agent={holder}
+              here={{ evalName, now }}
+              servesOneEval={
+                evals.filter(({ path }) => servesEval(holder.paths, path))
+                  .length === 1
+              }
+              onFollow={() => {}}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** One message of the person's, and under it the agent's answer or what it waits for. */
+function Exchange({
+  request,
+  now,
+  onChanged,
+}: {
+  request: AgentRequest
+  now: number
+  onChanged: () => void
+}) {
+  const { name: evalName, agents, started } = useOpenEval()
+  const [isSending, setSending] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const outcome = requestOutcome(request, agents, now, started)
+  const isOpen = isOpenRequest(request)
+  // With an agent that sift starts, there is nothing for the person to connect or prompt.
+  const hasNoAgent = isOpen && agents.length === 0 && !started
+
+  async function withdraw() {
+    setSending(true)
+    setFailure(null)
+    try {
+      await withdrawRequest(request.id)
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : String(error))
+    } finally {
+      setSending(false)
+      // A refusal can mean that the agent answered it meanwhile.
+      onChanged()
+    }
+  }
+
+  return (
+    <>
+      <div className="flex max-w-[min(100%,40rem)] flex-col items-end gap-1.5 self-end">
+        <section
+          aria-label="Your message"
+          // What an agent's frame goes round while it works on the request.
+          {...{ [REQUEST_BOX]: request.id }}
+          className="flex flex-col gap-3 rounded-2xl rounded-br-md border border-accent/30 bg-accent/10 px-4 py-3 text-base"
+        >
+          <p className="leading-relaxed wrap-anywhere whitespace-pre-wrap">
+            {request.text}
+          </p>
+          <PickTags picks={request.picks} />
+        </section>
+        <Meta request={request} now={now} />
+      </div>
+      {request.state === "declined" && (
+        <FromTheAgent request={request} now={now}>
+          <Answer text={request.reason} />
+        </FromTheAgent>
+      )}
+      {request.state === "answered" && request.proposal_id && (
+        <FromTheAgent request={request} now={now}>
+          <p className="leading-relaxed">It proposes a change.</p>
+          <Button
+            size="lg"
+            nativeButton={false}
+            className="self-start"
+            render={<Link to={proposalPath(request.proposal_id)} />}
+          >
+            Show the proposal
+          </Button>
+        </FromTheAgent>
+      )}
+      {isOpen && (
+        <div className="flex max-w-[min(100%,40rem)] flex-col items-start gap-3 text-sm">
+          <p
+            role="status"
+            className={cn(
+              "wrap-anywhere",
+              outcome?.isStuck ? "text-undecided" : "text-muted"
+            )}
+          >
+            {outcome?.basis ??
+              `${agentNames(request.agent ?? "").program} is working on it`}
+          </p>
+          {(hasNoAgent || outcome?.idleAgent) && (
+            <ContinueNotice
+              what="your request"
+              prompt={requestPrompt(request.id, evalName ?? "")}
+              idleAgent={outcome?.idleAgent}
+            />
+          )}
+          {failure && (
+            <div role="alert">
+              <Notice tone="error" title="It was not withdrawn">
+                <p>{failure}</p>
+              </Notice>
+            </div>
+          )}
+          <Button variant="outline" disabled={isSending} onClick={withdraw}>
+            Withdraw
+          </Button>
+        </div>
+      )}
+    </>
+  )
+}
+
+function Meta({ request, now }: { request: AgentRequest; now: number }) {
   const place = placeOf(request.page)
   const address = inEval(request.page, usePathname())
   return (
-    <p className="-mt-2.5 text-sm wrap-anywhere text-muted">
+    <p className="text-xs wrap-anywhere text-muted">
+      {request.state === "withdrawn" ? "Withdrawn " : ""}
       {requestMeta(request, now)}
       {place && (
         <>
@@ -131,160 +293,39 @@ function Meta({ request }: { request: AgentRequest }) {
   )
 }
 
-/** What the agent wrote when it closed the request without a proposal. */
-function AgentAnswer({ request, now }: { request: AgentRequest; now: number }) {
-  // Its text names trials by their ids, which link to them.
-  const trials = useEvalData().trials.data ?? []
+function FromTheAgent({
+  request,
+  now,
+  children,
+}: {
+  request: AgentRequest
+  now: number
+  children: React.ReactNode
+}) {
   const agent = request.agent ?? ""
   return (
     <section
       aria-label="The agent's answer"
-      className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-6 text-sm"
+      className="flex max-w-[min(100%,44rem)] flex-col gap-2.5 self-start rounded-2xl rounded-bl-md border border-line bg-surface px-4 py-3 text-base"
     >
-      <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
         <AgentMark agent={agent} />
         <span className="font-medium">
           {agentNames(agent).program || "The agent"}
         </span>
-        <span className="text-xs text-muted">
-          answered without a proposal
-          {request.ended_at && ` · ${formatAgo(request.ended_at, now)}`}
-        </span>
+        {request.ended_at && (
+          <span className="text-xs text-muted">
+            {formatAgo(request.ended_at, now)}
+          </span>
+        )}
       </h2>
-      <div className="max-w-prose">
-        <AgentText text={request.reason} trials={trials} />
-      </div>
+      {children}
     </section>
   )
 }
 
-function Loaded({
-  request,
-  onChanged,
-}: {
-  request: AgentRequest
-  onChanged: () => void
-}) {
-  const { name: evalName, agents, started } = useOpenEval()
-  const { evals } = useAgentsData()
-  const now = useNow(5_000)
-  const [isSending, setSending] = useState(false)
-  const [failure, setFailure] = useState<string | null>(null)
-  const outcome = requestOutcome(request, agents, now, started)
-  const isOpen = isOpenRequest(request)
-  // With an agent that sift starts, there is nothing for the person to connect or prompt.
-  const hasNoAgent = isOpen && agents.length === 0 && !started
-  const holder =
-    request.state === "taken"
-      ? agents.find(({ id }) => id === request.agent_id)
-      : undefined
-
-  async function withdraw() {
-    setSending(true)
-    setFailure(null)
-    try {
-      await withdrawRequest(request.id)
-    } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error))
-    } finally {
-      setSending(false)
-      // A refusal can mean that the agent answered it meanwhile.
-      onChanged()
-    }
-  }
-
-  return (
-    <div className="@container">
-      <div
-        className={cn(
-          "grid items-start gap-4",
-          holder ? "@4xl:grid-cols-[minmax(0,1fr)_24rem]" : "max-w-3xl"
-        )}
-      >
-        <div className="flex min-w-0 flex-col gap-4">
-          <section
-            aria-label="Your message"
-            // What an agent's frame goes round while it works on the request.
-            {...{ [REQUEST_BOX]: request.id }}
-            className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-6 text-sm"
-          >
-            <p className="leading-relaxed wrap-anywhere whitespace-pre-wrap">
-              {request.text}
-            </p>
-            <PickTags picks={request.picks} />
-            {/* An agent's answer is below, as a block of its own, and with no agent
-                connected the notice says all there is. */}
-            {outcome && request.state !== "declined" && !hasNoAgent && (
-              <p
-                className={cn(
-                  "border-t border-line pt-4 wrap-anywhere",
-                  outcome.isStuck ? "text-undecided" : "text-muted"
-                )}
-              >
-                {outcome.title && (
-                  <span className="font-medium text-text">{outcome.title}</span>
-                )}
-                {outcome.title && outcome.basis && ": "}
-                {outcome.basis}
-              </p>
-            )}
-            {(hasNoAgent || (isOpen && outcome?.idleAgent)) && (
-              <ContinueNotice
-                what="your request"
-                prompt={requestPrompt(request.id, evalName ?? "")}
-                idleAgent={outcome?.idleAgent}
-              />
-            )}
-            {failure && (
-              <div role="alert">
-                <Notice tone="error" title="It was not withdrawn">
-                  <p>{failure}</p>
-                </Notice>
-              </div>
-            )}
-            {(isOpen || request.proposal_id) && (
-              <div className="flex gap-2">
-                {request.proposal_id && (
-                  <Button
-                    size="lg"
-                    nativeButton={false}
-                    render={<Link to={proposalPath(request.proposal_id)} />}
-                  >
-                    Show the proposal
-                  </Button>
-                )}
-                {isOpen && (
-                  <Button
-                    variant="outline"
-                    size="lg"
-                    disabled={isSending}
-                    onClick={withdraw}
-                  >
-                    Withdraw
-                  </Button>
-                )}
-              </div>
-            )}
-          </section>
-          {request.state === "declined" && (
-            <AgentAnswer request={request} now={now} />
-          )}
-        </div>
-        {holder && (
-          // Its latest calls to sift, of which the request's own are not told apart.
-          <div className="overflow-hidden rounded-xl border border-line bg-surface text-sm">
-            <AgentSection
-              agent={holder}
-              here={{ evalName, now }}
-              servesOneEval={
-                evals.filter(({ path }) => servesEval(holder.paths, path))
-                  .length === 1
-              }
-              onFollow={() => {}}
-            />
-          </div>
-        )}
-      </div>
-    </div>
-  )
+function Answer({ text }: { text: string }) {
+  // Its text names trials by their ids, which link to them.
+  const trials = useEvalData().trials.data ?? []
+  return <AgentText text={text} trials={trials} />
 }
