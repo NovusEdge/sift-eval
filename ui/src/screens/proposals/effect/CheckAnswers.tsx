@@ -6,13 +6,16 @@ import { trialKey, trialPick } from "@/composer/picks"
 import type { ProposalExample, ProposalRevision } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
-import { type Answer, isSameTrial, pickSentences } from "./answers"
+import { type Answer, isSameTrial, pickSentences, triedChecks } from "./answers"
 import { counted, signsTitle, verdictWord } from "./outcomes"
 import { Section, TrialLink, Verdict } from "./parts"
 
 export function CheckAnswers({ revision }: { revision: ProposalRevision }) {
   const { evidence, examples, look_at, preview } = revision
-  const notRun = Object.entries(evidence.not_run)
+  const tried = triedChecks(evidence).map(({ check }) => check)
+  const notRun = Object.entries(evidence.not_run).filter(
+    ([check]) => !tried.includes(check)
+  )
   const hasNothing =
     examples.length === 0 &&
     evidence.answers.length === 0 &&

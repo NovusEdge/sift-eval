@@ -88,6 +88,26 @@ def test_command_checker_exit_and_stdout(tmp_path: Path):
         assert check_command(chk_text, ctx).verdict == "fail", option
 
 
+@pytest.mark.parametrize(
+    ("script", "said"),
+    [
+        ("print('2 files'); print('app.py copies the price rule'); print()", "app.py copies"),
+        ("print('no such file', file=sys.stderr)", "no such file"),
+    ],
+)
+def test_a_failed_commands_note_has_the_last_line_it_printed(
+    tmp_path: Path, script: str, said: str
+) -> None:
+    check = CheckSpec(
+        name="rule",
+        type="command",
+        layer="outcome",
+        needs_workspace=True,
+        config={"cmd": f'{sys.executable} -c "import sys; {script}; sys.exit(1)"'},
+    )
+    assert said in check_command(check, _ctx(tmp_path, "")).notes
+
+
 def test_output_checker_not_contains_regex_and_json_subset(tmp_path: Path):
     ctx = _ctx(tmp_path, '{"action": "refunded", "meta": {"id": 7, "ok": true}}')
     chk = CheckSpec(

@@ -207,7 +207,8 @@ function lastActionOf([first]: readonly ConnectedAgent[], now: number): string {
 const otherEval = (named: string | undefined, open: string | null) =>
   named === open ? undefined : named
 
-function AgentSection({
+/** One agent: who it is, how long it has been connected, and its latest actions. */
+export function AgentSection({
   agent,
   here,
   servesOneEval,

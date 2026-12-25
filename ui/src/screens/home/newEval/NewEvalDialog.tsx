@@ -3,7 +3,6 @@ import { LoaderCircle, Terminal, X } from "lucide-react"
 import { type FormEvent, type ReactNode, useRef, useState } from "react"
 
 import { AgentLogo } from "@/components/sift/ModelName"
-import opencodeMark from "@/components/sift/providers/opencode.svg?url"
 import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -309,16 +308,6 @@ function Choice({
 }
 
 function AgentMark({ id }: { id: Agent }) {
-  // opencode's mark is filed as a host's, not a program's, so it is named here.
-  if (id === "opencode") {
-    return (
-      <span
-        aria-hidden
-        style={{ maskImage: `url("${opencodeMark}")` }}
-        className="size-5 bg-current mask-contain mask-center mask-no-repeat"
-      />
-    )
-  }
   return (
     // A flex box, or a mark drawn as a mask is an inline span and has no size.
     <span aria-hidden className="flex">

@@ -51,7 +51,7 @@ export function ConfigTile({
       isName
       actions={<Cost usd={averageCostUsd} />}
       {...pickable(`config:${config}`, () =>
-        countPick("config", config, failed)
+        countPick("config", config, { failed, warning })
       )}
       className={className}
     >

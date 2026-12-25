@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { ProposalEvidence } from "@/lib/api"
 
-import { pickSentences } from "./answers"
+import { pickSentences, triedChecks } from "./answers"
 
 const pick = (task: string) => ({ task, config_slug: "c", trial_id: "t" })
 
@@ -19,6 +19,29 @@ const evidence = (answers: ProposalEvidence["answers"]): ProposalEvidence => ({
   picks: [pick("a"), pick("b")],
   not_run: {},
   not_reached: 0,
+})
+
+describe("triedChecks", () => {
+  const untried = { rules: "this command check runs a command" }
+
+  it("counts what a check answered once it was allowed to run", () => {
+    const tried = triedChecks({
+      ...evidence([
+        answer("a", "fail"),
+        answer("b", "pass"),
+        answer("z", "pass"),
+        answer("a", "pass", { check: "had a preview" }),
+      ]),
+      not_run: untried,
+    })
+    expect(tried).toEqual([
+      { check: "rules", trials: 3, answers: "2 pass and 1 fail" },
+    ])
+  })
+
+  it("is empty before the try", () => {
+    expect(triedChecks({ ...evidence([]), not_run: untried })).toEqual([])
+  })
 })
 
 describe("pickSentences", () => {

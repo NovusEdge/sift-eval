@@ -169,6 +169,7 @@ export function ProposalColumns({
             draft={draft}
             onChange={setDraft}
             known={known}
+            state={state}
             isSending={isSending}
             agentId={lastSender}
             onAnswer={answer}
@@ -273,7 +274,7 @@ function Effect({
         />
       )}
       {!isUnknownUntilTried && (
-        <ProposalEffect preview={revision.preview} grader={grader} />
+        <ProposalEffect revision={revision} grader={grader} />
       )}
       {isWaitingToTry && (
         <TryStep

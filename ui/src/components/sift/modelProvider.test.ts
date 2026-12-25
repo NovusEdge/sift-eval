@@ -62,9 +62,17 @@ it("keeps the company's mark for its other models", () => {
   expect(modelParts("anthropic/other").mark).toBe("anthropic")
 })
 
+it("shows opencode by its model's maker where the model is known", () => {
+  expect(programMark("opencode")).toBe("opencode")
+  expect(programMark("opencode", "nebius/zai-org/GLM-5.4")).toBeNull()
+  expect(programMark("codex", "gpt-6-luna")).toBe("openai")
+})
+
 it("has a file for every mark it names", () => {
   const marks = [
-    ...["claude", "codex", "gemini"].map(programMark),
+    ...["claude", "codex", "gemini", "opencode"].map((name) =>
+      programMark(name)
+    ),
     ...Object.values(HOSTS).map((host) => host.mark),
     ...MAKERS.flatMap(({ mark, familyMark }) => [mark, familyMark]),
   ].filter((mark) => mark !== null && mark !== undefined)

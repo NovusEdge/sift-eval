@@ -28,7 +28,7 @@ export function Proposals() {
     [],
     "proposals"
   )
-  const { name, entry, agents } = useOpenEval()
+  const { entry, agents } = useOpenEval()
   return (
     <ScreenFrame
       title="Proposals"
@@ -46,7 +46,6 @@ export function Proposals() {
             <ProposalBoard
               entries={data.proposals}
               requests={data.requests}
-              evalName={name ?? ""}
               agents={agents}
               onChanged={() => refetch()}
             />

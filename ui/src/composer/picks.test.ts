@@ -123,7 +123,7 @@ describe("trials deleted since they were picked", () => {
   })
 
   it("keeps a pick that never had trials", () => {
-    const pick = countPick("check", "docs", 128)
+    const pick = countPick("check", "docs", { failed: 128 })
     expect(picksToSend([chosen({ pick })], new Set())).toEqual([pick])
   })
 })
@@ -139,14 +139,28 @@ describe("text cut inside an emoji", () => {
 
 describe("countPick", () => {
   it("says what the thing is and how many trials it fails", () => {
-    expect(countPick("check", "docs", 128)).toMatchObject({
+    expect(countPick("check", "docs", { failed: 128 })).toMatchObject({
       kind: "check",
       name: "docs",
       title: "docs",
       detail: "check, fails 128 trials",
     })
-    expect(countPick("task", "orders", 1).detail).toBe("task, 1 failed trial")
+    expect(countPick("task", "orders", { failed: 1 }).detail).toBe(
+      "task, 1 failed trial"
+    )
     expect(countPick("config", "haiku").detail).toBe("config")
+  })
+
+  it("says what the warning beside it says, which an agent cannot see", () => {
+    const warning = {
+      reasons: [
+        { reason: "undecided", count: 2 },
+        { reason: "run stopped at its timeout", count: 1 },
+      ],
+    }
+    expect(countPick("task", "discount", { warning }).detail).toBe(
+      "task, warning beside its pass rate: 2 undecided, 1 run stopped at its timeout"
+    )
   })
 })
 

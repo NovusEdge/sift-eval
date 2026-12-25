@@ -153,7 +153,7 @@ const latestOf = ({ revisions }: Proposal) => ({
   number: revisions.length,
 })
 
-function BackLink() {
+export function BackLink() {
   return (
     <Link
       to="/eval/proposals"

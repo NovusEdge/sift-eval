@@ -1,7 +1,7 @@
 import { argument, isWindowsPath } from "@/lib/data/newEval"
 
 export const connectCommands = (path: string) =>
-  ["claude", "codex"].map(
+  ["claude", "codex", "opencode"].map(
     (program) => `${program} mcp add sift -- sift mcp ${argument(path)}`
   )
 

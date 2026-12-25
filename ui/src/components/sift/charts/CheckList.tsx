@@ -69,7 +69,7 @@ export function CheckList({
               key={name}
               title={sentence}
               {...pickable(`check:${name}`, () =>
-                countPick("check", name, failed)
+                countPick("check", name, { failed })
               )}
             >
               <span className="sr-only">{sentence}</span>

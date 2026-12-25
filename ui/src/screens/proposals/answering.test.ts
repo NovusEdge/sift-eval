@@ -7,6 +7,7 @@ import {
   holdsAnswer,
   sentAnswer,
   newerRevision,
+  offeredAnswers,
   sendFailure,
 } from "./answering"
 import { proposal, revision } from "./testProposal"
@@ -65,6 +66,21 @@ describe("answerBlock", () => {
     expect(answerBlock("accept", behind)).toBe("Show revision 3 first")
     expect(answerBlock("reject", behind)).not.toBeNull()
     expect(answerBlock("comment", behind)).toBeNull()
+  })
+})
+
+describe("offeredAnswers", () => {
+  // The bar sends the last one on Ctrl+Enter.
+  it("ends with one that can be sent for what is written", () => {
+    for (const now of ["open", "sent_back", "accepted", "rejected"] as const) {
+      const main = offeredAnswers(now, { isEmpty: false }).at(-1)!
+      expect(answerBlock(main, state({ state: now })), now).toBeNull()
+    }
+    expect(offeredAnswers("open", { isEmpty: false }).at(-1)).toBe("send-back")
+  })
+
+  it("ends with accepting while nothing is written", () => {
+    expect(offeredAnswers("open", { isEmpty: true }).at(-1)).toBe("accept")
   })
 })
 

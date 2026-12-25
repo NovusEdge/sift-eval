@@ -1,23 +1,32 @@
+import { ContextMenu } from "@base-ui/react/context-menu"
 import {
   CircleCheck,
   CircleDashed,
   CircleDot,
   Contrast,
   type LucideIcon,
+  Undo2,
 } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import { type ReactNode, useState } from "react"
 
+import { MenuItem, MenuPopup } from "@/components/sift/ContextMenuParts"
 import { PickTags } from "@/components/sift/PickTags"
 import { Tag } from "@/components/sift/Tag"
 import { Button } from "@/components/ui/button"
-import type { AgentRequest, ConnectedAgent, ProposalEntry } from "@/lib/api"
-import { Link, proposalPath } from "@/lib/route"
+import {
+  type AgentRequest,
+  type ConnectedAgent,
+  type ProposalEntry,
+  withdrawRequest,
+} from "@/lib/api"
+import { Link, proposalPath, requestPath } from "@/lib/route"
 import { useNow } from "@/lib/useNow"
 import { cn } from "@/lib/utils"
 import { AgentFace } from "@/shell/AgentFaces"
 
 import { titleAndRest } from "./cardText"
+import { Notice } from "./effect/Notice"
 import { signsTitle } from "./effect/outcomes"
 import {
   type BoardCard,
@@ -27,7 +36,6 @@ import {
   isClosed,
   listEffect,
 } from "./proposalList"
-import { RequestDialog } from "./RequestDialog"
 import { isOpenRequest, requestMeta, requestOutcome } from "./requestList"
 
 const CLOSED_AT_FIRST = 3
@@ -41,26 +49,43 @@ const PILL = "rounded-full font-sans"
 export function ProposalBoard({
   entries,
   requests,
-  evalName,
   agents,
   onChanged,
 }: {
   entries: ProposalEntry[]
   requests: AgentRequest[]
-  evalName: string
   /** Those that serve this eval now. */
   agents: readonly ConnectedAgent[]
   onChanged: () => void
 }) {
   const { asked, withAgent, waiting, closed } = boardColumns(entries, requests)
   const [showsAll, setShowsAll] = useState(false)
-  const [openId, setOpenId] = useState<string | null>(null)
-  const opened = requests.find(({ id }) => id === openId)
+  const [failure, setFailure] = useState<string | null>(null)
   const shown = showsAll ? closed : closed.slice(0, CLOSED_AT_FIRST)
   const more = closed.length - shown.length
-  const cardProps = { agents, onOpenRequest: setOpenId }
+
+  async function withdraw(id: string) {
+    setFailure(null)
+    try {
+      await withdrawRequest(id)
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : String(error))
+    } finally {
+      // A refusal can mean that the agent answered it meanwhile.
+      onChanged()
+    }
+  }
+
+  const cardProps = { agents, onWithdraw: withdraw }
   return (
-    <div className="@container">
+    <div className="@container flex flex-col gap-4">
+      {failure && (
+        <div role="alert">
+          <Notice tone="error" title="It was not withdrawn">
+            <p>{failure}</p>
+          </Notice>
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-2 @xl:grid-cols-2 @5xl:grid-cols-4">
         <Column
           title="Asked"
@@ -113,16 +138,6 @@ export function ProposalBoard({
           )}
         </Column>
       </div>
-      {opened && (
-        <RequestDialog
-          key={opened.id}
-          request={opened}
-          evalName={evalName}
-          agents={agents}
-          onClose={() => setOpenId(null)}
-          onChanged={onChanged}
-        />
-      )}
     </div>
   )
 }
@@ -137,7 +152,7 @@ function Column({
   empty,
   className,
   agents,
-  onOpenRequest,
+  onWithdraw,
   children,
 }: {
   title: string
@@ -149,7 +164,7 @@ function Column({
   empty: string
   className?: string
   agents: readonly ConnectedAgent[]
-  onOpenRequest: (id: string) => void
+  onWithdraw: (id: string) => void
   children?: ReactNode
 }) {
   const now = useNow()
@@ -188,17 +203,12 @@ function Column({
                   <ProposalFace entry={card.entry} now={now} />
                 </Link>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => onOpenRequest(card.id)}
-                  className={cardClass(!isOpenRequest(card.request))}
-                >
-                  <RequestFace
-                    request={card.request}
-                    agents={agents}
-                    now={now}
-                  />
-                </button>
+                <RequestCard
+                  request={card.request}
+                  agents={agents}
+                  now={now}
+                  onWithdraw={onWithdraw}
+                />
               )}
             </motion.li>
           ))}
@@ -239,6 +249,36 @@ function ProposalFace({ entry, now }: { entry: ProposalEntry; now: number }) {
       }
       foot={cardMeta(entry, now)}
     />
+  )
+}
+
+/** Opens the request's page. A right click or a long press on an open one can withdraw it. */
+function RequestCard({
+  request,
+  agents,
+  now,
+  onWithdraw,
+}: {
+  request: AgentRequest
+  agents: readonly ConnectedAgent[]
+  now: number
+  onWithdraw: (id: string) => void
+}) {
+  const isOpen = isOpenRequest(request)
+  const link = { to: requestPath(request.id), className: cardClass(!isOpen) }
+  const face = <RequestFace request={request} agents={agents} now={now} />
+  if (!isOpen) return <Link {...link}>{face}</Link>
+  return (
+    <ContextMenu.Root>
+      <ContextMenu.Trigger render={<Link {...link} />}>
+        {face}
+      </ContextMenu.Trigger>
+      <MenuPopup aria-label="Request options">
+        <MenuItem icon={Undo2} onClick={() => onWithdraw(request.id)}>
+          Withdraw
+        </MenuItem>
+      </MenuPopup>
+    </ContextMenu.Root>
   )
 }
 

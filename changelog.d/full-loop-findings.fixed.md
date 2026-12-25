@@ -1,0 +1,5 @@
+- A failed `command` check says why in its note: the last line the command printed follows the exit code.
+- `read_trial` with the wrong task or config names the ones the trial is under. A `read_proposal` that waited without an answer returns the state only, where it repeated the whole proposal each time.
+- On a proposal's page, Comment is the main button once the proposal is sent back, and Ctrl+Enter sends it. After a try the page says how many trials the check passed and failed, where it still said "No preview". A long command scrolls inside its box.
+- A task or config picked for a message to an agent carries the reasons of the warning beside its pass rate. The agent got only the name, so "there's a warning, look into it" told it nothing.
+- opencode has its connect command next to those of Claude Code and Codex, and shows by its logo when it is connected.
