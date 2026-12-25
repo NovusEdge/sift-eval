@@ -1,9 +1,9 @@
 # sift UI
 
-A web UI for the results of your evals: pass rates, failures, single trials, agents and experiments. It reads them from `sift serve`, on one eval or several, on port 8765, and keeps its terminal:
+A web UI for the results of your evals: pass rates, failures, single trials, agents and experiments. It reads them from `sift serve`, on one eval or several, on its default port 7438, and keeps its terminal:
 
 ```bash
-sift serve <eval> [<eval> ...] --port 8765
+sift serve <eval> [<eval> ...]
 ```
 
 Then, in a second terminal, from this `ui/` directory:
@@ -13,7 +13,7 @@ pnpm install
 pnpm dev
 ```
 
-The dev server prints its address and passes `/api` on to port 8765. Add `?fixtures=1` to the address to see sample data without a server. An installed sift that carries the built UI serves it itself; a checkout serves its own older page until the build is copied to `src/sift_eval/ui/`.
+The dev server prints its address and passes `/api` on to port 7438, or to the address in `SIFT_URL`. Add `?fixtures=1` to the address to see sample data without a server. An installed sift that carries the built UI serves it itself; a checkout serves its own older page until the build is copied to `src/sift_eval/ui/`.
 
 Checks, which CI runs too: `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm build`.
 

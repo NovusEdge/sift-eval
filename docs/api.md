@@ -157,8 +157,8 @@ sift's configuration folder is `%APPDATA%\sift` on Windows (`AppData\Roaming\sif
 `PUT` replaces the whole document. Its body is one JSON object of at most 64 KB, and it needs `If-Match` with the tag last read, with or without the quotes:
 
 ```sh
-curl -X PUT http://127.0.0.1:8765/api/preferences \
-  -H 'Origin: http://127.0.0.1:8765' \
+curl -X PUT http://127.0.0.1:7438/api/preferences \
+  -H 'Origin: http://127.0.0.1:7438' \
   -H 'If-Match: "<tag>"' \
   -H 'Content-Type: application/json' \
   -d '{"theme": "dark"}'
@@ -360,8 +360,8 @@ An error is a JSON body with a message and a `code` that does not change between
 - **Origin.** A write (creating an eval, adding a folder, saving a review, saving or removing a decision, answering a proposal, or a `PUT` of UI settings) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header itself:
 
 ```sh
-curl -X POST http://127.0.0.1:8765/api/trial/<task>/<config>/<trial-id>/annotate \
-  -H 'Origin: http://127.0.0.1:8765' \
+curl -X POST http://127.0.0.1:7438/api/trial/<task>/<config>/<trial-id>/annotate \
+  -H 'Origin: http://127.0.0.1:7438' \
   -H 'Content-Type: application/json' \
   -d '{"reviewer": "sam", "verdict": "pass", "notes": ""}'
 ```
