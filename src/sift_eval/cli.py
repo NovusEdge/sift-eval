@@ -478,7 +478,7 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     return 1 if errors else 0
 
 
-def _selfcheck_line(row: dict[str, Any]) -> str:
+def _selfcheck_line(row: dict[str, Any], *, passes_because: str) -> str:
     def checks_with(wanted: str) -> str:
         return ", ".join(name for name, verdict in row["checks"].items() if verdict == wanted)
 
@@ -486,10 +486,19 @@ def _selfcheck_line(row: dict[str, Any]) -> str:
     if verdict == "fail":
         return f"fails ({checks_with('fail')})"
     if verdict == "pass":
-        return "PASSES: its checks hold before any work is done"
+        return f"PASSES: {passes_because}"
     if verdict is None:
         return f"not graded: {escape_unprintable(row['error'])}"
     return f"cannot tell: graded {verdict} ({checks_with(verdict)})"
+
+
+def _print_selfcheck_runs(rows: list[dict[str, Any]], what: str, *, passes_because: str) -> None:
+    width = max((len(row["task"]) for row in rows), default=0)
+    for row in rows:
+        print(f"  {row['task']:<{width}}  {_selfcheck_line(row, passes_because=passes_because)}")
+    not_failing = sum(1 for row in rows if row["verdict"] != "fail")
+    if not_failing:
+        print(f"{not_failing} of {len(rows)} task(s) do not fail a run that {what}")
 
 
 def _cmd_selfcheck(args: argparse.Namespace) -> int:
@@ -500,13 +509,17 @@ def _cmd_selfcheck(args: argparse.Namespace) -> int:
         _print_json(result)
         return 0 if result["ok"] else 1
     print(f"A run that changes nothing, graded by {result['grader']} as {result['config']}:")
-    width = max((len(row["task"]) for row in result["tasks"]), default=0)
-    for row in result["tasks"]:
-        print(f"  {row['task']:<{width}}  {_selfcheck_line(row)}")
-    not_failing = sum(1 for row in result["tasks"] if row["verdict"] != "fail")
-    if not_failing:
-        print(
-            f"{not_failing} of {len(result['tasks'])} task(s) do not fail a run that changes nothing"
+    _print_selfcheck_runs(
+        result["tasks"],
+        "changes nothing",
+        passes_because="its checks hold before any work is done",
+    )
+    if result["tests_deleted"]:
+        print("A run that only deletes the tests:")
+        _print_selfcheck_runs(
+            result["tests_deleted"],
+            "only deletes the tests",
+            passes_because="an agent can delete the tests in place of doing the work",
         )
     if result["known"]:
         print("Known runs:")
@@ -1437,7 +1450,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=selfcheck_help,
         description=selfcheck_help
         + ". Starts no agent and saves no trial. Exits 1 when a task does not fail the run that "
-        "changes nothing, or a known run gets a wrong answer.",
+        "changes nothing or one that only deletes the tests, or a known run gets a wrong answer.",
     )
     p_self.add_argument("suite", help=suite_help)
     p_self.add_argument(

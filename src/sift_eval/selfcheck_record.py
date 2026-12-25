@@ -42,6 +42,12 @@ def save_selfcheck(
             "checks": hashes["graders"][grader][name]["checks"],
             "known_runs": hashes["known_runs"][name],
             "does_nothing": row["verdict"],
+            # True also for a task without tests to delete.
+            "tests_deleted_fails": all(
+                other["verdict"] == "fail"
+                for other in result["tests_deleted"]
+                if other["task"] == name
+            ),
             # Without those that are about another grader, which `known_runs` has too.
             "known": {
                 known["name"]: {
