@@ -20,6 +20,7 @@ from sift_eval.agent_runners import AGENTS, add_runner, runner_paths
 from sift_eval.batches import batch_name
 from sift_eval.eval_folders import GUIDE_FILE, find_eval_folders
 from sift_eval.grader import grade_suite
+from sift_eval.intent import INTENT_FILE
 from sift_eval.known_runs import ANSWERS, add_known_patch, add_known_run
 from sift_eval.metrics import (
     COMPARE_MODES,
@@ -55,7 +56,7 @@ from sift_eval.store import (
 )
 from sift_eval.trajectory_file import TRAJECTORY_FILE, trajectory_available
 from sift_eval.undecided import build_undecided, format_undecided_text
-from sift_eval.validate import ERROR, INTENT_FILE, validate_suite
+from sift_eval.validate import ERROR, validate_suite
 from sift_eval.verdict import describe
 
 # These start agents or checks. `sift serve` and `sift mcp` handle signals themselves.

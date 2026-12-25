@@ -43,6 +43,7 @@ from sift_eval.eval_folders import (
     load_named_eval,
     served_folders,
 )
+from sift_eval.intent import INTENT_FILE
 from sift_eval.metrics import build_report
 from sift_eval.models import CheckSpec, GraderSpec, SuiteSpec
 from sift_eval.picks import Pick
@@ -65,7 +66,6 @@ from sift_eval.saved_trials import (
 )
 from sift_eval.store import _DEFAULT_NEEDS_WORKSPACE, is_trial_id, parse_time
 from sift_eval.undecided import behaviour_evidence, build_undecided
-from sift_eval.validate import INTENT_FILE
 
 _INSTRUCTIONS = """\
 sift runs coding agents on tasks and grades each trial with checks. These tools let you \

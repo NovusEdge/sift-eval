@@ -1,0 +1,1 @@
+- A `decision_model` check can show the judge the task's part of `intent.md`: list `intent` in its `state_fields`. Editing that text makes only that task's grades stale. `sift validate` also reports a name in `state_fields` that no judge is shown, which was ignored before. See [docs/checkers.md](docs/checkers.md).

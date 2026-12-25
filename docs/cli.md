@@ -163,6 +163,7 @@ On Windows, uv cannot replace a sift that is running. `sift update` downloads an
 | error | A check type sift does not have, with the nearest one it has |
 | error | A check that cannot run as written: `cmd` or `framework` missing, a regex that does not compile, or a grader with no checks |
 | error | A `diff_guard` check with `extra_patterns`, `allow_patterns` or `text_paths` and no `anti_cheat`, since these are read only with `anti_cheat = true`. `anti_cheat = false` switches them off without an error |
+| error | A `decision_model` check whose `state_fields` name something no judge is shown, or name `intent` when `intent.md` has no text for a task |
 | error | A key of the wrong type, such as a string where a list belongs, or a `trace_parser` sift does not have |
 | error | An eval with no task |
 | error | Two tasks, configs or graders with one name |

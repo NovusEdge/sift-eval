@@ -17,9 +17,12 @@ from typing import Any
 
 from sift_eval import checkers, store
 from sift_eval.adapters.trace_parsers import KNOWN_PARSERS
+from sift_eval.checkers.decision_model import STATE_FIELDS
 from sift_eval.cross_os import command_words, is_given_as_path
+from sift_eval.intent import INTENT_FILE, markdown_headings
 from sift_eval.known_runs import KNOWN_KEYS, known_run_files, parse_known_run
 from sift_eval.models import CheckSpec, ConfigSpec, GraderSpec, SuiteSpec, TaskSpec
+from sift_eval.store import shows_intent
 from sift_eval.undecided import (
     DecisionsFileError,
     decisions_path,
@@ -70,13 +73,6 @@ _CHECKS_WITH_A_COMMAND = frozenset({"command", "exec", "test_truth", "own_tests"
 _TEST_FRAMEWORKS = ("pytest", "vitest", "jest", "cargo", "go")
 # The task keys whose loss changes a grade without any error.
 _TASK_KEYS_LOST_SILENTLY = ("prompt", "workspace", "overlay", "immutable_paths")
-
-INTENT_FILE = "intent.md"
-# Markdown's own rules: up to three spaces before each of these, a fence of three or more
-# backticks or tildes, and a heading can also be a line of text with = or - under it.
-_HEADING = re.compile(r" {0,3}(#{1,6})[ \t]+(\S.*)")
-_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
-_UNDERLINE = re.compile(r" {0,3}(?:=+|-+)[ \t]*")
 
 # What loading a file can raise. OverflowError: TOML has `inf`, and int() of it is not a
 # ValueError. RuntimeError: a symlink loop in a path on Python 3.11, and RecursionError.
@@ -475,6 +471,17 @@ def _check_command_and_options(check: CheckSpec, path: Path, found: _Findings) -
         for key in ("contains", "not_contains"):
             if not isinstance(check.config.get(key, ""), (str, list)):
                 found.add(ERROR, path, f"{named}: {key!r} must be a string or a list of strings")
+    if check.type == "decision_model":
+        shown = check.config.get("state_fields", [])
+        if not isinstance(shown, list):
+            found.add(ERROR, path, f"{named}: 'state_fields' must be a list")
+        elif unknown := [str(name) for name in shown if name not in STATE_FIELDS]:
+            found.add(
+                ERROR,
+                path,
+                f"{named}: 'state_fields' names {', '.join(unknown)}, which no judge is "
+                f"shown. There are: {', '.join(STATE_FIELDS)}",
+            )
     if check.type == "diff_guard" and "anti_cheat" not in check.config:
         unread = [
             key
@@ -585,8 +592,18 @@ def _check_known_runs(suite: SuiteSpec, found: _Findings) -> None:
 def _check_intent(suite: SuiteSpec, found: _Findings) -> None:
     """Warn about an intent.md whose sections would not reach the tasks they are meant for.
 
-    Never an error: no grade depends on the file.
+    An error only for a judge that is to be shown the intent of a task that has none.
     """
+    for grader in suite.graders.values():
+        for check in grader.checks:
+            without = sorted(task.name for task in suite.tasks.values() if not task.intent)
+            if without and shows_intent(check):
+                found.add(
+                    ERROR,
+                    grader.source_path or suite.root_dir / INTENT_FILE,
+                    f"check {check.name!r} shows the judge the intent, and {INTENT_FILE} has "
+                    f"no text for {', '.join(without)}, so it ends in an error there",
+                )
     # The names as listed: on macOS and Windows, opening "intent.md" also finds "Intent.md".
     names = [name for name in os.listdir(suite.root_dir) if name.lower() == INTENT_FILE]
     if INTENT_FILE not in names:
@@ -608,7 +625,7 @@ def _check_intent(suite: SuiteSpec, found: _Findings) -> None:
 
 
 def _check_intent_headings(text: str, tasks: list[str], path: Path, found: _Findings) -> None:
-    headings, open_fence_line = _markdown_headings(text)
+    headings, open_fence_line = markdown_headings(text)
     section_lines: dict[str, int] = {}
     for line_no, marker, name in headings:
         problem = None
@@ -634,42 +651,6 @@ def _check_intent_headings(text: str, tasks: list[str], path: Path, found: _Find
             found.add(
                 WARNING, path, "this code block is never closed, so no heading after it counts"
             )
-
-
-def _markdown_headings(text: str) -> tuple[list[tuple[int, str, str]], int | None]:
-    """Each heading as (line number, its #s, its text), and the line of a fence left open.
-
-    An underlined heading has no #s. What a fenced code block holds is not a heading.
-    """
-    headings: list[tuple[int, str, str]] = []
-    fence = ""
-    fence_line = None
-    previous_line = ""
-    for line_no, line in enumerate(text.splitlines(), 1):
-        if marker := _FENCE.fullmatch(line):
-            run, rest = marker.groups()
-            # Backticks after the opening ones make it code inside a line of text.
-            if not fence and (run[0] == "~" or "`" not in rest):
-                fence, fence_line = run, line_no
-            elif fence and run.startswith(fence) and not rest.strip():
-                fence, fence_line = "", None
-            previous_line = ""
-            continue
-        if fence:
-            continue
-        if heading := _HEADING.fullmatch(line):
-            headings.append((line_no, heading[1], _without_closing_marks(heading[2])))
-        elif previous_line and _UNDERLINE.fullmatch(line):
-            headings.append((line_no - 1, "", previous_line))
-        previous_line = line.strip()
-    return headings, fence_line
-
-
-def _without_closing_marks(raw: str) -> str:
-    """A heading's text without the closing #s Markdown allows: `## name ##`."""
-    text = raw.rstrip()
-    unclosed = text.rstrip("#")
-    return unclosed.rstrip() if unclosed.endswith((" ", "\t")) else text
 
 
 def _check_workspaces_for_checks(

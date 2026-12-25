@@ -61,6 +61,9 @@ class TaskSpec:
     expected: dict[str, Any] = field(default_factory=dict)
     source_path: Path | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+    intent: str = ""
+    """Its part of the eval's intent.md. Not in `to_dict`, which the runner is given: the
+    agent under test must not be told it."""
 
     @classmethod
     def from_snapshot(cls, name: str, snapshot: dict[str, Any]) -> TaskSpec:

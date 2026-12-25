@@ -106,6 +106,19 @@ pass_above = 0.8
 fail_below = 0.2
 ```
 
+`state_fields` names what the judge is shown:
+
+| Field | What it holds |
+|---|---|
+| `intent` | The task's part of [`intent.md`](reference.md#intentmd). It always comes first, because a text longer than `max_state_chars` loses its middle. The check ends as an error for a task with no such text |
+| `prompt` | The task's prompt |
+| `output` | What the agent printed |
+| `diff` | What it changed |
+| `trace_summary` | Its tool calls and messages, shortened |
+| `expected` | The task's `expected` table |
+
+The default is `["prompt", "output"]`. Without `intent` the judge knows only what the agent was told, so a question such as "Is this what was meant?" needs it. The intent is background for your questions and asks none itself.
+
 ## Pairwise A/B Comparison
 
 Compare two configs on the same tasks with order-swapped judging (runs both `A vs B` and `B vs A` to cancel position bias):

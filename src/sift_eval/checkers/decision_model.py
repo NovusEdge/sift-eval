@@ -18,14 +18,16 @@ from sift_eval.checkers import (
     save_check_log,
 )
 from sift_eval.models import CheckResult, CheckSpec
-from sift_eval.store import load_trace, read_trace_jsonl
+from sift_eval.store import load_trace, read_trace_jsonl, shows_intent
 
 _VERTEX_HOSTS: dict[str, str] = {
     "global": "aiplatform.googleapis.com",
     "us": "aiplatform.us.rep.googleapis.com",
     "eu": "aiplatform.eu.rep.googleapis.com",
 }
-_DEFAULT_MODELS = {"vertex": "gemini-decision-2", "ollama": "pplx-decider-flash"}
+# What `state_fields` can name.
+STATE_FIELDS = ("intent", "prompt", "output", "diff", "trace_summary", "expected")
+_DEFAULT_MODELS ={"vertex": "gemini-decision-2", "ollama": "pplx-decider-flash"}
 _TOKEN_CACHE_TTL_SECS = 45 * 60
 _token_lock = threading.Lock()
 _cached_gcloud_token: tuple[str, float] | None = None
@@ -103,8 +105,11 @@ def _format_trace_summary(ctx: CheckContext) -> str:
 
 def _build_state_text(ctx: CheckContext, fields: list[str], max_chars: int) -> str:
     parts: list[str] = []
-    for f in fields:
-        if f == "prompt":
+    # The intent goes first wherever it is listed: a text that is too long loses its middle.
+    for f in sorted(fields, key=lambda name: name != "intent"):
+        if f == "intent":
+            parts.append(f"### Intent\n{ctx.task.intent}")
+        elif f == "prompt":
             parts.append(f"### Prompt\n{ctx.task.prompt}")
         elif f == "output":
             p = ctx.run_dir / "output.txt"
@@ -345,6 +350,11 @@ def check_decision_model(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     state_fields = [str(f) for f in cfg.get("state_fields", ["prompt", "output"])]
     if "diff" in state_fields and (ctx.run.workspace or {}).get("diff_truncated"):
         return diff_truncated_result(check)
+    if shows_intent(check) and not ctx.task.intent:
+        # The judge would answer a question about an intent it was not shown.
+        return error_result(
+            check, "state_fields asks for the intent, and intent.md has no text for this task"
+        )
     if "trace_summary" in state_fields:
         # The judge answers whatever it is shown, an empty summary included, so a trial
         # whose steps are missing or partly unreadable is refused here, as the trajectory

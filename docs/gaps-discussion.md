@@ -1,13 +1,13 @@
 # Eval gaps discussion
 
-Working notes on what sift still needs before a person can trust an eval that an agent helped write. An outside review named these gaps on 2026-12-25, and each was checked against the code. The first part of gap 1 is built and nothing else is. The user agreed to the order and to the answers under [Settled](#settled). The details of each design can still change when it is built.
+Working notes on what sift still needs before a person can trust an eval that an agent helped write. An outside review named these gaps on 2026-12-25, and each was checked against the code. Most of gap 1 and half of gap 2 are built. The user agreed to the order and to the answers under [Settled](#settled). The details of each design can still change when it is built.
 
 ## Order
 
 | # | Gap | What we need | Needs first | Status |
 |---|---|---|---|---|
 | 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Built, except the second confirmation and three smaller parts |
-| 2 | A reviewer and a judge do not see the intent | [Intent where trials are judged](#2-intent-where-trials-are-judged) | | Proposed |
+| 2 | A reviewer and a judge do not see the intent | [Intent where trials are judged](#2-intent-where-trials-are-judged) | | Built for judges, not for reviewers |
 | 3 | An agent can propose only a change to one grader file | [Proposals for hidden tests and tasks](#3-proposals-for-hidden-tests-and-tasks) | 1 | Proposed |
 | 4 | Nothing says when an eval is good enough to stop | [Stop rule](#4-stop-rule) | 1 | Rule settled in [formalism.md](formalism.md#6-refinement-and-the-loop), command proposed |
 | 5 | A trial that could reach its hidden tests looks like any other | [Hidden tests without a sandbox](#5-hidden-tests-without-a-sandbox) | | Proposed |
@@ -36,15 +36,9 @@ A known run is a saved trial whose right answer is already known. Regrading the 
 
 ## 2. Intent where trials are judged
 
-**Today.** `intent.md` is read by `sift validate`, returned by `sift mcp`, and compared with the sentence a proposal is for. A person reviewing a trial does not see it and a judge cannot be given it.
+**Built.** `decision_model` accepts `intent` in `state_fields` and then shows the judge the shared text and the task's own section, before anything else. It is off by default. The text for a task enters the grader hash only where a judge is shown it, so evals that do not use the field keep every grade. See [checkers.md](checkers.md#example-grader-diff_guard--ael--vertex-decision_model).
 
-**Proposed.**
-
-1. One function returns the intent for a task: the text before the first `##`, then the task's own section. `sift validate` already finds the headings, so both use the same parser.
-2. The trial screen shows that text beside the diff and the review buttons. This needs a drawing first, and it meets the planned work on showing intent on the Eval screen.
-3. `decision_model` accepts `intent` in `state_fields`. It is off by default. The text goes in front of the diff, because a long state is cut in the middle.
-
-**Grades that go stale.** The intent enters the grader hash only for a grader with a judge that lists it, and only the text for that task. Editing one task's section then leaves the grades of the other tasks current, and evals that do not use the field keep every grade.
+**Not built.** The trial screen shows that text beside the diff and the review buttons. This needs a drawing first, and it meets the planned work on showing intent on the Eval screen.
 
 **Limit.** The judge gets prose that a person may have left vague. Intent gives the judge context for its questions and does not replace them.
 
