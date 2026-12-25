@@ -1207,10 +1207,19 @@
             },
             "title": "Evals",
             "type": "array"
+          },
+          "new_eval_folders": {
+            "description": "The served folders a new eval can be created in",
+            "items": {
+              "type": "string"
+            },
+            "title": "New Eval Folders",
+            "type": "array"
           }
         },
         "required": [
-          "evals"
+          "evals",
+          "new_eval_folders"
         ],
         "title": "EvalList",
         "type": "object"
@@ -1240,6 +1249,18 @@
               }
             ],
             "title": "Grader"
+          },
+          "guide_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The eval's AGENTS.md, null where it has none",
+            "title": "Guide Path"
           },
           "last_run_at": {
             "anyOf": [
@@ -1311,6 +1332,18 @@
             "title": "Project",
             "type": "string"
           },
+          "run_script_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run_eval.py of a python eval, null where it has none",
+            "title": "Run Script Path"
+          },
           "task_count": {
             "anyOf": [
               {
@@ -1369,7 +1402,9 @@
           "lead",
           "worst_task",
           "tasks_failing_every_time",
-          "open_proposals"
+          "open_proposals",
+          "guide_path",
+          "run_script_path"
         ],
         "title": "EvalListEntry",
         "type": "object"
@@ -4249,6 +4284,83 @@
           }
         },
         "summary": "List Evals"
+      },
+      "post": {
+        "operationId": "post_eval",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "agent": {
+                    "description": "With the coding-agent template only",
+                    "enum": [
+                      "claude",
+                      "codex",
+                      "pi",
+                      "opencode"
+                    ],
+                    "type": "string"
+                  },
+                  "folder": {
+                    "description": "One of `new_eval_folders`, as the list gives it",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "template": {
+                    "enum": [
+                      "coding-agent",
+                      "python-agent"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "template",
+                  "folder"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalListEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Post Eval"
       }
     },
     "/api/evals/{eval_name}/decisions": {

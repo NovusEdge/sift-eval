@@ -17,7 +17,8 @@ import {
 
 import { Moon } from "@/components/fabricui/moon"
 import { Skeleton } from "@/components/fabricui/skeleton"
-import { type EvalEntry, usesFixtures } from "@/lib/api"
+import { type EvalList, usesFixtures } from "@/lib/api"
+import { hasHome } from "@/lib/data/evalList"
 import {
   evalIn,
   Link,
@@ -67,7 +68,7 @@ const ROW =
 const QUIET_ROW = "text-muted hover:text-text"
 
 /** Outside an `EvalDataContext`, on the home, it has no eval and so no screens. */
-export function Sidebar({ evals }: { evals?: EvalEntry[] }) {
+export function Sidebar({ list }: { list?: EvalList }) {
   const data = useContext(EvalDataContext)
   const isCollapsed = useStoredText(collapsedStore) === "true"
 
@@ -103,7 +104,7 @@ export function Sidebar({ evals }: { evals?: EvalEntry[] }) {
         </Link>
         {data ? (
           <>
-            <EvalName data={data} evals={evals} isCollapsed={isCollapsed} />
+            <EvalName data={data} list={list} isCollapsed={isCollapsed} />
             <nav aria-label="Screens" className={cn("mt-6", listGap)}>
               {SCREENS.map((item) => (
                 <NavLink
@@ -180,11 +181,11 @@ function ModeSwitch({
 /** The eval's name: a switcher when several are served. */
 function EvalName({
   data: { summary, trials },
-  evals,
+  list,
   isCollapsed: isHidden,
 }: {
   data: EvalData
-  evals: EvalEntry[] | undefined
+  list: EvalList | undefined
   isCollapsed: boolean
 }) {
   const { settings } = useSettings()
@@ -212,10 +213,11 @@ function EvalName({
       />
     </span>
   )
-  if (current !== null && evals && evals.length > 1) {
+  // The switcher is the way to the home, so it is drawn wherever there is one.
+  if (current !== null && list && hasHome(list)) {
     return (
       <EvalSwitcher
-        evals={evals}
+        evals={list.evals}
         current={current}
         isCollapsed={isHidden}
         mark={moon}

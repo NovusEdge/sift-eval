@@ -31,7 +31,8 @@ export interface paths {
     /** List Evals */
     get: operations["list_evals"]
     put?: never
-    post?: never
+    /** Post Eval */
+    post: operations["post_eval"]
     delete?: never
     options?: never
     head?: never
@@ -864,6 +865,11 @@ export interface components {
     EvalList: {
       /** Evals */
       evals: components["schemas"]["EvalListEntry"][]
+      /**
+       * New Eval Folders
+       * @description The served folders a new eval can be created in
+       */
+      new_eval_folders: string[]
     }
     /** EvalListEntry */
     EvalListEntry: {
@@ -874,6 +880,11 @@ export interface components {
       error: string | null
       /** Grader */
       grader: string | null
+      /**
+       * Guide Path
+       * @description The eval's AGENTS.md, null where it has none
+       */
+      guide_path: string | null
       /** Last Run At */
       last_run_at: string | null
       /** @description Null when no trial is graded */
@@ -902,6 +913,11 @@ export interface components {
        * @description The folder the eval belongs to
        */
       project: string
+      /**
+       * Run Script Path
+       * @description The run_eval.py of a python eval, null where it has none
+       */
+      run_script_path: string | null
       /** Task Count */
       task_count: number | null
       /** Tasks Failing Every Time */
@@ -2073,6 +2089,59 @@ export interface operations {
         }
         content: {
           "application/json": components["schemas"]["EvalList"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  post_eval: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": {
+          /**
+           * @description With the coding-agent template only
+           * @enum {string}
+           */
+          agent?: "claude" | "codex" | "pi" | "opencode"
+          /** @description One of `new_eval_folders`, as the list gives it */
+          folder: string
+          name: string
+          /** @enum {string} */
+          template: "coding-agent" | "python-agent"
+        }
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["EvalListEntry"]
         }
       }
       /** @description Client Error */
