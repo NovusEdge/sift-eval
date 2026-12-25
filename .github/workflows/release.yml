@@ -169,13 +169,13 @@ jobs:
       - name: sift serve shows the React UI
         run: |
           "$SIFT" init "$RUNNER_TEMP/smoke-eval"
-          "$SIFT" serve "$RUNNER_TEMP/smoke-eval" --port 8765 > serve.log 2>&1 &
+          "$SIFT" serve "$RUNNER_TEMP/smoke-eval" > serve.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true; cat serve.log' EXIT
-          curl -sS --fail --retry 30 --retry-delay 1 --retry-connrefused -o page.html http://127.0.0.1:8765/
+          curl -sS --fail --retry 30 --retry-delay 1 --retry-connrefused -o page.html http://127.0.0.1:7438/
           grep -F '<div id="root"></div>' page.html
           asset=$(grep -o '/assets/[^"]*' page.html | sed -n 1p)
-          status=$(curl -sS -o asset.out -w '%{http_code}' "http://127.0.0.1:8765$asset")
+          status=$(curl -sS -o asset.out -w '%{http_code}' "http://127.0.0.1:7438$asset")
           echo "$asset $status"
           [ "$status" = 200 ]
 

@@ -10,7 +10,7 @@ export default defineConfig({
     // `sift serve` compares Origin with Host; a plain string target would set changeOrigin.
     proxy: {
       "/api": {
-        target: process.env.SIFT_URL || "http://127.0.0.1:8765",
+        target: process.env.SIFT_URL || "http://127.0.0.1:7438",
         changeOrigin: false,
       },
     },
