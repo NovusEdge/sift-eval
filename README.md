@@ -149,12 +149,12 @@ A grader is an ordered list of checks. A failed check marked `required` skips th
 
 ## Agents and sandboxes
 
-- **Agents:** `pi`, `claude`, `codex`, `opencode` (run only against a stand-in model provider so far), any executable, or a Python function called in-process (a Pydantic AI adapter is included).
+- **Agents:** `pi`, `claude`, `codex`, `opencode`, any executable, or a Python function called in-process (a Pydantic AI adapter is included).
 - **Sandboxes:** a local copy of the workspace, Docker, Incus, Daytona or Nix.
 
 Runners and sandboxes are single scripts that you edit. `sift init --agent` and `sift runner add` copy a runner into your eval; sandbox wrappers are in `snippets/sandboxes/`.
 
-Without a sandbox the agent program starts as it does when you run it yourself, so your own plugins, skills, hooks and MCP servers take part in every trial. `agent_settings = "isolated"` in a config makes the Claude Code and Codex runners start it without them. Each trial records which of the two it was. See [Agent settings](docs/design.md#agent-settings).
+Without a sandbox the agent program starts as it does when you run it yourself, so your own plugins, skills, hooks and MCP servers take part in every trial. `agent_settings = "isolated"` in a config makes the Claude Code, Codex and opencode runners start it without them. Each trial records which of the two it was. See [Agent settings](docs/design.md#agent-settings).
 
 ## Human review
 

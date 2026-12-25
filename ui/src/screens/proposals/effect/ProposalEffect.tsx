@@ -21,8 +21,8 @@ export function ProposalEffect({
   grader,
 }: {
   preview: ProposalPreview
-  /** The proposal's grader when it is not the eval's default, for the regrade command. */
-  grader?: string
+  /** For the regrade command: as `graderToName` gives it. */
+  grader?: string | null
 }) {
   return (
     <Section title="What it does to your results">
@@ -36,7 +36,7 @@ function Effect({
   grader,
 }: {
   preview: ProposalPreview
-  grader?: string
+  grader?: string | null
 }) {
   if (preview.not_possible) {
     return (
@@ -101,7 +101,7 @@ function UnknownEffect({
   grader,
 }: {
   preview: ProposalPreview
-  grader?: string
+  grader?: string | null
 }) {
   const pathname = usePathname()
   const { evals } = useAgentsData()
@@ -120,7 +120,9 @@ function UnknownEffect({
             made by an older version of this grader. Grade the trials again to
             compare them.
           </p>
-          {path && <CopyText text={regradeCommand(path, grader)} />}
+          {path && grader !== null && (
+            <CopyText text={regradeCommand(path, grader)} />
+          )}
         </>
       ) : (
         comparedSentence(preview)

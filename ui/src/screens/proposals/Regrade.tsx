@@ -3,7 +3,7 @@ import type { Proposal, ProposalRevision } from "@/lib/api"
 
 import { Notice } from "./effect/Notice"
 import { VerdictChangeRows } from "./effect/VerdictChangeRows"
-import { regradeSummary } from "./regrade"
+import { regradeStanding, regradeSummary } from "./regrade"
 import { WorkProgress } from "./WorkProgress"
 
 /** What an accepted change still has to do to the saved grades, and what it did. */
@@ -20,25 +20,24 @@ export function Regrade({
   command: string | null
 }) {
   const { regrade_scope, regrade_progress: progress } = proposal
-  if (!regrade_scope) {
+  if (!regrade_scope || !progress) {
+    const { title, text, offersCommand } = regradeStanding(regrade_scope)
     return (
-      <Notice tone="info" title="The grader has changed again since">
-        <p>What this change alone did to your results can no longer be told.</p>
-      </Notice>
-    )
-  }
-  if (!progress) {
-    return (
-      <Notice tone="info" title="The saved trials still have their old grades">
-        <p>
-          {agent
-            ? `${agent} starts the regrade when it next calls sift, or start it yourself:`
-            : "Start the regrade yourself:"}
-        </p>
-        {command && (
-          <div className="mt-2">
-            <CopyText text={command} />
-          </div>
+      <Notice tone="info" title={title}>
+        {text && <p>{text}</p>}
+        {offersCommand && (
+          <>
+            <p>
+              {agent
+                ? `${agent} starts the regrade when it next calls sift, or start it yourself:`
+                : "Start the regrade yourself:"}
+            </p>
+            {command && (
+              <div className="mt-2">
+                <CopyText text={command} />
+              </div>
+            )}
+          </>
         )}
       </Notice>
     )

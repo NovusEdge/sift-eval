@@ -4,7 +4,9 @@ import { ApiError, type Proposal } from "@/lib/api"
 
 import {
   answerBlock,
+  holdsAnswer,
   needsConfirmation,
+  sentAnswer,
   newerRevision,
   sendFailure,
 } from "./answering"
@@ -108,12 +110,47 @@ describe("sendFailure", () => {
       "--allow-remote-writes"
     )
   })
+
+  it("says the answer was not saved only when the server refused it", () => {
+    const title = (error: Error) =>
+      sendFailure(error, { sentDigest: "a" }).title
+    expect(title(new ApiError(400, "no", "invalid_request"))).toBe(
+      "Your answer was not saved"
+    )
+    for (const lost of [
+      new TypeError("Failed to fetch"),
+      new ApiError(502, ""),
+    ])
+      expect(title(lost)).toBe("It is not known whether your answer was saved")
+  })
+})
+
+describe("holdsAnswer", () => {
+  const entry = (event: "comment" | "accepted", text: string) => ({
+    at: "2026-12-25T10:00:00Z",
+    author: "person" as const,
+    agent: null,
+    event,
+    text,
+    delivered_at: null,
+  })
+  const before = proposal({ thread: [entry("comment", "Why?")] })
+
+  it("finds the answer only when the thread has one more of it", () => {
+    const sent = sentAnswer(before, "comment", " Why? ")
+    expect(holdsAnswer(before, sent)).toBe(false)
+    const after = proposal({
+      thread: [...before.thread, entry("comment", "Why?")],
+    })
+    expect(holdsAnswer(after, sent)).toBe(true)
+    expect(holdsAnswer(after, sentAnswer(before, "accept", "Why?"))).toBe(false)
+  })
 })
 
 describe("needsConfirmation", () => {
-  it("asks first only when grading again runs or calls something", () => {
+  it("asks first unless grading again is known to run and call nothing", () => {
     const scope = { trials: 4, commands: [], judge_checks: [] }
-    expect(needsConfirmation(null)).toBe(false)
+    expect(needsConfirmation(null)).toBe(true)
     expect(needsConfirmation(scope)).toBe(false)
     expect(
       needsConfirmation({

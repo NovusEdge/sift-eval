@@ -507,6 +507,17 @@ def read_suite_name(suite_dir: Path) -> str:
     return _suite_name(_load_toml(root / "eval.toml"), root)
 
 
+def _runs_dir(meta: dict[str, Any], eval_toml: Path) -> Path:
+    return _resolve_rel_path(str(meta.get("runs_dir", "runs")), eval_toml)
+
+
+def read_runs_location(suite_dir: Path) -> tuple[Path, str]:
+    """An eval's runs folder and name, from its `eval.toml` alone."""
+    eval_toml = suite_dir.resolve() / "eval.toml"
+    meta = _load_toml(eval_toml)
+    return _runs_dir(meta, eval_toml), _suite_name(meta, eval_toml.parent)
+
+
 def load_suite(
     suite_dir: Path, *, runs_dir_override: Path | None = None
 ) -> SuiteSpec:
@@ -522,7 +533,7 @@ def load_suite(
     if runs_dir_override is not None:
         runs_dir = runs_dir_override.resolve()
     else:
-        runs_dir = _resolve_rel_path(str(meta.get("runs_dir", "runs")), eval_toml)
+        runs_dir = _runs_dir(meta, eval_toml)
 
     tasks: dict[str, TaskSpec] = {}
     tasks_dir = root / "tasks"
@@ -738,20 +749,29 @@ def discover_runs(
     return found, incomplete
 
 
-def saved_trials_fingerprint(runs_dir: Path, suite: str, grader_name: str) -> tuple[int, ...]:
+def _grader_names_in(trial_dir: str) -> list[str]:
+    try:
+        return os.listdir(os.path.join(trial_dir, "grades"))
+    except OSError:
+        return []
+
+
+def saved_trials_fingerprint(
+    runs_dir: Path, suite: str, grader_name: str | None
+) -> tuple[int, ...]:
     """A value that changes when a trial of the suite, or its grade by this grader, is
-    added, removed or rewritten.
+    added, removed or rewritten. With None, a grade by any grader counts.
 
     It is read from each file's size, time and inode alone, so it costs no parsing and
     tells a caller whether figures it worked out earlier still hold. The inode counts
     because a grade rewritten within one tick of a coarse clock can keep its size and time.
     """
     trial_dirs = files = sizes = times = inodes = 0
-    grade_json = os.path.join("grades", grader_name, "grade.json")
     # Plain strings and os.stat: on 5,000 trials pathlib took about three times as long.
     for trial_dir in glob.iglob(os.path.join(glob.escape(str(runs_dir / suite)), "*", "*", "*")):
         trial_dirs += 1
-        for saved in ("run.json", grade_json):
+        graders = [grader_name] if grader_name is not None else _grader_names_in(trial_dir)
+        for saved in ("run.json", *(os.path.join("grades", g, "grade.json") for g in graders)):
             try:
                 status = os.stat(os.path.join(trial_dir, saved))
             except OSError:
@@ -976,7 +996,11 @@ def _task_fields_the_checks_read(grader: GraderSpec, task: TaskSpec) -> dict[str
     if "exec" in check_types:
         # An exec checker gets the whole task in SIFT_TASK_JSON. The overlay is left out
         # here: its files are hashed by content, wherever the folder lies.
-        return {key: value for key, value in task.to_dict().items() if key != "overlay"}
+        fields = {key: value for key, value in task.to_dict().items() if key != "overlay"}
+        if task.workspace is not None:
+            # The folder's name and the git ref, as in `shop-api@main`, without the path.
+            fields["workspace"] = Path(task.workspace).name
+        return fields
     read: dict[str, Any] = {}
     if check_types & {"diff_guard", "own_tests"} and task.immutable_paths:
         read["immutable_paths"] = list(task.immutable_paths)
@@ -985,6 +1009,32 @@ def _task_fields_the_checks_read(grader: GraderSpec, task: TaskSpec) -> dict[str
         if task.expected:
             read["expected"] = task.expected
     return read
+
+
+def _exec_command(check: CheckSpec) -> list[str]:
+    """The words of an exec check's command, the script first. Empty for any other check."""
+    cmd = check.config.get("cmd") if check.type == "exec" else None
+    if not isinstance(cmd, str):
+        return []
+    try:
+        return shlex.split(cmd)
+    except ValueError:
+        return []
+
+
+def settings_in_hash(grader: GraderSpec) -> dict[str, Any]:
+    """The grader's settings as its hash has them, with a script's file name for its path.
+
+    Loading an eval makes that path a full one. In the hash it made every grade of a
+    moved, copied or cloned eval stale.
+    """
+    settings = grader.to_dict()
+    for check, saved in zip(grader.checks, settings["checks"], strict=True):
+        command = _exec_command(check)
+        if command:
+            command[0] = Path(command[0]).name
+            saved["config"] = {**check.config, "cmd": shlex.join(command)}
+    return settings
 
 
 def compute_grader_hash(
@@ -996,19 +1046,12 @@ def compute_grader_hash(
 ) -> tuple[str, dict[str, Any]]:
     if task is not None and task_overlay is None:
         task_overlay = task.overlay
+    # By check and not by file name, which scripts in two folders can share.
     exec_scripts: dict[str, str] = {}
-    for chk in grader.checks:
-        if chk.type == "exec":
-            cmd = chk.config.get("cmd")
-            if isinstance(cmd, str):
-                try:
-                    tokens = shlex.split(cmd)
-                except ValueError:
-                    continue
-                if tokens:
-                    p = Path(tokens[0])
-                    if p.is_file():
-                        exec_scripts[str(p)] = _sha256_file(p)
+    for check in grader.checks:
+        command = _exec_command(check)
+        if command and Path(command[0]).is_file():
+            exec_scripts[check.name] = _sha256_file(Path(command[0]))
 
     overlay_files: dict[str, str] = {}
     if task_overlay is not None and task_overlay.is_dir():
@@ -1018,7 +1061,7 @@ def compute_grader_hash(
                 overlay_files[rel] = _sha256_file(fpath)
 
     hash_inputs: dict[str, Any] = {
-        "grader": grader.to_dict(),
+        "grader": settings_in_hash(grader),
         "sift_version": version or __version__,
         "exec_scripts": exec_scripts,
         "overlay_files": overlay_files,

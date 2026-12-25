@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict
 
 from sift_eval import __version__
 from sift_eval.checkers.decision_model import provider_and_model
+from sift_eval.eval_folders import LOAD_ERRORS
 from sift_eval.grader import (
     _CHECK_TYPES_THAT_RUN_NO_COMMAND,
     _JUDGE_CHECK_TYPES,
@@ -18,7 +19,7 @@ from sift_eval.grader import (
 )
 from sift_eval.metrics import current_grader_hash
 from sift_eval.models import CheckSpec, GradeRecord, GraderSpec, RunRecord, SuiteSpec
-from sift_eval.store import discover_runs, read_grade
+from sift_eval.store import discover_runs, read_grade, settings_in_hash
 
 
 class VerdictChange(BaseModel):
@@ -47,7 +48,8 @@ class JudgeCheck(BaseModel):
 class RegradeScope(BaseModel):
     """What grading again with a grader would take."""
 
-    trials: int
+    trials: int | None
+    """Null when a saved grade cannot be read."""
     commands: list[CheckCommand]
     judge_checks: list[JudgeCheck]
 
@@ -125,8 +127,13 @@ def _judge(check: CheckSpec) -> JudgeCheck:
 
 
 def regrade_scope(suite: SuiteSpec, grader: GraderSpec) -> RegradeScope:
+    try:
+        trials = sum(not saved.is_current for saved in saved_grades(suite, grader))
+    except LOAD_ERRORS:
+        # What would run is in the grader's text, so the rest is still known.
+        trials = None
     return RegradeScope(
-        trials=sum(not saved.is_current for saved in saved_grades(suite, grader)),
+        trials=trials,
         commands=[
             CheckCommand(
                 check=check.name,
@@ -174,7 +181,7 @@ def regrade_progress(
         if saved.key in verdicts_before
     ]
     # As it reads in a saved grade.
-    settings = json.loads(json.dumps(grader.to_dict()))
+    settings = json.loads(json.dumps(settings_in_hash(grader)))
     # Not only the current ones: a finished regrade stays finished when a new version of
     # sift or a change of the hidden tests makes its grades stale.
     graded = [

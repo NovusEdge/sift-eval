@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest"
 import type { VerdictChange } from "@/lib/api"
 
 import {
+  gradedAgain,
   notKnownText,
+  regradeStanding,
   regradeSummary,
   trialsTried,
   wrongSigns,
@@ -34,8 +36,18 @@ describe("regradeSummary", () => {
     }
     expect(regradeSummary(done, expecting)).toEqual({
       lead: "1 trial went from pass to fail.",
-      basis: "All 399 trials are graded again. The preview expected 1.",
+      basis:
+        "All 399 trials are graded again. The preview expected 1 from pass to fail.",
     })
+  })
+
+  it("gives the expected number for the direction that happened", () => {
+    const fixes = [change("fail", "pass"), change("fail", "pass")]
+    const done = { trials: 10, remaining: 0, changes: fixes }
+    const told = { ...preview, compared: 10, changes: fixes }
+    expect(regradeSummary(done, told).basis).toBe(
+      "All 10 trials are graded again. The preview expected 2 from fail to pass."
+    )
   })
 
   it("says so far while trials remain", () => {
@@ -50,6 +62,32 @@ describe("regradeSummary", () => {
     expect(
       regradeSummary(done, { ...preview, not_possible: "a command" }).basis
     ).toBe("All 2 trials are graded again.")
+  })
+})
+
+describe("an unreadable grade", () => {
+  const scope = { trials: null, commands: [], judge_checks: [] }
+
+  it("is not told as a grader that changed", () => {
+    expect(gradedAgain(null)).toBe("not known: a saved grade cannot be read")
+    expect(regradeStanding(scope).title).toBe("A saved grade cannot be read")
+    expect(regradeStanding(null).title).toBe(
+      "The grader has changed again since"
+    )
+  })
+})
+
+describe("regradeStanding", () => {
+  const scope = { trials: 0, commands: [], judge_checks: [] }
+
+  it("offers no command once every saved trial is graded", () => {
+    expect(regradeStanding(scope)).toEqual({
+      title: "The saved trials are graded again",
+      offersCommand: false,
+    })
+    expect(regradeStanding({ ...scope, trials: 3 })).toMatchObject({
+      offersCommand: true,
+    })
   })
 })
 

@@ -6,8 +6,7 @@ import type {
   VerdictChange,
 } from "@/lib/api"
 
-const counted = (count: number, noun: string) =>
-  `${count} ${noun}${count === 1 ? "" : "s"}`
+import { counted, signsTitle } from "./effect/outcomes"
 
 const movedCount = (
   changes: readonly VerdictChange[],
@@ -17,31 +16,74 @@ const movedCount = (
   changes.filter((change) => change.before === before && change.after === after)
     .length
 
+const WAYS = [
+  ["pass", "fail", "from pass to fail"],
+  ["fail", "pass", "from fail to pass"],
+] as const
+
 /** What a regrade changed so far, and what the preview had said. */
 export function regradeSummary(
   { trials, remaining, changes }: RegradeProgress,
   preview: ProposalPreview
 ): { lead: string; basis: string } {
   const soFar = remaining > 0 ? " so far" : ""
-  const moves = [
-    [movedCount(changes, "pass", "fail"), "from pass to fail"],
-    [movedCount(changes, "fail", "pass"), "from fail to pass"],
-  ] as const
-  const moved = moves
-    .filter(([count]) => count > 0)
-    .map(([count, way]) => `${counted(count, "trial")} went ${way}`)
+  const moved = WAYS.map(([before, after, way]) => ({
+    count: movedCount(changes, before, after),
+    way,
+  }))
+    .filter(({ count }) => count > 0)
+    .map(({ count, way }) => `${counted(count, "trial")} went ${way}`)
   const lead = moved.length
     ? `${moved.join(", ")}${soFar}.`
     : `No trial changed between pass and fail${soFar}.`
+  const expected = WAYS.map(([before, after, way]) => ({
+    happened: movedCount(changes, before, after),
+    foreseen: movedCount(preview.changes, before, after),
+    way,
+  }))
+    .filter(({ happened, foreseen }) => happened > 0 || foreseen > 0)
+    .map(({ foreseen, way }) => `${foreseen} ${way}`)
   const basis = [
     remaining === 0 && `All ${trials} trials are graded again.`,
     !preview.not_possible &&
       preview.compared > 0 &&
-      `The preview expected ${movedCount(preview.changes, "pass", "fail")}.`,
+      `The preview expected ${expected.join(" and ") || "no change between them"}.`,
   ]
     .filter(Boolean)
     .join(" ")
   return { lead, basis }
+}
+
+export const gradedAgain = (trials: number | null) =>
+  trials ?? "not known: a saved grade cannot be read"
+
+/** What to say of an accepted change that has no regrade progress to show. */
+export function regradeStanding(scope: RegradeScope | null): {
+  title: string
+  text?: string
+  offersCommand: boolean
+} {
+  if (!scope) {
+    return {
+      title: "The grader has changed again since",
+      text: "What this change alone did to your results can no longer be told.",
+      offersCommand: false,
+    }
+  }
+  if (scope.trials === null) {
+    return {
+      title: "A saved grade cannot be read",
+      text: "sift cannot tell which saved trials still have their old grades.",
+      offersCommand: false,
+    }
+  }
+  if (scope.trials === 0) {
+    return { title: "The saved trials are graded again", offersCommand: false }
+  }
+  return {
+    title: "The saved trials still have their old grades",
+    offersCommand: true,
+  }
 }
 
 /** What in a revision points to a wrong check, short enough for the dialog. */
@@ -63,10 +105,7 @@ export function wrongSigns(
     allFail > 0 && `fails every passing trial of ${counted(allFail, "task")}`,
   ].filter(Boolean)
   return {
-    title:
-      signs.length === 1
-        ? "1 sign that this check is wrong"
-        : `${signs.length} signs that this check is wrong`,
+    title: signsTitle(signs.length),
     text: facts.length ? `It ${facts.join(", and ")}.` : signs[0],
   }
 }

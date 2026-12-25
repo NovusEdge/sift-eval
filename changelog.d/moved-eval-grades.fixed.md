@@ -1,0 +1,1 @@
+- Moving, copying or cloning an eval no longer makes its grades stale. For a grader with an `exec` check, the full paths of the script and of the task's workspace were part of what a grade depends on. Grades such a grader made before this change are stale once: run `sift grade <folder> --regrade`. See [docs/design.md](docs/design.md#a-grade-goes-stale-when-its-inputs-change).

@@ -73,6 +73,7 @@ def test_a_person_reads_a_proposal_answers_it_and_sees_the_regrade(root: Path) -
         assert (entry["id"], entry["state"], entry["verdict_changes"]) == (proposal.id, "open", 1)
         assert (entry["compared"], entry["pass_to_fail"], entry["fail_to_pass"]) == (1, 1, 0)
         assert entry["updated_at"] == proposal.revisions[0].created_at
+        assert entry["answer_text"] is None
         assert _get(addr, "/api/evals")[1]["evals"][0]["open_proposals"] == 1
 
         _, shown = _get(addr, one)
@@ -92,7 +93,10 @@ def test_a_person_reads_a_proposal_answers_it_and_sees_the_regrade(root: Path) -
         sent_back = {"text": "Say why", "digest": first["digest"]}
         assert _post(addr, f"{one}/send-back", sent_back)[1]["state"] == "sent_back"
         assert _get(addr, "/api/evals")[1]["evals"][0]["open_proposals"] == 0
+        _post(addr, f"{one}/comment", {"text": "Take your time"})
+        assert _get(addr, BASE)[1]["proposals"][0]["answer_text"] == "Say why"
         _propose(root, STRICTER + "# why\n", proposal.id)
+        assert _get(addr, BASE)[1]["proposals"][0]["answer_text"] is None
 
         # The page still shows the first revision.
         status, refused = _post(addr, f"{one}/accept", {"digest": first["digest"]})
@@ -145,6 +149,7 @@ def test_a_person_sees_the_sentence_the_examples_and_what_they_said_of_them(root
         assert (seen["outcome"], seen["reviews"]) == ("right", {"ana": "pass"})
         assert "ana" in " ".join(named["look_at"])
         assert [(e["outcome"], e["dropped"]) for e in left_out["examples"]] == [("right", True)]
+        assert _get(addr, BASE)[1]["proposals"][0]["signs"] == len(reworded["look_at"]) > 0
         # A revision that says nothing about the sentence is still for the same one.
         assert [r["sentence_in_intent"] for r in (named, left_out, reworded)] == [True, True, False]
 
@@ -233,15 +238,42 @@ def test_a_damaged_proposal_hides_no_other(root: Path) -> None:
 
 
 def test_a_grade_that_cannot_be_read_does_not_fail_an_answer_that_was_saved(root: Path) -> None:
-    proposal = _propose(root)
+    command = GRADER + '\n[[checks]]\nname = "tests"\ntype = "command"\ncmd = "pytest -q"\n'
+    proposal = _propose(root, command)
     [grade] = root.glob("runs/**/grade.json")
     grade.write_text("{", encoding="utf-8")
     one = f"{BASE}/{proposal.id}"
+    # The person still has to see what accepting allows to run.
+    scope = {
+        "trials": None,
+        "commands": [{"check": "tests", "command": "pytest -q"}],
+        "judge_checks": [],
+    }
     with _running_server(root) as addr:
+        assert _get(addr, one)[1]["regrade_scope"] == scope
         read = {"digest": proposal.revisions[0].digest}
         status, accepted = _post(addr, f"{one}/accept", read)
-        assert (status, accepted["state"], accepted["regrade_scope"]) == (200, "accepted", None)
+        assert (status, accepted["state"], accepted["regrade_scope"]) == (200, "accepted", scope)
         assert _get(addr, one)[0] == 200
+
+
+def test_the_page_gets_the_graders_own_name_not_its_file_name(root: Path) -> None:
+    strict = GRADER.replace('name = "default"', 'name = "main"')
+    file = root / "graders" / "strict.toml"
+    file.write_text(strict, encoding="utf-8", newline="\n")
+    proposal = proposals.propose_change(
+        load_suite(root),
+        grader="main",
+        base_sha256=proposals.grader_sha256(file.read_bytes()),
+        new_text=strict + "# stricter\n",
+        reason="r",
+        agent="codex",
+    )
+    with _running_server(root) as addr:
+        one = f"{BASE}/{proposal.id}"
+        assert _get(addr, one)[1]["grader"] == "main"
+        file.unlink()
+        assert _get(addr, one)[1]["grader"] is None
 
 
 def test_an_eval_whose_proposals_are_locked_hides_no_other_eval(

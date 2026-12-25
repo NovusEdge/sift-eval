@@ -39,6 +39,7 @@ export const proposal = (changes: Partial<Proposal> = {}): Proposal => ({
   created_at: "2026-12-25T10:00:00Z",
   agent: "claude-code 2.1.355",
   state: "open",
+  grader: "default",
   revisions: [revision()],
   thread: [],
   outdated: [],

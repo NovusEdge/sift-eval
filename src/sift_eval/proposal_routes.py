@@ -13,7 +13,7 @@ from sift_eval import api_models as models
 from sift_eval import proposals
 from sift_eval.check_answers import look_at, shown_examples
 from sift_eval.eval_folders import LOAD_ERRORS
-from sift_eval.models import SuiteSpec
+from sift_eval.models import GraderSpec, SuiteSpec
 from sift_eval.proposals import FileChange, Proposal, ProposalConflictError, Revision
 from sift_eval.regrading import (
     RegradeProgress,
@@ -44,24 +44,32 @@ def _whole_file_diff(change: FileChange) -> str:
     return "\n".join(lines)
 
 
+def _loaded_grader(suite: SuiteSpec, proposal: Proposal) -> GraderSpec | None:
+    """None when the grader is gone, or its new text no longer loads in this version of sift."""
+    try:
+        return proposals.proposed_grader(suite, proposal)
+    except (ProposalConflictError, *LOAD_ERRORS):
+        return None
+
+
 def _regrade(
-    suite: SuiteSpec, proposal: Proposal
+    suite: SuiteSpec, proposal: Proposal, grader: GraderSpec | None
 ) -> tuple[RegradeScope | None, RegradeProgress | None]:
     """What a regrade takes and how far it is, while this proposal decides the grader."""
-    if proposal.state in ("rejected", "withdrawn"):
+    if grader is None or proposal.state in ("rejected", "withdrawn"):
         return None, None
     if proposal.state == "accepted" and not proposals.is_in_place(suite, proposal):
         return None, None
+    scope = regrade_scope(suite, grader)
+    # Progress is read from the same grades as the count.
+    if proposal.verdicts_before is None or scope.trials is None:
+        return scope, None
     try:
-        grader = proposals.proposed_grader(suite, proposal)
-        scope = regrade_scope(suite, grader)
-        if proposal.verdicts_before is None:
-            return scope, None
         return scope, regrade_progress(suite, grader, proposal.verdicts_before)
-    except (ProposalConflictError, *LOAD_ERRORS):
-        # The grader is gone, its new text no longer loads in this version of sift, or a
-        # saved grade cannot be read. An answer was saved by now and must not look failed.
-        return None, None
+    except LOAD_ERRORS:
+        # A grade that stopped being readable just now. An answer was saved by now and must
+        # not look failed.
+        return scope, None
 
 
 def _in_intent(sentence: str, intent: str) -> bool:
@@ -109,13 +117,15 @@ def _shown_revision(
 
 
 def _shown(suite: SuiteSpec, proposal: Proposal) -> Response:
-    scope, progress = _regrade(suite, proposal)
+    grader = _loaded_grader(suite, proposal)
+    scope, progress = _regrade(suite, proposal, grader)
     intent = read_text_if_exists(suite.root_dir / INTENT_FILE)
     detail = models.ProposalDetail(
         id=proposal.id,
         created_at=proposal.created_at,
         agent=proposal.agent,
         state=proposal.state,
+        grader=None if grader is None else grader.name,
         revisions=[
             _shown_revision(suite, proposal, revision, intent) for revision in proposal.revisions
         ],
@@ -147,8 +157,15 @@ def _answered(request: Request, body: bytes, answer: Callable[..., Proposal]) ->
     return _shown(suite, proposal)
 
 
-def _entry(proposal: Proposal) -> models.ProposalEntry:
+def _answer_text(proposal: Proposal) -> str | None:
+    texts = (entry.text for entry in reversed(proposal.thread) if entry.event == proposal.state)
+    return next(texts, None) or None
+
+
+def _entry(suite: SuiteSpec, proposal: Proposal) -> models.ProposalEntry:
     latest = proposal.revisions[-1]
+    answers = proposal.answers_on(latest)
+    examples = shown_examples(suite, latest.examples, latest.dropped_examples, answers)
     changes = Counter((change.before, change.after) for change in latest.preview.changes)
     return models.ProposalEntry(
         id=proposal.id,
@@ -163,13 +180,16 @@ def _entry(proposal: Proposal) -> models.ProposalEntry:
         verdict_changes=None if latest.preview.not_possible else changes.total(),
         pass_to_fail=changes["pass", "fail"],
         fail_to_pass=changes["fail", "pass"],
+        signs=len(look_at(latest.evidence, examples, answers)),
+        answer_text=_answer_text(proposal),
     )
 
 
 @proposal_router.get("", response_model=models.ProposalList)
 def list_proposals(request: Request) -> Response:
-    found, unreadable = proposals.list_proposals(_load_eval(request))
-    entries = [_entry(proposal) for proposal in found]
+    suite = _load_eval(request)
+    found, unreadable = proposals.list_proposals(suite)
+    entries = [_entry(suite, proposal) for proposal in found]
     return _json_reply(
         models.ProposalList(proposals=entries, unreadable=unreadable).model_dump()
     )

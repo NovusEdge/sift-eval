@@ -48,6 +48,46 @@ export function newerRevision(
 export type Failure = { title: string; text: string; tone: "warn" | "error" }
 
 const NOT_SAVED = "Your answer was not saved"
+const MAY_BE_SAVED = "It is not known whether your answer was saved"
+
+const EVENTS = {
+  comment: "comment",
+  "send-back": "sent_back",
+  try: "try_allowed",
+  accept: "accepted",
+  reject: "rejected",
+} as const satisfies Record<Answer, Proposal["thread"][number]["event"]>
+
+/** An answer, and how many like it the thread held before it was sent. */
+export type SentAnswer = {
+  answer: Answer
+  text: string
+  heldBefore: number
+}
+
+const held = (
+  { thread }: Pick<Proposal, "thread">,
+  answer: Answer,
+  text: string
+) =>
+  thread.filter(
+    (entry) =>
+      entry.author === "person" &&
+      entry.event === EVENTS[answer] &&
+      // The server saves the text without the space around it.
+      entry.text === text.trim()
+  ).length
+
+export const sentAnswer = (
+  proposal: Pick<Proposal, "thread">,
+  answer: Answer,
+  text: string
+): SentAnswer => ({ answer, text, heldBefore: held(proposal, answer, text) })
+
+export const holdsAnswer = (
+  proposal: Pick<Proposal, "thread">,
+  { answer, text, heldBefore }: SentAnswer
+) => held(proposal, answer, text) > heldBefore
 
 const REMOTE_WRITES_OFF =
   "sift serve accepts no changes at this address. Open sift on the machine that runs it, or start it with --allow-remote-writes."
@@ -64,15 +104,21 @@ export function sendFailure(
     const { program } = agentNames(fresh.agent)
     return {
       title: `Not sent: ${program} sent revision ${newer}`,
-      text: `The page shows revision ${newer} now. What you typed is still in the box.`,
+      text: `Show it and read it before you answer. What you typed is still in the box.`,
       tone: "warn",
     }
+  }
+  // Only a 4xx is the server saying no. Anything else can follow the write.
+  const isRefused =
+    error instanceof ApiError && error.status >= 400 && error.status < 500
+  if (!isRefused) {
+    return { title: MAY_BE_SAVED, text: message, tone: "error" }
   }
   const text = code === "remote_writes_off" ? REMOTE_WRITES_OFF : message
   return { title: NOT_SAVED, text, tone: "error" }
 }
 
 export function needsConfirmation(scope: RegradeScope | null): boolean {
-  if (!scope) return false
+  if (!scope) return true
   return scope.commands.length > 0 || scope.judge_checks.length > 0
 }

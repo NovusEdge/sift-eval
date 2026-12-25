@@ -209,6 +209,18 @@ def _fake_agent_program(fake_bin: Path, name: str, body: str) -> None:
     script.chmod(0o755)
 
 
+# What `opencode debug paths` prints, for a stand-in opencode on PATH.
+FAKE_OPENCODE_PATHS = (
+    'if [[ "$1 $2" == "debug paths" ]]; then\n'
+    '  echo "home       ${OPENCODE_TEST_HOME:-$HOME}"\n'
+    '  echo "data       $XDG_DATA_HOME/opencode"\n'
+    '  echo "config     $XDG_CONFIG_HOME/opencode"\n'
+    '  echo "state      $XDG_STATE_HOME/opencode"\n'
+    "  exit 0\n"
+    "fi"
+)
+
+
 @pytest.mark.skipif(os.name != "posix", reason="stops a process group")
 def test_a_runner_passes_on_what_the_agent_prints_while_it_still_runs(tmp_path: Path):
     """sift stops a runner at the time limit, and what the agent printed until then is the
@@ -251,6 +263,7 @@ def test_a_runner_passes_on_what_the_agent_prints_while_it_still_runs(tmp_path: 
         ("codex", "isolated"),
         ("pi", "user"),
         ("opencode", "user"),
+        ("opencode", "isolated"),
     ],
 )
 def test_a_runner_starts_the_agent_program_without_sift_variables(
@@ -266,6 +279,7 @@ def test_a_runner_starts_the_agent_program_without_sift_variables(
         "#!/usr/bin/env bash\n"
         f"env >> {str(seen)!r}\n"
         f'if [[ "$1" == "--version" ]]; then echo "{name} 9.9.9"; exit 0; fi\n'
+        f"{FAKE_OPENCODE_PATHS}\n"
         "cat > /dev/null\necho ran\n"
     )
     program.chmod(0o755)
@@ -301,7 +315,7 @@ def test_a_runner_starts_the_agent_program_without_sift_variables(
 
     assert runner.stdout == "ran\n", runner.stderr
     given = seen.read_text().splitlines()
-    assert given.count("KEEP_ME=yes") == 2
+    assert given.count("KEEP_ME=yes") >= 2
     assert [line for line in given if line.upper().startswith("SIFT_")] == []
     # The runner itself still knows the folder: it reports the agent program there.
     reported = json.loads((trial_dir / "agent.json").read_text())
@@ -631,12 +645,98 @@ def test_isolated_codex_runs_on_a_copy_of_the_login_and_keeps_a_renewal(tmp_path
     assert run_codex(old_but_valid, SIFT_CONFIG_JSON=ten_minute_trial).returncode == 0
 
     seen.unlink()
-    for runner_name in ("run-pi.py", "run-opencode.py"):
-        _fake_agent_program(tmp_path / "bin", runner_name[4:-3], f"touch {str(seen)!r}")
-        runner = str(REPO_ROOT / "snippets" / "runners" / runner_name)
-        refused = subprocess.run([sys.executable, runner], env=env, capture_output=True, text=True)
-        assert refused.returncode == 75, runner_name
-        assert not seen.exists(), runner_name
+    _fake_agent_program(tmp_path / "bin", "pi", f"touch {str(seen)!r}")
+    runner = str(REPO_ROOT / "snippets" / "runners" / "run-pi.py")
+    refused = subprocess.run([sys.executable, runner], env=env, capture_output=True, text=True)
+    assert refused.returncode == 75
+    assert not seen.exists()
+
+
+def test_isolated_opencode_starts_without_the_persons_setup(tmp_path: Path):
+    """A person's own skill told an agent to stop and ask for a design approval, and 15 of
+    17 trials that loaded it changed no file."""
+    home = tmp_path / "home"
+    for folder in (".config/opencode", ".config/git", ".local/share/opencode"):
+        (home / folder).mkdir(parents=True)
+    (home / ".config/opencode/opencode.json").write_text("{}")
+    (home / ".config/git/config").write_text("the person's git settings")
+    login = home / ".local/share/opencode/auth.json"
+    login.write_text("old login")
+    seen = tmp_path / "seen.json"
+    # It renews the login the way opencode does, by writing into the file.
+    _fake_agent_program(
+        tmp_path / "bin",
+        "opencode",
+        f"{FAKE_OPENCODE_PATHS}\n"
+        f"""{sys.executable} - <<'PY'
+import json, os, pathlib
+config, data = (pathlib.Path(os.environ[f"XDG_{{name}}_HOME"]) for name in ("CONFIG", "DATA"))
+login = data / "opencode" / "auth.json"
+json.dump(
+    {{
+        "opencode_home": os.environ["OPENCODE_TEST_HOME"],
+        "home": os.environ["HOME"],
+        "variables": sorted(name for name in os.environ if name.startswith("OPENCODE_")),
+        "config": [path.name for path in (config / "opencode").iterdir()],
+        "git": (config / "git" / "config").read_text(),
+        "login": login.read_text(),
+    }},
+    open({str(seen)!r}, "w"),
+)
+login.write_text("renewed login")
+PY""",
+    )
+    inherited = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.startswith(("XDG_", "OPENCODE_"))
+    }
+    env = dict(
+        inherited,
+        PATH=f"{tmp_path / 'bin'}{os.pathsep}{inherited['PATH']}",
+        HOME=str(home),
+        OPENCODE_CONFIG=str(home / "mine.json"),
+        OPENCODE_API_KEY="a login",
+        OPENCODE_ENABLE_EXA="1",
+        SIFT_PASSTHROUGH_ENV="OPENCODE_ENABLE_EXA",
+        SIFT_PROMPT="hi",
+        SIFT_AGENT_SETTINGS="isolated",
+        SIFT_RUN_DIR=str(tmp_path),
+    )
+
+    def run_opencode() -> subprocess.CompletedProcess[str]:
+        runner = str(REPO_ROOT / "snippets" / "runners" / "run-opencode.py")
+        return subprocess.run([sys.executable, runner], env=env, capture_output=True, text=True)
+
+    isolated = run_opencode()
+    assert isolated.returncode == 0, isolated.stderr
+    started_with = json.loads(seen.read_text())
+    trials_home = Path(started_with.pop("opencode_home"))
+    assert trials_home != home and not trials_home.exists()
+    assert started_with == {
+        # git, uv and the like keep their own settings, or the agent's commands fail.
+        "home": str(home),
+        "git": "the person's git settings",
+        "variables": ["OPENCODE_API_KEY", "OPENCODE_ENABLE_EXA", "OPENCODE_TEST_HOME"],
+        "config": [],
+        "login": "old login",
+    }
+    # The old login stops working once it is renewed, so the new one must not be lost.
+    assert login.read_text() == "renewed login"
+    assert (home / ".config/git/config").exists()
+    reported = json.loads((tmp_path / "agent.json").read_text())
+    assert (reported["settings"], reported["env_kept_out"]) == ("isolated", ["OPENCODE_CONFIG"])
+
+    # A version that takes its home folder from somewhere else would load the skills again.
+    seen.unlink()
+    _fake_agent_program(
+        tmp_path / "bin",
+        "opencode",
+        FAKE_OPENCODE_PATHS.replace("${OPENCODE_TEST_HOME:-$HOME}", "$HOME")
+        + f"\ntouch {str(seen)!r}",
+    )
+    assert run_opencode().returncode == 75
+    assert not seen.exists()
 
 
 def test_claude_runner_rate_limit_exits_75(tmp_path: Path):

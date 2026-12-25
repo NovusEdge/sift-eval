@@ -1,4 +1,4 @@
-import { argument } from "@/lib/data/newEval"
+import { argument, isWindowsPath } from "@/lib/data/newEval"
 
 export const connectCommands = (path: string) =>
   ["claude", "codex"].map(
@@ -6,24 +6,23 @@ export const connectCommands = (path: string) =>
   )
 
 /**
- * The grader that `sift grade` has to be told, from the proposal's files and the grader the
+ * The grader that `sift grade` has to be told, from the proposal's grader and the one the
  * eval's figures use. Left out only where both are "default", so a wrong guess about the
- * eval's default cannot grade with another one.
+ * eval's default cannot grade with another one. Null when the proposal's does not load:
+ * no command can be given, as one without `-g` would grade with the default.
  */
 export function graderToName(
-  changed: readonly string[],
+  grader: string | null,
   listedGrader: string | null
-): string | undefined {
-  const grader = changed
-    .map((file) => file.match(/(?:^|[\\/])graders[\\/](.+)\.toml$/)?.[1])
-    .find(Boolean)
+): string | null | undefined {
   if (grader === "default" && listedGrader === "default") return undefined
   return grader
 }
 
 export function regradeCommand(path: string, grader?: string): string {
   const command = `sift grade ${argument(path)} --regrade`
-  return grader ? `${command} -g ${argument(grader)}` : command
+  if (!grader) return command
+  return `${command} -g ${argument(grader, isWindowsPath(path))}`
 }
 
 export const continuePrompt = (id: string, evalName: string) =>

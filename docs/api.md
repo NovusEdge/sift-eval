@@ -113,6 +113,7 @@ It is a write, so the [rules for writes](#refused-requests) apply. It decides wh
 | `GET /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>` | One trial with its diff, output, trace, grade and reviews, and `stale`: true when the grader or the task's hidden tests changed after the grade was made |
 | `POST /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>/annotate` | Saves a review |
 | `PUT /api/evals/<name>/batches/<batch_id>/name` | Sets or clears a [batch's name](#batch-names) |
+| `GET /api/evals/<name>/batches/progress` | `{"batches": [...]}`: how far the run of each batch has got, see [Batch progress](#batch-progress) |
 | `GET /api/evals/<name>/undecided` | The undecided list, as `sift report --undecided --json`. Filters: `task`, `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until`. With `decided=1`, each task also has `decided` |
 | `GET /api/evals/<name>/undecided/grades` | The same list with `verdicts` on each task and each line. Same filters, and `decided=1` |
 | `GET /api/evals/<name>/undecided/evidence?task=<task>&behaviour=<behaviour>` | The newest trials of the task that show the behaviour, with what each shows of it. `limit` sets how many, 5 by default and at most 50. Filters: `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
@@ -126,6 +127,15 @@ It is a write, so the [rules for writes](#refused-requests) apply. It decides wh
 The body is `{"name": "nightly"}`, and `null` or an empty string clears the name. The answer is `{"batch_id": "...", "name": "nightly"}`, with `name` `null` after a clear. The name is trimmed and follows the rules of [`sift run --name`](design.md#batch-names). Of two writes the later one stands. It is a write, so the [rules for writes](#refused-requests) apply.
 
 The summary carries `batch_names` (by batch id), and each listed trial and the trial itself carry `batch_name` beside the batch id.
+
+## Batch progress
+
+`GET /api/evals/<name>/batches/progress` answers `{"batches": [...]}`, newest first, with each batch whose [record](design.md#batch-progress) says how its run went. A batch made by a sift that wrote no progress is not listed, nor is one whose record cannot be read.
+
+- `state` is `finished`, `running`, or `stopped`: the run was interrupted, or has not written its record for 45 seconds.
+- `planned`, `started` and `finished` count trials. A started trial is finished when it has a `run.json`.
+- Also `batch_id`, `name`, `started_at`, `heartbeat_at`, `ended_at`, `jobs` and `grader`.
+- For a batch that is not `finished`, `cells` lists the planned `trials` per `task` and `config` slug, and `in_flight` the started trials without a `run.json`, each with `trial_id`, `task`, `config` and `started_at`. Both are empty for a finished batch.
 
 ## Decisions
 
@@ -216,7 +226,7 @@ A [proposal](reference.md#proposals) is a change to a grader that an agent wrote
 
 | Route | Body | Does |
 |---|---|---|
-| `GET /api/evals/<name>/proposals` | | `proposals`, newest first, each with its `state`, `reason`, `paths`, number of `revisions`, when it was last `updated_at`, how many saved trials its preview `compared`, and how many `verdict_changes` that found, with those `pass_to_fail` and `fail_to_pass`. `unreadable` says what is wrong with each file in `proposals/` that holds no proposal |
+| `GET /api/evals/<name>/proposals` | | `proposals`, newest first, each with its `state`, `reason`, `paths`, number of `revisions`, when it was last `updated_at`, how many saved trials its preview `compared`, and how many `verdict_changes` that found, with those `pass_to_fail` and `fail_to_pass`. `signs` is how many lines its last revision has in `look_at`, and `answer_text` what was written with the answer that sent it back or closed it, or `null`. `unreadable` says what is wrong with each file in `proposals/` that holds no proposal |
 | `GET /api/evals/<name>/proposals/<id>` | | One proposal |
 | `POST /api/evals/<name>/proposals/<id>/comment` | `text` | Adds a comment. The state stays |
 | `POST /api/evals/<name>/proposals/<id>/send-back` | `digest`, `text` | Asks the agent for a new revision |
@@ -234,8 +244,9 @@ All but the first answer with the proposal as it then is:
 - `thread`, the comments and answers of both sides. `delivered_at` is when an agent was given a comment, and `null` until then.
 - `outdated`, the files that changed after the last revision was written. While it names one, `accept` and `try` are refused.
 - `tryout`, trying the last revision before it is accepted: on how many `trials`, how many are `remaining`, and `allowed_at`, which is `null` until the user allows it. A try runs the `commands` and `judge_checks` in `regrade_scope`, each trial in a copy, and changes no saved grade. A new revision needs a new permission. It is `null` when every check was run already, or no trial is named or picked.
-- `regrade_scope`, what grading the saved trials again would take: how many `trials`, the `commands` it would run, and the `judge_checks` it would ask, each with its `provider`, its `model` and the `endpoint` the check names. It is `null` for a proposal that was rejected or withdrawn, for an accepted one whose grader has changed since, and when a saved grade cannot be read.
-- `regrade_progress`, once the agent has started to grade again: `trials`, how many are `remaining`, and the verdict `changes` so far. A finished regrade stays at 0 `remaining` when its grades become stale later. It is `null` in the cases above too.
+- `regrade_scope`, what grading the saved trials again would take: how many `trials`, the `commands` it would run, and the `judge_checks` it would ask, each with its `provider`, its `model` and the `endpoint` the check names. `trials` is `null` when a saved grade cannot be read. The whole of it is `null` for a proposal that was rejected or withdrawn, for an accepted one whose grader has changed since, and when the grader is gone or does not load.
+- `regrade_progress`, once the agent has started to grade again: `trials`, how many are `remaining`, and the verdict `changes` so far. A finished regrade stays at 0 `remaining` when its grades become stale later. It is `null` when `regrade_scope` or its `trials` is.
+- `grader`, the name of the grader the proposal changes, as `sift grade -g` takes it, or `null` when the grader is gone or does not load.
 
 `digest` is that of the revision the user read. An answer is refused with `proposal_conflict` when the agent has sent a newer revision, or when the proposal's file was edited.
 
@@ -245,10 +256,16 @@ Accepting grades nothing. The agent does that with its `regrade` tool, or you wi
 
 `GET /api/agents` answers with `agents`: each connected agent whose `sift mcp` serves one of this server's evals, the one that acted last first. An agent has its `client` and `client_version`, `started_at`, the `paths` it serves, and its last 50 `calls`, each with `at`, the `tool` and what the call was `about`. An agent that was killed is listed for up to 45 seconds more.
 
-`GET /api/events` is a stream of server-sent events that says what to read again. Each event's data is `{"changed": [...]}`, which names `agents`, `proposals` or both. `proposals` also covers a change to a grader's file, since it can make a proposal outdated.
+`GET /api/events` is a stream of server-sent events that says what to read again. Each event's data is `{"changed": [...]}`, which names one or more of these:
 
-- The first event comes at once and names both. A page that reads everything on it misses nothing, also after it had to connect again.
-- A regrade writes grades and sends no event. A page that shows one asks again while `remaining` is over 0.
+| Kind | What changed |
+|---|---|
+| `agents` | The connected agents, or what one of them did |
+| `proposals` | A proposal, or a grader's file, since it can make a proposal outdated |
+| `batches` | A batch's record: its name, or the progress of its run. A running batch sends one at least every 15 seconds |
+| `trials` | A trial was saved, graded or removed. Looked for every 2 seconds, the other kinds every half second |
+
+- The first event comes at once and names all four. A page that reads everything on it misses nothing, also after it had to connect again.
 - A browser keeps at most six connections open to one server over HTTP/1.1, over all its tabs. A page should close its stream while its tab is hidden.
 
 ## Graders
@@ -257,7 +274,7 @@ Accepting grades nothing. The agent does that with its `regrade` tool, or you wi
 
 ## Single eval
 
-Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`, `/api/definition`, `/api/settings`, `/api/undecided` and the two routes under it, and `/api/decisions` with `/api/decisions/coverage` and `/api/decisions/remove`. The routes of proposals exist only under the eval's name. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
+Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`, `/api/definition`, `/api/settings`, `/api/batches/progress`, `/api/undecided` and the two routes under it, and `/api/decisions` with `/api/decisions/coverage` and `/api/decisions/remove`. The routes of proposals exist only under the eval's name. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
 
 ## Web UI
 

@@ -1,18 +1,14 @@
-import { ChevronRight } from "lucide-react"
-
 import { CopyText } from "@/components/sift/CopyText"
 import { Skeleton } from "@/components/fabricui/skeleton"
-import { fetchProposals, type ProposalEntry } from "@/lib/api"
+import { fetchProposals } from "@/lib/api"
 import { useLiveApi } from "@/lib/live"
-import { evalIn, Link, proposalPath, usePathname } from "@/lib/route"
-import { useNow } from "@/lib/useNow"
-import { cn } from "@/lib/utils"
+import { evalIn, usePathname } from "@/lib/route"
 import { useAgentsData } from "@/shell/connectedAgents"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
 import { connectCommands } from "./commands"
 import { Notice } from "./effect/Notice"
-import { groupProposals, listEffect, rowMeta } from "./proposalList"
+import { ProposalBoard } from "./ProposalBoard"
 
 /** Every change to a grader that an agent proposed for this eval. */
 export function Proposals() {
@@ -35,7 +31,7 @@ export function Proposals() {
           {data.proposals.length === 0 ? (
             <NoProposals />
           ) : (
-            <Groups entries={data.proposals} />
+            <ProposalBoard entries={data.proposals} />
           )}
         </div>
       )}
@@ -55,86 +51,6 @@ function Unreadable({ messages }: { messages: string[] }) {
         <p key={message}>{message}</p>
       ))}
     </Notice>
-  )
-}
-
-function Groups({ entries }: { entries: ProposalEntry[] }) {
-  const { waiting, sentBack, closed } = groupProposals(entries)
-  return (
-    <>
-      <Group title="Waiting for you" entries={waiting} isWaiting />
-      <Group title="Sent back to the agent" entries={sentBack} />
-      <Group title="Closed" entries={closed} isClosed />
-    </>
-  )
-}
-
-function Group({
-  title,
-  entries,
-  isWaiting = false,
-  isClosed = false,
-}: {
-  title: string
-  entries: ProposalEntry[]
-  isWaiting?: boolean
-  isClosed?: boolean
-}) {
-  const now = useNow()
-  if (entries.length === 0) return null
-  return (
-    <section aria-label={title}>
-      <h2 className="mb-2.5 text-base font-medium">
-        {title}
-        <span
-          className={cn(
-            "ml-2 font-mono text-sm font-normal",
-            isWaiting ? "text-undecided" : "text-muted"
-          )}
-        >
-          {entries.length}
-        </span>
-      </h2>
-      <ul className="divide-y divide-line rounded-sm border border-line">
-        {entries.map((entry) => (
-          <li key={entry.id}>
-            <Row entry={entry} now={now} isClosed={isClosed} />
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-function Row({
-  entry,
-  now,
-  isClosed,
-}: {
-  entry: ProposalEntry
-  now: number
-  isClosed: boolean
-}) {
-  const { title, basis } = listEffect(entry)
-  return (
-    <Link
-      to={proposalPath(entry.id)}
-      className="grid grid-cols-[minmax(0,1fr)_minmax(0,170px)_16px] items-center gap-6 px-4 py-3.5 text-sm hover:bg-raised"
-    >
-      <span className="flex min-w-0 flex-col gap-1">
-        <span className={cn("truncate", isClosed && "text-muted")}>
-          {entry.reason.split("\n")[0]}
-        </span>
-        <span className="text-xs wrap-anywhere text-muted">
-          {rowMeta(entry, now)}
-        </span>
-      </span>
-      <span className="flex min-w-0 flex-col gap-1">
-        <span className={isClosed ? "text-muted" : "font-medium"}>{title}</span>
-        {basis && <span className="text-xs text-muted">{basis}</span>}
-      </span>
-      <ChevronRight aria-hidden className="size-4 text-muted" />
-    </Link>
   )
 }
 
