@@ -101,6 +101,10 @@ NEW_EVAL_BODY = _object(
     },
     folder={**_TEXT, "description": "One of `new_eval_folders`, as the list gives it"},
 )
+FOLDER_BODY = _object(
+    ["path"],
+    path={**_TEXT, "description": "Absolute, or starting with `~`, on the server's machine"},
+)
 
 
 # The list of evals
@@ -160,6 +164,11 @@ class EvalList(_Answer):
     new_eval_folders: list[str] = Field(
         description="The served folders a new eval can be created in"
     )
+    can_add_folders: bool = Field(description="Whether POST /api/folders is allowed here")
+
+
+class AddedFolder(_Answer):
+    folder: str = Field(description="As `new_eval_folders` has it")
 
 
 # What the eval's files define

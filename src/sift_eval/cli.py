@@ -30,6 +30,7 @@ from sift_eval.metrics import (
 )
 from sift_eval.models import RunRecord, SuiteSpec, UnknownNameError
 from sift_eval.pairwise import compare_configs, format_pairwise_text
+from sift_eval.remembered_folders import checked_folder, forget, remember, remembered_folders
 from sift_eval.reparse import reparse_suite
 from sift_eval.runner import run_suite
 from sift_eval.selfcheck import grade_unchanged_runs
@@ -747,9 +748,51 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
     return serve_mcp([Path(path) for path in args.paths] or [Path.cwd()])
 
 
+def _cmd_folders_list(args: argparse.Namespace) -> int:
+    folders = [str(folder) for folder in remembered_folders()]
+    if args.json:
+        _print_json({"folders": folders})
+    else:
+        for folder in folders:
+            _print_encodable(folder + "\n")
+    return 0
+
+
+def _cmd_folders_add(args: argparse.Namespace) -> int:
+    # Against the folder the command is typed in, which the route has no like of. An
+    # empty argument stays empty, to be refused.
+    raw = os.path.expanduser(args.path)
+    folder = checked_folder(os.path.abspath(raw) if raw else raw)
+    remember(folder)
+    _print_encodable(f"{folder}\n")
+    return 0
+
+
+def _cmd_folders_remove(args: argparse.Namespace) -> int:
+    _print_encodable(f"{forget(args.path)}\n")
+    return 0
+
+
+def _served_with_remembered(args: argparse.Namespace) -> tuple[list[Path], list[Path]]:
+    """The paths to serve as given, and the remembered folders to serve beside them."""
+    paths = [Path(path) for path in args.paths]
+    remembered = [] if args.no_remembered else remembered_folders()
+    if not paths and not remembered:
+        return [Path.cwd()], []
+    there = []
+    for folder in remembered:
+        if os.path.isdir(folder):
+            there.append(folder)
+        else:
+            print(f"sift serve: skipping {folder}: remembered, but not a folder", file=sys.stderr)
+    return paths, there
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
+    paths, remembered = _served_with_remembered(args)
     return serve_paths(
-        [Path(path) for path in args.paths] or [Path.cwd()],
+        paths,
+        remembered=remembered,
         host=args.host,
         port=args.port,
         grader=args.grader,
@@ -1265,7 +1308,13 @@ def build_parser() -> argparse.ArgumentParser:
         "paths",
         nargs="*",
         metavar="path",
-        help="An eval, or a folder whose children are evals. Default: the current folder.",
+        help="An eval, or a folder whose children are evals. Remembered folders (sift folders) "
+        "are served too. Default: those, or else the current folder.",
+    )
+    p_srv.add_argument(
+        "--no-remembered",
+        action="store_true",
+        help="Serve only the paths given, or else the current folder",
     )
     p_srv.add_argument("--host", default="127.0.0.1", help="Address to listen on. Default: %(default)s")
     p_srv.add_argument("--port", type=int, default=8765, help="Port to listen on. Default: %(default)s")
@@ -1282,6 +1331,22 @@ def build_parser() -> argparse.ArgumentParser:
         "Without it such a server is read-only.",
     )
     p_srv.set_defaults(func=_cmd_serve)
+
+    folders_help = "List the folders sift serve serves every time, or change the list"
+    p_folders = sub.add_parser("folders", help=folders_help, description=folders_help)
+    p_folders.add_argument("--json", action="store_true", help="Print the list as JSON on stdout")
+    p_folders.set_defaults(func=_cmd_folders_list)
+    folders_sub = p_folders.add_subparsers(dest="folders_command")
+    p_folders_add = folders_sub.add_parser(
+        "add", help="Remember a folder of evals", formatter_class=formatter
+    )
+    p_folders_add.add_argument("path", help="An existing folder that is not an eval or inside one")
+    p_folders_add.set_defaults(func=_cmd_folders_add)
+    p_folders_remove = folders_sub.add_parser(
+        "remove", help="Forget a folder; nothing on disk is deleted", formatter_class=formatter
+    )
+    p_folders_remove.add_argument("path", help="A folder as `sift folders` lists it")
+    p_folders_remove.set_defaults(func=_cmd_folders_remove)
 
     p_mcp = sub.add_parser(
         "mcp", help="Serve an eval's tools to an agent, over MCP on standard input and output"

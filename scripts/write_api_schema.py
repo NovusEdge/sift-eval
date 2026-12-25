@@ -8,13 +8,14 @@ from pathlib import Path
 from typing import Any
 
 from sift_eval.serve_app import ServeState, build_app
+from sift_eval.serve_http import ServedFolders
 
 SCHEMA_FILE = Path(__file__).parent.parent / "ui" / "openapi.json"
 
 
 def api_schema() -> dict[str, Any]:
     state = ServeState(
-        served_paths=[],
+        folders=ServedFolders([]),
         single_eval_dir=None,
         grader=None,
         bound_to_loopback=True,
