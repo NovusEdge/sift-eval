@@ -1,0 +1,2 @@
+- An agent's proposals in the web UI. Eval has a Proposals screen with what waits for you, and a page for each proposal: which saved verdicts it changes, what the new check answers, and the diff. There you accept it, send it back with a comment, reject it, or let the agent try a check that runs a command on a few trials. See [docs/ui-spec.md](docs/ui-spec.md).
+- The agent connected through `sift mcp` shows at the top right of every screen, with what it does now. A click lists its last actions.

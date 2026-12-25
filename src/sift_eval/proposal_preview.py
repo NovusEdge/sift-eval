@@ -32,12 +32,23 @@ class CheckFailedToRunError(Exception):
     """A changed check stops with an exception on a saved trial, as a grading would."""
 
 
+class ComparedTask(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task: str
+    compared: int = 0
+    passing: int = 0
+    """Of the compared trials, those whose saved verdict is a pass."""
+
+
 class Preview(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     not_possible: str | None = None
     """Why there is no preview. Everything else is then empty."""
     compared: int = 0
+    per_task: list[ComparedTask] = []
+    """The compared trials by task. Empty in a preview from before this was counted."""
     changes: list[VerdictChange] = []
     graded_changes: list[VerdictChange] = []
     """The same for the graded verdict, which `[outcomes]` can change on its own."""
@@ -81,9 +92,9 @@ def changed_checks(old: GraderSpec, new: GraderSpec) -> list[CheckSpec]:
 def why_not_run(check: CheckSpec) -> str | None:
     """Why this check runs only in a real grading, or None for one that can run at any time."""
     if check.type in _JUDGE_CHECK_TYPES:
-        return f"a {check.type} check calls a model"
+        return f"this {check.type} check calls a model"
     if check.type not in _CHECK_TYPES_THAT_RUN_NO_COMMAND:
-        return f"a {check.type} check runs a command"
+        return f"this {check.type} check runs a command"
     if check.needs_workspace:
         return "it needs the trial's workspace rebuilt"
     return None
@@ -167,6 +178,7 @@ def preview_change(
     to_run = {check.name for check in checks_to_run}
     stop_at = time.monotonic() + give_up_after
     preview = Preview()
+    per_task: dict[str, ComparedTask] = {}
     for saved in saved_grades(suite, old):
         if time.monotonic() >= stop_at:
             preview.not_reached += 1
@@ -177,10 +189,15 @@ def preview_change(
         else:
             preview.compared += 1
             preview.by_another_sift += not saved.is_current
+            task = saved.run.task
+            count = per_task.setdefault(task, ComparedTask(task=task))
+            count.compared += 1
+            count.passing += saved.grade.verdict == "pass"
             verdict, graded = verdicts
             graded_before = _graded(saved.grade.graded_verdict)
             if verdict != saved.grade.verdict:
                 preview.changes.append(saved.changed_to(saved.grade.verdict, verdict))
             if graded != graded_before:
                 preview.graded_changes.append(saved.changed_to(graded_before, graded))
+    preview.per_task = sorted(per_task.values(), key=lambda count: count.task)
     return preview
