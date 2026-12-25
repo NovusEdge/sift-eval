@@ -233,8 +233,10 @@ A [proposal](reference.md#proposals) is a change to a grader that an agent wrote
 | `POST /api/evals/<name>/proposals/<id>/try` | `digest`, optional `text` | Lets the agent's `sift mcp` run the checks that have no answers yet. The state stays |
 | `POST /api/evals/<name>/proposals/<id>/accept` | `digest`, optional `text` | Replaces the grader's file with the new text |
 | `POST /api/evals/<name>/proposals/<id>/reject` | `digest`, optional `text` | Ends the proposal |
+| `POST /api/evals/<name>/proposals/<id>/comments/<n>/resolve` | | Marks a comment as dealt with. `<n>` is its place in `thread`, counted from 1. Refused with `409` when it is resolved already |
+| `POST /api/evals/<name>/proposals/<id>/comments/<n>/reopen` | | Opens a resolved comment, which an agent is then given again. Refused with `409` when it is open |
 
-Each `POST` also takes `picks`, the things on a page that the text is about ([fields](#requests)).
+Each `POST` that has a `text` also takes `picks`, the things on a page that the text is about ([fields](#requests)).
 
 All but the first answer with the proposal as it then is:
 
@@ -243,7 +245,7 @@ All but the first answer with the proposal as it then is:
   - `examples`, the trials the agent named. Each has the `check`, the `expected` answer, `why`, and the check's `verdict` and `notes`. `outcome` is `right`, `wrong`, or `not_known` when the check was not run or gave neither pass nor fail. `dropped` marks an example that only an earlier revision named. `reviews` holds what people said of the whole trial.
   - `evidence`, the answers of each new or changed check. `per_task` counts the `trials`, `fails` and trials with `no_answer`, and says how many trials that pass today (`passing`) it fails (`passing_failed`). For a grader that has graded no trial yet, those are the trials that pass with the eval's default grader. `picks` are trials that sift chose, one per task. `answers` holds the check's answer on each example and pick, with `cut_off` when the saved diff was cut short. `not_run` says why a check was not run when it was proposed; `answers` gains its answers when it is tried. `not_reached` is how many trials the time limit left out of the counts.
   - `look_at`, a line for each thing in these that points to a wrong check, such as a task whose passing trials all fail.
-- `thread`, the comments and answers of both sides, with the `picks` of each. A proposal or revision that answers a request has the request in it, as the event `asked`. `delivered_at` is when an agent was given a comment, and `null` until then.
+- `thread`, the comments and answers of both sides, with the `picks` of each. A proposal or revision that answers a request has the request in it, as the event `asked`. `delivered_at` is when an agent was given a comment, and `null` until then. A comment or a send-back by the person has `resolved` once it is dealt with: when (`at`), by which `agent` (`null` for the person), in which `revision` (counted from 1, `null` when it was no revision) and the agent's `note`. `reopened_at` is when the person last opened it again.
 - `outdated`, the files that changed after the last revision was written. While it names one, `accept` and `try` are refused.
 - `tryout`, trying the last revision before it is accepted: on how many `trials`, how many are `remaining`, and `allowed_at`, which is `null` until the user allows it. A try runs the `commands` and `judge_checks` in `regrade_scope`, each trial in a copy, and changes no saved grade. A new revision needs a new permission. It is `null` when every check was run already, or no trial is named or picked.
 - `regrade_scope`, what grading the saved trials again would take: how many `trials`, the `commands` it would run, and the `judge_checks` it would ask, each with its `provider`, its `model` and the `endpoint` the check names. `trials` is `null` when a saved grade cannot be read. The whole of it is `null` for a proposal that was rejected or withdrawn, for an accepted one whose grader has changed since, and when the grader is gone or does not load.
