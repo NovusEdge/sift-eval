@@ -1,0 +1,1 @@
+- The UI shows where a running batch is working: marks for running and waiting trials in the By task table on Failures, and the batch's progress in the batch picker and on Experiments.
