@@ -59,7 +59,7 @@ function FailuresSkeleton() {
   return (
     <Layout>
       <Skeleton shape="block" height={440} />
-      <Skeleton shape="block" height={200} />
+      <Skeleton shape="block" height={530} />
       <SideBySide>
         <Skeleton shape="block" height={240} />
         <Skeleton shape="block" height={240} />
