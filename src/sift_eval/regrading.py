@@ -1,0 +1,162 @@
+"""Which saved grades a grader makes stale, and grading those trials again."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict
+
+from sift_eval import __version__
+from sift_eval.grader import (
+    _CHECK_TYPES_THAT_RUN_NO_COMMAND,
+    _JUDGE_CHECK_TYPES,
+    grade_trial,
+)
+from sift_eval.metrics import current_grader_hash
+from sift_eval.models import GradeRecord, GraderSpec, RunRecord, SuiteSpec
+from sift_eval.store import discover_runs, read_grade
+
+
+class VerdictChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task: str
+    config_slug: str
+    trial_id: str
+    before: str
+    after: str
+
+
+class CheckCommand(BaseModel):
+    check: str
+    command: str
+
+
+class RegradeScope(BaseModel):
+    """What grading again with a grader would take."""
+
+    trials: int
+    commands: list[CheckCommand]
+    judge_checks: list[str]
+
+
+class RegradeProgress(BaseModel):
+    trials: int
+    remaining: int
+    changes: list[VerdictChange]
+
+
+@dataclass(frozen=True)
+class SavedGrade:
+    run_dir: Path
+    run: RunRecord
+    grade: GradeRecord
+    is_current: bool
+    is_same_grader: bool
+    """Made by this grader, though perhaps by another version of sift, which is stale too."""
+
+    @property
+    def key(self) -> str:
+        return f"{self.run.task}/{self.run.config_slug}/{self.run.trial_id}"
+
+    def changed_to(self, before: str, after: str) -> VerdictChange:
+        return VerdictChange(
+            task=self.run.task,
+            config_slug=self.run.config_slug,
+            trial_id=self.run.trial_id,
+            before=before,
+            after=after,
+        )
+
+
+def saved_grades(suite: SuiteSpec, grader: GraderSpec) -> Iterator[SavedGrade]:
+    """Every trial with a grade by a grader of this name, the newest first.
+
+    Each is compared with `grader` as given, which can be one that is not saved.
+    """
+    runs, _ = discover_runs(suite.runs_dir, suite.name)
+    hashes: dict[tuple[str, str], str] = {}
+
+    def expected_hash(run: RunRecord, version: str) -> str:
+        key = (run.task, version)
+        if key in hashes:
+            return hashes[key]
+        digest = current_grader_hash(
+            suite, grader, run.task, run.task_snapshot, version=version
+        )
+        # A task that is gone is hashed as each trial saved it, so it differs by trial.
+        if run.task in suite.tasks:
+            hashes[key] = digest
+        return digest
+
+    for run_dir, run in sorted(
+        runs, key=lambda found: (found[1].started_at, found[1].trial_id), reverse=True
+    ):
+        # As in `sift grade`: what stopped such a trial was not the agent.
+        grade = None if run.status == "infra_error" else read_grade(run_dir, grader.name)
+        if grade is None:
+            continue
+        made_by = str(grade.hash_inputs.get("sift_version", __version__))
+        yield SavedGrade(
+            run_dir,
+            run,
+            grade,
+            is_current=grade.grader_hash == expected_hash(run, __version__),
+            is_same_grader=grade.grader_hash == expected_hash(run, made_by),
+        )
+
+
+def regrade_scope(suite: SuiteSpec, grader: GraderSpec) -> RegradeScope:
+    return RegradeScope(
+        trials=sum(not saved.is_current for saved in saved_grades(suite, grader)),
+        commands=[
+            CheckCommand(check=check.name, command=str(check.config.get("cmd", check.type)))
+            for check in grader.checks
+            if check.type not in _CHECK_TYPES_THAT_RUN_NO_COMMAND
+        ],
+        judge_checks=[check.name for check in grader.checks if check.type in _JUDGE_CHECK_TYPES],
+    )
+
+
+# ponytail: one trial at a time. `jobs`, as `sift grade` has, if regrading takes too long.
+def regrade_trials(
+    suite: SuiteSpec, grader_name: str, should_stop: Callable[[], bool] = lambda: False
+) -> int:
+    """Grade the trials whose grade is stale, and return how many this call graded.
+
+    A trial that has its new grade is current, so a call after one that was stopped
+    takes up the rest.
+    """
+    grader = suite.graders[grader_name]
+    stale = [saved for saved in saved_grades(suite, grader) if not saved.is_current]
+    graded = 0
+    for saved in stale:
+        if should_stop():
+            break
+        _, action = grade_trial(
+            suite, grader, saved.run_dir, saved.run, regrade=True, stale_only=True
+        )
+        graded += action == "graded"
+    return graded
+
+
+def regrade_progress(
+    suite: SuiteSpec, grader_name: str, verdicts_before: Mapping[str, str]
+) -> RegradeProgress:
+    """How far a regrade is, read from the saved grades, so any process can tell."""
+    covered = [
+        saved
+        for saved in saved_grades(suite, suite.graders[grader_name])
+        if saved.key in verdicts_before
+    ]
+    return RegradeProgress(
+        trials=len(covered),
+        remaining=sum(not saved.is_current for saved in covered),
+        changes=[
+            saved.changed_to(verdicts_before[saved.key], saved.grade.verdict)
+            for saved in covered
+            if saved.is_current and saved.grade.verdict != verdicts_before[saved.key]
+        ],
+    )

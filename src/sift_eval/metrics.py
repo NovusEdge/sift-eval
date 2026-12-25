@@ -94,14 +94,19 @@ def _new_check_tally() -> dict[str, int]:
 
 
 def current_grader_hash(
-    suite: SuiteSpec, grader_spec: GraderSpec, task_name: str, task_snapshot: dict[str, Any]
+    suite: SuiteSpec,
+    grader_spec: GraderSpec,
+    task_name: str,
+    task_snapshot: dict[str, Any],
+    *,
+    version: str | None = None,
 ) -> str:
     """The hash a grade of this task would carry if it were made now. A saved grade with
     another hash is stale: the grader, the task's hidden tests or a part of the task file
     that a check reads changed since."""
     # A task that is gone from the eval is graded as its trials saved it.
     task = suite.tasks.get(task_name) or TaskSpec.from_snapshot(task_name, task_snapshot)
-    digest, _ = compute_grader_hash(grader_spec, task=task)
+    digest, _ = compute_grader_hash(grader_spec, task=task, version=version)
     return digest
 
 

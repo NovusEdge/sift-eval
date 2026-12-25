@@ -504,6 +504,7 @@ def grade_run(
     passthrough_env: Sequence[str] = (),
     config_env: Mapping[str, str] | None = None,
     regrade: bool = False,
+    stale_only: bool = False,
     all_checks: bool = False,
     suite_dir: Path | None = None,
 ) -> tuple[GradeRecord, str]:
@@ -513,14 +514,19 @@ def grade_run(
     so that every trial has an answer from every check. Their results are marked
     ``counted=False``. Judge checks are the exception: they cost a model call, so after a
     required failure they are skipped unless ``all_checks`` is set.
+
+    With ``regrade`` a saved grade is replaced. ``stale_only`` then keeps one that is
+    current, which is read under the lock: two regrades at once grade no trial twice.
     """
     grader_hash, hash_inputs = compute_grader_hash(grader, task=task)
     # Held to read a saved grade too. While another grader's command runs, the file can
     # be one that command planted, and its grading removes it before it lets the lock go.
     with trial_grades_lock(run_dir):
-        existing = None if regrade else read_grade(run_dir, grader.name)
+        existing = read_grade(run_dir, grader.name) if stale_only or not regrade else None
         if existing is not None:
-            return existing, "current" if existing.grader_hash == grader_hash else "stale"
+            is_current = existing.grader_hash == grader_hash
+            if is_current or not regrade:
+                return existing, "current" if is_current else "stale"
         return _grade_locked_trial(
             run_dir,
             run,
@@ -735,6 +741,33 @@ def _grade_locked_trial(
                 pass
 
 
+def grade_trial(
+    suite: SuiteSpec,
+    grader: GraderSpec,
+    run_dir: Path,
+    run: RunRecord,
+    *,
+    regrade: bool = False,
+    stale_only: bool = False,
+    all_checks: bool = False,
+) -> tuple[GradeRecord, str]:
+    """Grade one trial with what its eval says now about its task and config."""
+    cfg = suite.configs.get(run.config)
+    return grade_run(
+        run_dir,
+        run,
+        suite.tasks.get(run.task) or TaskSpec.from_snapshot(run.task, run.task_snapshot),
+        grader,
+        sandbox=cfg.sandbox if cfg is not None else None,
+        passthrough_env=cfg.passthrough_env if cfg is not None else (),
+        config_env=cfg.env if cfg is not None else None,
+        regrade=regrade,
+        stale_only=stale_only,
+        all_checks=all_checks,
+        suite_dir=suite.root_dir,
+    )
+
+
 def grade_suite(
     suite: SuiteSpec,
     *,
@@ -751,32 +784,18 @@ def grade_suite(
     grader = suite.graders[gname]
 
     runs, _ = discover_runs(suite.runs_dir, suite.name, tasks=tasks, configs=configs)
-    to_grade: list[tuple[Path, RunRecord, TaskSpec]] = []
+    to_grade: list[tuple[Path, RunRecord]] = []
     skipped_infra = 0
     for rdir, run in runs:
         if run.status == "infra_error":
             skipped_infra += 1
             continue
-        task = suite.tasks.get(run.task) or TaskSpec.from_snapshot(run.task, run.task_snapshot)
-        to_grade.append((rdir, run, task))
+        to_grade.append((rdir, run))
 
-    def _one(item: tuple[Path, RunRecord, TaskSpec]) -> tuple[Path, GradeRecord, str]:
-        rdir, run, task = item
-        cfg = suite.configs.get(run.config)
-        sandbox = cfg.sandbox if cfg is not None else None
-        passthrough = cfg.passthrough_env if cfg is not None else ()
-        cfg_env = cfg.env if cfg is not None else None
-        grade, action = grade_run(
-            rdir,
-            run,
-            task,
-            grader,
-            sandbox=sandbox,
-            passthrough_env=passthrough,
-            config_env=cfg_env,
-            regrade=regrade,
-            all_checks=all_checks,
-            suite_dir=suite.root_dir,
+    def _one(item: tuple[Path, RunRecord]) -> tuple[Path, GradeRecord, str]:
+        rdir, run = item
+        grade, action = grade_trial(
+            suite, grader, rdir, run, regrade=regrade, all_checks=all_checks
         )
         return rdir, grade, action
 
@@ -808,7 +827,7 @@ def grade_suite(
                 elif action == "stale":
                     stale_detected += 1
 
-    configs_graded = sorted({run.config for _, run, _ in to_grade} & suite.configs.keys())
+    configs_graded = sorted({run.config for _, run in to_grade} & suite.configs.keys())
     warning = checks_outside_sandbox_warning(
         grader, [suite.configs[name] for name in configs_graded]
     )
