@@ -141,6 +141,7 @@ def _shown(suite: SuiteSpec, proposal: Proposal) -> Response:
         tryout=_shown_tryout(proposal),
         regrade_scope=scope,
         regrade_progress=progress,
+        kept_examples=proposal.kept_examples,
     )
     return _json_reply(detail.model_dump())
 
@@ -174,11 +175,20 @@ def _to(body: dict[str, Any]) -> str | None:
 
 
 def _answered(
-    request: Request, body: bytes, answer: Callable[..., Proposal], *, addressed: bool = False
+    request: Request,
+    body: bytes,
+    answer: Callable[..., Proposal],
+    *,
+    addressed: bool = False,
+    accepts: bool = False,
 ) -> Response:
     """Gives the person's answer, one of those that name the revision they read."""
     suite, data = _load_eval(request), _json_object(request, body)
-    more = {"to": _to(data)} if addressed else {}
+    more: dict[str, Any] = {"to": _to(data)} if addressed else {}
+    if accepts:
+        more["keep"] = data.get("keep_examples", False)
+        if not isinstance(more["keep"], bool):
+            raise _ApiError(400, "invalid_request", "Field 'keep_examples' must be true or false")
     proposal = answer(
         suite,
         _param(request, "proposal_id"),
@@ -292,11 +302,11 @@ def post_proposal_try(request: Request, body: _Body) -> Response:
 @proposal_router.post(
     _PROPOSAL + "/accept",
     response_model=models.ProposalDetail,
-    openapi_extra=models.ANSWER_BODY,
+    openapi_extra=models.ACCEPT_BODY,
 )
 def post_proposal_accept(request: Request, body: _Body) -> Response:
     """Replaces the grader's file."""
-    return _answered(request, body, proposals.accept)
+    return _answered(request, body, proposals.accept, accepts=True)
 
 
 @proposal_router.post(

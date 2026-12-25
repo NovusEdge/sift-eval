@@ -5,6 +5,7 @@ import {
   knownGroups,
   notBrokenSentence,
   saidOf,
+  trialsToKeep,
 } from "./knownGroups"
 
 const run = (
@@ -33,6 +34,26 @@ describe("knownGroups", () => {
     expect(groups.brokenUnconfirmed.map(({ name }) => name)).toEqual(["b"])
     expect(groups.notKnown.map(({ name }) => name)).toEqual(["c"])
     expect(groups.notBroken).toBe(2)
+  })
+})
+
+describe("trialsToKeep", () => {
+  it("counts a trial once, and none whose answer is not settled", () => {
+    const of = (
+      trial_id: string,
+      outcome: "right" | "wrong" | "not_known",
+      dropped = false
+    ) => ({ task: "t1", config_slug: "haiku", trial_id, outcome, dropped })
+    expect(
+      trialsToKeep([
+        of("a", "right"),
+        of("a", "right"),
+        of("b", "right"),
+        of("c", "wrong"),
+        of("d", "not_known"),
+        of("e", "right", true),
+      ])
+    ).toBe(2)
   })
 })
 

@@ -107,8 +107,10 @@ def test_a_person_reads_a_proposal_answers_it_and_sees_the_regrade(root: Path) -
         assert _grader_file(root).read_text(encoding="utf-8") == GRADER
 
         second = _get(addr, one)[1]["revisions"][1]
-        status, accepted = _post(addr, f"{one}/accept", {"digest": second["digest"]})
+        keep = {"digest": second["digest"], "keep_examples": True}
+        status, accepted = _post(addr, f"{one}/accept", keep)
         assert (status, accepted["state"], accepted["regrade_progress"]) == (200, "accepted", None)
+        assert accepted["kept_examples"] == {"kept": [], "not_kept": {}}
         assert _grader_file(root).read_text(encoding="utf-8") == STRICTER + "# why\n"
 
         proposals.start_regrade(load_suite(root), proposal.id)
@@ -233,6 +235,7 @@ def test_an_answer_that_cannot_be_used_changes_nothing(root: Path) -> None:
             ("accept", {}),
             ("accept", {"digest": 1}),
             ("accept", {"digest": True}),
+            ("accept", {**read, "keep_examples": "yes"}),
             ("reject", {}),
             ("try", {}),
         ):

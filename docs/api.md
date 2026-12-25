@@ -231,7 +231,7 @@ A [proposal](reference.md#proposals) is a change to a grader that an agent wrote
 | `POST /api/evals/<name>/proposals/<id>/comment` | `text`, optional `to` | Adds a comment. The state stays |
 | `POST /api/evals/<name>/proposals/<id>/send-back` | `digest`, `text`, optional `to` | Asks the agent for a new revision |
 | `POST /api/evals/<name>/proposals/<id>/try` | `digest`, optional `text` | Lets the agent's `sift mcp` run the checks that have no answers yet. The state stays |
-| `POST /api/evals/<name>/proposals/<id>/accept` | `digest`, optional `text` | Replaces the grader's file with the new text |
+| `POST /api/evals/<name>/proposals/<id>/accept` | `digest`, optional `text` and `keep_examples` | Replaces the grader's file with the new text. With `keep_examples: true` it also makes [known runs](reference.md#known-runs) of the examples whose `outcome` is `right` |
 | `POST /api/evals/<name>/proposals/<id>/reject` | `digest`, optional `text` | Ends the proposal |
 | `POST /api/evals/<name>/proposals/<id>/comments/<n>/resolve` | | Marks a comment as dealt with. `<n>` is its place in `thread`, counted from 1. Refused with `409` when it is resolved already, or the proposal is closed |
 | `POST /api/evals/<name>/proposals/<id>/comments/<n>/reopen` | | Opens a resolved comment, which an agent is then given again. Refused with `409` when it is open, or the proposal is closed |
@@ -251,6 +251,7 @@ All but the first answer with the proposal as it then is:
 - `tryout`, trying the last revision before it is accepted: on how many `trials`, which counts the known runs whose `effect` was `not_known`, how many are `remaining`, and `allowed_at`, which is `null` until the user allows it. A try runs the `commands` and `judge_checks` in `regrade_scope`, each trial in a copy, and changes no saved grade. A new revision needs a new permission. It is `null` when every check was run already, or no trial is named or picked.
 - `regrade_scope`, what grading the saved trials again would take: how many `trials`, the `commands` it would run, and the `judge_checks` it would ask, each with its `provider`, its `model` and the `endpoint` the check names. `trials` is `null` when a saved grade cannot be read. The whole of it is `null` for a proposal that was rejected or withdrawn, for an accepted one whose grader has changed since, and when the grader is gone or does not load.
 - `regrade_progress`, once the agent has started to grade again: `trials`, how many are `remaining`, and the verdict `changes` so far. A finished regrade stays at 0 `remaining` when its grades become stale later. It is `null` when `regrade_scope` or its `trials` is.
+- `kept_examples`, `null` unless it was accepted with `keep_examples`. `kept` names the known runs that were added, as `<task>/<name>`, and `not_kept` says by trial why one could not be. An example that a known run already holds is in neither.
 - `grader`, the name of the grader the proposal changes, as `sift grade -g` takes it, or `null` when the grader is gone or does not load.
 
 `digest` is that of the revision the user read. An answer is refused with `proposal_conflict` when the agent has sent a newer revision, or when the proposal's file was edited.
