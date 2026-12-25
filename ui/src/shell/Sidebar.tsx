@@ -256,7 +256,7 @@ function NavLink({
   className: string
 }) {
   const { screen } = useRoute()
-  // A trial opens over the Failures screen, and Blind spots is a tab of Eval.
+  // A trial counts as part of Failures, and Blind spots is a tab of Eval.
   const parents: Partial<Record<typeof screen, typeof screen>> = {
     trial: "failures",
     "blind-spots": "eval",

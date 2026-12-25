@@ -7,6 +7,7 @@ import {
 } from "react"
 
 import { type Filters, writeFilters } from "./filterQuery"
+import { currentPlace } from "./returnPlace"
 
 const SCREEN_BY_PATH = {
   "/": "overview",
@@ -72,7 +73,10 @@ export function matchRoute(pathname: string): Route {
   if (path in SCREEN_BY_PATH) {
     return { screen: SCREEN_BY_PATH[path as ScreenPath] }
   }
-  const trial = path.match(/^\/failures\/trial\/([^/]+)\/([^/]+)\/([^/]+)$/)
+  // `/failures/trial/...` was a trial's address while it opened over Failures.
+  const trial = path.match(
+    /^(?:\/failures)?\/trial\/([^/]+)\/([^/]+)\/([^/]+)$/
+  )
   if (!trial) return NOT_FOUND
   try {
     const [task, configSlug, trialId] = trial.slice(1).map(decodeURIComponent)
@@ -89,17 +93,17 @@ export function trialPath(
   trialId: string
 ): string {
   const segments = [task, configSlug, trialId].map(encodeURIComponent)
-  return `/failures/trial/${segments.join("/")}`
+  return `/trial/${segments.join("/")}`
 }
 
-/** Names the finding whose trials the panel's previous and next walk. */
+/** Names the finding whose trials a trial's previous and next walk. */
 const FINDING_PARAM = "finding"
 
 export function findingIn(search: string): string | null {
   return new URLSearchParams(search).get(FINDING_PARAM)
 }
 
-/** The finding belongs to one visit of the panel, so it is carried only when given. */
+/** The finding belongs to one visit of a trial, so it is carried only when given. */
 function withFinding(query: string, finding: string | undefined): string {
   if (!finding && !findingIn(query)) return query
   const params = new URLSearchParams(query)
@@ -140,9 +144,14 @@ function addressOf(
   return buildUrl(inEval(path, pathname), search, filters, finding)
 }
 
+/** The address the current history entry was opened from, null when none is known. */
+export function openedFrom(): string | null {
+  return (history.state?.from as string | undefined) ?? null
+}
+
 /**
  * Goes to `buildUrl` of the path, inside the current eval, and the current query. `replace`
- * changes the current history entry instead of adding one.
+ * changes the current history entry instead of adding one, and keeps what the entry knows.
  */
 export function navigate(
   path: string,
@@ -150,8 +159,13 @@ export function navigate(
 ) {
   const url = addressOf(path, location, destination)
   const isCurrent = url === location.pathname + location.search
-  if (replace || isCurrent) history.replaceState(null, "", url)
-  else history.pushState(null, "", url)
+  if (replace || isCurrent) history.replaceState(history.state, "", url)
+  else {
+    const from = location.pathname + location.search
+    // The entry being left keeps its place, for the browser's Back to return to.
+    history.replaceState({ ...history.state, place: currentPlace() }, "")
+    history.pushState({ from }, "", url)
+  }
   // The browser sends popstate for back and forward only.
   window.dispatchEvent(new PopStateEvent("popstate"))
 }

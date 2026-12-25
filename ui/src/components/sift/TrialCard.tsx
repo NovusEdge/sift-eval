@@ -18,7 +18,7 @@ import { useEvalData } from "@/shell/evalData"
 
 import { byConcern, heldChecks, loadChecks } from "./trialChecks"
 
-// The list's words for a gap, where the trial panel has its own.
+// The list's words for a gap, where the trial screen has its own.
 const PANEL_WORDS: Record<string, string> = {
   "run stopped at its timeout": "timed out",
   "diff capture failed": "diff not captured",

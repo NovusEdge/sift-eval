@@ -2,7 +2,7 @@ import { Collapsible } from "@base-ui/react/collapsible"
 import { ChevronRight } from "lucide-react"
 import { type ReactNode, useState } from "react"
 
-/** One section of the panel that opens and closes. */
+/** One section that opens and closes. */
 export function Fold({
   title,
   summary,
