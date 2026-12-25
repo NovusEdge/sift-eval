@@ -169,8 +169,8 @@ export interface paths {
       path?: never
       cookie?: never
     }
-    /** List Trials */
-    get: operations["list_trials"]
+    /** Get Trials */
+    get: operations["get_trials"]
     put?: never
     post?: never
     delete?: never
@@ -1972,7 +1972,7 @@ export interface operations {
       }
     }
   }
-  list_trials: {
+  get_trials: {
     parameters: {
       query?: never
       header?: never

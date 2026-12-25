@@ -84,7 +84,7 @@ def test_every_route_answers_what_its_model_describes(tmp_path: Path) -> None:
     root, trial_id = _eval_with_every_kind_of_answer(tmp_path / "orders")
     base = "/api/evals/orders"
     tool = urllib.parse.quote("tool:Bash")
-    routes: dict[str, type[BaseModel]] = {
+    routes: dict[str, type] = {
         f"{base}/definition": models.EvalDefinition,
         f"{base}/trials": models.TrialList,
         f"{base}/undecided?decided=1": models.UndecidedReport,

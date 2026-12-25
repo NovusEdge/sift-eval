@@ -24,40 +24,47 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 # can put its own UI in place of it.
 from sift_eval import api_models as models
 from sift_eval import serve
-from sift_eval.metrics import build_report, current_grader_hash
-from sift_eval.models import VALID_HUMAN_VERDICTS, RunRecord, SuiteSpec
-from sift_eval.patch import read_patch
+from sift_eval.eval_folders import (
+    EvalInvalidError,
+    EvalNameSharedError,
+    EvalNotFoundError,
+    TrialFiguresCache,
+    eval_definition,
+    eval_list_entry,
+    find_eval_folders,
+    load_eval,
+    load_named_eval,
+)
+from sift_eval.metrics import build_report
+from sift_eval.models import VALID_HUMAN_VERDICTS, SuiteSpec
+from sift_eval.saved_trials import (
+    TrialAddressError,
+    TrialNotFoundError,
+    find_trial_dir,
+    list_trials,
+    read_text_if_exists,
+    trial_diff,
+    trial_record,
+)
 from sift_eval.serve import (
     _DEFAULT_ERROR_CODES,
     _DEFAULT_EVIDENCE_TRIALS,
-    _LOAD_ERRORS,
     _MAX_BODY_BYTES,
     _MAX_EVIDENCE_TRIALS,
     _REVIEW_SAVE_WAIT_SECS,
     _UI_CONTENT_TYPES,
     _ApiError,
     _config_filters,
-    _eval_definition,
-    _eval_list_entry,
-    _find_eval_folders,
     _is_loopback_host,
     _query_flag,
     _query_time,
     _query_value,
-    _read_text_if_exists,
     _render_dashboard_html,
-    _resolve_trial_dir,
-    _TrialFiguresCache,
     _ui_file,
-    _validate_trial_segments,
 )
 from sift_eval.store import (
     _validate_name,
     atomic_write_json,
-    discover_runs,
-    load_suite,
-    read_grade,
-    read_human_annotations,
     read_trace_jsonl,
     trial_grades_lock,
     utc_now_iso,
@@ -84,7 +91,6 @@ from sift_eval.undecided import (
     described_decision,
     load_decisions,
     parse_decision,
-    record_gaps,
     remove_saved_decision,
     save_decision,
     saved_decisions_path,
@@ -107,7 +113,7 @@ class ServeState:
     accepts_writes: bool
     # Lives as long as the server. Handlers run in several threads: each reads or stores
     # one whole entry, so two may work out the same figures, and nothing is lost by that.
-    trial_figures_cache: _TrialFiguresCache
+    trial_figures_cache: TrialFiguresCache
 
 
 # Answers.
@@ -304,27 +310,23 @@ def _query(request: Request) -> dict[str, list[str]]:
 def _load_eval(request: Request) -> SuiteSpec:
     """The eval a request addresses: by name, or the one the server was started on."""
     state = _state(request)
-    if "eval_name" not in request.path_params:
-        if state.single_eval_dir is None:
-            raise _ApiError(
-                404,
-                "not_found",
-                "This route exists only when the server is started on one eval. "
-                "List the evals at /api/evals and use /api/evals/<name>/...",
-            )
-        eval_dir = state.single_eval_dir
-    else:
-        eval_name = _param(request, "eval_name")
-        matches = [f for f in _find_eval_folders(state.served_paths) if f.name == eval_name]
-        if not matches:
-            raise _ApiError(404, "eval_not_found", f"No eval named {eval_name!r}")
-        if matches[0].error is not None:
-            raise _ApiError(409, "eval_name_shared", matches[0].error)
-        eval_dir = matches[0].path
     try:
-        return load_suite(eval_dir)
-    except _LOAD_ERRORS as exc:
-        raise _ApiError(500, "eval_invalid", f"Cannot load {eval_dir}: {exc}") from exc
+        if "eval_name" in request.path_params:
+            return load_named_eval(state.served_paths, _param(request, "eval_name"))
+        if state.single_eval_dir is not None:
+            return load_eval(state.single_eval_dir)
+    except EvalNotFoundError as exc:
+        raise _ApiError(404, "eval_not_found", str(exc)) from exc
+    except EvalNameSharedError as exc:
+        raise _ApiError(409, "eval_name_shared", str(exc)) from exc
+    except EvalInvalidError as exc:
+        raise _ApiError(500, "eval_invalid", str(exc)) from exc
+    raise _ApiError(
+        404,
+        "not_found",
+        "This route exists only when the server is started on one eval. "
+        "List the evals at /api/evals and use /api/evals/<name>/...",
+    )
 
 
 def _load_eval_and_grader(request: Request) -> tuple[SuiteSpec, str]:
@@ -432,8 +434,8 @@ server_router = APIRouter()
 def list_evals(request: Request) -> Response:
     state = _state(request)
     entries = [
-        _eval_list_entry(folder, state.grader, state.trial_figures_cache)
-        for folder in _find_eval_folders(state.served_paths)
+        eval_list_entry(folder, state.grader, state.trial_figures_cache)
+        for folder in find_eval_folders(state.served_paths)
     ]
     return _json_reply({"evals": entries})
 
@@ -468,7 +470,7 @@ def put_settings(request: Request, body: _Body) -> Response:
 
 @eval_router.get("/definition", response_model=models.EvalDefinition)
 def get_definition(request: Request) -> Response:
-    return _json_reply(_eval_definition(_load_eval(request)))
+    return _json_reply(eval_definition(_load_eval(request)))
 
 
 @eval_router.get("/summary", response_model=models.Summary)
@@ -500,17 +502,16 @@ def get_summary(request: Request) -> Response:
 
 
 @eval_router.get("/trials", response_model=models.TrialList)
-def list_trials(request: Request) -> Response:
+def get_trials(request: Request) -> Response:
     suite, grader_name = _load_eval_and_grader(request)
     query = _query(request)
-    task_filter = _query_value(query, "task")
-    verdict_filter = _query_value(query, "verdict")
-    status_filter = _query_value(query, "status")
-
-    runs, _ = discover_runs(
-        suite.runs_dir,
-        suite.name,
-        tasks=[task_filter] if task_filter else None,
+    task = _query_value(query, "task")
+    trials = list_trials(
+        suite,
+        grader_name,
+        status=_query_value(query, "status"),
+        verdict=_query_value(query, "verdict"),
+        tasks=[task] if task else None,
         **_config_filters(query),
         batch=_query_value(query, "batch"),
         experiment=_query_value(query, "experiment"),
@@ -518,46 +519,8 @@ def list_trials(request: Request) -> Response:
         since=_query_time(query, "since"),
         until=_query_time(query, "until"),
     )
-
-    items: list[dict[str, Any]] = []
-    for trial_dir, run in runs:
-        if status_filter is not None and run.status != status_filter:
-            continue
-        grade = read_grade(trial_dir, grader_name) if run.status != "infra_error" else None
-        verdict = grade.verdict if grade is not None else "ungraded"
-        if verdict_filter is not None and verdict != verdict_filter:
-            continue
-        raw_cost = (run.usage or {}).get("cost_usd")
-        cost_usd = (
-            float(raw_cost)
-            if isinstance(raw_cost, (int, float)) and not isinstance(raw_cost, bool)
-            else None
-        )
-        items.append(
-            {
-                "task": run.task,
-                "config": run.config,
-                "config_slug": run.config_slug,
-                "trial_id": run.trial_id,
-                "batch_id": run.batch_id,
-                "experiment": run.experiment,
-                "agent_id": run.agent_id,
-                "status": run.status,
-                "verdict": verdict,
-                "duration_ms": run.duration_ms,
-                "cost_usd": cost_usd,
-                "started_at": run.started_at,
-                "human_annotations_count": len(read_human_annotations(trial_dir)),
-                "record_gaps": record_gaps(trial_dir, run),
-            }
-        )
-
-    items.sort(
-        key=lambda it: (it["started_at"], it["task"], it["config_slug"], it["trial_id"]),
-        reverse=True,
-    )
     # The named route wraps the list so that fields can be added beside it.
-    return _json_reply({"trials": items} if "eval_name" in request.path_params else items)
+    return _json_reply({"trials": trials} if "eval_name" in request.path_params else trials)
 
 
 # Undecided behaviours.
@@ -731,56 +694,31 @@ def post_decision_removal(request: Request, body: _Body) -> Response:
 _TRIAL_PATH = "/trial/{task:segment}/{config_slug:segment}/{trial_id:segment}"
 
 
-def _trial_segments(request: Request) -> tuple[str, str, str]:
+def _trial_dir(request: Request, suite: SuiteSpec) -> Path:
     try:
-        return _validate_trial_segments(
+        return find_trial_dir(
+            suite,
             _param(request, "task"),
             _param(request, "config_slug"),
             _param(request, "trial_id"),
         )
-    except ValueError as exc:
-        raise _ApiError(400, "invalid_request", str(exc)) from exc
-
-
-def _trial_dir(suite: SuiteSpec, segments: tuple[str, str, str]) -> Path:
-    try:
-        return _resolve_trial_dir(suite.runs_dir, suite.name, *segments)
-    except ValueError as exc:
+    except TrialNotFoundError as exc:
+        raise _ApiError(404, "trial_not_found", str(exc)) from exc
+    except TrialAddressError as exc:
         raise _ApiError(400, "invalid_request", str(exc)) from exc
 
 
 @eval_router.get(_TRIAL_PATH, response_model=models.TrialDetail)
 def get_trial(request: Request) -> Response:
     suite, grader_name = _load_eval_and_grader(request)
-    trial_dir = _trial_dir(suite, _trial_segments(request))
-
-    run_json = trial_dir / "run.json"
-    if not run_json.is_file():
-        raise _ApiError(404, "trial_not_found", "Trial not found")
-
-    run = RunRecord.from_dict(json.loads(run_json.read_text(encoding="utf-8")))
-    grade = read_grade(trial_dir, grader_name) if run.status != "infra_error" else None
-    grader_spec = suite.graders.get(grader_name)
-    is_stale = (
-        grade is not None
-        and grader_spec is not None
-        and grade.grader_hash
-        != current_grader_hash(suite, grader_spec, run.task, run.task_snapshot)
-    )
-
-    patch_path = trial_dir / "diff.patch"
+    trial_dir = _trial_dir(request, suite)
     return _json_reply(
         {
-            "run": {**run.to_dict(), "agent_id": run.agent_id},
-            "grade": grade.to_dict() if grade is not None else None,
-            "stale": is_stale,
-            # read_patch keeps a carriage return inside a line from becoming a line break,
-            # which a diff viewer would show as lines the agent never changed.
-            "diff": read_patch(patch_path) if patch_path.is_file() else "",
-            "output": _read_text_if_exists(trial_dir / "output.txt"),
-            "stderr": _read_text_if_exists(trial_dir / "stderr.txt"),
+            **trial_record(suite, grader_name, trial_dir),
+            "diff": trial_diff(trial_dir),
+            "output": read_text_if_exists(trial_dir / "output.txt"),
+            "stderr": read_text_if_exists(trial_dir / "stderr.txt"),
             "trace": read_trace_jsonl(trial_dir / "trace.jsonl"),
-            "human_annotations": read_human_annotations(trial_dir),
         }
     )
 
@@ -792,12 +730,8 @@ def get_trial(request: Request) -> Response:
 )
 def post_annotation(request: Request, body: _Body) -> Response:
     suite = _load_eval(request)
-    segments = _trial_segments(request)
     data = _json_object(request, body)
-    trial_dir = _trial_dir(suite, segments)
-
-    if not (trial_dir / "run.json").is_file():
-        raise _ApiError(404, "trial_not_found", "Trial not found")
+    trial_dir = _trial_dir(request, suite)
 
     reviewer_raw = data.get("reviewer")
     if not isinstance(reviewer_raw, str):

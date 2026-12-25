@@ -3992,7 +3992,7 @@
     },
     "/api/evals/{eval_name}/trials": {
       "get": {
-        "operationId": "list_trials",
+        "operationId": "get_trials",
         "parameters": [
           {
             "in": "path",
@@ -4035,7 +4035,7 @@
             "description": "Server Error"
           }
         },
-        "summary": "List Trials"
+        "summary": "Get Trials"
       }
     },
     "/api/evals/{eval_name}/undecided": {
