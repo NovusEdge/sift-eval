@@ -231,6 +231,15 @@
             ],
             "description": "Set while the holder repeats a call to no effect"
           },
+          "taken_back_from": {
+            "default": [],
+            "description": "The sessions it was taken back from, for repeating a call to no effect. None of them is given it again",
+            "items": {
+              "$ref": "#/components/schemas/AgentSession"
+            },
+            "title": "Taken Back From",
+            "type": "array"
+          },
           "text": {
             "title": "Text",
             "type": "string"
