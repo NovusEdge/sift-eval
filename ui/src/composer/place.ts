@@ -20,7 +20,7 @@ const SCREENS: Record<Screen, { name: string; hasFilters: boolean }> = {
   "eval-canvas": { name: "Checks & tasks", hasFilters: true },
   "blind-spots": { name: "Blind spots", hasFilters: true },
   experiments: { name: "Experiments", hasFilters: true },
-  proposals: { name: "Proposals", hasFilters: false },
+  proposals: { name: "Threads", hasFilters: false },
   proposal: { name: "Proposal", hasFilters: false },
   request: { name: "Request", hasFilters: false },
   agents: { name: "Agents", hasFilters: false },

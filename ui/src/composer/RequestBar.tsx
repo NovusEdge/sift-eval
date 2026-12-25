@@ -1,7 +1,7 @@
 import {
-  ArrowRight,
   Check,
   ClipboardPaste,
+  MessagesSquare,
   Send as SendIcon,
 } from "lucide-react"
 import { useEffect, useRef } from "react"
@@ -60,7 +60,7 @@ function OfEval({ evalName }: { evalName: string }) {
   const { isSending, failure, sent, lastSent, movesFocus } = bars.use(evalName)
   const [draft, setDraft] = useDraft(evalName)
   const known = useKnownTrials()
-  const { agents } = useOpenEval()
+  const { agents, entry } = useOpenEval()
   const box = useRef<HTMLDivElement>(null)
   // The screen the person is on when the message goes, not the one it was started on.
   const page = screenPathIn(usePathname()) + useSearch()
@@ -165,21 +165,11 @@ function OfEval({ evalName }: { evalName: string }) {
           onSubmit={() => send({ isByShortcut: true })}
           isSending={isSending}
         >
-          {isDone ? (
-            <HoverText label="Open Proposals" side="top">
-              <Button
-                variant="ghost"
-                size="icon"
-                nativeButton={false}
-                aria-label="Open Proposals"
-                render={<Link to="/eval/proposals" />}
-                onClick={() => bars.change(evalName, { sent: null })}
-                className="rounded-full text-muted"
-              >
-                <ArrowRight aria-hidden />
-              </Button>
-            </HoverText>
-          ) : (
+          <ThreadsLink
+            waiting={entry?.open_proposals ?? 0}
+            onFollow={() => bars.change(evalName, { sent: null })}
+          />
+          {!isDone && (
             <>
               {!agent && !isBlank(draft) && (
                 <ComposerIcon
@@ -205,6 +195,46 @@ function OfEval({ evalName }: { evalName: string }) {
         </p>
       </div>
     </ComposerDock>
+  )
+}
+
+/**
+ * The way to the board of requests and proposals, which the sidebar has no row for. The number
+ * is of the proposals that wait for the person's answer.
+ */
+function ThreadsLink({
+  waiting,
+  onFollow,
+}: {
+  waiting: number
+  onFollow: () => void
+}) {
+  const words =
+    waiting > 0
+      ? `Threads: ${waiting} ${waiting === 1 ? "waits" : "wait"} for you`
+      : "Threads"
+  return (
+    <HoverText label={words} side="top">
+      <Button
+        variant="ghost"
+        size="icon"
+        nativeButton={false}
+        aria-label={words}
+        render={<Link to="/eval/proposals" />}
+        onClick={onFollow}
+        className="relative rounded-full text-muted"
+      >
+        <MessagesSquare aria-hidden />
+        {waiting > 0 && (
+          <span
+            aria-hidden
+            className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-undecided px-1 font-mono text-[10px] leading-none text-background"
+          >
+            {waiting}
+          </span>
+        )}
+      </Button>
+    </HoverText>
   )
 }
 

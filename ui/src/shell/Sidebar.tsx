@@ -111,7 +111,6 @@ export function Sidebar({ list }: { list?: EvalList }) {
                 item.path === "/eval" ? (
                   <EvalNav
                     key={item.path}
-                    waiting={data.entry?.open_proposals ?? 0}
                     isCollapsed={isCollapsed}
                     className={rowHeight}
                   />
