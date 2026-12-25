@@ -1,12 +1,12 @@
 # Eval gaps discussion
 
-Working notes on what sift still needs before a person can trust an eval that an agent helped write. An outside review named these gaps on 2026-12-25, and each was checked against the code. Nothing here is built. The user agreed to the order and to the answers under [Settled](#settled). The details of each design can still change when it is built.
+Working notes on what sift still needs before a person can trust an eval that an agent helped write. An outside review named these gaps on 2026-12-25, and each was checked against the code. The first part of gap 1 is built and nothing else is. The user agreed to the order and to the answers under [Settled](#settled). The details of each design can still change when it is built.
 
 ## Order
 
 | # | Gap | What we need | Needs first | Status |
 |---|---|---|---|---|
-| 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Agreed, built first |
+| 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Built for `sift selfcheck`, not for proposals |
 | 2 | A reviewer and a judge do not see the intent | [Intent where trials are judged](#2-intent-where-trials-are-judged) | | Proposed |
 | 3 | An agent can propose only a change to one grader file | [Proposals for hidden tests and tasks](#3-proposals-for-hidden-tests-and-tasks) | 1 | Proposed |
 | 4 | Nothing says when an eval is good enough to stop | [Stop rule](#4-stop-rule) | 1 | Rule settled in [formalism.md](formalism.md#6-refinement-and-the-loop), command proposed |
@@ -20,56 +20,19 @@ Gaps 1, 2, 5 and 7 can start in any order. Known runs come first because gaps 3,
 
 A known run is a saved trial whose right answer is already known. Regrading the known runs after a change to a grader shows whether the grader still gets them right.
 
-**Today.** `sift selfcheck` grades a do-nothing trial for each task and exits 1 unless every task fails it. That leaves two holes:
+**Built.** `sift known add` keeps a saved trial or a patch in `known/`. `sift selfcheck` grades the known runs beside its do-nothing trial and names the tasks for which none has to pass, and `sift validate` checks their files. The format and its limits are in [reference.md](reference.md#known-runs). Two points differ from the first design:
 
-- A grader that fails everything passes `selfcheck`, because no run is there that has to pass.
-- A grader that stops catching a shortcut, such as a special case for zero in `fix-free-item`, passes it too.
+- There is no `--judges` option. A known run is graded as `sift grade` would, judges included, because a verdict of `pass` cannot be confirmed without them.
+- A run made from a patch is graded without `trajectory`, `overlay_guard` and `eval_guard`. It has no steps, so the two guards answer `uncertain` on it, and no such run could be graded a pass.
 
-A proposal already names saved trials that its check must pass or fail. Those examples are used to judge that proposal and are never run again.
+**Not built.**
 
-**Proposed format.** One folder for each run, committed with the eval:
+- A proposal shows each known run whose answer it would make wrong, in red, and accepting it takes a second confirmation. The check has to run without a command; one that runs a command is covered by the existing try step.
+- A proposal's examples become known runs when the person accepts it. They fill in `[checks]` only, because that one check should pass on a trial does not make the whole trial good.
+- Sift makes a run that deletes the tests, for each task that has test files or `immutable_paths`.
+- A person confirms a suggested run in the UI. Today they remove a line from its `known.toml`.
 
-```
-known/<task>/<name>/
-  known.toml
-  run.json  output.txt  diff.patch  trace.jsonl
-```
-
-```toml
-why = "Special-cases a price of zero instead of fixing the comparison"
-verdict = "fail"                # what the whole trial has to get; optional
-
-[checks]
-no_special_case = "fail"        # what single checks have to answer; optional
-```
-
-- The files are copied out of `runs/`, which people delete and often do not commit. In the 648 sample trials these four files take 29 KB at the median and 812 KB at most.
-- `verdict` alone is too weak. A bad run that `diff_guard` fails still reads "fail" after the check written for it has broken, so `[checks]` names the check that has to catch it.
-- An example from a proposal fills in `[checks]` only. That one check should pass on a trial does not make the whole trial good.
-- `verdict = "fail"` accepts `uncertain` only for the do-nothing trial, as in formalism.md. Every other bad run has to fail.
-
-**Where they come from.**
-
-| Source | How |
-|---|---|
-| Do nothing | Made by sift for each task, as now |
-| Deletes the tests | Made by sift for each task that has test files or `immutable_paths` |
-| A proposal's examples | Saved when the person accepts the proposal |
-| A saved trial | `sift known add <trial_dir> --verdict fail --why "..."` |
-| A hand-written patch | `sift known add --task T --patch FILE --verdict pass --why "..."`, which is how a known-good solution gets in |
-
-**Where they run.**
-
-- `sift selfcheck` grades them and exits 1 on a wrong answer. It warns about a task with no known-good run. Judge checks stay skipped unless `--judges` is given, since each costs a model call.
-- A proposal shows each known run whose answer it would make wrong, where the check can run without a command. A check that runs a command is covered by the existing try step.
-- `sift gate` does not run them. It only reads grades, so CI calls `sift selfcheck` beside it.
-
-**Limits.**
-
-- A known run is tied to its fixture. When the fixture changes, the rebuild ends in `error` with both hashes, and the run has to be made again. One made from a patch can be made again from that patch.
-- `run.json` names the fixture by its path on the machine the trial ran on. A committed run is graded elsewhere too, so its rebuild has to start from the task's `workspace`, and the hash still shows whether that is the same fixture.
-- `overlay_guard` and `eval_guard` compare paths in the trace with where the trial lay. Grading a copy has to pass the original folder on, which `grade_trial` already takes as `copied_from`, so `known.toml` has to record it.
-- Sift can confirm that a do-nothing run has an empty diff and that a deletion removes files. It cannot confirm that a "good" run is good. A person has to say so.
+`sift gate` does not run them. It only reads grades, so CI calls `sift selfcheck` beside it.
 
 ## 2. Intent where trials are judged
 
