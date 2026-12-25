@@ -24,6 +24,7 @@ _VERTEX_HOSTS: dict[str, str] = {
     "us": "aiplatform.us.rep.googleapis.com",
     "eu": "aiplatform.eu.rep.googleapis.com",
 }
+_DEFAULT_MODELS = {"vertex": "gemini-decision-2", "ollama": "pplx-decider-flash"}
 _TOKEN_CACHE_TTL_SECS = 45 * 60
 _token_lock = threading.Lock()
 _cached_gcloud_token: tuple[str, float] | None = None
@@ -253,10 +254,15 @@ def missing_variables(cfg: dict[str, Any]) -> list[str]:
     return [str(name) for name in needed if name and not os.environ.get(str(name), "").strip()]
 
 
+def provider_and_model(cfg: dict[str, Any]) -> tuple[str, str]:
+    provider = str(cfg.get("provider", "ollama")).lower()
+    return provider, str(cfg.get("model", _DEFAULT_MODELS.get(provider, "")))
+
+
 def _resolve_request(
     cfg: dict[str, Any], state_text: str, wire_questions: dict[str, Any]
 ) -> tuple[str, dict[str, str], dict[str, Any]]:
-    provider = str(cfg.get("provider", "ollama")).lower()
+    provider, model = provider_and_model(cfg)
     headers: dict[str, str] = {"Content-Type": "application/json"}
 
     if provider == "vertex":
@@ -281,13 +287,11 @@ def _resolve_request(
             token = _get_gcloud_access_token()
         headers["Authorization"] = f"Bearer {token}"
         headers["X-Goog-User-Project"] = project
-        model = str(cfg.get("model", "gemini-decision-2"))
         payload = {"model": model, "input": state_text, "questions": wire_questions}
         return endpoint, headers, payload
 
     if provider == "ollama":
         endpoint = str(cfg.get("endpoint", "http://localhost:11434/v1/systemone"))
-        model = str(cfg.get("model", "pplx-decider-flash"))
         payload = {"model": model, "state": state_text, "questions": wire_questions}
         return endpoint, headers, payload
 
@@ -301,7 +305,6 @@ def _resolve_request(
             if not key:
                 raise RuntimeError(f"Missing API key env var {api_key_env!r}")
             headers["Authorization"] = f"Bearer {key}"
-        model = str(cfg.get("model", ""))
         if not model:
             raise RuntimeError("system_one provider requires 'model'")
         payload = {"model": model, "state": state_text, "questions": wire_questions}

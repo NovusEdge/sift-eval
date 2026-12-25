@@ -62,8 +62,10 @@ def test_a_check_is_counted_per_task_and_asked_about_each_example(tmp_path: Path
     [count] = found.per_task
     assert (count.check, count.task, count.trials, count.fails) == ("says_done", "t1", 2, 1)
     assert (count.passing, count.passing_failed) == (2, 1)
-    # The trial whose verdict turns, which the person is shown whoever named it.
-    assert [pick.trial_id for pick in found.picks] == [NEW_TRIAL]
+    # The only trial whose verdict turns. Named by the agent, it is shown already.
+    assert found.picks == []
+    unnamed = _evidence(root, old, examples[:1])
+    assert [pick.trial_id for pick in unnamed.picks] == [NEW_TRIAL]
 
 
 def test_a_check_with_a_command_is_not_run_and_names_trials_to_try(tmp_path: Path) -> None:
@@ -81,6 +83,26 @@ def test_a_check_with_a_command_is_not_run_and_names_trials_to_try(tmp_path: Pat
     assert outcome(example, found.answers) == "not_known"
     # The newest passing trial of the task that the agent did not name.
     assert [pick.trial_id for pick in found.picks] == [OLD_TRIAL]
+
+
+@pytest.mark.parametrize(("check", "times_counted"), [(DONE, 2), (COMMAND, 0)])
+def test_a_grader_that_graded_nothing_yet_is_judged_by_what_the_default_one_passes(
+    tmp_path: Path, check: str, times_counted: int
+) -> None:
+    root = make_eval(tmp_path / "orders")
+    save_trial(root, OLD_TRIAL, output="ok done")
+    save_trial(root, NEW_TRIAL, output="ok")
+    intent = root / "graders" / "intent.toml"
+    intent.write_text(GRADER.replace('"default"', '"intent"'), encoding="utf-8")
+    old = load_suite(root)
+    grade_suite(old)
+    intent.write_text(intent.read_text(encoding="utf-8") + check, encoding="utf-8")
+
+    before, new = old.graders["intent"], load_suite(root).graders["intent"]
+    preview = preview_change(old, before, new, give_up_after=30)
+    found = gather_evidence(old, before, new, [], preview, give_up_after=30)
+    assert sum(count.passing for count in found.per_task) == times_counted
+    assert [pick.trial_id for pick in found.picks] == [NEW_TRIAL]
 
 
 def test_an_example_gets_an_answer_with_a_stale_grade_and_no_time_left(tmp_path: Path) -> None:

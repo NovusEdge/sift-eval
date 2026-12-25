@@ -10,13 +10,14 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from sift_eval import __version__
+from sift_eval.checkers.decision_model import provider_and_model
 from sift_eval.grader import (
     _CHECK_TYPES_THAT_RUN_NO_COMMAND,
     _JUDGE_CHECK_TYPES,
     grade_trial,
 )
 from sift_eval.metrics import current_grader_hash
-from sift_eval.models import GradeRecord, GraderSpec, RunRecord, SuiteSpec
+from sift_eval.models import CheckSpec, GradeRecord, GraderSpec, RunRecord, SuiteSpec
 from sift_eval.store import discover_runs, read_grade
 
 
@@ -35,12 +36,20 @@ class CheckCommand(BaseModel):
     command: str
 
 
+class JudgeCheck(BaseModel):
+    check: str
+    provider: str
+    model: str
+    endpoint: str | None
+    """Where the trial's text is sent, when the check names an address of its own."""
+
+
 class RegradeScope(BaseModel):
     """What grading again with a grader would take."""
 
     trials: int
     commands: list[CheckCommand]
-    judge_checks: list[str]
+    judge_checks: list[JudgeCheck]
 
 
 class RegradeProgress(BaseModel):
@@ -109,15 +118,25 @@ def saved_grades(suite: SuiteSpec, grader: GraderSpec) -> Iterator[SavedGrade]:
         )
 
 
+def _judge(check: CheckSpec) -> JudgeCheck:
+    provider, model = provider_and_model(check.config)
+    endpoint = str(check.config.get("endpoint", "")).strip() or None
+    return JudgeCheck(check=check.name, provider=provider, model=model, endpoint=endpoint)
+
+
 def regrade_scope(suite: SuiteSpec, grader: GraderSpec) -> RegradeScope:
     return RegradeScope(
         trials=sum(not saved.is_current for saved in saved_grades(suite, grader)),
         commands=[
-            CheckCommand(check=check.name, command=str(check.config.get("cmd", check.type)))
+            CheckCommand(
+                check=check.name,
+                # An ael check has no cmd. It runs the program that `binary` names.
+                command=str(check.config.get("cmd") or check.config.get("binary") or check.type),
+            )
             for check in grader.checks
             if check.type not in _CHECK_TYPES_THAT_RUN_NO_COMMAND
         ],
-        judge_checks=[check.name for check in grader.checks if check.type in _JUDGE_CHECK_TYPES],
+        judge_checks=[_judge(check) for check in grader.checks if check.type in _JUDGE_CHECK_TYPES],
     )
 
 

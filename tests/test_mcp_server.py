@@ -14,6 +14,7 @@ from small_eval import GRADER, accept_change, make_eval, save_trial
 
 from sift_eval import proposals
 from sift_eval.agent_activity import connected_agents
+from sift_eval.check_answers import Answer
 from sift_eval.grader import grade_suite
 from sift_eval.mcp_server import create_mcp_server
 from sift_eval.store import atomic_write_json, load_json, load_suite
@@ -212,6 +213,108 @@ def test_an_agent_hears_which_examples_its_check_gets_wrong(root: Path) -> None:
             "propose_change", new_text=STRICTER, examples=[{**right, "check": "says_ok"}], **CHANGE
         )
         assert "not new or changed" in refused
+
+    _with_agent(root, work)
+
+
+def _mark(root: Path) -> Path:
+    return root.parent / "mark.txt"
+
+
+def _tried(root: Path) -> list[str]:
+    """The trials that the check of `_leaves_a_mark` ran on, once for each run."""
+    return sorted(_mark(root).read_text().split()) if _mark(root).exists() else []
+
+
+def _leaves_a_mark(root: Path) -> str:
+    return (
+        f'{GRADER}\n[[checks]]\nname = "mine"\ntype = "command"\nneeds_workspace = false\n'
+        "cmd = '''python -c \"import os; f = open('"
+        f"{_mark(root).as_posix()}', 'a'); f.write(os.environ['SIFT_TRIAL'] + chr(10))\"'''\n"
+    )
+
+
+def _on_both_trials(check: str) -> list[dict[str, str]]:
+    first = {**TRIAL, "check": check, "expected": "pass", "why": "w"}
+    return [first, {**first, "trial_id": "20261225T110000Z-bbb222", "expected": "fail"}]
+
+
+def _allow(root: Path, proposal_id: str) -> str:
+    """The person allows the try. Gives the digest of the revision they read."""
+    suite = load_suite(root)
+    digest = proposals.read_proposal(suite, proposal_id).revisions[-1].digest
+    proposals.allow_tryout(suite, proposal_id, digest=digest)
+    return digest
+
+
+def test_a_check_with_a_command_runs_only_for_the_revision_that_was_allowed(root: Path) -> None:
+    change = {**CHANGE, "examples": _on_both_trials("mine")}
+
+    async def work(call: Call) -> None:
+        proposed, _ = await call("propose_change", new_text=_leaves_a_mark(root), **change)
+        proposal_id = proposed["proposal_id"]
+        refused, _ = await call("try_on_examples", proposal_id=proposal_id)
+        assert "allowed" in refused and _tried(root) == []
+
+        _allow(root, proposal_id)
+        # An agent that waits hears of it, and what to do.
+        waited, beside = await call("read_proposal", proposal_id=proposal_id, wait=True)
+        assert waited["answered"] and "try_on_examples" in beside[0]
+        # Two calls at once try no trial twice.
+        both = await asyncio.gather(
+            *(call("try_on_examples", proposal_id=proposal_id) for _ in range(2))
+        )
+        for answer, _ in both:
+            assert (answer["state"], answer["remaining"]) == ("open", 0)
+            assert [e["outcome"] for e in answer["examples"]] == ["right", "wrong"]
+        assert _tried(root) == [e["trial_id"] for e in change["examples"]]
+
+        # The next revision was not read by the person, though its check is the same.
+        revised, _ = await call(
+            "propose_change",
+            new_text=_leaves_a_mark(root) + "# why\n",
+            proposal_id=proposal_id,
+            **change,
+        )
+        assert {e["outcome"] for e in revised["examples"]} == {"not_known"}
+        refused, _ = await call("try_on_examples", proposal_id=proposal_id)
+        assert "allowed" in refused and len(_tried(root)) == 2
+
+    _with_agent(root, work)
+
+
+def test_a_try_takes_up_what_a_stopped_server_left(root: Path) -> None:
+    done, left = _on_both_trials("mine")
+
+    async def work(call: Call) -> None:
+        proposed, _ = await call(
+            "propose_change", new_text=_leaves_a_mark(root), examples=[done, left], **CHANGE
+        )
+        proposal_id = proposed["proposal_id"]
+        digest = _allow(root, proposal_id)
+        answer = Answer(**TRIAL, check="mine", verdict="pass", notes="")
+        proposals.save_tryout_answers(load_suite(root), proposal_id, digest, [answer])
+        tried, _ = await call("try_on_examples", proposal_id=proposal_id)
+        assert tried["remaining"] == 0
+        assert _tried(root) == [left["trial_id"]]
+
+    _with_agent(root, work)
+
+
+def test_a_try_without_the_judges_key_answers_nothing(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ORDERS_JUDGE_KEY", raising=False)
+
+    async def work(call: Call) -> None:
+        proposed, _ = await call(
+            "propose_change", new_text=GRADER + JUDGED, examples=_on_both_trials("judge"), **CHANGE
+        )
+        _allow(root, proposed["proposal_id"])
+        refused, _ = await call("try_on_examples", proposal_id=proposed["proposal_id"])
+        assert "ORDERS_JUDGE_KEY" in refused
+        saved = proposals.read_proposal(load_suite(root), proposed["proposal_id"])
+        assert saved.tryout is not None and saved.tryout.answers == []
 
     _with_agent(root, work)
 
