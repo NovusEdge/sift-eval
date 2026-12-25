@@ -225,7 +225,7 @@ A trial whose `grade.json` cannot be read fails `undecided/grades` and `undecide
 
 ## Proposals
 
-A [proposal](reference.md#proposals) is a change to a grader, and to `intent.md` with it, that an agent wrote through `sift mcp`. You read and answer it here.
+A [proposal](reference.md#proposals) is a change to a grader, and to `intent.md` with it, or to the hidden tests of one task, that an agent wrote through `sift mcp`. You read and answer it here.
 
 | Route | Body | Does |
 |---|---|---|
@@ -243,7 +243,8 @@ Each `POST` that has a `text` also takes `picks`, the things on a page that the 
 
 All but the first answer with the proposal as it then is:
 
-- `revisions`, oldest first. Each has its `digest`, the `agent` and `agent_id` that sent it, `title` (`null` in a proposal from before there were titles), `reason`, the `preview` of the verdicts it would change (its `per_task` counts the `compared` trials of each task and those of them that pass now), and in `files` a unified `diff` of each file, with the whole file as context. The four fields below belong to a revision too.
+- `revisions`, oldest first. Each has its `digest`, the `agent` and `agent_id` that sent it, `title` (`null` in a proposal from before there were titles), `reason`, the `preview` of the verdicts it would change (its `per_task` counts the `compared` trials of each task and those of them that pass now), and in `files` a unified `diff` of each file, with the whole file as context. The fields below belong to a revision too.
+  - `hidden_tests`, for [proposed hidden tests](reference.md#proposed-hidden-tests): their `task`, the `grader` that runs them, and `has_known_good`, whether the task has a confirmed known run that has to pass. It is `null` for a change to a grader.
   - `sentence`, what the user said a good result is, and `sentence_in_intent`, whether `intent.md` holds it now, line breaks aside. Both are `null` when the agent gave none. `adds_sentence_to_intent` is `true` when the revision changes `intent.md` so that it holds the sentence.
   - `examples`, the trials the agent named. Each has the `check`, the `expected` answer, `why`, and the check's `verdict` and `notes`. `outcome` is `right`, `wrong`, or `not_known` when the check was not run or gave neither pass nor fail. `dropped` marks an example that only an earlier revision named. `reviews` holds what people said of the whole trial.
   - `evidence`, the answers of each new or changed check. `per_task` counts the `trials`, `fails` and trials with `no_answer`, and says how many trials that pass today (`passing`) it fails (`passing_failed`). For a grader that has graded no trial yet, those are the trials that pass with the eval's default grader. `picks` are trials that sift chose, one per task. `answers` holds the check's answer on each example and pick, with `cut_off` when the saved diff was cut short. `not_run` says why a check was not run when it was proposed; `answers` gains its answers when it is tried. `not_reached` is how many trials the time limit left out of the counts.
@@ -251,7 +252,8 @@ All but the first answer with the proposal as it then is:
   - `look_at`, a line for each thing in the examples and the evidence that points to a wrong check, such as a task whose passing trials all fail. The known runs it breaks are in `known` only. `accept` does not refuse a revision that breaks one: the web UI asks the person to confirm it, and another client has to do so itself.
 - `thread`, the comments and answers of both sides, with the `picks` of each. A proposal or revision that answers a request has the request in it, as the event `asked`. `delivered_at` is when an agent was given a comment, and `null` until then. `to` is the agent the person chose, and `delivered_to` the one that was given it, each with the `id` and `client` of its session. A comment or a send-back by the person has `resolved` once it is dealt with: when (`at`), by which `agent` (`null` for the person), in which `revision` (counted from 1, `null` when it was no revision) and the agent's `note`. `reopened_at` is when the person last reopened it, and `null` when no agent had been given it before.
 - `outdated`, the files that changed after the last revision was written. While it names one, `accept` and `try` are refused.
-- `tryout`, trying the last revision before it is accepted: on how many `trials`, which counts the known runs whose `effect` was `not_known`, how many are `remaining`, and `allowed_at`, which is `null` until the user allows it. A try runs the `commands` and `judge_checks` in `regrade_scope`, each trial in a copy, and changes no saved grade. A new revision needs a new permission. It is `null` when every check was run already, or no trial is named or picked.
+- `why_not_acceptable`, a sentence that says why `accept` would be refused now, or `null`. Beside an outdated file, that is hidden tests that were not tried yet, or that pass a trial in which nothing was done. It is `null` for a proposal that is not open.
+- `tryout`, trying the last revision before it is accepted: on how many `trials`, which counts the known runs whose `effect` was `not_known`, how many are `remaining`, and `allowed_at`, which is `null` until the user allows it. A try runs the `commands` and `judge_checks` in `regrade_scope`, each trial in a copy, and changes no saved grade. A new revision needs a new permission. It is `null` when every check was run already, or no trial is named or picked. For hidden tests, `trials` counts one in which nothing was done, and `nothing_done` holds its `effect` once it was tried: `fails`, `passes`, or `not_known` with the reason in `says`.
 - `regrade_scope`, what grading the saved trials again would take: how many `trials`, the `commands` it would run, and the `judge_checks` it would ask, each with its `provider`, its `model` and the `endpoint` the check names. `trials` is `null` when a saved grade cannot be read. The whole of it is `null` for a proposal that was rejected or withdrawn, for an accepted one whose grader has changed since, and when the grader is gone or does not load.
 - `regrade_progress`, once the agent has started to grade again: `trials`, how many are `remaining`, and the verdict `changes` so far. A finished regrade stays at 0 `remaining` when its grades become stale later. It is `null` when `regrade_scope` or its `trials` is.
 - `kept_examples`, `null` unless it was accepted with `keep_examples`. `kept` names the known runs that were added, as `<task>/<name>`, and `not_kept` says by trial why one could not be. An example that a known run already holds is in neither.
@@ -289,7 +291,7 @@ A [request](reference.md#requests) asks an agent for a change before there is a 
 | Kind | What changed |
 |---|---|
 | `agents` | The connected agents, or what one of them did |
-| `proposals` | A proposal, or a grader's file or `intent.md`, since they can make a proposal outdated |
+| `proposals` | A proposal, or a grader's file or `intent.md`, since they can make a proposal outdated. A change to a hidden test sends none; the proposal says so when it is read again |
 | `batches` | A batch's record: its name, or the progress of its run. A running batch sends one at least every 15 seconds |
 | `trials` | A trial was saved, graded or removed. Looked for every 2 seconds, the other kinds every half second |
 

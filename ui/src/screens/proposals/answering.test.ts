@@ -15,6 +15,7 @@ import { proposal, revision } from "./testProposal"
 const state = (changes = {}) => ({
   state: "open" as Proposal["state"],
   outdated: [] as string[],
+  notAcceptable: null as string | null,
   newer: null as number | null,
   isSending: false,
   ...changes,
@@ -42,6 +43,13 @@ describe("answerBlock", () => {
       "graders/default.toml changed after this was proposed"
     )
     expect(answerBlock("send-back", outdated)).toBeNull()
+  })
+
+  it("refuses only the acceptance that the server would refuse", () => {
+    const untried = state({ notAcceptable: "Allow a try first." })
+    expect(answerBlock("accept", untried)).toBe("Allow a try first.")
+    expect(answerBlock("try", untried)).toBeNull()
+    expect(answerBlock("send-back", untried)).toBeNull()
   })
 
   it("lets a sent back proposal be rejected or commented only", () => {

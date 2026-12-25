@@ -23,6 +23,7 @@ import { ContinueNotice } from "./ContinueNotice"
 import { Comments } from "./Comments"
 import { Asked, Reason } from "./Discussion"
 import { CheckAnswers } from "./effect/CheckAnswers"
+import { HiddenTests } from "./effect/HiddenTests"
 import { KeptExamples } from "./effect/KeptExamples"
 import { KnownRuns } from "./effect/KnownRuns"
 import { ProposalDiff } from "./effect/ProposalDiff"
@@ -75,7 +76,13 @@ export function ProposalColumns({
   const { state, outdated, regrade_scope: scope } = proposal
   const newer = newerRevision(proposal, revision.digest)
   const blockOf = (answer: Answer) =>
-    answerBlock(answer, { state, outdated, newer, isSending })
+    answerBlock(answer, {
+      state,
+      outdated,
+      notAcceptable: proposal.why_not_acceptable,
+      newer,
+      isSending,
+    })
 
   async function post(answer: Answer, keepsExamples?: boolean) {
     const wasTaken = await send(revision.digest, {
@@ -279,6 +286,7 @@ function Effect({
           note={`${agent ? `${agent} runs it` : "Your agent runs it when it is connected"}. No saved grade changes.`}
         />
       )}
+      <HiddenTests revision={revision} tryout={tryout} />
       <KnownRuns revision={revision} />
       {!isUnknownUntilTried && (
         <ProposalEffect revision={revision} grader={grader} />

@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from small_eval import make_eval
+from test_mcp_server import _with_agent
 
 from sift_eval import file_changes, proposals
 from sift_eval.check_answers import Example
@@ -165,6 +166,31 @@ def test_a_broken_test_shows_the_known_run_it_breaks(root: Path) -> None:
     # A broken test fails a trial in which nothing was done, just as a good one does.
     assert _said_of_nothing_done(tried)[0] == "fails"
     assert [effect.effect for effect in tried.known_on(latest)] == ["breaks"]
+
+
+def test_a_connected_agent_reads_proposes_and_tries_them(root: Path) -> None:
+    async def work(call: Any) -> None:
+        held, _ = await call("read_hidden_tests", task="t1")
+        [old] = held["files"]
+        assert (old["path"], old["text"]) == ("hidden_add.py", OLD_TEST)
+        sent = [
+            {"path": old["path"], "text": NEW_TEST, "base_sha256": old["sha256"]},
+            {"path": NEW_FILE, "text": NEW_TEST},
+        ]
+        about = {"task": "t1", "files": sent, "title": "t", "reason": "r"}
+        shown, _ = await call("propose_hidden_tests", **about)
+        assert shown["nothing_done"] == "not tried yet"
+        assert set(shown["diffs"]) == {"hidden/t1/hidden_add.py", f"hidden/t1/{NEW_FILE}"}
+        assert any("no confirmed known run" in line for line in shown["look_at"])
+
+        suite = load_suite(root)
+        proposal = proposals.read_proposal(suite, shown["proposal_id"])
+        proposals.allow_tryout(suite, proposal.id, digest=proposal.revisions[-1].digest)
+        tried, _ = await call("try_on_examples", proposal_id=proposal.id)
+        # Its file failed this trial before the change too.
+        assert tried["nothing_done"]["effect"] == "not_known"
+
+    _with_agent(root, work, wait_secs=60)
 
 
 def test_a_task_without_a_known_good_run_says_so(root: Path) -> None:

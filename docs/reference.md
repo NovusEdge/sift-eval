@@ -237,17 +237,17 @@ sift known add shop good --trial shop/runs/shop/fix-free-item/haiku/20261224T142
 
 ## Proposals
 
-A proposal is a change to a grader that an agent wrote and you answer. It can also change [`intent.md`](#intentmd), so that a new check and the line it enforces are accepted or rejected together. Each is one file, `proposals/<id>.json`. An agent writes them through [`sift mcp`](cli.md#connecting-an-agent). You answer them on the Threads screen of `sift serve`, or through its [routes](api.md#proposals).
+A proposal is a change to a grader that an agent wrote and you answer. It can also change [`intent.md`](#intentmd), so that a new check and the line it enforces are accepted or rejected together. Or it is a change to the [hidden tests of one task](#proposed-hidden-tests). Each is one file, `proposals/<id>.json`. An agent writes them through [`sift mcp`](cli.md#connecting-an-agent). You answer them on the Threads screen of `sift serve`, or through its [routes](api.md#proposals).
 
 | Key | Meaning |
 |---|---|
 | `schema_version` | `1`. A file with another version, or with a key sift does not know, is reported and not changed |
 | `id`, `created_at`, `agent` | The id starts with the time. `agent` is the name and version the agent's program gave |
 | `state` | `open`, `sent_back`, `accepted`, `rejected` or `withdrawn` |
-| `revisions` | What the agent sent, oldest first. Each has a `title` of at most 80 characters, a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change. It can have the user's `sentence`, the `examples` the agent named, the `dropped_examples` that only earlier revisions named, and the `evidence`: what each new or changed check answers on saved trials ([fields](api.md#proposals)). `known` says what the change does to each [known run](#known-runs). A proposal written before sift had these five, or the title, still loads |
+| `revisions` | What the agent sent, oldest first. Each has a `title` of at most 80 characters, a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change. It can have the user's `sentence`, the `examples` the agent named, the `dropped_examples` that only earlier revisions named, and the `evidence`: what each new or changed check answers on saved trials ([fields](api.md#proposals)). `known` says what the change does to each [known run](#known-runs). A proposal written before sift had these five, or the title, still loads. `hidden_tests` is there when the files are hidden tests: their `task`, the `grader` that runs them, and whether the task `has_known_good`, a confirmed known run that has to pass. A new file has no old text |
 | `thread` | The comments and answers of both sides, and the [request](#requests) that a revision answers. Each has the time an agent was given it, and the `picks` that came with it. A comment that was dealt with has `resolved`: when, by whom, in which revision and how |
 | `acceptance` | Set only while an acceptance replaces files: when it started and the comment given with it. When sift stopped before it had written them all, those it wrote get their old text back the next time the proposal is read |
-| `tryout` | The last permission to try a revision: the revision's `digest`, `allowed_at`, the `answers` of the checks so far, and under `known` what it found on known runs |
+| `tryout` | The last permission to try a revision: the revision's `digest`, `allowed_at`, the `answers` of the checks so far, under `known` what it found on known runs, and under `nothing_done` what proposed hidden tests say of a trial in which nothing was done |
 | `kept_examples` | After an acceptance that kept the examples as [known runs](#known-runs): the names of those `kept`, and why others were `not_kept` |
 | `verdicts_before` | After an acceptance, the verdicts from before the saved trials were graded again |
 
@@ -258,6 +258,22 @@ A new text of `intent.md` is refused when it brings a heading that would not rea
 The old and new text are kept with `\n` line endings, and line endings do not count as a change. An accepted file keeps the line endings it had.
 
 `proposals/` belongs in git with the eval. The lock that keeps two sift processes from writing at once is `.proposals.lock` in the runs folder, and does not.
+
+### Proposed hidden tests
+
+An agent can propose files for a task's `overlay`, up to 20 that are accepted or rejected together. Hidden tests run code, so nothing is known about them until you have read them and allowed a try. They can be accepted only after it.
+
+The try first grades a trial in which the agent did nothing, with only the proposed files in the overlay:
+
+| Answer | Meaning |
+|---|---|
+| `fails` | The tests notice that the work is missing |
+| `passes` | The tests pass without any work. They cannot be accepted |
+| `not_known` | The trial could not be graded, or it fails for another reason: a check fails it with no overlay at all, or a changed file failed it before the change. A new test in a file of its own avoids the second |
+
+A test with a mistake in it also fails that trial. Only a run that has to pass tells the two apart, so the try then grades the examples and the task's [known runs](#known-runs). One that breaks a confirmed known run is shown in red and takes a second confirmation. For a task without a known run that has to pass, the page says that this was not checked.
+
+An agent can change only an overlay that lies inside the eval folder and that a single task uses. It cannot delete a file. Accepting makes the task's saved grades stale.
 
 ## Requests
 

@@ -987,8 +987,10 @@ def why_not_acceptable(suite: SuiteSpec, proposal: Proposal) -> str | None:
     if outdated or latest.hidden_tests is None:
         return outdated
     tryout = proposal.tryout_of(latest)
-    if tryout is None or tryout.nothing_done is None or tryout_left(proposal):
+    if tryout is None:
         return "Hidden tests are accepted only after they were tried. Allow a try first."
+    if tryout.nothing_done is None or tryout_left(proposal):
+        return "Hidden tests are accepted only after they were tried, and the try is not finished."
     if tryout.nothing_done.effect == "passes":
         return (
             "A trial in which the agent did nothing passes these tests, so they measure "

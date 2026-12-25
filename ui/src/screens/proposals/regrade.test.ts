@@ -72,7 +72,7 @@ describe("an unreadable grade", () => {
     expect(gradedAgain(null)).toBe("not known: a saved grade cannot be read")
     expect(regradeStanding(scope).title).toBe("A saved grade cannot be read")
     expect(regradeStanding(null).title).toBe(
-      "The grader has changed again since"
+      "The grader or a file it uses has changed again since"
     )
   })
 })
@@ -173,5 +173,14 @@ describe("the try step", () => {
 
   it("splits the trials only when the parts add up", () => {
     expect(trialsTried(1, unrun)).toBe("1")
+    const picks = [{ task: "t", config_slug: "s", trial_id: "i" }]
+    const tests = revision({
+      hidden_tests: { task: "t", grader: "default", has_known_good: false },
+      evidence: { ...revision().evidence, picks },
+    })
+    expect(trialsTried(2, tests)).toBe(
+      "2: one where nothing was done, and 1 that sift picked"
+    )
+    expect(trialsTried(3, tests)).toBe("3")
   })
 })

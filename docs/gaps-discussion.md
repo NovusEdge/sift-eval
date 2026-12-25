@@ -8,7 +8,7 @@ Working notes on what sift still needs before a person can trust an eval that an
 |---|---|---|---|---|
 | 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Built |
 | 2 | A reviewer and a judge do not see the intent | [Intent where trials are judged](#2-intent-where-trials-are-judged) | | Built for judges, not for reviewers |
-| 3 | An agent can propose only a change to one grader file | [Proposals for hidden tests and tasks](#3-proposals-for-hidden-tests-and-tasks) | 1 | Step a of four is built |
+| 3 | An agent can propose only a change to one grader file | [Proposals for hidden tests and tasks](#3-proposals-for-hidden-tests-and-tasks) | 1 | Steps a and b of four are built |
 | 4 | Nothing says when an eval is good enough to stop | [Stop rule](#4-stop-rule) | 1 | Built as a command, not in the UI |
 | 5 | A trial that could reach its hidden tests looks like any other | [Hidden tests without a sandbox](#5-hidden-tests-without-a-sandbox) | | Built, a light wrapper is open |
 | 6 | A judge's probabilities are not checked | [Judge calibration](#6-judge-calibration) | 1, and labels | Waits for data |
@@ -43,14 +43,14 @@ A person confirms a suggested run on the Eval screen, where it stands under its 
 
 ## 3. Proposals for hidden tests and tasks
 
-**Today.** A proposal changes a grader the eval already has, and `intent.md` with it when the agent adds a line there. A `command` check can carry a short script in `cmd`.
+**Today.** A proposal changes a grader the eval already has, and `intent.md` with it when the agent adds a line there. A proposal of its own changes the [hidden tests of one task](reference.md#proposed-hidden-tests). A `command` check can carry a short script in `cmd`.
 
 **Proposed.** Let a proposal hold several files that are accepted or rejected together, and add kinds of file one at a time:
 
 | Step | A proposal may also change | What the person sees as evidence |
 |---|---|---|
 | a (built) | A line of `intent.md`, with the check that enforces it | As now. A judge that is shown the intent is tried with the new text |
-| b | Files in a task's `overlay` folder | The new test's answer on the known runs and on saved trials |
+| b (built) | Files in a task's `overlay` folder | The new test's answer on a do-nothing run, on the known runs and on saved trials |
 | c | A new task | Its do-nothing trial fails and a reference patch passes |
 | d | A script for an `exec` check | The answers of the try step |
 

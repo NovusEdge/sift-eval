@@ -31,9 +31,12 @@ export function TryStep({
         {isEffectUnknown && (
           <span className="font-medium text-text">Not known yet. </span>
         )}
-        {notKnownText(revision, scope)} You can let the agent try it on a few
-        trials first. Each is graded in a copy that is thrown away, and no saved
-        grade changes.
+        {notKnownText(revision, scope)}{" "}
+        {revision.hidden_tests
+          ? "Read the files below, then let the agent try them: they can be accepted only after a try."
+          : "You can let the agent try it on a few trials first."}{" "}
+        Each trial is graded in a copy that is thrown away, and no saved grade
+        changes.
       </p>
       <ScopeTable
         trialsLabel="Trials tried"
