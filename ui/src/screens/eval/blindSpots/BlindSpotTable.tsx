@@ -29,7 +29,8 @@ import { cn } from "@/lib/utils"
 import type { FocusRequest } from "./focusRequest"
 
 const HEAD = "h-10 text-xs font-normal text-muted"
-const COUNT = "w-14 text-right"
+/** Left out of a narrow table: a line's bar gives the same three counts on hover. */
+const COUNT = "hidden w-14 text-right @min-[640px]:table-cell"
 const DIMMED = "opacity-45"
 const COLUMNS = 8
 const CHECKBOX = "size-4 cursor-pointer align-middle accent-accent"
@@ -117,7 +118,7 @@ export function BlindSpotTable({
   }
 
   return (
-    <div className="overflow-clip rounded-xl border border-line bg-surface">
+    <div className="@container overflow-clip rounded-xl border border-line bg-surface">
       <Table className="font-mono [&_td:first-child]:pl-6 [&_td:last-child]:pr-6 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
@@ -278,7 +279,7 @@ function LineCells({
       </TableCell>
       <TableCell className="h-16 whitespace-normal">
         {/* Names break anywhere, so without a floor the other columns squeeze this one. */}
-        <span className="flex min-w-52 items-center gap-3">
+        <span className="flex min-w-36 items-center gap-3">
           <span
             role="img"
             title={kind}
@@ -335,7 +336,7 @@ export function GradedSplit({
 }) {
   const { pass, uncertain, fail } = line.verdicts
   return (
-    <div className="min-w-32">
+    <div className="min-w-24">
       <div style={{ width: `${(line.trials / trialCount) * 100}%` }}>
         <SplitBar
           passed={pass}

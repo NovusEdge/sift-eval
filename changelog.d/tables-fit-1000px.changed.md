@@ -1,0 +1,1 @@
+- The Overview config table, Blind spots and Experiments no longer scroll sideways in a 1000px window. A narrow config table puts the agent under the config's name and leaves out the trials and tasks columns.
