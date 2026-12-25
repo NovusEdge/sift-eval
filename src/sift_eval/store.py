@@ -22,7 +22,12 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from sift_eval import __version__
-from sift_eval.cross_os import command_words, is_given_as_path, remove_folder
+from sift_eval.cross_os import (
+    command_words,
+    is_folder_itself,
+    is_given_as_path,
+    remove_folder,
+)
 from sift_eval.models import (
     DEFAULT_IGNORE_GLOBS,
     DEFAULT_MAX_DIFF_BYTES,
@@ -787,7 +792,7 @@ def saved_trials_fingerprint(
 def remove_whatever_is_at(path: Path) -> None:
     """Remove a file, a link or a folder with what is in it. A link is never followed."""
     try:
-        is_folder = stat.S_ISDIR(os.lstat(path).st_mode)
+        is_folder = is_folder_itself(os.lstat(path))
     except FileNotFoundError:
         return
     if is_folder:

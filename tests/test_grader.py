@@ -31,6 +31,8 @@ from sift_eval.store import (
 )
 from sift_eval.workspace import capture_diff, provision_workspace
 
+_NO_SPARSE_FILE = "on Windows, truncate() writes 4 TB of zeros until the disk is full"
+
 
 def _make_run(
     tmp_path: Path,
@@ -769,6 +771,7 @@ _STRICT_GRADER = GraderSpec(
         pytest.param(
             "with open(grades / 'huge', 'wb') as huge:\n    huge.truncate(1 << 42)\n",
             id="leaves a file too large to read",
+            marks=pytest.mark.skipif(os.name == "nt", reason=_NO_SPARSE_FILE),
         ),
         pytest.param(
             # Up to Python 3.13, Path.is_dir() raises for a link into a folder the
@@ -925,14 +928,28 @@ def _grade_with_a_command_that_first_runs(
     return rdir, grade
 
 
+@pytest.fixture(params=["below open folders", "by path"])
+def each_way_to_save_a_log(request, monkeypatch):
+    """Windows has only the second way, and its tests do not run on a pull request."""
+    if request.param == "by path":
+        monkeypatch.setattr(os, "supports_dir_fd", set())
+    elif os.open not in os.supports_dir_fd:
+        pytest.skip("this system cannot open a folder")
+
+
+@pytest.mark.usefixtures("each_way_to_save_a_log")
 @pytest.mark.parametrize(
     "left_at_the_logs_name",
     [
-        "os.mkfifo(staging / 'artifacts' / 'tests.log')\n",
+        pytest.param(
+            "os.mkfifo(staging / 'artifacts' / 'tests.log')\n",
+            marks=pytest.mark.skipif(os.name == "nt", reason="Windows has no FIFO"),
+        ),
         "(staging / 'artifacts' / 'tests.log').symlink_to(grades.parent.parent / 'victim.txt')\n",
+        "(staging / 'artifacts' / 'tests.log').symlink_to(grades.parent, True)\n",
         "(staging / 'artifacts' / 'tests.log' / 'deep').mkdir(parents=True)\n",
     ],
-    ids=["fifo", "link", "folder"],
+    ids=["fifo", "link", "link to a folder", "folder"],
 )
 def test_a_checks_log_replaces_what_its_command_left_at_its_name(
     tmp_path: Path, left_at_the_logs_name: str
@@ -949,9 +966,21 @@ def test_a_checks_log_replaces_what_its_command_left_at_its_name(
     assert victim.read_text() == "keep"
 
 
+@pytest.mark.usefixtures("each_way_to_save_a_log")
+@pytest.mark.parametrize(
+    "make_link",
+    [
+        "({link}).symlink_to({target!r}, True)\n",
+        pytest.param(
+            "import _winapi\n_winapi.CreateJunction({target!r}, str({link}))\n",
+            marks=pytest.mark.skipif(os.name != "nt", reason="only Windows has junctions"),
+        ),
+    ],
+    ids=["link", "junction"],
+)
 @pytest.mark.parametrize("swapped", ["staging", "staging / 'artifacts'"])
 def test_a_checks_log_is_not_written_through_a_link_on_the_way_to_it(
-    tmp_path: Path, swapped: str
+    tmp_path: Path, swapped: str, make_link: str
 ):
     # The folder the link leads to has a log of the check's name already.
     elsewhere = tmp_path / "elsewhere"
@@ -961,7 +990,7 @@ def test_a_checks_log_is_not_written_through_a_link_on_the_way_to_it(
 
     rdir, grade = _grade_with_a_command_that_first_runs(
         tmp_path,
-        f"shutil.rmtree({swapped})\n({swapped}).symlink_to({str(elsewhere)!r})\n",
+        f"shutil.rmtree({swapped})\n" + make_link.format(link=swapped, target=str(elsewhere)),
     )
 
     assert sorted(path.name for path in elsewhere.rglob("*")) == ["artifacts", "tests.log", "tests.log"]
@@ -1054,6 +1083,7 @@ def test_a_grade_is_not_written_through_a_link_in_place_of_its_staging_folder(tm
     assert read_grade(rdir, "default").verdict == "pass"
 
 
+@pytest.mark.skipif(os.name == "nt", reason=_NO_SPARSE_FILE)
 def test_a_grading_keeps_what_a_checker_wrote_and_leaves_other_graders_artifacts_alone(
     tmp_path: Path,
 ):
