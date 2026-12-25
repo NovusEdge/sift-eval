@@ -144,7 +144,7 @@ describe("a comment that an agent was given", () => {
     )!
   const withLastCall = (at: string, unchanged = 0) => ({
     ...claude,
-    calls: [{ tool: "read_proposal", about: {}, at, unchanged }],
+    calls: [{ tool: "read_proposal", about: {}, at, times: 1, unchanged }],
   })
 
   it("says which agent has it, and how long that agent has made no call", () => {

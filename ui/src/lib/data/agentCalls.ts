@@ -96,9 +96,8 @@ export function foldCalls(calls: readonly AgentCall[]): FoldedCall[] {
       callTarget(call),
       call.about.eval_name,
     ])
-    const times = call.times ?? 1
-    if (key === previousKey) lines[lines.length - 1].times += times
-    else lines.push({ call, times })
+    if (key === previousKey) lines[lines.length - 1].times += call.times
+    else lines.push({ call, times: call.times })
     previousKey = key
   }
   return lines
