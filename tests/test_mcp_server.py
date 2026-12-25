@@ -191,6 +191,43 @@ def test_an_agent_sees_what_its_new_text_removes(root: Path) -> None:
     _with_agent(root, work)
 
 
+def test_an_agent_hears_which_examples_its_check_gets_wrong(root: Path) -> None:
+    async def work(call: Call) -> None:
+        right = {**TRIAL, "check": "says_done", "expected": "fail", "why": "It never ends"}
+        wrong = {**right, "trial_id": "20261225T110000Z-bbb222", "expected": "pass"}
+        answer, _ = await call(
+            "propose_change",
+            new_text=STRICTER,
+            sentence="A trial says when it is done",
+            examples=[right, wrong],
+            **CHANGE,
+        )
+        assert [e["outcome"] for e in answer["examples"]] == ["right", "wrong"]
+        assert answer["per_task"][0]["passing_failed"] == 1
+        said = " ".join(answer["look_at"])
+        assert "every trial of t1 that passes today" in said
+        assert wrong["trial_id"] in said and right["trial_id"] not in said
+
+        refused, _ = await call(
+            "propose_change", new_text=STRICTER, examples=[{**right, "check": "says_ok"}], **CHANGE
+        )
+        assert "not new or changed" in refused
+
+    _with_agent(root, work)
+
+
+def test_an_agent_can_ask_what_a_check_can_look_at(root: Path) -> None:
+    async def work(call: Call) -> None:
+        described, _ = await call("list_check_types")
+        types = described["types"]
+        assert "anti_cheat = true" in types["diff_guard"]["settings"]["extra_patterns"]
+        assert types["diff_guard"]["preview"] is True
+        assert "runs a command" in types["command"]["preview"]
+        assert "calls a model" in types["decision_model"]["preview"]
+
+    _with_agent(root, work)
+
+
 def test_a_regrade_without_the_judges_key_keeps_the_saved_grades(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

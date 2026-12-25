@@ -207,7 +207,7 @@ A proposal is a change to a grader that an agent wrote and a person answers. Eac
 | `schema_version` | `1`. A file with another version, or with a key sift does not know, is reported and not changed |
 | `id`, `created_at`, `agent` | The id starts with the time. `agent` is the name and version the agent's program gave |
 | `state` | `open`, `sent_back`, `accepted`, `rejected` or `withdrawn` |
-| `revisions` | What the agent sent, oldest first. Each has a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change |
+| `revisions` | What the agent sent, oldest first. Each has a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change. It can have the person's `sentence`, the `examples` the agent named, the `dropped_examples` that only earlier revisions named, and the `evidence`: what each new or changed check answers on saved trials ([fields](api.md#proposals)). A proposal written before sift had these four still loads |
 | `thread` | The comments and answers of both sides, each with the time an agent was given it |
 | `acceptance` | Set only while an acceptance replaces the grader: when it started and the comment given with it |
 | `verdicts_before` | After an acceptance, the verdicts from before the saved trials were graded again |
