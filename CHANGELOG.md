@@ -5,6 +5,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ## [Unreleased]
 
 ### Added
+- On the trial screen the counter between previous and next opens a list of the trials they go through, to jump to one. Each item of the server's trial list has `reason`, why it did not pass. See [docs/api.md](docs/api.md).
 - `sift mcp [path ...]` gives a coding agent tools over the Model Context Protocol: it reads reports, trials and unchecked behaviours, and proposes a change to a grader with the verdicts it would change. Only a person can accept a proposal. `fastmcp` and `platformdirs` are now installed with sift. See [docs/cli.md](docs/cli.md#connecting-an-agent).
 - `sift serve` has routes to read an agent's proposals and to comment on, send back, accept or reject them, `GET /api/agents` for the agents connected through `sift mcp`, and `GET /api/events`, a stream that tells an open page when either changed. `GET /api/evals` gained `open_proposals`. The web UI does not show any of this yet. See [docs/api.md](docs/api.md#proposals).
 - A proposal can carry the sentence it is for and examples: saved trials with the answer the new check should give on each. sift runs the check on them, on a trial of each task that the agent did not choose, and on every trial for a count per task. It names the examples that came out wrong and the tasks whose passing trials would all fail. An example that a later revision leaves out stays visible. `propose_change` and `GET /api/evals/<name>/proposals/<id>` return all of this. See [docs/api.md](docs/api.md#proposals).
@@ -19,6 +20,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - `diff_guard` takes `required_paths`: globs of which each needs a file the agent added or modified, such as `tests/**` for a feature that has to come with tests. A pattern the task's `immutable_paths` also holds is not required for that task. See [docs/checkers.md](docs/checkers.md#requiring-that-a-file-changed). ([#200](https://github.com/NovusEdge/sift-eval/issues/200))
 
 ### Changed
+- On a trial opened without a finding, previous and next stay within the repeats of its task and config, which is what the counter counts. They no longer go on into the other cells.
 - The web UI's Eval screen lists the checks in run order beside a table of the tasks with their pass rates. The canvas it showed before opens with "Open in canvas", at `/e/<name>/eval/canvas`.
 - In the web UI a trial opens on a screen of its own, at `/e/<name>/trial/<task>/<config>/<trial id>`, in place of the panel that slid over Failures. Its steps are a table with one line per tool call, and a row opens to the whole command, its output and the diff of the file it changed. It also shows the warnings the run recorded. An address of the old panel still opens the trial.
 - `sift serve` serves the packaged web UI when started on a folder of evals or on several paths, not only on one eval.

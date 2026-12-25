@@ -19,6 +19,7 @@ import { useFindingWalk } from "@/screens/failures/useFindingWalk"
 import { useShownTrials } from "@/screens/failures/useShownTrials"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
+import { TrialPicker } from "./TrialPicker"
 import { TrialRail } from "./TrialRail"
 import { TrialReading } from "./TrialReading"
 
@@ -92,7 +93,7 @@ export function TrialScreen({
   )
 }
 
-/** Previous and next through a finding's trials, else through the trials the filters show. */
+/** Previous, next and the picker, through a finding's trials or else the trial's repeats. */
 function Walk({
   trialId,
   findingId,
@@ -106,63 +107,57 @@ function Walk({
     () => shownTrials && trialPosition(shownTrials, trialId, walk),
     [shownTrials, trialId, walk]
   )
-  // Held back while the walk is pending, or a repeat would show and then be replaced.
-  const counter =
-    !position || isPending
-      ? null
-      : position.inWalk
-        ? {
-            at: position.inWalk.step,
-            of: position.inWalk.steps,
-            meaning: `trial ${position.inWalk.step} of ${position.inWalk.steps} in the finding`,
-          }
-        : {
-            at: position.repeat,
-            of: position.repeats,
-            meaning: `repeat ${position.repeat} of ${position.repeats}`,
-          }
+  // Held back while the walk is pending, or the repeats would show and then be replaced.
+  const current = isPending ? null : position
+  const meaning =
+    current &&
+    (current.isWalk
+      ? `trial ${current.step} of ${current.set.length} in the finding`
+      : `repeat ${current.step} of ${current.set.length}`)
+
+  // In place of this entry, so that one Back leaves the trials.
+  function open({ task, config_slug, trial_id }: TrialListItem) {
+    navigate(trialPath(task, config_slug, trial_id), {
+      finding: findingId,
+      replace: true,
+    })
+  }
+
   return (
     <div className="flex items-center gap-2 font-mono text-sm text-muted">
-      <StepButton
-        label="Previous trial"
-        to={isPending ? null : position?.previous}
-        finding={findingId}
-      >
+      <StepButton label="Previous trial" to={current?.previous} onOpen={open}>
         <ChevronLeft />
       </StepButton>
-      <p aria-live="polite">
-        {counter && (
-          <span title={counter.meaning}>
-            <span aria-hidden>
-              <span className="text-text">{counter.at}</span>
-              {` / ${counter.of}`}
-            </span>
-            {/* The digits alone do not say what they count, and `title` is not read. */}
-            <span className="sr-only">{counter.meaning}</span>
-          </span>
-        )}
+      {/* The digits alone do not say what they count. */}
+      <p aria-live="polite" className="sr-only">
+        {meaning}
       </p>
-      <StepButton
-        label="Next trial"
-        to={isPending ? null : position?.next}
-        finding={findingId}
-      >
+      {current && meaning && (
+        <TrialPicker
+          trials={shownTrials!}
+          set={current.set}
+          step={current.step}
+          meaning={meaning}
+          onPick={open}
+        />
+      )}
+      <StepButton label="Next trial" to={current?.next} onOpen={open}>
         <ChevronRight />
       </StepButton>
     </div>
   )
 }
 
-/** Stays focusable at either end of the walk, so stepping there does not drop the focus. */
+/** Stays focusable at either end of the set, so stepping there does not drop the focus. */
 function StepButton({
   label,
   to,
-  finding,
+  onOpen,
   children,
 }: {
   label: string
   to: TrialListItem | null | undefined
-  finding: string | undefined
+  onOpen: (trial: TrialListItem) => void
   children: React.ReactNode
 }) {
   return (
@@ -172,14 +167,7 @@ function StepButton({
       disabled={!to}
       focusableWhenDisabled
       className="aria-disabled:opacity-50"
-      // In place of this entry, so that one Back leaves the trials.
-      onClick={() =>
-        to &&
-        navigate(trialPath(to.task, to.config_slug, to.trial_id), {
-          finding,
-          replace: true,
-        })
-      }
+      onClick={() => to && onOpen(to)}
     >
       {children}
     </SymbolButton>

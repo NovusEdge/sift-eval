@@ -3781,6 +3781,18 @@
             "title": "Human Annotations Count",
             "type": "integer"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it did not pass: the deciding check's name, or what went wrong with the run or the grader. Null for a pass and when the record says nothing",
+            "title": "Reason"
+          },
           "record_gaps": {
             "description": "How the saved record is incomplete",
             "items": {
@@ -3832,6 +3844,7 @@
           "agent_id",
           "status",
           "verdict",
+          "reason",
           "duration_ms",
           "cost_usd",
           "started_at",
