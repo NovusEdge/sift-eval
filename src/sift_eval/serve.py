@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
-from sift_eval.store import _validate_name, load_suite, parse_time, run_dir_for
+from sift_eval.store import load_suite, parse_time
 
 _DEFAULT_EVIDENCE_TRIALS = 5
 _MAX_EVIDENCE_TRIALS = 50
@@ -50,23 +50,6 @@ def _ui_file(ui_dir: Path, segments: list[str]) -> Path:
     return index
 
 
-def _validate_config_slug(slug: str) -> str:
-    if "@" in slug:
-        base, model = slug.split("@", 1)
-        _validate_name(base, "config")
-        _validate_name(model, "model")
-        return slug
-    return _validate_name(slug, "config_slug")
-
-
-def _validate_trial_segments(task: str, config_slug: str, trial_id: str) -> tuple[str, str, str]:
-    return (
-        _validate_name(task, "task"),
-        _validate_config_slug(config_slug),
-        _validate_name(trial_id, "trial_id"),
-    )
-
-
 def _query_value(query: dict[str, list[str]], name: str) -> str | None:
     """The first value of a query parameter, or None when it is absent or blank."""
     return (query.get(name) or [""])[0].strip() or None
@@ -88,22 +71,6 @@ def _config_filters(query: dict[str, list[str]]) -> dict[str, list[str] | None]:
         "configs": [config] if config else None,
         "config_slugs": [config_slug] if config_slug else None,
     }
-
-
-def _read_text_if_exists(path: Path) -> str:
-    if not path.is_file():
-        return ""
-    return path.read_text(encoding="utf-8", errors="replace")
-
-
-def _resolve_trial_dir(
-    runs_dir: Path, suite_name: str, task: str, config_slug: str, trial_id: str
-) -> Path:
-    suite_root = (runs_dir / suite_name).resolve()
-    trial_dir = run_dir_for(runs_dir, suite_name, task, config_slug, trial_id).resolve()
-    if not trial_dir.is_relative_to(suite_root):
-        raise ValueError("Trial path escapes suite runs directory")
-    return trial_dir
 
 
 def _is_loopback_host(host_header: str) -> bool:
