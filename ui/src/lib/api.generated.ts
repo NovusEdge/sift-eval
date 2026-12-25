@@ -410,6 +410,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  "/api/folders": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Post Folder */
+    post: operations["post_folder"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   "/api/preferences": {
     parameters: {
       query?: never
@@ -432,6 +449,14 @@ export interface paths {
 export type webhooks = Record<string, never>
 export interface components {
   schemas: {
+    /** AddedFolder */
+    AddedFolder: {
+      /**
+       * Folder
+       * @description As `new_eval_folders` has it
+       */
+      folder: string
+    }
     /** AgentActivity */
     AgentActivity: {
       /**
@@ -922,6 +947,11 @@ export interface components {
     }
     /** EvalList */
     EvalList: {
+      /**
+       * Can Add Folders
+       * @description Whether POST /api/folders is allowed here
+       */
+      can_add_folders: boolean
       /** Evals */
       evals: components["schemas"]["EvalListEntry"][]
       /**
@@ -3315,6 +3345,51 @@ export interface operations {
         }
         content: {
           "text/event-stream": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  post_folder: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description Absolute, or starting with `~`, on the server's machine */
+          path: string
+        }
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["AddedFolder"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
         }
       }
     }

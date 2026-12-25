@@ -6,8 +6,9 @@ Imports FastAPI, so only modules that hold routes import this one.
 from __future__ import annotations
 
 import json
+import threading
 import urllib.parse
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
@@ -24,14 +25,33 @@ from sift_eval.eval_folders import (
     load_named_eval,
 )
 from sift_eval.models import SuiteSpec
+from sift_eval.remembered_folders import same_folder
 from sift_eval.serve import _DEFAULT_ERROR_CODES, _MAX_BODY_BYTES, _ApiError, _query_value
+
+
+class ServedFolders:
+    """The paths a server serves. One can be added while requests run: the tuple is
+    replaced, never changed, so a request that took it keeps a whole list."""
+
+    def __init__(self, paths: Sequence[Path]) -> None:
+        self.paths = tuple(paths)
+        self._adding = threading.Lock()
+
+    def add(self, folder: Path) -> Path:
+        """Serve `folder`, unless it is served. Returns it as the server has it."""
+        with self._adding:
+            for served in self.paths:
+                if same_folder(served, folder):
+                    return served
+            self.paths = (*self.paths, folder)
+            return folder
 
 
 @dataclass(frozen=True)
 class ServeState:
     """What a server was started with, and what it keeps between requests."""
 
-    served_paths: list[Path]
+    folders: ServedFolders
     single_eval_dir: Path | None
     """Set when the server was started on exactly one eval. Only then do the routes
     without an eval name, and the built-in page that calls them, exist. Decided once at
@@ -43,6 +63,10 @@ class ServeState:
     # Lives as long as the server. Handlers run in several threads: each reads or stores
     # one whole entry, so two may work out the same figures, and nothing is lost by that.
     trial_figures_cache: TrialFiguresCache
+
+    @property
+    def served_paths(self) -> tuple[Path, ...]:
+        return self.folders.paths
 
 
 # Answers.

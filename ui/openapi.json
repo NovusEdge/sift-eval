@@ -1,6 +1,21 @@
 {
   "components": {
     "schemas": {
+      "AddedFolder": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "description": "As `new_eval_folders` has it",
+            "title": "Folder",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder"
+        ],
+        "title": "AddedFolder",
+        "type": "object"
+      },
       "AgentActivity": {
         "properties": {
           "calls": {
@@ -1251,6 +1266,11 @@
       "EvalList": {
         "additionalProperties": false,
         "properties": {
+          "can_add_folders": {
+            "description": "Whether POST /api/folders is allowed here",
+            "title": "Can Add Folders",
+            "type": "boolean"
+          },
           "evals": {
             "items": {
               "$ref": "#/components/schemas/EvalListEntry"
@@ -1269,7 +1289,8 @@
         },
         "required": [
           "evals",
-          "new_eval_folders"
+          "new_eval_folders",
+          "can_add_folders"
         ],
         "title": "EvalList",
         "type": "object"
@@ -6059,6 +6080,63 @@
           }
         },
         "summary": "Stream Events"
+      }
+    },
+    "/api/folders": {
+      "post": {
+        "operationId": "post_folder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "path": {
+                    "description": "Absolute, or starting with `~`, on the server's machine",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedFolder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Post Folder"
       }
     },
     "/api/preferences": {
