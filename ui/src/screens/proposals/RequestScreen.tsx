@@ -7,7 +7,14 @@ import { Button } from "@/components/ui/button"
 import { type AgentRequest, fetchRequests, withdrawRequest } from "@/lib/api"
 import { servesEval } from "@/lib/data/agentCalls"
 import { useLiveApi } from "@/lib/live"
-import { Link, proposalPath } from "@/lib/route"
+import { placeOf, placeText } from "@/composer/place"
+import {
+  goToAddress,
+  inEval,
+  Link,
+  proposalPath,
+  usePathname,
+} from "@/lib/route"
 import { useNow } from "@/lib/useNow"
 import { cn } from "@/lib/utils"
 import { AgentSection } from "@/shell/AgentLine"
@@ -75,8 +82,30 @@ export function RequestScreen({ id }: { id: string }) {
 
 function Meta({ request }: { request: AgentRequest }) {
   const now = useNow()
+  const place = placeOf(request.page)
+  const address = inEval(request.page, usePathname())
   return (
-    <p className="-mt-2.5 text-sm text-muted">{requestMeta(request, now)}</p>
+    <p className="-mt-2.5 text-sm wrap-anywhere text-muted">
+      {requestMeta(request, now)}
+      {place && (
+        <>
+          {" · written on "}
+          <a
+            href={address}
+            onClick={(event) => {
+              const opensElsewhere =
+                event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+              if (opensElsewhere) return
+              event.preventDefault()
+              goToAddress(address)
+            }}
+            className="underline hover:text-text"
+          >
+            {placeText(place)}
+          </a>
+        </>
+      )}
+    </p>
   )
 }
 
