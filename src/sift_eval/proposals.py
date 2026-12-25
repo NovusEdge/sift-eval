@@ -12,7 +12,7 @@ import time
 from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -25,6 +25,7 @@ from sift_eval.check_answers import (
     gather_evidence,
 )
 from sift_eval.models import GraderSpec, SuiteSpec
+from sift_eval.picks import Pick
 from sift_eval.proposal_preview import (
     CheckFailedToRunError,
     Preview,
@@ -46,12 +47,17 @@ from sift_eval.store import (
 from sift_eval.validate import ERROR, grader_from_text
 
 _MAX_TEXT_CHARS = 20_000
+# About two lines of a card on the Proposals board.
+_MAX_TITLE_CHARS = 80
+_MOST_PICKS = 50
 _MAX_GRADER_CHARS = 500_000
 # The lock is held to read and write small files, so a longer wait means a stuck process.
 _LOCK_WAIT_SECS = 10.0
 
 State = Literal["open", "sent_back", "accepted", "rejected", "withdrawn"]
-Event = Literal["comment", "sent_back", "try_allowed", "accepted", "rejected", "withdrawn"]
+Event = Literal[
+    "asked", "comment", "sent_back", "try_allowed", "accepted", "rejected", "withdrawn"
+]
 
 
 class ProposalNotFoundError(LookupError):
@@ -75,6 +81,15 @@ class _Saved(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class _WithId(_Saved):
+    """Has a file of its own, named after the id."""
+
+    id: str
+
+
+_WithIdT = TypeVar("_WithIdT", bound=_WithId)
+
+
 class FileChange(_Saved):
     path: str
     """In the eval folder, with forward slashes."""
@@ -91,6 +106,8 @@ class Revision(_Saved):
     agent: str
     sentence: str | None = None
     """What the person said a good result is, in their words, which the change is for."""
+    title: str | None = None
+    """What the change does. A file from before there were titles has none."""
     reason: str
     files: list[FileChange] = Field(min_length=1, max_length=1)
     """One, a grader, for now. A list so that files that belong together, such as a line
@@ -115,6 +132,7 @@ class ThreadEntry(_Saved):
     agent: str | None = None
     event: Event
     text: str = ""
+    picks: list[Pick] = []
     delivered_at: str | None = None
     """When an agent was given it. Stays empty on an agent's own entry."""
 
@@ -122,6 +140,7 @@ class ThreadEntry(_Saved):
 class Acceptance(_Saved):
     started_at: str
     text: str
+    picks: list[Pick] = []
 
 
 class Tryout(_Saved):
@@ -135,9 +154,8 @@ class Tryout(_Saved):
     answers: list[Answer] = []
 
 
-class Proposal(_Saved):
+class Proposal(_WithId):
     schema_version: Literal[1] = 1
-    id: str
     created_at: str
     agent: str
     state: State = "open"
@@ -166,29 +184,38 @@ def grader_sha256(text: bytes) -> str:
     return hashlib.sha256(text).hexdigest()
 
 
-def _file_of(suite: SuiteSpec, proposal_id: str) -> Path:
+def _saved_file(suite: SuiteSpec, folder: str, saved_id: str, what: str) -> Path:
     try:
-        _validate_name(proposal_id, "proposal")
+        _validate_name(saved_id, what)
     except ValueError:
-        raise ProposalNotFoundError(f"No proposal {proposal_id!r}") from None
-    return suite.root_dir / "proposals" / f"{proposal_id}.json"
+        raise ProposalNotFoundError(f"No {what} {saved_id!r}") from None
+    return suite.root_dir / folder / f"{saved_id}.json"
 
 
-def _read(path: Path) -> Proposal:
+def _file_of(suite: SuiteSpec, proposal_id: str) -> Path:
+    return _saved_file(suite, "proposals", proposal_id, "proposal")
+
+
+def _read_saved(path: Path, model: type[_WithIdT], what: str) -> _WithIdT:
+    """The `model` that the file holds. `what` names it in an error."""
     try:
-        proposal = Proposal.model_validate(json.loads(retry_while_in_use(path.read_bytes)))
+        saved = model.model_validate(json.loads(retry_while_in_use(path.read_bytes)))
     except FileNotFoundError:
-        raise ProposalNotFoundError(f"No proposal {path.stem!r}") from None
+        raise ProposalNotFoundError(f"No {what} {path.stem!r}") from None
     except ValidationError as exc:
         first = exc.errors()[0]
         where = ".".join(str(part) for part in first["loc"])
         raise ProposalUnreadableError(f"{path}: {where}: {first['msg']}") from exc
     except (OSError, ValueError, RecursionError) as exc:
         raise ProposalUnreadableError(f"{path}: {exc}") from exc
-    if proposal.id != path.stem:
-        # A copied file. An answer to it would be written over the proposal it names.
-        raise ProposalUnreadableError(f"{path}: it holds the proposal {proposal.id!r}")
-    return proposal
+    if saved.id != path.stem:
+        # A copied file. An answer to it would be written over the one it names.
+        raise ProposalUnreadableError(f"{path}: it holds the {what} {saved.id!r}")
+    return saved
+
+
+def _read(path: Path) -> Proposal:
+    return _read_saved(path, Proposal, "proposal")
 
 
 def _write(suite: SuiteSpec, proposal: Proposal) -> None:
@@ -271,7 +298,8 @@ def _settle_acceptance(suite: SuiteSpec, proposal: Proposal) -> None:
     if proposal.acceptance is None:
         return
     if is_in_place(suite, proposal):
-        _record_answer(proposal, "accepted", "accepted", proposal.acceptance.text)
+        accepted = proposal.acceptance
+        _record_answer(proposal, "accepted", "accepted", accepted.text, picks=accepted.picks)
     proposal.acceptance = None
 
 
@@ -309,12 +337,41 @@ def _checked_text(text: str, what: str, *, required: bool = True) -> str:
     return _utf8(text, what)
 
 
+def _checked_title(title: str) -> str:
+    title = _checked_text(title, "title")
+    if len(title) > _MAX_TITLE_CHARS:
+        raise ProposalRefusedError(
+            f"The title is over {_MAX_TITLE_CHARS} characters. The reason has room for the rest"
+        )
+    if len(title.splitlines()) > 1:
+        raise ProposalRefusedError("The title has more than one line")
+    return title
+
+
 def _utf8(text: str, what: str) -> str:
     try:
         text.encode("utf-8")
     except UnicodeEncodeError as exc:
         raise ProposalRefusedError(f"The {what} is not valid Unicode text: {exc}") from exc
     return text
+
+
+def _checked_picks(suite: SuiteSpec, picks: Sequence[Pick]) -> list[Pick]:
+    if len(picks) > _MOST_PICKS:
+        raise ProposalRefusedError(f"There are more than {_MOST_PICKS} picks")
+    for pick in picks:
+        for text in (pick.title, pick.detail, pick.name or "", pick.path or "", pick.text or ""):
+            _utf8(text, "text of a pick")
+        for trial in pick.trials:
+            _require_trial(suite, trial)
+    return list(picks)
+
+
+def _require_trial(suite: SuiteSpec, trial: TrialName) -> None:
+    try:
+        find_trial_dir(suite, *trial.key)
+    except (TrialAddressError, TrialNotFoundError) as exc:
+        raise ProposalRefusedError(f"There is no trial {'/'.join(trial.key)}") from exc
 
 
 def _loaded(text: str, path: Path, name: str) -> GraderSpec:
@@ -375,10 +432,7 @@ def _require_examples_that_show_something(
                 f"The check {example.check!r} is not new or changed, so an example of it shows "
                 "nothing about this change"
             )
-        try:
-            find_trial_dir(suite, *example.key)
-        except (TrialAddressError, TrialNotFoundError) as exc:
-            raise ProposalRefusedError(f"There is no trial {'/'.join(example.key)}") from exc
+        _require_trial(suite, example)
 
 
 def _dropped_examples(
@@ -411,17 +465,21 @@ def propose_change(
     grader: str,
     base_sha256: str,
     new_text: str,
+    title: str,
     reason: str,
     agent: str,
     sentence: str | None = None,
     examples: Sequence[Example] = (),
     proposal_id: str | None = None,
+    asked: ThreadEntry | None = None,
     preview_secs: float = 30.0,
 ) -> Proposal:
     """Save a new proposal, or a new revision of the one with `proposal_id`.
 
-    A revision without a `sentence` keeps that of the one before it.
+    A revision without a `sentence` keeps that of the one before it. `asked` is the request
+    that the change answers.
     """
+    title = _checked_title(title)
     reason = _checked_text(reason, "reason")
     if sentence is not None:
         sentence = _checked_text(sentence, "sentence")
@@ -453,6 +511,7 @@ def propose_change(
         created_at=now,
         agent=agent,
         sentence=sentence,
+        title=title,
         reason=reason,
         files=[change],
         preview=preview,
@@ -460,14 +519,22 @@ def propose_change(
         dropped_examples=dropped,
         evidence=evidence,
     )
+    requests = [asked] if asked else []
     if proposal_id is None:
-        proposal = Proposal(id=make_trial_id(), created_at=now, agent=agent, revisions=[revision])
+        proposal = Proposal(
+            id=make_trial_id(),
+            created_at=now,
+            agent=agent,
+            revisions=[revision],
+            thread=requests,
+        )
         with _locked(suite):
             _write(suite, proposal)
         return proposal
     with _changing(suite, proposal_id) as proposal:
         _require_revisable(proposal, change)
         proposal.revisions.append(revision)
+        proposal.thread += requests
         proposal.state = "open"
     return proposal
 
@@ -506,21 +573,35 @@ def _record_answer(
     state: State,
     text: str,
     agent: str | None = None,
+    picks: Sequence[Pick] = (),
 ) -> None:
     author: Literal["person", "agent"] = "person" if agent is None else "agent"
     proposal.thread.append(
-        ThreadEntry(at=utc_now_iso(), author=author, agent=agent, event=event, text=text)
+        ThreadEntry(
+            at=utc_now_iso(),
+            author=author,
+            agent=agent,
+            event=event,
+            text=text,
+            picks=list(picks),
+        )
     )
     proposal.state = state
 
 
 def add_comment(
-    suite: SuiteSpec, proposal_id: str, text: str, *, agent: str | None = None
+    suite: SuiteSpec,
+    proposal_id: str,
+    text: str,
+    *,
+    agent: str | None = None,
+    picks: Sequence[Pick] = (),
 ) -> Proposal:
     """Add a comment by `agent`, or by the person when it is None. The state stays."""
     text = _checked_text(text, "comment")
+    picks = _checked_picks(suite, picks)
     with _changing(suite, proposal_id) as proposal:
-        _record_answer(proposal, "comment", proposal.state, text, agent)
+        _record_answer(proposal, "comment", proposal.state, text, agent, picks)
     return proposal
 
 
@@ -532,28 +613,37 @@ def withdraw(suite: SuiteSpec, proposal_id: str, text: str, *, agent: str) -> Pr
     return proposal
 
 
-def send_back(suite: SuiteSpec, proposal_id: str, text: str, *, digest: str) -> Proposal:
+def send_back(
+    suite: SuiteSpec, proposal_id: str, text: str, *, digest: str, picks: Sequence[Pick] = ()
+) -> Proposal:
     """`digest`, here and in the other answers, is that of the revision the person read."""
     text = _checked_text(text, "comment")
+    picks = _checked_picks(suite, picks)
     with _changing(suite, proposal_id) as proposal:
         _require_state(proposal, "open")
         _require_as_read(proposal, digest)
-        _record_answer(proposal, "sent_back", "sent_back", text)
+        _record_answer(proposal, "sent_back", "sent_back", text, picks=picks)
     return proposal
 
 
-def reject(suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: str) -> Proposal:
+def reject(
+    suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: str, picks: Sequence[Pick] = ()
+) -> Proposal:
     text = _checked_text(text, "comment", required=False)
+    picks = _checked_picks(suite, picks)
     with _changing(suite, proposal_id) as proposal:
         _require_state(proposal, "open", "sent_back")
         _require_as_read(proposal, digest)
-        _record_answer(proposal, "rejected", "rejected", text)
+        _record_answer(proposal, "rejected", "rejected", text, picks=picks)
     return proposal
 
 
-def accept(suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: str) -> Proposal:
+def accept(
+    suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: str, picks: Sequence[Pick] = ()
+) -> Proposal:
     """Put the new text in place."""
     text = _checked_text(text, "comment", required=False)
+    picks = _checked_picks(suite, picks)
     with _changing(suite, proposal_id) as proposal:
         _require_state(proposal, "open")
         _require_as_read(proposal, digest)
@@ -563,7 +653,7 @@ def accept(suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: str) -
         _require_not_outdated(suite, proposal)
         proposed_grader(suite, proposal)
 
-        proposal.acceptance = Acceptance(started_at=utc_now_iso(), text=text)
+        proposal.acceptance = Acceptance(started_at=utc_now_iso(), text=text, picks=list(picks))
         _write(suite, proposal)
         try:
             for path, change in targets:
@@ -574,7 +664,7 @@ def accept(suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: str) -
             _write(suite, proposal)
             raise
         proposal.acceptance = None
-        _record_answer(proposal, "accepted", "accepted", text)
+        _record_answer(proposal, "accepted", "accepted", text, picks=picks)
     return proposal
 
 
@@ -590,9 +680,12 @@ def tryout_trials(revision: Revision) -> list[TrialName]:
     ]
 
 
-def allow_tryout(suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: str) -> Proposal:
+def allow_tryout(
+    suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: str, picks: Sequence[Pick] = ()
+) -> Proposal:
     """Let the agent's server run the checks that a proposal comes without answers for."""
     text = _checked_text(text, "comment", required=False)
+    picks = _checked_picks(suite, picks)
     with _changing(suite, proposal_id) as proposal:
         _require_state(proposal, "open")
         _require_as_read(proposal, digest)
@@ -606,7 +699,7 @@ def allow_tryout(suite: SuiteSpec, proposal_id: str, text: str = "", *, digest: 
             raise ProposalConflictError("Trying this revision is allowed already")
         # Allowed again after it has ended, it starts over: a judge may not have answered.
         proposal.tryout = Tryout(digest=digest, allowed_at=utc_now_iso())
-        _record_answer(proposal, "try_allowed", "open", text)
+        _record_answer(proposal, "try_allowed", "open", text, picks=picks)
     return proposal
 
 

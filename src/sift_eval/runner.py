@@ -306,6 +306,7 @@ def _cut_off_warning(trials: Sequence[tuple[Path, RunRecord]]) -> str | None:
 
 # As sift_eval.mcp_server has them, which is not imported here: it loads FastMCP.
 SIFT_TOOL_NAMES = {
+    "close_request",
     "list_check_types",
     "list_evals",
     "list_trials",
@@ -314,6 +315,7 @@ SIFT_TOOL_NAMES = {
     "read_eval",
     "read_proposal",
     "read_report",
+    "read_requests",
     "read_trial",
     "regrade",
     "reply_to_proposal",

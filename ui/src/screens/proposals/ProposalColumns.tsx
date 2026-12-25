@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react"
 
-import { Copy } from "lucide-react"
-
 import { Button } from "@/components/ui/button"
 import type { Proposal, ProposalRevision } from "@/lib/api"
 
@@ -15,6 +13,7 @@ import {
 } from "./answering"
 import { AnswerBox } from "./AnswerBox"
 import { continuePrompt } from "./commands"
+import { ContinueNotice } from "./ContinueNotice"
 import { Asked, Comments, Reason } from "./Discussion"
 import { clearSent, useDraft } from "./drafts"
 import { CheckAnswers } from "./effect/CheckAnswers"
@@ -90,7 +89,10 @@ export function ProposalColumns({
         <Reason revision={revision} />
         <Comments proposal={proposal} />
         {!agent && hasUndelivered && state !== "accepted" && (
-          <ContinueNotice prompt={continuePrompt(proposal.id, evalName)} />
+          <ContinueNotice
+            what="your comment"
+            prompt={continuePrompt(proposal.id, evalName)}
+          />
         )}
         {(hasBox || failure || newer !== null) && (
           // The scroll container's bottom padding would leave text showing under the box.
@@ -248,29 +250,5 @@ function Effect({
       )}
       <CheckAnswers revision={revision} />
     </>
-  )
-}
-
-function ContinueNotice({ prompt }: { prompt: string }) {
-  return (
-    <Notice
-      tone="info"
-      title="Continue in your agent"
-      action={
-        <Button
-          variant="outline"
-          onClick={() => navigator.clipboard?.writeText(prompt)}
-        >
-          <Copy aria-hidden />
-          Copy prompt
-        </Button>
-      }
-    >
-      <p>
-        No agent is connected, so your comment has not arrived. Paste this into
-        Claude Code, Codex or another agent that has sift's tools:
-      </p>
-      <p className="select-all">{prompt}</p>
-    </Notice>
   )
 }

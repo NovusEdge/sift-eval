@@ -42,6 +42,7 @@ def _propose(
         grader="default",
         base_sha256=proposals.grader_sha256(_grader_file(root).read_bytes()),
         new_text=new_text,
+        title="Fail trials that never finish",
         reason="Trials that never finish pass",
         agent="codex 0.179.0",
         proposal_id=proposal_id,
@@ -74,6 +75,7 @@ def test_a_person_reads_a_proposal_answers_it_and_sees_the_regrade(root: Path) -
         assert (entry["compared"], entry["pass_to_fail"], entry["fail_to_pass"]) == (1, 1, 0)
         assert entry["updated_at"] == proposal.revisions[0].created_at
         assert entry["answer_text"] is None
+        assert entry["title"] == "Fail trials that never finish"
         assert _get(addr, "/api/evals")[1]["evals"][0]["open_proposals"] == 1
 
         _, shown = _get(addr, one)
@@ -266,6 +268,7 @@ def test_the_page_gets_the_graders_own_name_not_its_file_name(root: Path) -> Non
         grader="main",
         base_sha256=proposals.grader_sha256(file.read_bytes()),
         new_text=strict + "# stricter\n",
+        title="t",
         reason="r",
         agent="codex",
     )
@@ -306,6 +309,7 @@ def test_a_proposal_whose_grader_changed_or_is_gone_is_still_shown(root: Path) -
         base_sha256=proposals.grader_sha256(other.encode()),
         # Only the end of the last line differs, which a diff must not hide.
         new_text=other.rstrip("\n"),
+        title="t",
         reason="r",
         agent="codex",
     )

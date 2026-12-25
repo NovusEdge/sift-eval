@@ -250,15 +250,17 @@ codex mcp add sift -- sift mcp /path/to/evals
 | `read_trial` | One trial's record and check results. The diff, trace, output and check logs come in parts |
 | `list_unchecked` | Behaviours no check or decision covers. With a behaviour named, the trials that show it |
 | `list_check_types` | What each check type looks at, its settings, and whether a proposal with one comes with a preview |
-| `propose_change` | A new [proposal](reference.md#proposals), or a new revision of one. It can carry the user's `sentence` and up to 10 `examples`: trials with the answer each should get. The reply says which examples the check gets wrong, how many trials of each task it fails, and the verdicts that would change |
+| `read_requests` | The user's [requests](reference.md#requests) that nobody has answered. With `wait`, returns when a new one comes |
+| `close_request` | Ends a request that needs no change, with a reason for the user |
+| `propose_change` | A new [proposal](reference.md#proposals), or a new revision of one. It needs a short `title` and a `reason`. With `request_id`, it answers a request. It can carry the user's `sentence` and up to 10 `examples`: trials with the answer each should get. The reply says which examples the check gets wrong, how many trials of each task it fails, and the verdicts that would change |
 | `read_proposal` | Its state, preview and comments. With `wait`, returns when the user answers |
 | `reply_to_proposal` | Adds a comment, or withdraws the proposal |
 | `try_on_examples` | Runs the checks that have no preview on the examples and on trials sift picked, once the user has allowed it for this revision. No saved grade changes |
 | `regrade` | Grades the saved trials again with an accepted grader, and reports the verdicts that changed |
 
-No tool accepts a proposal, starts a trial, or changes a file of the eval other than those in `proposals/`. A grader's checks can run commands. `regrade` runs those of an accepted grader, and `try_on_examples` those of a proposal that the user allowed to be tried.
+No tool accepts a proposal, starts a trial, or changes a file of the eval other than those in `proposals/` and `requests/`. A grader's checks can run commands. `regrade` runs those of an accepted grader, and `try_on_examples` those of a proposal that the user allowed to be tried.
 
-`sift serve` has [routes](api.md#proposals) for reading and answering proposals. The web UI has no screen for them yet; it is planned in [issue 196](https://github.com/NovusEdge/sift-eval/issues/196).
+You read and answer proposals on the Proposals screen of `sift serve`. A new request or answer reaches the agent with the result of its next call to any of these tools.
 
 Codex asks before each `regrade`, and `codex exec` refuses it, until `~/.codex/config.toml` allows it:
 

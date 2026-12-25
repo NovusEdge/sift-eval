@@ -38,6 +38,7 @@ def accept_change(eval_dir: Path, new_text: str) -> str:
         grader="default",
         base_sha256=proposals.grader_sha256(now),
         new_text=new_text,
+        title="t",
         reason="r",
         agent="codex",
     )

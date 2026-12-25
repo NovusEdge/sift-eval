@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest"
 
 import type { ProposalEntry } from "@/lib/api"
 
-import { cardMeta, cardNote, groupProposals, listEffect } from "./proposalList"
+import {
+  type BoardCard,
+  boardColumns,
+  cardMeta,
+  cardNote,
+  listEffect,
+} from "./proposalList"
+import { request } from "./testProposal"
 
 const entry = (changes: Partial<ProposalEntry> = {}): ProposalEntry => ({
   id: "p1",
@@ -10,6 +17,7 @@ const entry = (changes: Partial<ProposalEntry> = {}): ProposalEntry => ({
   updated_at: "2026-12-25T10:00:00Z",
   agent: "claude-code 2.1.355",
   state: "open",
+  title: "Fail trials that copy the price rule",
   reason: "why",
   paths: ["graders/default.toml"],
   revisions: 1,
@@ -22,33 +30,47 @@ const entry = (changes: Partial<ProposalEntry> = {}): ProposalEntry => ({
   ...changes,
 })
 
-describe("groupProposals", () => {
-  it("keeps the server's order inside each of the three groups", () => {
-    const groups = groupProposals([
-      entry({ id: "a", state: "withdrawn" }),
-      entry({ id: "b", state: "sent_back" }),
-      entry({ id: "c" }),
-      entry({ id: "d", state: "accepted" }),
-    ])
-    expect(groups.waiting.map((e) => e.id)).toEqual(["c"])
-    expect(groups.withAgent.map((e) => e.id)).toEqual(["b"])
-    expect(groups.closed.map((e) => e.id)).toEqual(["a", "d"])
+describe("boardColumns", () => {
+  const ids = (cards: BoardCard[]) => cards.map(({ id }) => id)
+
+  it("gives each step its column, and an answered request no card", () => {
+    const later = "2026-12-25T10:05:00Z"
+    const columns = boardColumns(
+      [
+        entry({ id: "sent back", state: "sent_back" }),
+        entry({ id: "open" }),
+        entry({ id: "accepted", state: "accepted" }),
+      ],
+      [
+        request({ id: "asked" }),
+        request({ id: "taken", state: "taken", delivered_at: later }),
+        request({ id: "answered", state: "answered", proposal_id: "open" }),
+        request({ id: "declined", state: "declined", ended_at: later }),
+      ]
+    )
+    expect(ids(columns.asked)).toEqual(["asked"])
+    expect(ids(columns.withAgent)).toEqual(["taken", "sent back"])
+    expect(ids(columns.waiting)).toEqual(["open"])
+    expect(ids(columns.closed)).toEqual(["declined", "accepted"])
   })
 
   it("puts what was closed last first, however old the proposal is", () => {
-    const { closed } = groupProposals([
-      entry({
-        id: "newer",
-        state: "rejected",
-        updated_at: "2026-12-25T11:00:00Z",
-      }),
-      entry({
-        id: "closed last",
-        state: "accepted",
-        updated_at: "2026-12-25T12:00:00Z",
-      }),
-    ])
-    expect(closed.map((e) => e.id)).toEqual(["closed last", "newer"])
+    const { closed } = boardColumns(
+      [
+        entry({
+          id: "newer",
+          state: "rejected",
+          updated_at: "2026-12-25T11:00:00Z",
+        }),
+        entry({
+          id: "closed last",
+          state: "accepted",
+          updated_at: "2026-12-25T12:00:00Z",
+        }),
+      ],
+      []
+    )
+    expect(ids(closed)).toEqual(["closed last", "newer"])
   })
 })
 

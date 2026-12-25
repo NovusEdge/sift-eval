@@ -290,18 +290,22 @@ States:
 
 ### Proposals
 
-At `/eval/proposals`: the changes to the eval that an agent proposed through `sift mcp`. The filters do not apply. The list and the page follow the server's changes without a reload.
+At `/eval/proposals`: what the person asked an agent for, and the changes to the eval that an agent proposed through `sift mcp`. The filters do not apply. The list and the page follow the server's changes without a reload.
 
 List:
 
-- A board with a column for each step and its count: With the agent (sent back, until a new revision comes), Waiting for you, Closed. A column with no card says what would be in it.
-- A card has the age, the revision, the first line of the agent's reason and the effect on the saved verdicts: "75 pass to fail of 399 trials compared", "No verdict changes", or "Effect not known". One that waits also gives the number of signs that its check is wrong. One sent back or closed quotes what was written with that answer, and a closed one says how it ended.
-- A card opens the proposal's page. It cannot be dragged: its column follows its state, and it moves there when the state changes, without motion when the system asks for less of it.
+- A board with a column for each step and its count: Asked (a request no agent has yet), With the agent (a request it has, or a proposal sent back), Waiting for you, Closed. A column with no card says what would be in it.
+- The look follows Linear's board. Each column is a lane with a faint fill that reaches down the window. A card has a lighter fill, 8px corners and a hairline ring, and no line inside it. In light mode the cards are white on a grey lane.
+- Every card has the same four parts: a title in medium weight, a muted description, pills, and a muted foot with the age. Title and description have at most two lines each.
+- A request's title is its first sentence, and its description is the rest. Its pills are up to three of the things the person picked, with the verdicts they had. The foot also says what keeps it waiting: "Claude Code gets it with its next call" or "No agent is connected". While an agent has it the card shows the agent's moon at the top right. An answered request has no card, because its proposal has one.
+- A request's card opens a dialog with the whole text and every pick. An open request can be withdrawn there, and with no agent connected the dialog has a prompt to paste into one. One that the agent closed gives its reason.
+- A proposal's title and description are the title and the reason the agent gave. One from before there were titles is split like a request. Its pill is the effect on the saved verdicts: "75 pass to fail", "No verdict changes" or "Effect not known". One that waits also has a pill with the number of signs that its check is wrong. One sent back or closed has what was written with that answer as its description, and a closed one has how it ended as its pill. The foot also has the revision.
+- A proposal's card opens its page. No card can be dragged: a card's column follows its state, and it moves there when the state changes, without motion when the system asks for less of it.
 - Closed shows the three closed last, then "Show 6 more" for the rest.
-- Where the screen is too narrow for three columns they stand under each other, with Waiting for you first.
-- With no proposals the screen gives the commands that connect Claude Code and Codex. Files that cannot be read are named above the board.
+- Where the screen is too narrow for four columns there are two beside each other, then one, with Waiting for you first.
+- With no proposals and no requests the screen gives the commands that connect Claude Code and Codex. Files that cannot be read are named above the board.
 
-A proposal's page, at `/eval/proposals/<id>`, has two columns from a window of 1280px, and one below that:
+A proposal's page, at `/eval/proposals/<id>`, is headed by its title, with the file it changes below. It has two columns from a window of 1280px, and one below that:
 
 - Left, 380px: the sentence of the intent it quotes, the reason, the comments, and the answer: a text box with Accept, Send back, Reject and Comment only. The box stays at the window's bottom while the page scrolls. Send back and Comment only need text.
 - Right: the effect, one row per task with changed verdicts, each opening to its trials; how the new check answers the agent's examples, with what suggests that the check is wrong; and the diff.

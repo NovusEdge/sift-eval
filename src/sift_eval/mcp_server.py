@@ -25,8 +25,9 @@ from fastmcp.server.middleware import Middleware, MiddlewareContext
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import Field
 
-from sift_eval import __version__, proposals
+from sift_eval import __version__, agent_requests, proposals
 from sift_eval.agent_activity import REFRESH_SECS, ActivityFile, connected_agents
+from sift_eval.agent_requests import AgentRequest
 from sift_eval.check_answers import Example, look_at, shown_examples
 from sift_eval.check_tryout import try_rest
 from sift_eval.check_types import CHECK_TYPES, COMMON_SETTINGS
@@ -43,6 +44,7 @@ from sift_eval.eval_folders import (
 )
 from sift_eval.metrics import build_report
 from sift_eval.models import CheckSpec, GraderSpec, SuiteSpec
+from sift_eval.picks import Pick
 from sift_eval.proposal_preview import why_not_run
 from sift_eval.proposals import FileChange, Proposal, ThreadEntry
 from sift_eval.regrading import VerdictChange, regrade_progress, regrade_trials
@@ -64,7 +66,8 @@ to a grader. A person reads each proposal in `sift serve` and accepts it, reject
 sends it back with a comment.
 
 Work in this order.
-1. Start from what the person says a good result is, in one sentence, or from a trial under \
+1. Start from a request of the person: read_requests lists those nobody has answered. Without \
+one, start from what they say a good result is, in one sentence, or from a trial under \
 person_disagrees in read_report. read_report also shows where trials fail, and \
 list_unchecked what agents did that no check looks at.
 2. With list_trials and read_trial, find trials that break the sentence and trials that keep \
@@ -72,7 +75,9 @@ it. A check runs on every task, so look at tasks the sentence is not about too.
 3. list_check_types says what a check can look at. read_eval gives a grader's text and its \
 sha256.
 4. propose_change takes the whole new text, the sentence in the person's words, and examples: \
-at least one trial the check has to fail and one it has to pass.
+at least one trial the check has to fail and one it has to pass. With request_id it answers a \
+request. The trials picked there are good examples. When a request needs no change, close_request \
+says why.
 5. Read look_at, examples and per_task in the answer. Revise with proposal_id until each \
 example is right and no task fails that should not. An example you got wrong stays: change \
 the check, not the example.
@@ -102,6 +107,7 @@ _NAMED_IN_ACTIVITY = (
     "part",
     "behaviour",
     "proposal_id",
+    "request_id",
 )
 
 EvalName = Annotated[
@@ -155,6 +161,7 @@ def _shown_proposal(suite: SuiteSpec, proposal: Proposal) -> dict[str, Any]:
         "look_at": look_at(evidence, examples, answers),
         "diffs": {change.path: _diff(change) for change in latest.files},
         "sentence": latest.sentence,
+        "title": latest.title,
         "reason": latest.reason,
         "examples": [
             # A check's notes can quote the agent that was tested.
@@ -174,7 +181,13 @@ def _shown_proposal(suite: SuiteSpec, proposal: Proposal) -> dict[str, Any]:
             **_shown_changes(preview.changes),
             "graded": _shown_changes(preview.graded_changes),
         },
-        "thread": [entry.model_dump(exclude={"delivered_at"}) for entry in proposal.thread],
+        "thread": [
+            {
+                **entry.model_dump(exclude={"delivered_at", "picks"}),
+                "picks": [pick.for_agent() for pick in entry.picks],
+            }
+            for entry in proposal.thread
+        ],
     }
     outdated = proposals.outdated_files(suite, proposal)
     if outdated:
@@ -197,7 +210,7 @@ def _from_the_person(proposal_id: str, entry: ThreadEntry) -> str:
         "rejected": "rejected",
     }.get(entry.event, entry.event)
     said = f": {entry.text}" if entry.text else "."
-    message = f"From the person, who {did} proposal {proposal_id}{said}"
+    message = f"From the person, who {did} proposal {proposal_id}{said}{_picked(entry.picks)}"
     if entry.event == "sent_back":
         # Codex answered one with a new proposal, and the person then had two.
         message += (
@@ -206,6 +219,32 @@ def _from_the_person(proposal_id: str, entry: ThreadEntry) -> str:
     if entry.event == "try_allowed":
         message += "\n\n(From sift: call try_on_examples until remaining is 0.)"
     return message
+
+
+def _picked(picks: Sequence[Pick]) -> str:
+    if not picks:
+        return ""
+    return f"\n\n(From sift: picked on the page: {_answer([p.for_agent() for p in picks])})"
+
+
+def _shown_request(request: AgentRequest) -> dict[str, Any]:
+    return {
+        "request_id": request.id,
+        "asked_at": request.created_at,
+        "text": request.text,
+        "page": request.page,
+        "picks": [pick.for_agent() for pick in request.picks],
+        "given_to": request.agent,
+    }
+
+
+def _asked_by_the_person(request: AgentRequest) -> str:
+    page = f" on the page {request.page}" if request.page else ""
+    return (
+        f"From the person, who asks for a change{page}: {request.text}{_picked(request.picks)}"
+        f"\n\n(From sift: this is request {request.id}. Answer it with propose_change and "
+        f"request_id={request.id}, or with close_request when no change is needed.)"
+    )
 
 
 class _Watch(Middleware):
@@ -244,14 +283,19 @@ class _Watch(Middleware):
         # about while that one is connected.
         others = {_full_name(a.client, a.client_version) for a in connected_agents()} - {agent}
         for folder in find_eval_folders(self.paths):
-            if not (folder.path / "proposals").is_dir():
+            if not any((folder.path / name).is_dir() for name in ("proposals", "requests")):
                 continue
             try:
-                entries = proposals.take_undelivered(load_eval(folder.path), leave_to=others)
+                suite = load_eval(folder.path)
+                entries = proposals.take_undelivered(suite, leave_to=others)
             except (EvalInvalidError, OSError, proposals.ProposalConflictError):
                 # The result the agent asked for matters more. The next call tries again.
                 continue
             messages += [_from_the_person(proposal_id, entry) for proposal_id, entry in entries]
+            messages += [
+                _asked_by_the_person(request)
+                for request in agent_requests.take_new(suite, agent)
+            ]
         return messages
 
 
@@ -649,11 +693,19 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
         new_text: Annotated[
             str, Field(description="The whole new text of the grader's file, comments included.")
         ],
+        title: Annotated[
+            str,
+            Field(
+                description="What the change does, like the title of an issue: 'Fail trials that "
+                "copy the price rule'. One line, 80 characters at most."
+            ),
+        ],
         reason: Annotated[
             str,
             Field(
                 description="For the person: what goes wrong today, which trials show it, "
-                "and how the change catches it."
+                "and how the change catches it. A card shows its first two lines under the "
+                "title, so do not repeat the title."
             ),
         ],
         sentence: Annotated[
@@ -675,6 +727,9 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
         proposal_id: Annotated[
             str | None, Field(description="To revise a proposal instead of making a new one.")
         ] = None,
+        request_id: Annotated[
+            str | None, Field(description="The person's request that this change answers.")
+        ] = None,
     ) -> str:
         """Propose a change to a grader. Nothing is changed until a person accepts it.
 
@@ -684,11 +739,16 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
         to remove is a reason to revise. The person sees all of it.
         """
         suite = the_eval(eval_name)
-        proposal = proposals.propose_change(
-            suite,
+        propose = (
+            partial(agent_requests.propose_for, suite, request_id)
+            if request_id
+            else partial(proposals.propose_change, suite)
+        )
+        proposal = propose(
             grader=grader,
             base_sha256=base_sha256,
             new_text=new_text,
+            title=title,
             reason=reason,
             agent=_agent_name(ctx),
             sentence=sentence,
@@ -719,6 +779,9 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
             answered = _has_answer(proposal)
             if answered or asyncio.get_running_loop().time() >= give_up_at:
                 break
+            # It comes beside this result, and should not wait for the proposal's answer.
+            if await asyncio.to_thread(agent_requests.has_new, suite):
+                break
             await asyncio.sleep(_POLL_SECS)
         shown = {**await asyncio.to_thread(_shown_proposal, suite, proposal), "answered": answered}
         if not answered:
@@ -745,6 +808,38 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
         return _answer(
             _shown_proposal(suite, reply(suite, proposal_id, text, agent=_agent_name(ctx)))
         )
+
+    @tool(reads=True)
+    async def read_requests(
+        ctx: Context,
+        eval_name: EvalName = None,
+        wait: Annotated[
+            bool, Field(description="Return when the person asks for something new.")
+        ] = False,
+    ) -> str:
+        """What the person asked for and nobody has answered yet, oldest first."""
+        suite = await asyncio.to_thread(the_eval, eval_name)
+        give_up_at = asyncio.get_running_loop().time() + (wait_secs if wait else 0)
+        while not await asyncio.to_thread(agent_requests.has_new, suite):
+            if asyncio.get_running_loop().time() >= give_up_at:
+                break
+            await asyncio.sleep(_POLL_SECS)
+        # Given with this result, so that they do not come a second time beside it.
+        await asyncio.to_thread(agent_requests.take_new, suite, _agent_name(ctx))
+        waiting = await asyncio.to_thread(agent_requests.open_requests, suite)
+        return _answer({"requests": [_shown_request(request) for request in waiting]})
+
+    @tool()
+    def close_request(
+        ctx: Context,
+        request_id: Annotated[str, Field(description="As the request came with.")],
+        reason: Annotated[str, Field(description="For the person: why nothing has to change.")],
+        eval_name: EvalName = None,
+    ) -> str:
+        """Answer a request without a proposal."""
+        suite = the_eval(eval_name)
+        closed = agent_requests.decline(suite, request_id, reason, agent=_agent_name(ctx))
+        return _answer({"request_id": closed.id, "state": closed.state})
 
     async def wait_for(running: Future[int]) -> None:
         await asyncio.wait([asyncio.wrap_future(running)], timeout=wait_secs)
