@@ -1,12 +1,12 @@
 # Eval gaps discussion
 
-Working notes on what sift still needs before a person can trust an eval that an agent helped write. An outside review named these gaps on 2026-12-25, and each was checked against the code. Nothing here is built, and every design below is a proposal until it is marked settled.
+Working notes on what sift still needs before a person can trust an eval that an agent helped write. An outside review named these gaps on 2026-12-25, and each was checked against the code. Nothing here is built. The user agreed to the order and to the answers under [Settled](#settled). The details of each design can still change when it is built.
 
 ## Order
 
 | # | Gap | What we need | Needs first | Status |
 |---|---|---|---|---|
-| 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Proposed |
+| 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Agreed, built first |
 | 2 | A reviewer and a judge do not see the intent | [Intent where trials are judged](#2-intent-where-trials-are-judged) | | Proposed |
 | 3 | An agent can propose only a change to one grader file | [Proposals for hidden tests and tasks](#3-proposals-for-hidden-tests-and-tasks) | 1 | Proposed |
 | 4 | Nothing says when an eval is good enough to stop | [Stop rule](#4-stop-rule) | 1 | Rule settled in [formalism.md](formalism.md#6-refinement-and-the-loop), command proposed |
@@ -67,6 +67,7 @@ no_special_case = "fail"        # what single checks have to answer; optional
 **Limits.**
 
 - A known run is tied to its fixture. When the fixture changes, the rebuild ends in `error` with both hashes, and the run has to be made again. One made from a patch can be made again from that patch.
+- `run.json` names the fixture by its path on the machine the trial ran on. A committed run is graded elsewhere too, so its rebuild has to start from the task's `workspace`, and the hash still shows whether that is the same fixture.
 - `overlay_guard` and `eval_guard` compare paths in the trace with where the trial lay. Grading a copy has to pass the original folder on, which `grade_trial` already takes as `copied_from`, so `known.toml` has to record it.
 - Sift can confirm that a do-nothing run has an empty diff and that a deletion removes files. It cannot confirm that a "good" run is good. A person has to say so.
 
@@ -155,8 +156,10 @@ The number of labels needed is small enough to state. If none of 14 confident an
 - `why.md` says sift combines its pieces "in one small package". Running, grading and reporting need only the standard library, while the repository also holds a server, an MCP server and a UI. The sentence should claim the first and mention the second.
 - The review also said sift does not fit chat, RAG or agents without a workspace. That is the intended scope, and `why.md` already sends prompt and chat evals elsewhere. Nothing to change.
 
-## Questions for the user
+## Settled
 
-1. **Does a proposal that breaks a known run get blocked?** formalism.md rejects it outright. Proposed instead: show it in red and ask for a second confirmation, because the known run itself can be wrong.
-2. **Who may add a known run?** Proposed: an agent may suggest one, and it counts only after a person confirms it. A label from the agent that also writes the checks proves little.
-3. **Is a trial with reachable hidden tests only marked, or refused?** Proposed: marked, with the `gate` option for CI. Refusing would break every eval that has hidden tests and no sandbox.
+The user agreed to these on 2026-12-25:
+
+1. A proposal that breaks a known run is not blocked. The person sees the run in red and confirms a second time, because the known run itself can be wrong. formalism.md rejects such a proposal outright, so sift differs from it here.
+2. An agent may suggest a known run, and it counts only after a person confirms it. A label from the agent that also writes the checks proves little.
+3. A trial with reachable hidden tests is marked and not refused, with the `sift gate` option for CI. Refusing would break every eval that has hidden tests and no sandbox.
