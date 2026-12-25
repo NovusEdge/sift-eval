@@ -13,7 +13,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from sift_eval import proposals
-from sift_eval.agent_activity import has_left
+from sift_eval.agent_activity import ToolCall, has_left, without_default
 from sift_eval.models import SuiteSpec
 from sift_eval.picks import Pick
 from sift_eval.proposals import (
@@ -27,6 +27,7 @@ from sift_eval.proposals import (
     _checked_text,
     _locked,
     _read_saved,
+    _Saved,
     _saved_file,
     _WithId,
     addressee,
@@ -37,8 +38,19 @@ from sift_eval.store import atomic_write_json, make_trial_id, utc_now_iso
 
 _FOLDER = "requests"
 _MAX_PAGE_CHARS = 2_000
+# This many identical results in a row from one call, and its agent counts as stuck.
+STUCK_AFTER = 5
 
 RequestState = Literal["asked", "taken", "answered", "declined", "withdrawn"]
+
+
+class StuckCall(_Saved):
+    """A call that the holder keeps making and that keeps returning the same."""
+
+    tool: str
+    about: dict[str, str]
+    times: int = Field(description="How many results in a row have been the same")
+    since: str = Field(description="When the holder was first seen to be stuck")
 
 
 class AgentRequest(_WithId):
@@ -60,6 +72,15 @@ class AgentRequest(_WithId):
     reason: str = ""
     """Why the agent declined."""
     proposal_id: str | None = None
+    calls: int = Field(
+        default=0,
+        description="Calls the holder has made since it took it",
+        json_schema_extra=without_default,
+    )
+    last_call_at: str | None = Field(default=None, description="When the latest of them was")
+    stuck: StuckCall | None = Field(
+        default=None, description="Set while the holder repeats a call to no effect"
+    )
 
     @property
     def is_open(self) -> bool:
@@ -71,7 +92,10 @@ def _file_of(suite: SuiteSpec, request_id: str) -> Path:
 
 
 def _write(suite: SuiteSpec, request: AgentRequest) -> None:
-    atomic_write_json(_file_of(suite, request.id), request.model_dump())
+    # An older sift refuses a file with a field it does not know, so these are left out
+    # until they say something.
+    unset = {name for name in ("calls", "last_call_at", "stuck") if not getattr(request, name)}
+    atomic_write_json(_file_of(suite, request.id), request.model_dump(exclude=unset))
 
 
 @contextmanager
@@ -92,6 +116,7 @@ def _end(request: AgentRequest, state: RequestState) -> None:
     _require_open(request)
     request.state = state
     request.ended_at = utc_now_iso()
+    request.stuck = None
 
 
 def _owner(request: AgentRequest, connected: Collection[str]) -> str | None:
@@ -184,7 +209,8 @@ def decline(
         _require_open(request)
         _require_yours(request, agent_id)
         _end(request, "declined")
-        request.agent, request.agent_id, request.reason = agent, agent_id, reason
+        _hold(request, agent, agent_id)
+        request.reason = reason
     return request
 
 
@@ -192,8 +218,36 @@ def has_new(suite: SuiteSpec, agent_id: str | None) -> bool:
     return any(_is_free_for(request, agent_id) for request in open_requests(suite))
 
 
+def _hold(request: AgentRequest, agent: str, agent_id: str | None) -> None:
+    if request.agent_id != agent_id:
+        request.calls, request.last_call_at, request.stuck = 0, None, None
+    request.agent, request.agent_id = agent, agent_id
+
+
 def _take(request: AgentRequest, agent: str, agent_id: str | None) -> None:
-    request.state, request.agent, request.agent_id = "taken", agent, agent_id
+    _hold(request, agent, agent_id)
+    request.state = "taken"
+
+
+def held_ids(suite: SuiteSpec, agent_id: str) -> list[str]:
+    return [request.id for request in open_requests(suite) if request.agent_id == agent_id]
+
+
+def count_call(suite: SuiteSpec, request_id: str, agent_id: str, call: ToolCall) -> AgentRequest:
+    """Count a call on a request that its agent held when it made it."""
+    with _changing(suite, request_id) as request:
+        # Taken over by another session during the call.
+        if request.agent_id != agent_id:
+            return request
+        request.calls += 1
+        request.last_call_at = call.at
+        times = call.unchanged + 1
+        if times < STUCK_AFTER:
+            request.stuck = None
+        else:
+            since = request.stuck.since if request.stuck else call.at
+            request.stuck = StuckCall(tool=call.tool, about=call.about, times=times, since=since)
+    return request
 
 
 def take_new(suite: SuiteSpec, agent: str, agent_id: str | None = None) -> list[AgentRequest]:

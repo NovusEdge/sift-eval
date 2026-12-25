@@ -236,3 +236,13 @@ A request is what you ask an agent for before there is a proposal. Each is one f
 One agent holds a request at a time: the running `sift mcp` with the id `agent_id`. When that one disconnects without an answer, the next agent to call gets the request. `to` is set when you chose the agent. While that one is connected no other agent is given the request. A comment on a [proposal](#proposals) follows the same rules, and without a choice it goes to the agent that sent the last revision.
 
 sift knows that an agent has disconnected only when both use the same cache folder. An agent in a container, or on another machine, keeps what it was given until it answers or you withdraw it.
+
+While an agent holds a request, sift counts its tool calls on it:
+
+| Field | Meaning |
+|---|---|
+| `calls` | How many calls the holder has made since it took the request |
+| `last_call_at` | When the latest of them was |
+| `stuck` | Set when one call has returned the same result 5 times in a row: the `tool`, what it was `about`, the `times` so far and `since` when. It is cleared by a different call, a different result, or the end of the request |
+
+A call is the same as the one before when it has the same tool and names the same things, as under `about`. A call that sift asked the agent to repeat does not count towards `stuck`: one with `wait`, and `regrade` or `try_on_examples` while something remains. sift never refuses a repeated call. A version of sift from before these fields cannot read a request that has one of them, and lists the file under `unreadable` without changing it.

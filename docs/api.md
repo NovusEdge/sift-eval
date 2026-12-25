@@ -277,7 +277,7 @@ A [request](reference.md#requests) asks an agent for a change before there is a 
 
 ## Agents and live events
 
-`GET /api/agents` answers with `agents`: each connected agent whose `sift mcp` serves one of this server's evals, the one that acted last first. An agent has an `id`, new each time its `sift mcp` starts, its `client` and `client_version`, `started_at`, the `paths` it serves, and its last 50 `calls`, each with `at`, the `tool` and what the call was `about`. An agent that was killed is listed for up to 45 seconds more.
+`GET /api/agents` answers with `agents`: each connected agent whose `sift mcp` serves one of this server's evals, the one that acted last first. An agent has an `id`, new each time its `sift mcp` starts, its `client` and `client_version`, `started_at`, the `paths` it serves, and its last 50 `calls`, each with `at`, the `tool` and what the call was `about`. Identical calls in a row are one entry: `times` says how many, `at` is the latest, and `unchanged` how many of them in a row returned what the one before returned. An agent that was killed is listed for up to 45 seconds more.
 
 `GET /api/events` is a stream of server-sent events that says what to read again. Each event's data is `{"changed": [...]}`, which names one or more of these:
 

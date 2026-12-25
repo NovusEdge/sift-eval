@@ -588,6 +588,11 @@ export interface components {
       agent?: string | null
       /** Agent Id */
       agent_id?: string | null
+      /**
+       * Calls
+       * @description Calls the holder has made since it took it
+       */
+      calls?: number
       /** Created At */
       created_at: string
       /** Delivered At */
@@ -596,6 +601,11 @@ export interface components {
       ended_at?: string | null
       /** Id */
       id: string
+      /**
+       * Last Call At
+       * @description When the latest of them was
+       */
+      last_call_at?: string | null
       /**
        * Page
        * @default
@@ -625,6 +635,8 @@ export interface components {
        * @enum {string}
        */
       state: "asked" | "taken" | "answered" | "declined" | "withdrawn"
+      /** @description Set while the holder repeats a call to no effect */
+      stuck?: components["schemas"]["StuckCall"] | null
       /** Text */
       text: string
       to?: components["schemas"]["AgentSession"] | null
@@ -2094,6 +2106,28 @@ export interface components {
       /** Trial Id */
       trial_id: string
     }
+    /**
+     * StuckCall
+     * @description A call that the holder keeps making and that keeps returning the same.
+     */
+    StuckCall: {
+      /** About */
+      about: {
+        [key: string]: string
+      }
+      /**
+       * Since
+       * @description When the holder was first seen to be stuck
+       */
+      since: string
+      /**
+       * Times
+       * @description How many results in a row have been the same
+       */
+      times: number
+      /** Tool */
+      tool: string
+    }
     /** Summary */
     Summary: {
       /** All Passed */
@@ -2267,8 +2301,18 @@ export interface components {
       }
       /** At */
       at: string
+      /**
+       * Times
+       * @description How many identical calls in a row this stands for, `at` being the latest
+       */
+      times?: number
       /** Tool */
       tool: string
+      /**
+       * Unchanged
+       * @description How many of them, up to the latest, returned what the one before returned
+       */
+      unchanged?: number
     }
     /** ToolCallEvent */
     ToolCallEvent: {
