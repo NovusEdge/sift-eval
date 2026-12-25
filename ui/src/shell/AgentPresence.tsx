@@ -9,6 +9,7 @@ import { programCommand, programName } from "@/lib/data/agentName"
 import { proposalPath } from "@/lib/route"
 import { useNow } from "@/lib/useNow"
 
+import { AgentActions } from "./AgentLine"
 import { useAgentsData, useOpenEval } from "./connectedAgents"
 import { agentColors, PRESENCE_BOX, presenceOf } from "./presence"
 
@@ -49,6 +50,7 @@ export function AgentPresence() {
         agent={agent}
         call={call}
         color={colors.get(agent.id)}
+        here={{ evalName, now }}
       />
     ))
   })
@@ -64,7 +66,10 @@ function PresenceFrame({
   agent,
   call,
   color,
+  here,
 }: {
+  /** The open eval and the time, for the list of actions the flag opens. */
+  here: { evalName: string | null; now: number }
   selector: string
   /** On what the thing belongs to, where the frame is quieter and has no flag. */
   isNear: boolean
@@ -108,9 +113,14 @@ function PresenceFrame({
       className="agent-presence group pointer-events-none fixed top-0 left-0 z-30"
     >
       {!isNear && (
-        <span
-          role="img"
-          aria-label={doing}
+        // The frame takes no clicks, so that the thing under it works; the flag opens the
+        // agent's latest actions, as its avatar in the title row does.
+        <AgentActions
+          agents={[agent]}
+          here={here}
+          side="bottom"
+          align="start"
+          aria-label={`${doing}. Show its latest actions`}
           title={doing}
           // A part of a thing, as a column head's logo, is too small to carry it.
           className="agent-presence-flag pointer-events-auto absolute bottom-full -left-[1.5px] flex h-5 items-center gap-1.5 rounded-t-md px-1.5 text-[11px] leading-4 font-medium group-data-[bare=true]:hidden"
@@ -125,7 +135,7 @@ function PresenceFrame({
             <i />
             <i />
           </span>
-        </span>
+        </AgentActions>
       )}
     </div>,
     document.body
