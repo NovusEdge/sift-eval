@@ -21,7 +21,8 @@ import { useNow } from "@/lib/useNow"
 import { cn } from "@/lib/utils"
 
 import { AgentFace, AgentFaces } from "./AgentFaces"
-import { useAgentsData, useOpenEval } from "./connectedAgents"
+import { AgentPicker } from "./AgentPicker"
+import { recipientOf, useAgentsData, useOpenEval } from "./connectedAgents"
 
 const LINES_SHOWN = 6
 
@@ -65,10 +66,24 @@ export function AgentLine({ isCompact }: { isCompact: boolean }) {
 
 const NO_AGENT = "No agent is connected. sift keeps your message until one is."
 
-/** The agents that serve the open eval, as the prompt bar shows them: without words. */
-export function AgentsInBar() {
+/**
+ * The agents that serve the open eval, as the prompt bar shows them: without words. With
+ * several, a click chooses which one gets the message.
+ */
+export function AgentsInBar({
+  to,
+  usual = null,
+  onChoose,
+}: {
+  /** The id of the agent the person chose. */
+  to: string | null
+  /** The id of the one that gets the message without a choice. */
+  usual?: string | null
+  onChoose: (id: string | null) => void
+}) {
   const { name: evalName, agents } = useOpenEval()
   const now = useNow(5_000)
+  const here = { evalName, now }
   if (agents.length === 0) {
     return (
       <HoverText label={NO_AGENT} side="top">
@@ -83,22 +98,30 @@ export function AgentsInBar() {
       </HoverText>
     )
   }
-  const names = agents.map(({ client }) => programName(client)).join(", ")
+  if (agents.length > 1) {
+    return (
+      <AgentPicker
+        agents={agents}
+        chosen={recipientOf(agents, to, usual)}
+        onChoose={onChoose}
+        hasAnyone={!agents.some(({ id }) => id === usual)}
+        statusOf={(agent) => agentStatus(agent, here)}
+        now={now}
+      />
+    )
+  }
+  const name = programName(agents[0].client)
   return (
     <HoverText
-      label={
-        agents.length === 1
-          ? `${names} gets your message with its next call`
-          : `${names}. The first to call sift gets your message`
-      }
+      label={`${name} gets your message with its next call`}
       side="top"
     >
       <AgentActions
         agents={agents}
-        here={{ evalName, now }}
+        here={here}
         side="top"
         align="start"
-        aria-label={`Connected: ${names}`}
+        aria-label={`Connected: ${name}`}
         className="flex rounded-full"
       >
         <AgentFaces agents={agents} now={now} />

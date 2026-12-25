@@ -15,7 +15,7 @@ import { type Failure, savingFailure } from "@/screens/proposals/answering"
 import { requestPrompt } from "@/screens/proposals/commands"
 import { Notice } from "@/screens/proposals/effect/Notice"
 import { AgentsInBar } from "@/shell/AgentLine"
-import { useOpenEval } from "@/shell/connectedAgents"
+import { recipientOf, useOpenEval } from "@/shell/connectedAgents"
 
 import { Composer, ComposerDock, ComposerIcon } from "./Composer"
 import { clearSent, isBlank, useDraft } from "./drafts"
@@ -75,8 +75,9 @@ function OfEval({ evalName }: { evalName: string }) {
   }, [evalName, movesFocus])
 
   const agent = agents[0] ? programName(agents[0].client) : null
-  // With several, it is not known which one takes the message.
-  const only = agents.length === 1 ? agent : null
+  // Null with several and no choice: it is not known which one takes the message.
+  const recipient = recipientOf(agents, draft.to)
+  const only = recipient && programName(recipient.client)
   const isDone = sent !== null && isBlank(draft)
   const isOff = isSending || draft.text.trim() === ""
   const whyOff = isOff ? "" : null
@@ -93,6 +94,7 @@ function OfEval({ evalName }: { evalName: string }) {
         text: draft.text,
         picks: picksToSend(draft.picks, known),
         page: screenPathIn(location.pathname) + location.search,
+        to: draft.to ?? undefined,
       })
       clearSent(evalName, draft)
       const isCopied = copiesPrompt && (await copy(requestPrompt(id, evalName)))
@@ -145,7 +147,7 @@ function OfEval({ evalName }: { evalName: string }) {
             isDone ? (
               <Check aria-hidden className="size-5 text-accent" />
             ) : (
-              <AgentsInBar />
+              <AgentsInBar to={draft.to} onChoose={(to) => setDraft({ to })} />
             )
           }
           isDone={isDone}
@@ -203,7 +205,7 @@ function sentWords({
   isCopied,
 }: {
   agent: string | null
-  /** The agent, where it is the only one. */
+  /** The one that gets it, where that is known. */
   only: string | null
   copiesPrompt: boolean
   isCopied: boolean

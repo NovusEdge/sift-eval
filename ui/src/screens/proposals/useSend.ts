@@ -52,11 +52,14 @@ export function useSend({
     sends.change(name, { isSending: true, failure: null })
     const { text } = draft
     const sent = sentAnswer(proposal, answer, text)
+    // The other answers are news to the agent that proposed it, and take no address.
+    const isToOne = answer === "comment" || answer === "send-back"
+    const body = { text, picks, to: (isToOne && draft.to) || undefined }
     try {
       apply(
         await (answer === "comment"
-          ? commentOnProposal(id, { text, picks })
-          : answerProposal(id, answer, { digest, text, picks }))
+          ? commentOnProposal(id, body)
+          : answerProposal(id, answer, { digest, ...body }))
       )
       return true
     } catch (error) {

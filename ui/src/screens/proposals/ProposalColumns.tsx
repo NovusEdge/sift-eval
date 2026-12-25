@@ -163,6 +163,7 @@ export function ProposalColumns({
             known={known}
             isSending={isSending}
             agentName={agentName}
+            agentId={proposal.revisions.at(-1)?.agent_id ?? null}
             onAnswer={answer}
             blockOf={blockOf}
           />
