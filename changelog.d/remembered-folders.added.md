@@ -1,0 +1,1 @@
+- sift remembers folders of evals: "Another folder…" in the "New eval" form, `sift folders add PATH`, or `POST /api/folders`. `sift serve` serves them beside the paths it is given, and with no path it serves them in place of the current folder; `--no-remembered` leaves them out. `GET /api/evals` gained `can_add_folders`. See [docs/cli.md](docs/cli.md#remembered-folders).
