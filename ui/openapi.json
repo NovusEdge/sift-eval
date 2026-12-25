@@ -2267,6 +2267,17 @@
             },
             "title": "Thread",
             "type": "array"
+          },
+          "tryout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShownTryout"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Trying the last revision before it is accepted, which runs the commands and judges in regrade_scope. Null when each of its checks was run already"
           }
         },
         "required": [
@@ -2277,6 +2288,7 @@
           "revisions",
           "thread",
           "outdated",
+          "tryout",
           "regrade_scope",
           "regrade_progress"
         ],
@@ -3077,6 +3089,39 @@
         "title": "ShownRevision",
         "type": "object"
       },
+      "ShownTryout": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the person allows the last revision to be tried",
+            "title": "Allowed At"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "trials": {
+            "description": "The examples and those sift picked",
+            "title": "Trials",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trials",
+          "remaining",
+          "allowed_at"
+        ],
+        "title": "ShownTryout",
+        "type": "object"
+      },
       "StaleDecision": {
         "additionalProperties": false,
         "properties": {
@@ -3494,6 +3539,7 @@
             "enum": [
               "comment",
               "sent_back",
+              "try_allowed",
               "accepted",
               "rejected",
               "withdrawn"
@@ -4996,6 +5042,85 @@
           }
         },
         "summary": "Post Proposal Send Back"
+      }
+    },
+    "/api/evals/{eval_name}/proposals/{proposal_id}/try": {
+      "post": {
+        "description": "Lets the agent's `sift mcp` run the checks that have no answers yet. Runs nothing here.",
+        "operationId": "post_proposal_try",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "digest": {
+                    "description": "That of the revision the person read",
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "digest"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Post Proposal Try"
       }
     },
     "/api/evals/{eval_name}/settings": {

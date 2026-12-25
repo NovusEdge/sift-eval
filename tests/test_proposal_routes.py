@@ -12,7 +12,7 @@ from test_serve import _request, _running_server
 
 from sift_eval import api_models as models
 from sift_eval import proposals
-from sift_eval.check_answers import Example
+from sift_eval.check_answers import Answer, Example
 from sift_eval.grader import grade_suite
 from sift_eval.proposals import Proposal
 from sift_eval.regrading import regrade_trials
@@ -149,6 +149,45 @@ def test_a_person_sees_the_sentence_the_examples_and_what_they_said_of_them(root
         assert (gone["outcome"], gone["reviews"]) == ("right", {})
 
 
+def test_a_person_allows_a_try_and_sees_its_answers_on_that_revision(root: Path) -> None:
+    runs_a_command = GRADER + '\n[[checks]]\nname = "mine"\ntype = "command"\ncmd = "true"\n'
+    trial = {"task": "t1", "config_slug": "default", "trial_id": "20261225T100000Z-aaa111"}
+    example = Example(**trial, check="mine", expected="fail", why="w")
+    proposal = _propose(root, runs_a_command, examples=[example])
+    one = f"{BASE}/{proposal.id}"
+    read = {"digest": proposal.revisions[0].digest}
+    with _running_server(root) as addr:
+        before = _get(addr, one)[1]
+        assert before["tryout"] == {"trials": 1, "remaining": 1, "allowed_at": None}
+        status, allowed = _post(addr, f"{one}/try", {**read, "text": "Go on"})
+        _matches(models.ProposalDetail, allowed)
+        assert (status, allowed["state"]) == (200, "open")
+        assert allowed["thread"][0]["event"] == "try_allowed"
+        assert allowed["tryout"]["allowed_at"] is not None
+        # sift serve runs nothing itself.
+        assert allowed["revisions"][0]["examples"][0]["outcome"] == "not_known"
+
+        answer = Answer(**trial, check="mine", verdict="pass", notes="")
+        proposals.save_tryout_answers(load_suite(root), proposal.id, read["digest"], [answer])
+        _propose(root, runs_a_command + "# why\n", proposal.id, examples=[example])
+        after = _get(addr, one)[1]
+        _matches(models.ProposalDetail, after)
+        assert after["tryout"] == {"trials": 1, "remaining": 1, "allowed_at": None}
+        tried, untried = after["revisions"]
+        assert tried["examples"][0]["outcome"] == "wrong"
+        assert tried["evidence"]["answers"][0]["verdict"] == "pass"
+        assert untried["examples"][0]["outcome"] == "not_known"
+        status, refused = _post(addr, f"{one}/try", read)
+        assert (status, refused["code"]) == (409, "proposal_conflict")
+
+        # Its check needs no command, so it was run already.
+        previewed = _propose(root)
+        read = {"digest": previewed.revisions[0].digest}
+        assert _get(addr, f"{BASE}/{previewed.id}")[1]["tryout"] is None
+        status, refused = _post(addr, f"{BASE}/{previewed.id}/try", read)
+        assert (status, refused["code"]) == (409, "proposal_conflict")
+
+
 def test_an_answer_that_cannot_be_used_changes_nothing(root: Path) -> None:
     proposal = _propose(root)
     one = f"{BASE}/{proposal.id}"
@@ -165,6 +204,7 @@ def test_an_answer_that_cannot_be_used_changes_nothing(root: Path) -> None:
             ("accept", {"digest": 1}),
             ("accept", {"digest": True}),
             ("reject", {}),
+            ("try", {}),
         ):
             status, refused = _post(addr, f"{one}/{path}", body)
             assert (status, refused["code"]) == (400, "invalid_request"), (path, body)

@@ -11,7 +11,7 @@ import pytest
 from small_eval import GRADER, make_eval, save_trial
 
 from sift_eval import proposals
-from sift_eval.check_answers import Example, outcome
+from sift_eval.check_answers import Answer, Example, outcome
 from sift_eval.grader import grade_suite
 from sift_eval.proposals import (
     Proposal,
@@ -109,6 +109,37 @@ def test_an_answer_counts_only_for_what_the_person_read(root: Path, since: str) 
     after = proposals.read_proposal(suite, read.id)
     assert (after.state, after.thread) == ("open", [])
     assert _grader_file(root).read_text(encoding="utf-8") == GRADER
+
+
+@pytest.mark.parametrize("since", ["edited", "revised", "rejected"])
+def test_a_permission_to_try_ends_with_what_was_read(root: Path, since: str) -> None:
+    trial = save_trial(root, "20261225T100000Z-aaa111")
+    grade_suite(load_suite(root))
+    read = _propose(root, RUNS_A_COMMAND)
+    digest = read.revisions[0].digest
+    suite = load_suite(root)
+    allowed = proposals.allow_tryout(suite, read.id, digest=digest)
+    # sift picked the trial: the agent named none.
+    [left] = proposals.tryout_left(allowed)
+    assert left.trial_id == trial.name
+
+    if since == "edited":
+        revision = read.revisions[0].model_dump()
+        revision["files"][0]["new_text"] = RUNS_A_COMMAND.replace("true", "false")
+        _edit_file(root, read, revisions=[revision])
+    elif since == "revised":
+        _propose(root, RUNS_A_COMMAND + "# why\n", proposal_id=read.id)
+    else:
+        proposals.reject(suite, read.id, digest=digest)
+    with pytest.raises(ProposalConflictError):
+        proposals.tryout_left(proposals.read_proposal(suite, read.id))
+    if since == "revised":
+        # Its last answer comes in after the revision, which it says nothing about.
+        answer = Answer(**left.model_dump(), check="mine", verdict="pass", notes="")
+        with pytest.raises(ProposalConflictError):
+            proposals.save_tryout_answers(
+                suite, read.id, proposals.read_proposal(suite, read.id).revisions[1].digest, [answer]
+            )
 
 
 def test_accepting_never_overwrites_a_grader_edited_since(root: Path) -> None:
