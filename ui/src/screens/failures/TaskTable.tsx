@@ -490,7 +490,7 @@ function RunMark({ isRunning }: { isRunning: boolean }) {
         "inline-block size-2 shrink-0 border",
         isRunning
           ? "border-accent motion-safe:animate-pulse"
-          : "border-dashed border-line"
+          : "border-dashed border-muted"
       )}
     />
   )
