@@ -1,0 +1,1 @@
+- The Eval screen shows each task's known runs under its prompt, with their diff and output. A run that an agent suggested is marked there, and you confirm it with a button in place of editing its `known.toml`. See [docs/reference.md](docs/reference.md#known-runs).

@@ -1,4 +1,4 @@
-import { ChevronRight, Lock } from "lucide-react"
+import { ChevronRight, Lock, UserRoundCheck } from "lucide-react"
 import { Fragment, type MouseEvent, useId, useState } from "react"
 
 import { formatPercent } from "@/components/sift/format"
@@ -8,11 +8,13 @@ import { Tag } from "@/components/sift/Tag"
 import { TrustMark } from "@/components/sift/TrustMark"
 import { pickable } from "@/composer/pickable"
 import { countPick, promptPick } from "@/composer/picks"
-import type { TaskDefinition } from "@/lib/api"
+import type { KnownRunEntry, TaskDefinition } from "@/lib/api"
 import type { TrustWarning } from "@/lib/data/trust"
 import { cn } from "@/lib/utils"
 
 import type { TaskRate } from "./checkResults"
+import { KnownRunList } from "./KnownRunList"
+import { waitingText } from "./knownRuns"
 
 /**
  * Expects a parent that names it, such as the drawer it is shown in. With `rates` each task
@@ -21,9 +23,11 @@ import type { TaskRate } from "./checkResults"
 export function TaskTable({
   tasks,
   rates,
+  known,
 }: {
   tasks: TaskDefinition[]
   rates?: Rates
+  known?: Known
 }) {
   if (tasks.length === 0) {
     return <p className="text-sm text-muted">This eval defines no tasks.</p>
@@ -40,13 +44,13 @@ export function TaskTable({
             {rates ? "Pass rate" : "Hidden tests"}
           </th>
           <th className="w-6 py-3">
-            <span className="sr-only">Prompt</span>
+            <span className="sr-only">{known ? "Details" : "Prompt"}</span>
           </th>
         </tr>
       </thead>
       <tbody>
         {tasks.map((task) => (
-          <TaskRows key={task.name} task={task} rates={rates} />
+          <TaskRows key={task.name} task={task} rates={rates} known={known} />
         ))}
       </tbody>
     </table>
@@ -62,13 +66,23 @@ type Rates = {
   marksHiddenTests: boolean
 }
 
+/** The trials whose right answer is known, shown under a task's prompt. */
+type Known = {
+  of: ReadonlyMap<string, KnownRunEntry[]>
+  onConfirmed: () => void
+}
+
 function TaskRows({
   task: { name, prompt, tags, has_hidden_tests: hasHiddenTests },
   rates,
+  known,
 }: {
   task: TaskDefinition
   rates?: Rates
+  known?: Known
 }) {
+  const knownRuns = known?.of.get(name) ?? []
+  const waiting = waitingText(knownRuns)
   const [isOpen, setIsOpen] = useState(false)
   const promptId = useId()
   const hiddenTests = hasHiddenTests ? "Has hidden tests" : "No hidden tests"
@@ -106,6 +120,16 @@ function TaskRows({
               <Lock aria-hidden className="size-4" />
             </span>
           )}
+          {waiting && (
+            <span
+              role="img"
+              title={waiting}
+              aria-label={waiting}
+              className="ml-2 inline-flex align-middle text-undecided"
+            >
+              <UserRoundCheck aria-hidden className="size-4" />
+            </span>
+          )}
         </th>
         <td className="py-3 pr-4">
           <span className="flex flex-wrap gap-2">
@@ -135,7 +159,11 @@ function TaskRows({
         <td className="py-3">
           <SymbolButton
             size="small"
-            label={`Prompt of ${name}`}
+            label={
+              knownRuns.length > 0
+                ? `Prompt and known runs of ${name}`
+                : `Prompt of ${name}`
+            }
             aria-expanded={isOpen}
             aria-controls={isOpen ? promptId : undefined}
           >
@@ -156,6 +184,15 @@ function TaskRows({
             >
               {prompt}
             </p>
+            {known && knownRuns.length > 0 && (
+              // As the prompt, it must not widen the columns.
+              <div className="mt-4 [contain:inline-size]">
+                <KnownRunList
+                  runs={knownRuns}
+                  onConfirmed={known.onConfirmed}
+                />
+              </div>
+            )}
           </td>
         </tr>
       )}

@@ -5,9 +5,9 @@ import { diffState } from "@/screens/failures/trialRecord"
 import { Warning } from "@/screens/failures/Warning"
 
 import { CappedText } from "./CappedText"
-import { DiffFile } from "./DiffFile"
+import { DiffFiles } from "./DiffFiles"
 import { StepsTable } from "./StepsTable"
-import { type FileDiff, fileDiffs, trialSteps } from "./trialSteps"
+import { fileDiffs, trialSteps } from "./trialSteps"
 
 /** The steps, the diff, the output and the prompt of one trial, read top to bottom. */
 export function TrialReading({ detail }: { detail: TrialDetail }) {
@@ -57,9 +57,6 @@ export function TrialReading({ detail }: { detail: TrialDetail }) {
   )
 }
 
-/** Past this many lines, a file's diff starts closed, so that a large diff does not freeze. */
-const LINES_OPEN_AT_FIRST = 2000
-
 function Diff({ detail }: { detail: TrialDetail }) {
   const files = useMemo(() => fileDiffs(detail.diff), [detail.diff])
   const state = diffState(detail)
@@ -78,24 +75,10 @@ function Diff({ detail }: { detail: TrialDetail }) {
         </Note>
       )}
       {state === "complete" && files.length === 0 && <Note>no changes</Note>}
-      {files.map((file, index) => (
-        <DiffFile
-          key={file.path}
-          file={file}
-          isInitiallyOpen={linesUpTo(files, index) <= LINES_OPEN_AT_FIRST}
-        />
-      ))}
+      <DiffFiles files={files} />
     </Section>
   )
 }
-
-/** The lines of the files up to and with this one; the first file is always within. */
-const linesUpTo = (files: FileDiff[], index: number) =>
-  index === 0
-    ? 0
-    : files
-        .slice(0, index + 1)
-        .reduce((sum, file) => sum + file.lines.length, 0)
 
 function Section({
   title,

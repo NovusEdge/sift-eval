@@ -34,6 +34,7 @@ from sift_eval.eval_folders import (
     eval_list_entry,
     find_eval_folders,
 )
+from sift_eval.known_routes import known_router
 from sift_eval.live_routes import live_router
 from sift_eval.metrics import build_report
 from sift_eval.models import VALID_HUMAN_VERDICTS, SuiteSpec
@@ -817,6 +818,7 @@ def build_app(state: ServeState) -> FastAPI:
     app.include_router(live_router)
     app.include_router(proposal_router, prefix="/api/evals/{eval_name:segment}/proposals")
     app.include_router(request_router, prefix="/api/evals/{eval_name:segment}/requests")
+    app.include_router(known_router, prefix="/api/evals/{eval_name:segment}/known")
     app.include_router(eval_router, prefix="/api/evals/{eval_name:segment}")
     # The same routes without the eval's name: the schema describes the named ones.
     app.include_router(eval_router, prefix="/api", include_in_schema=False)

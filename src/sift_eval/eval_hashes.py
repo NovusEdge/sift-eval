@@ -46,7 +46,8 @@ def _decisions(suite: SuiteSpec, grader: str) -> list[dict[str, Any]] | None:
     return sorted(entries, key=_sha256)
 
 
-def _known_run(folder: Path) -> str | None:
+def known_run_hash(folder: Path) -> str | None:
+    """Of the right answers and of all a check reads of the run."""
     try:
         return _sha256(
             {
@@ -79,7 +80,7 @@ def hash_eval(suite: SuiteSpec, tasks: Sequence[TaskSpec]) -> dict[str, Any]:
         "graders": graders,
         "known_runs": {
             task.name: {
-                file.parent.name: _known_run(file.parent)
+                file.parent.name: known_run_hash(file.parent)
                 for file in sorted(
                     (suite.root_dir / KNOWN_DIR / task.name).glob(f"*/{KNOWN_FILE}")
                 )
