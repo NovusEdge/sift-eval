@@ -6,6 +6,8 @@ export type NumberedLine = {
   line: DiffLine
   /** Its line in the new file, null for a removed one. */
   number: number | null
+  /** Its place among the diff's lines, from 0. */
+  at: number
 }
 
 export type DiffPart =
@@ -23,9 +25,10 @@ function fileLines(diff: string): NumberedLine[] {
   const last = lines.at(-1)
   if (last?.kind === "context" && last.text === " ") lines.pop()
   let number = 0
-  return lines.map((line) => ({
+  return lines.map((line, at) => ({
     line,
     number: line.kind === "removed" ? null : ++number,
+    at,
   }))
 }
 

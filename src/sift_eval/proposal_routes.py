@@ -8,12 +8,14 @@ from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
+from pydantic import TypeAdapter, ValidationError
 
 from sift_eval import api_models as models
 from sift_eval import proposals
 from sift_eval.check_answers import look_at, shown_examples
 from sift_eval.eval_folders import LOAD_ERRORS
 from sift_eval.models import GraderSpec, SuiteSpec
+from sift_eval.picks import Pick
 from sift_eval.proposals import FileChange, Proposal, ProposalConflictError, Revision
 from sift_eval.regrading import (
     RegradeProgress,
@@ -29,6 +31,7 @@ from sift_eval.validate import INTENT_FILE
 proposal_router = APIRouter()
 
 _PROPOSAL = "/{proposal_id:segment}"
+_PICK_LIST = TypeAdapter(list[Pick])
 
 
 def _whole_file_diff(change: FileChange) -> str:
@@ -104,6 +107,7 @@ def _shown_revision(
         sentence_in_intent=(
             None if revision.sentence is None else _in_intent(revision.sentence, intent)
         ),
+        title=revision.title,
         reason=revision.reason,
         files=[
             models.ShownFileChange(path=change.path, diff=_whole_file_diff(change))
@@ -145,6 +149,17 @@ def _string(body: dict[str, Any], field: str, default: str | None = None) -> str
     return value
 
 
+def _picks(body: dict[str, Any]) -> list[Pick]:
+    try:
+        return _PICK_LIST.validate_python(body.get("picks", []))
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        where = ".".join(str(part) for part in first["loc"])
+        raise _ApiError(
+            400, "invalid_request", f"Field 'picks': {where}: {first['msg']}"
+        ) from exc
+
+
 def _answered(request: Request, body: bytes, answer: Callable[..., Proposal]) -> Response:
     """Gives the person's answer, one of those that name the revision they read."""
     suite, data = _load_eval(request), _json_object(request, body)
@@ -153,6 +168,7 @@ def _answered(request: Request, body: bytes, answer: Callable[..., Proposal]) ->
         _param(request, "proposal_id"),
         _string(data, "text", default=""),
         digest=_string(data, "digest"),
+        picks=_picks(data),
     )
     return _shown(suite, proposal)
 
@@ -173,6 +189,7 @@ def _entry(suite: SuiteSpec, proposal: Proposal) -> models.ProposalEntry:
         updated_at=max([latest.created_at, *(entry.at for entry in proposal.thread)]),
         agent=proposal.agent,
         state=proposal.state,
+        title=latest.title,
         reason=latest.reason,
         paths=[change.path for change in latest.files],
         revisions=len(proposal.revisions),
@@ -209,7 +226,8 @@ def get_proposal(request: Request) -> Response:
 def post_proposal_comment(request: Request, body: _Body) -> Response:
     suite, data = _load_eval(request), _json_object(request, body)
     proposal_id = _param(request, "proposal_id")
-    return _shown(suite, proposals.add_comment(suite, proposal_id, _string(data, "text")))
+    text, picks = _string(data, "text"), _picks(data)
+    return _shown(suite, proposals.add_comment(suite, proposal_id, text, picks=picks))
 
 
 @proposal_router.post(

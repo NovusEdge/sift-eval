@@ -13,6 +13,7 @@ export function Tile({
   actions,
   className,
   ref,
+  "data-pick": mark,
   children,
 }: {
   title: string
@@ -26,11 +27,14 @@ export function Tile({
   className?: string
   /** Pass the same ref to a ChartDialog as `originRef` and it grows from this tile. */
   ref?: Ref<HTMLElement>
+  /** From `pickable`, whose attributes are spread on a tile that is one thing to pick. */
+  "data-pick"?: string
   children: ReactNode
 }) {
   return (
     <section
       ref={ref}
+      data-pick={mark}
       className={cn(
         "flex min-h-0 min-w-0 flex-col gap-4 rounded-xl border border-line bg-surface p-6 text-sm",
         className

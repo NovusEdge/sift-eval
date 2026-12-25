@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -57,6 +58,42 @@ def test_a_stopped_regrade_goes_on_where_it_stopped(tmp_path: Path) -> None:
     suite = load_suite(root)
     assert regrade_scope(suite, grader).trials == 4
     assert regrade_progress(suite, grader, before) == done
+
+
+def test_a_copy_of_an_eval_keeps_its_grades_until_something_in_it_changes(tmp_path: Path) -> None:
+    """A copy of a real eval had 399 grades, and every one was stale: the full path of a
+    check's script and of the task's workspace were part of what a grade depends on."""
+    root = make_eval(tmp_path / "orders")
+    script = "#!/bin/sh\necho '{\"verdict\": \"pass\"}'\n"
+    checks = ""
+    for name in ("api", "docs"):
+        # The same file name twice, so that neither script can stand in for the other.
+        (root / "checks" / name).mkdir(parents=True)
+        (root / "checks" / name / "check.sh").write_text(script, encoding="utf-8")
+        (root / "checks" / name / "check.sh").chmod(0o755)
+        checks += f'\n[[checks]]\nname = "{name}"\ntype = "exec"\ncmd = "../checks/{name}/check.sh"\n'
+    grader_file = root / "graders" / "default.toml"
+    grader_file.write_text(GRADER + checks, encoding="utf-8")
+    task_file = root / "tasks" / "t1.toml"
+    task_file.write_text(
+        task_file.read_text(encoding="utf-8") + 'workspace = "../app@main"\n', encoding="utf-8"
+    )
+    save_trial(root, "20261225T100000Z-aaa111")
+    assert grade_suite(load_suite(root)).graded == 1
+
+    def stale_in_a_copy(name: str, file: str, old: str, new: str) -> int:
+        copy = tmp_path / name / "orders"
+        shutil.copytree(root, copy)
+        text = (copy / file).read_text(encoding="utf-8")
+        assert old in text
+        (copy / file).write_text(text.replace(old, new), encoding="utf-8")
+        suite = load_suite(copy)
+        return regrade_scope(suite, suite.graders["default"]).trials
+
+    assert stale_in_a_copy("as_it_was", "tasks/t1.toml", "app@main", "app@main") == 0
+    assert stale_in_a_copy("script", "checks/docs/check.sh", "pass", "fail") == 1
+    assert stale_in_a_copy("arguments", "graders/default.toml", "docs/check.sh", "docs/check.sh -x") == 1
+    assert stale_in_a_copy("workspace", "tasks/t1.toml", "app@main", "app@buggy") == 1
 
 
 def test_two_regrades_at_once_grade_no_trial_twice(tmp_path: Path) -> None:

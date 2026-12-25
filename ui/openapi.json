@@ -100,6 +100,137 @@
         "title": "AgentList",
         "type": "object"
       },
+      "AgentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "delivered_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "page": {
+            "default": "",
+            "title": "Page",
+            "type": "string"
+          },
+          "picks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Pick"
+            },
+            "title": "Picks",
+            "type": "array"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "state": {
+            "default": "asked",
+            "enum": [
+              "asked",
+              "taken",
+              "answered",
+              "declined",
+              "withdrawn"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "text"
+        ],
+        "title": "AgentRequest",
+        "type": "object"
+      },
+      "AgentRequestList": {
+        "additionalProperties": false,
+        "properties": {
+          "requests": {
+            "description": "Newest first",
+            "items": {
+              "$ref": "#/components/schemas/AgentRequest"
+            },
+            "title": "Requests",
+            "type": "array"
+          },
+          "unreadable": {
+            "description": "What is wrong with each file that holds none",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unreadable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "requests",
+          "unreadable"
+        ],
+        "title": "AgentRequestList",
+        "type": "object"
+      },
       "AgentSummary": {
         "additionalProperties": false,
         "properties": {
@@ -220,6 +351,137 @@
         "title": "BatchName",
         "type": "object"
       },
+      "BatchProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "cells": {
+            "description": "Empty for a finished batch",
+            "items": {
+              "$ref": "#/components/schemas/PlannedCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "finished": {
+            "description": "Started trials that have a run.json",
+            "title": "Finished",
+            "type": "integer"
+          },
+          "grader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The grader `sift run --grade` named",
+            "title": "Grader"
+          },
+          "heartbeat_at": {
+            "description": "When the run last wrote its record",
+            "title": "Heartbeat At",
+            "type": "string"
+          },
+          "in_flight": {
+            "description": "Started trials without a run.json. Empty for a finished batch",
+            "items": {
+              "$ref": "#/components/schemas/InFlightTrial"
+            },
+            "title": "In Flight",
+            "type": "array"
+          },
+          "jobs": {
+            "title": "Jobs",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "planned": {
+            "description": "Trials the call set out to run",
+            "title": "Planned",
+            "type": "integer"
+          },
+          "started": {
+            "title": "Started",
+            "type": "integer"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "state": {
+            "description": "stopped: the run was interrupted, or it no longer refreshes its record",
+            "enum": [
+              "running",
+              "finished",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "batch_id",
+          "name",
+          "state",
+          "planned",
+          "started",
+          "finished",
+          "started_at",
+          "heartbeat_at",
+          "ended_at",
+          "jobs",
+          "grader",
+          "cells",
+          "in_flight"
+        ],
+        "title": "BatchProgress",
+        "type": "object"
+      },
+      "BatchProgressList": {
+        "additionalProperties": false,
+        "properties": {
+          "batches": {
+            "description": "Newest first",
+            "items": {
+              "$ref": "#/components/schemas/BatchProgress"
+            },
+            "title": "Batches",
+            "type": "array"
+          }
+        },
+        "required": [
+          "batches"
+        ],
+        "title": "BatchProgressList",
+        "type": "object"
+      },
       "BehaviourEvidence": {
         "additionalProperties": false,
         "properties": {
@@ -265,7 +527,9 @@
             "items": {
               "enum": [
                 "agents",
-                "proposals"
+                "proposals",
+                "batches",
+                "trials"
               ],
               "type": "string"
             },
@@ -2014,6 +2278,36 @@
         "title": "HumanReviewTrial",
         "type": "object"
       },
+      "InFlightTrial": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "description": "Config slug",
+            "title": "Config",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trial_id": {
+            "title": "Trial Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trial_id",
+          "task",
+          "config",
+          "started_at"
+        ],
+        "title": "InFlightTrial",
+        "type": "object"
+      },
       "JudgeCheck": {
         "properties": {
           "check": {
@@ -2280,6 +2574,189 @@
         "title": "PassRange",
         "type": "object"
       },
+      "Pick": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Detail",
+            "type": "string"
+          },
+          "first_line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Line"
+          },
+          "kind": {
+            "enum": [
+              "trials",
+              "finding",
+              "check",
+              "task",
+              "config",
+              "lines",
+              "text"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Line"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "title": {
+            "maxLength": 500,
+            "title": "Title",
+            "type": "string"
+          },
+          "trials": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PickedTrial"
+            },
+            "maxItems": 300,
+            "title": "Trials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "title"
+        ],
+        "title": "Pick",
+        "type": "object"
+      },
+      "PickedTrial": {
+        "additionalProperties": false,
+        "properties": {
+          "config_slug": {
+            "title": "Config Slug",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trial_id": {
+            "title": "Trial Id",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "task",
+          "config_slug",
+          "trial_id"
+        ],
+        "title": "PickedTrial",
+        "type": "object"
+      },
+      "PlannedCell": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "description": "Config slug",
+            "title": "Config",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trials": {
+            "description": "How many trials of this task and config the call runs",
+            "title": "Trials",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task",
+          "config",
+          "trials"
+        ],
+        "title": "PlannedCell",
+        "type": "object"
+      },
       "Preview": {
         "additionalProperties": false,
         "properties": {
@@ -2530,6 +3007,18 @@
             "title": "State",
             "type": "string"
           },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the change does. Null in a proposal from before there were titles",
+            "title": "Title"
+          },
           "updated_at": {
             "description": "When its last revision, comment or answer came",
             "title": "Updated At",
@@ -2553,6 +3042,7 @@
           "created_at",
           "agent",
           "state",
+          "title",
           "reason",
           "paths",
           "revisions",
@@ -3283,6 +3773,18 @@
             ],
             "description": "Whether intent.md holds the sentence now. Null without one",
             "title": "Sentence In Intent"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the change does. Null in a proposal from before there were titles",
+            "title": "Title"
           }
         },
         "required": [
@@ -3291,6 +3793,7 @@
           "agent",
           "sentence",
           "sentence_in_intent",
+          "title",
           "reason",
           "files",
           "preview",
@@ -3758,6 +4261,7 @@
           },
           "event": {
             "enum": [
+              "asked",
               "comment",
               "sent_back",
               "try_allowed",
@@ -3767,6 +4271,14 @@
             ],
             "title": "Event",
             "type": "string"
+          },
+          "picks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Pick"
+            },
+            "title": "Picks",
+            "type": "array"
           },
           "text": {
             "default": "",
@@ -4619,6 +5131,54 @@
         "summary": "Post Eval"
       }
     },
+    "/api/evals/{eval_name}/batches/progress": {
+      "get": {
+        "operationId": "get_batch_progress",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchProgressList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Get Batch Progress"
+      }
+    },
     "/api/evals/{eval_name}/batches/{batch_id}/name": {
       "put": {
         "operationId": "put_batch_name",
@@ -5178,6 +5738,12 @@
                     "description": "That of the revision the person read",
                     "type": "string"
                   },
+                  "picks": {
+                    "items": {
+                      "$ref": "#/components/schemas/Pick"
+                    },
+                    "type": "array"
+                  },
                   "text": {
                     "type": "string"
                   }
@@ -5252,6 +5818,12 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "picks": {
+                    "items": {
+                      "$ref": "#/components/schemas/Pick"
+                    },
+                    "type": "array"
+                  },
                   "text": {
                     "type": "string"
                   }
@@ -5330,6 +5902,12 @@
                     "description": "That of the revision the person read",
                     "type": "string"
                   },
+                  "picks": {
+                    "items": {
+                      "$ref": "#/components/schemas/Pick"
+                    },
+                    "type": "array"
+                  },
                   "text": {
                     "type": "string"
                   }
@@ -5407,6 +5985,12 @@
                   "digest": {
                     "description": "That of the revision the person read",
                     "type": "string"
+                  },
+                  "picks": {
+                    "items": {
+                      "$ref": "#/components/schemas/Pick"
+                    },
+                    "type": "array"
                   },
                   "text": {
                     "type": "string"
@@ -5488,6 +6072,12 @@
                     "description": "That of the revision the person read",
                     "type": "string"
                   },
+                  "picks": {
+                    "items": {
+                      "$ref": "#/components/schemas/Pick"
+                    },
+                    "type": "array"
+                  },
                   "text": {
                     "type": "string"
                   }
@@ -5534,6 +6124,185 @@
           }
         },
         "summary": "Post Proposal Try"
+      }
+    },
+    "/api/evals/{eval_name}/requests": {
+      "get": {
+        "operationId": "list_requests",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRequestList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "List Requests"
+      },
+      "post": {
+        "description": "Saves it. An agent gets it with its next call to `sift mcp`.",
+        "operationId": "post_request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "page": {
+                    "description": "The screen it was written on, as a path inside the eval",
+                    "type": "string"
+                  },
+                  "picks": {
+                    "items": {
+                      "$ref": "#/components/schemas/Pick"
+                    },
+                    "type": "array"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Post Request"
+      }
+    },
+    "/api/evals/{eval_name}/requests/{request_id}/withdraw": {
+      "post": {
+        "operationId": "post_request_withdraw",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Post Request Withdraw"
       }
     },
     "/api/evals/{eval_name}/settings": {

@@ -1,3 +1,4 @@
+import { PickTags } from "@/components/sift/PickTags"
 import type { Proposal, ProposalRevision } from "@/lib/api"
 import { Link, trialPath } from "@/lib/route"
 import { useNow } from "@/lib/useNow"
@@ -64,6 +65,11 @@ export function Comments({ proposal }: { proposal: Proposal }) {
               <p className="mt-1 leading-relaxed wrap-anywhere whitespace-pre-wrap">
                 {entry.text}
               </p>
+            )}
+            {entry.picks.length > 0 && (
+              <div className="mt-2">
+                <PickTags picks={entry.picks} />
+              </div>
             )}
           </li>
         ))}

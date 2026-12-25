@@ -129,13 +129,14 @@ const taskDots: ScatterDot[] = (
       : undefined,
 }))
 
-/** Consistency bars at 0, 1 and all tasks, and rows that ran different numbers of them. */
+/** Bars too full to cut by task, of one task, and of one run, which has no bar. */
 const edgeConsistency = consistencyByConfig(
   [
     { config_slug: "all-of-60", tasks: 60, verdicts: ["pass", "pass"] },
     { config_slug: "none-of-60", tasks: 60, verdicts: ["fail", "fail"] },
-    { config_slug: "sometimes-60", tasks: 60, verdicts: ["pass", "fail"] },
+    { config_slug: "mixed-300", tasks: 300, verdicts: ["pass", "fail"] },
     { config_slug: "one-task", tasks: 1, verdicts: ["pass", "pass"] },
+    { config_slug: "one-run", tasks: 1, verdicts: ["pass"] },
   ].flatMap(({ config_slug, tasks, verdicts }) =>
     Array.from({ length: tasks }, (_, task) =>
       verdicts.map((verdict) => ({
@@ -278,35 +279,17 @@ export function Gallery() {
         />
         <ExpandableTrialsChart
           title="Consistency"
-          chartOf={(shown, isExpanded, onOpen) => (
-            <ConsistencyBars
-              rows={consistencyByConfig(shown)}
-              isExpanded={isExpanded}
-              show="passes"
-              leadConfig="careful"
-              onSegmentClick={(...clicked) => onOpen(clicked.join(", "))}
-            />
-          )}
-        />
-        <ExpandableTrialsChart
-          title="Failures, not clickable"
           chartOf={(shown, isExpanded) => (
             <ConsistencyBars
               rows={consistencyByConfig(shown)}
               isExpanded={isExpanded}
-              show="failures"
+              maxRows={2}
             />
           )}
         />
         {[false, true].map((isExpanded) => (
-          <div key={String(isExpanded)} className="w-[640px]">
-            <ConsistencyBars
-              rows={edgeConsistency}
-              isExpanded={isExpanded}
-              show="passes"
-              leadConfig="all-of-60"
-              onSegmentClick={() => {}}
-            />
+          <div key={String(isExpanded)} className="h-56 w-[640px]">
+            <ConsistencyBars rows={edgeConsistency} isExpanded={isExpanded} />
           </div>
         ))}
         <ExpandableCheckBars />

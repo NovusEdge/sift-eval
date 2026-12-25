@@ -1,7 +1,6 @@
 import { Popover } from "@base-ui/react/popover"
 import { useState } from "react"
 
-import { Moon } from "@/components/fabricui/moon"
 import { formatAgo } from "@/components/sift/format"
 import type { ConnectedAgent } from "@/lib/api"
 import {
@@ -14,11 +13,11 @@ import {
   servesEval,
 } from "@/lib/data/agentCalls"
 import { agentNames, programName } from "@/lib/data/agentName"
-import { evalIn, Link, usePathname } from "@/lib/route"
-import { useSettings } from "@/lib/settings"
+import { Link } from "@/lib/route"
 import { useNow } from "@/lib/useNow"
 
-import { useAgentsData } from "./connectedAgents"
+import { AgentMoon } from "./AgentMoon"
+import { useAgentsData, useOpenEval } from "./connectedAgents"
 
 /** An agent is doing its last action for this long. */
 const WORKING_MS = 60_000
@@ -34,17 +33,11 @@ type Here = {
 /** The agents that serve the open eval, or every agent on the home. Nothing without one. */
 export function AgentLine({ isCompact }: { isCompact: boolean }) {
   const { agents, evals } = useAgentsData()
-  const evalName = evalIn(usePathname())
+  const { name: evalName, agents: onOpenEval } = useOpenEval()
   const now = useNow(5_000)
   const [isOpen, setOpen] = useState(false)
 
-  const folder = evals.find(({ name }) => name === evalName)?.path
-  let shown = agents
-  if (evalName !== null) {
-    shown = folder
-      ? agents.filter(({ paths }) => servesEval(paths, folder))
-      : []
-  }
+  const shown = evalName === null ? agents : onOpenEval
   if (shown.length === 0) return null
 
   const here = { evalName, now }
@@ -113,20 +106,6 @@ function lastActionOf([first]: readonly ConnectedAgent[], now: number): string {
 /** The eval of a call, when it is not the one on the screen. */
 const otherEval = (named: string | undefined, open: string | null) =>
   named === open ? undefined : named
-
-function AgentMoon({ isWorking }: { isWorking: boolean }) {
-  const { settings } = useSettings()
-  return (
-    <span aria-hidden className="flex shrink-0">
-      {/* It caches its colours, so a change of mode needs a new one. */}
-      <Moon
-        key={settings.mode}
-        size={20}
-        state={isWorking ? "thinking" : "idle"}
-      />
-    </span>
-  )
-}
 
 function AgentSection({
   agent,

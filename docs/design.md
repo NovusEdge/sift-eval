@@ -77,9 +77,24 @@ Both fields are `null` on runs saved before sift recorded them.
 
 ### Batch names
 
-A batch can have a name, given with `sift run --name` or in the web UI. It is kept in `runs/<suite>/<batch_id>.batch.json`, a JSON object with `batch_id` and `name`, and not in `run.json`, so a rename never rewrites a trial. Keys this version of sift does not know are kept when the record is written. A batch without a record has no name. A call that has no trial left to run writes none.
+A batch can have a name, given with `sift run --name` or in the web UI. It is kept in the batch's record, `runs/<suite>/<batch_id>.batch.json`, a JSON object with `batch_id`, `name` and [`run`](#batch-progress), and not in `run.json`, so a rename never rewrites a trial. Keys this version of sift does not know are kept when the record is written. A batch without a record has no name. A call that has no trial left to run writes none.
 
 A name is at most 80 characters on one line, trimmed, without control or invisible characters; an emoji that needs a variation selector or a joiner is refused for that reason. Names need not be unique, and no command takes a name where it takes a batch id. A rename is made under `runs/<suite>/.batches.lock`, and of two writes the later one stands. A record that holds a name sift would refuse, or cannot be read, is shown as no name.
+
+### Batch progress
+
+`sift run` writes what it is doing under `run` in the batch's record, so that another process can follow it:
+
+| Key | Holds |
+|---|---|
+| `started_at`, `ended_at` | When the call began and left. `ended_at` is `null` until it has |
+| `end` | `finished`, or `interrupted` when the call left by an exception, Ctrl-C included. `null` while it runs, and for a process that was killed |
+| `heartbeat_at` | Rewritten every 15 seconds while the call runs, so that a killed process can be told from a slow trial |
+| `jobs`, `grader` | `-j`, and the grader that `--grade` named or `null` |
+| `planned` | Per task and config slug, how many `trials` the call runs. Written before the first |
+| `started` | By trial id, the `task`, `config` slug and `started_at` of each trial that has started |
+
+The record does not count finished trials: a started trial is finished when its `run.json` exists. A record that cannot be written does not stop the run, which says so in its warnings.
 
 An agent run is slow and costs money; a grader is a few checks and maybe one judge call. When the two are coupled, every edit to a check pays for the agent again. When they are separate, you can rewrite a rubric, add a hidden test or swap the judge model and run `sift grade --regrade` over trials you already paid for.
 
@@ -87,19 +102,27 @@ The cost is that the trial directory must hold everything a grader could ever ne
 
 ### Agent settings
 
-Claude Code and Codex read plugins, skills, hooks, MCP servers and instruction files from the home folder of whoever starts them. A trial therefore runs with the setup of the machine it ran on, and the same eval gives different trials elsewhere. `inherit_env = false` does not change this: the programs find those files through `HOME`, which they need.
+Claude Code, Codex and opencode read plugins, skills, hooks, MCP servers and instruction files from the home folder of whoever starts them. A trial therefore runs with the setup of the machine it ran on, and the same eval gives different trials elsewhere. `inherit_env = false` does not change this: the programs find those files through `HOME`, which they need.
 
 - `agent.settings` in `run.json` is `"user"` or `"isolated"`, as the runner reported it in `agent.json`. The bundled runners report it. `"user"` means not isolated: the agent started with whatever settings the home folder it ran in holds, which inside a container is not your own. It is absent when a runner does not say or says something else, and `sift report --json` counts those trials under `untracked` in each config's `agent_settings`.
 - `agent.loaded` holds what Claude Code printed when it started: the names under `plugins`, `skills` and `mcp_servers`, and `hooks_run`, the number of hooks that ran. The lists include what the program ships with, so compare two trials by their lists. The other programs print no such list, and a `loaded` that a runner writes into `agent.json` is not kept.
 - `agent_settings = "isolated"` in a config asks the runner to start without your setup. Sift passes it as `SIFT_AGENT_SETTINGS`; only the runner can carry it out. The key is part of the saved config, so isolated trials have their own agent id. When the runner does not report `"isolated"` back, the trial gets a warning. That includes every trial of a Python target, which the caller's own code starts.
 
-What the bundled runners do with it, checked against Claude Code 2.1.355 and Codex 0.179.0 on Linux:
+What the bundled runners do with it, checked against Claude Code 2.1.355, Codex 0.179.0 and opencode 1.18.33 on Linux:
 
 | Runner | Isolated start | Still loaded | Login |
 |---|---|---|---|
 | `run-claude.py` | A new, empty `CLAUDE_CONFIG_DIR`, removed after the trial. No plugins, skills, hooks, MCP servers, user `CLAUDE.md` or claude.ai connectors of whoever runs sift, and no `CLAUDE` variable that neither a login nor the config needs | The workspace's own `CLAUDE.md`, `.claude/` and `.mcp.json`, and what Claude Code ships with | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` if set, or Bedrock or Vertex through `CLAUDE_CODE_USE_BEDROCK` or `CLAUDE_CODE_USE_VERTEX` (not tried). Otherwise the access token of the saved login is passed in the environment, when it outlasts the trial's `timeout_secs`. A login in the macOS Keychain is not read |
 | `run-codex.py` | A new `CODEX_HOME` under `~/.cache/sift`, removed after the trial. No `config.toml`, MCP servers, plugins, hooks or user `AGENTS.md`, so Codex runs with its own defaults for model, effort and approvals | The workspace's own `AGENTS.md`, and skills under `~/.agents/skills`, which Codex finds through the home folder. Not the workspace's `.codex/` folder: Codex reads that only in a project the left-out `config.toml` marks as trusted | `CODEX_API_KEY` if set, otherwise a copy of `auth.json`, see below |
-| `run-pi.py`, `run-opencode.py` | Refused: the trial ends as `infra_error` | | |
+| `run-opencode.py` | New home, config, data and state folders for opencode, removed after the trial. No `opencode.json`, plugins, MCP servers, agents, user `AGENTS.md` or skills of whoever runs sift, those in `~/.agents/skills` and `~/.claude/skills` included, and no `OPENCODE_` variable that neither a login nor the config needs | The workspace's own `AGENTS.md`, `opencode.json`, `.opencode/` and skills, what opencode ships with, and the machine's managed settings (`/etc/opencode` on Linux) | A provider's key in the environment, or the saved `auth.json`, which is linked and not copied: a login opencode renews during a trial is renewed in your own file |
+| `run-pi.py` | Refused: the trial ends as `infra_error` | | |
+
+opencode finds skills through the home folder, so empty `XDG_CONFIG_HOME` and `XDG_DATA_HOME` folders alone do not keep yours out. In one eval, 17 trials of a model loaded the skill of whoever ran sift that asks for a design approval before any change: 2 passed and 15 changed nothing. The five that did not load it all passed. How `run-opencode.py` keeps them out:
+
+- It moves opencode's home folder with `OPENCODE_TEST_HOME`, which only opencode reads, and leaves `HOME` alone. A new `HOME` would also take the settings and caches of git, uv and every other program from the commands the agent runs.
+- opencode's documentation does not mention that variable. Before each trial the runner therefore asks `opencode debug paths` which folders opencode uses, which takes about two seconds, and ends the trial as `infra_error` when one of them is yours.
+- The commands an agent runs read the XDG folders too, so the new ones hold links to everything in yours except opencode's own. Where Windows does not allow links, they are left out.
+- A provider that only your `opencode.json` defines is missing from an isolated trial. Define it in the workspace's `opencode.json`, or in `OPENCODE_CONFIG_CONTENT` under `[env]` in the config.
 
 A task with no `workspace` starts the agent in its run directory, which lies inside your project. Claude Code reads `CLAUDE.md` from the start directory and every folder above it, so an isolated trial of such a task can still read your project's instruction files. `sift init` writes `AGENTS.md` into the eval folder, and a trial of a task with no `workspace` runs inside that folder, so an agent program that loads `AGENTS.md` from parent folders reads it.
 
@@ -115,7 +138,7 @@ The list holds what Claude Code's documentation says it sets for the commands it
 - `agent_env` in `run.json` lists the names, never the values, of the variables an agent program reads that sift gave the runner and the runner did not report as dropped: those starting with `CLAUDE`, `ANTHROPIC_`, `CODEX_` or `OPENAI_`. What a runner sets itself for an isolated start, such as `CLAUDE_CONFIG_DIR`, is not in the list. `sift inspect` prints the names, `sift report --json` counts the trials of each config per set of names under `agent_env`, and `sift report` adds a note when the trials it read did not all have the same set. `agent_env` is `null`, and the trial left out of the count, where sift does not know what the agent got: a trial in a sandbox, whose wrapper decides what crosses into it, a Python target, a trial that ended before the runner ran, and one saved before this was recorded. A trial that ended as `infra_error` is left out of the count too.
 - With `agent_settings = "isolated"`, `run-claude.py` starts Claude Code without any `CLAUDE` variable except those a login, the model provider or a gateway needs and two paths of the machine (the list is in the runner, from Claude Code's documentation of 2026-12-24; `CLAUDE_CODE_DISABLE_THINKING`, which some gateways need, is not on it because it changes what the agent does) and those the config names in `passthrough_env` or sets under `[env]`. The runner reports the names it dropped, and they are added to the trial's `env_kept_out`. A login variable the list lacks stops the agent from signing in until it is named in `passthrough_env`.
 
-`ANTHROPIC_` variables are recorded and not dropped, since they hold the login and the provider's address; `ANTHROPIC_MODEL` and the like therefore still reach an isolated trial. `run-codex.py` drops nothing. The variables of pi and opencode are neither recorded nor dropped: their names were not looked up. `inherit_env = false` gives the runner `PATH` and the names in `passthrough_env` and nothing else.
+`ANTHROPIC_` variables are recorded and not dropped, since they hold the login and the provider's address; `ANTHROPIC_MODEL` and the like therefore still reach an isolated trial. `run-codex.py` drops nothing. Under isolated agent settings `run-opencode.py` drops the `OPENCODE_` variables that are not for a login, the list of models or a fact about the machine, unless the config names them in `passthrough_env` or sets them under `[env]`, and reports their names for `env_kept_out`. `agent_env` does not list the variables of pi and opencode. `inherit_env = false` gives the runner `PATH` and the names in `passthrough_env` and nothing else.
 
 Codex replaces the refresh token when it renews a ChatGPT login, and the old token stops working. It renews 5 minutes before the access token ends (a token runs 10 days), or after 8 days for a token that carries no end date. A renewal made on the copy leaves your own `auth.json` with a dead token until the trial ends, and other trials would copy that. So `run-codex.py`:
 
@@ -227,7 +250,9 @@ Only a sandbox that does not mount the eval folder keeps it unread.
 
 Every `grade.json` stores a `grader_hash`: a SHA-256 over the resolved grader spec, the sift version, the contents of every `exec` checker script it calls, a manifest of the task's overlay files, and the parts of the task file that a check reads: `immutable_paths` for `diff_guard` and `own_tests`, `prompt` and `expected` for `decision_model`, and the whole task for an `exec` checker, which gets it in `SIFT_TASK_JSON`. If any of those change, the stored grade no longer matches and `sift grade` reports it as stale instead of reusing it. `sift gate` counts stale grades against `--allow-stale` (default 0) and fails when there are more.
 
-Without this, editing a checker script would leave old grades looking current, and a gate could pass on results the current grader never produced.
+Where the eval lies is not part of the hash, so a moved, copied or cloned eval keeps its grades. A script counts by its content, its file name and its arguments, and a workspace by its folder's name and git ref (`shop-api@main`). A grade made before sift worked this way is stale if its grader has an `exec` check: `sift grade --regrade` replaces it.
+
+Without the hash, editing a checker script would leave old grades looking current, and a gate could pass on results the current grader never produced.
 
 ## A proposed grader is previewed without running anything
 
@@ -404,6 +429,10 @@ A run ends in one of three states:
 | `infra_error` | Runner exited 75 (`EX_TEMPFAIL`), setup failed before the agent started, or the agent program failed before any model call | No, reported separately |
 
 An agent that loops until the timeout has failed the task. If timeouts dropped out of the denominator, an agent that gave up on hard tasks would score higher than one that tried. Checks still run on `agent_error` trials so `diff_guard` can flag what the agent changed before it died.
+
+A trial can also end because the model reached its output token limit. opencode and pi (in the JSON mode `run-pi.py` uses) exit 0 then, so the trial is `ok` and is graded on what the agent had done by that point. It gets a warning, which `sift inspect` and the trial's page show, and `sift run` names all such trials once at the end. The verdict stays: running out of tokens can be the model's own doing. By their own code, Claude Code has the model continue and fails when that does not help, and Codex reports an error; no such trial of either has been seen.
+
+Six of 198 real opencode trials ended this way, each after 32,000 reasoning tokens and no answer. That limit is opencode 1.18.33's own: it asks for 32,000 output tokens or the model's maximum, whichever is lower, and the model in four of the six allows 131,072. `OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX` under `[env]` in the config raises it.
 
 A timed-out trial keeps its trace up to the stop, because the bundled runners pass on each line the agent prints as it arrives. A runner of your own should do the same: sift reads only what the runner had printed when it was stopped. A timeout is not always the agent's doing: in two real opencode runs the model provider stopped answering after the first tool results. The trace of such a trial ends on a tool result with nothing after it, which is how to tell it from an agent that kept working until the limit.
 

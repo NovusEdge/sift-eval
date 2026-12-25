@@ -1,9 +1,14 @@
-import { type ReactNode, useEffect, useRef } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 
+import { ComposerSlot } from "@/composer/Composer"
+import { RequestBar } from "@/composer/RequestBar"
+import { titlePrefix } from "@/lib/data/runProgress"
 import { SCREEN_SCROLLER, useReturnToPlace } from "@/lib/returnPlace"
 
 import { AgentLine } from "./AgentLine"
 import { FilterBar } from "./FilterBar"
+import { RunBars } from "./RunBar"
+import { useRuns } from "./runs"
 
 /** Both from `useApi`: an error means one thing with data and another without, so neither comes alone. */
 type RequestResult =
@@ -27,6 +32,7 @@ export function ScreenFrame({
   belowTitle,
   documentTitle = title,
   headingContext,
+  hasRequestBar = true,
   ...states
 }: ScreenStates & {
   title: string
@@ -47,10 +53,13 @@ export function ScreenFrame({
   showFilters?: boolean
   /** The screen's own controls, at the right end of the title's row. */
   actions?: ReactNode
+  /** "Write to the agent". Off where the screen puts a `ComposerDock` of its own. */
+  hasRequestBar?: boolean
 }) {
+  const prefix = titlePrefix(useRuns().batches)
   useEffect(() => {
-    document.title = `${documentTitle} · sift`
-  }, [documentTitle])
+    document.title = `${prefix}${documentTitle} · sift`
+  }, [prefix, documentTitle])
 
   const scroller = useRef<HTMLElement>(null)
   useReturnToPlace(scroller, !states.loading)
@@ -60,14 +69,26 @@ export function ScreenFrame({
     if (takesFocus) heading.current?.focus({ preventScroll: true })
   }, [takesFocus])
 
-  return (
+  const frame = useRef<HTMLDivElement>(null)
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!slot) return
+    const observer = new ResizeObserver(() =>
+      frame.current?.style.setProperty("--bar", `${slot.offsetHeight}px`)
+    )
+    observer.observe(slot)
+    return () => observer.disconnect()
+  }, [slot])
+
+  const screen = (
     // Without `relative`, absolutely positioned content below the fold, such as sr-only text,
     // is placed against the page and gives it a second scrollbar.
     <section
       ref={scroller}
       {...{ [SCREEN_SCROLLER]: true }}
       aria-label={title}
-      className="relative flex h-svh flex-col overflow-y-auto px-10 pt-7 pb-10"
+      // The bar lies over the end of the screen, so what is under it has to scroll clear.
+      className="relative flex h-svh flex-col overflow-y-auto px-10 pt-7 pb-[max(--spacing(10),calc(var(--bar,0px)+--spacing(5)))]"
     >
       <header className="mb-6 flex flex-col gap-4">
         {back}
@@ -92,9 +113,23 @@ export function ScreenFrame({
         </div>
         {belowTitle}
         {showFilters && <FilterBar />}
+        <RunBars />
       </header>
       <ScreenBody {...states} />
     </section>
+  )
+
+  return (
+    <div ref={frame} className="relative">
+      <ComposerSlot value={slot}>
+        {screen}
+        <div
+          ref={setSlot}
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-20"
+        />
+        {hasRequestBar && <RequestBar />}
+      </ComposerSlot>
+    </div>
   )
 }
 

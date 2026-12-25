@@ -1,6 +1,6 @@
-import type { Proposal, ProposalRevision } from "@/lib/api"
+import type { AgentRequest, Proposal, ProposalRevision } from "@/lib/api"
 
-/** A proposal as the server answers it, for the tests beside this file. */
+/** What the server answers, for the tests beside this file. */
 export const revision = (
   changes: Partial<ProposalRevision> = {}
 ): ProposalRevision => ({
@@ -9,6 +9,7 @@ export const revision = (
   agent: "claude-code 2.1.355",
   sentence: null,
   sentence_in_intent: null,
+  title: "Fail trials that copy the price rule",
   reason: "why",
   files: [],
   preview: {
@@ -46,5 +47,17 @@ export const proposal = (changes: Partial<Proposal> = {}): Proposal => ({
   tryout: null,
   regrade_scope: null,
   regrade_progress: null,
+  ...changes,
+})
+
+export const request = (changes: Partial<AgentRequest> = {}): AgentRequest => ({
+  schema_version: 1,
+  id: "20261225T100000Z-aaa111",
+  created_at: "2026-12-25T10:00:00Z",
+  text: "They should fail.",
+  page: "",
+  picks: [],
+  state: "asked",
+  reason: "",
   ...changes,
 })

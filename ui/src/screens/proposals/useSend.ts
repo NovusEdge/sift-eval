@@ -1,10 +1,11 @@
-import { useRef, useState } from "react"
-
+import type { Draft } from "@/composer/drafts"
+import { keptState } from "@/composer/kept"
 import {
   ApiError,
   answerProposal,
   commentOnProposal,
   fetchProposal,
+  type PagePick,
   type Proposal,
 } from "@/lib/api"
 
@@ -17,34 +18,45 @@ import {
   sentAnswer,
 } from "./answering"
 
+/** An answer with the draft it came from, which is emptied once the server has it. */
+export type Message = {
+  answer: Answer
+  draft: Draft
+  picks: PagePick[]
+}
+
+/** Of each proposal. The person can leave its page before the server answers. */
+const sends = keptState<{
+  isSending: boolean
+  failure: (Failure & { sent: SentAnswer; draft: Draft }) | null
+}>({ isSending: false, failure: null })
+
 /** Sends one answer at a time, and hands the proposal the server then has to `apply`. */
 export function useSend({
+  name,
   proposal,
   apply,
 }: {
+  /** Tells the proposal from those of every eval. */
+  name: string
   proposal: Proposal
   apply: (proposal: Proposal) => void
 }) {
   const { id } = proposal
-  const [isSending, setSending] = useState(false)
-  const [failure, setFailure] = useState<
-    (Failure & { sent: SentAnswer }) | null
-  >(null)
-  // A second click can come before the render that disables the buttons.
-  const isBusy = useRef(false)
+  const { isSending, failure } = sends.use(name)
 
   /** True once the server took it. */
-  async function send(answer: Answer, digest: string, text: string) {
-    if (isBusy.current) return false
-    isBusy.current = true
-    setSending(true)
-    setFailure(null)
+  async function send(digest: string, { answer, draft, picks }: Message) {
+    // A second click can come before the render that disables the buttons.
+    if (sends.read(name).isSending) return false
+    sends.change(name, { isSending: true, failure: null })
+    const { text } = draft
     const sent = sentAnswer(proposal, answer, text)
     try {
       apply(
         await (answer === "comment"
-          ? commentOnProposal(id, text)
-          : answerProposal(id, answer, { digest, text }))
+          ? commentOnProposal(id, { text, picks })
+          : answerProposal(id, answer, { digest, text, picks }))
       )
       return true
     } catch (error) {
@@ -58,27 +70,29 @@ export function useSend({
         ? undefined
         : await fetchProposal(id).catch(() => undefined)
       if (fresh) apply(fresh)
-      setFailure({
-        ...sendFailure(error, { sentDigest: digest, fresh }),
-        sent,
+      sends.change(name, {
+        failure: {
+          ...sendFailure(error, { sentDigest: digest, fresh }),
+          sent,
+          draft,
+        },
       })
       return false
     } finally {
-      isBusy.current = false
-      setSending(false)
+      sends.change(name, { isSending: false })
     }
   }
 
   // The thread can come to hold the answer later, from the live read.
-  const savedText =
-    failure && holdsAnswer(proposal, failure.sent) ? failure.sent.text : null
+  const savedDraft =
+    failure && holdsAnswer(proposal, failure.sent) ? failure.draft : null
 
   return {
     send,
     isSending,
-    failure: savedText === null ? failure : null,
-    /** The text of an answer that seemed to fail and that the server has after all. */
-    savedText,
-    clearFailure: () => setFailure(null),
+    failure: savedDraft === null ? failure : null,
+    /** That of an answer that seemed to fail and that the server has after all. */
+    savedDraft,
+    clearFailure: () => sends.change(name, { failure: null }),
   }
 }

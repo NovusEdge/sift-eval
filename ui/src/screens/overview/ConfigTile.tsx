@@ -11,6 +11,8 @@ import { ConfigLogo } from "@/components/sift/ModelName"
 import { SplitBar } from "@/components/sift/SplitBar"
 import { Tile } from "@/components/sift/Tile"
 import { TrustMark } from "@/components/sift/TrustMark"
+import { pickable } from "@/composer/pickable"
+import { countPick } from "@/composer/picks"
 import type { TrialListItem } from "@/lib/api"
 import type { Batch } from "@/lib/data/batches"
 
@@ -48,6 +50,9 @@ export function ConfigTile({
       }
       isName
       actions={<Cost usd={averageCostUsd} />}
+      {...pickable(`config:${config}`, () =>
+        countPick("config", config, failed)
+      )}
       className={className}
     >
       <div className="@container relative mb-1 flex h-12 items-baseline gap-2.5">

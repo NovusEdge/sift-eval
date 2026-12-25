@@ -1,8 +1,11 @@
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { pickable } from "@/composer/pickable"
+import { trialKey, trialPick } from "@/composer/picks"
 import type { VerdictChange } from "@/lib/api"
 
+import { changeWords } from "./outcomes"
 import { TrialLink, Verdict } from "./parts"
 
 const TRIALS_AT_FIRST = 20
@@ -28,7 +31,11 @@ export function VerdictChangeRows({
         {shown.map((change) => (
           <div
             role="row"
-            key={`${change.task}/${change.config_slug}/${change.trial_id}`}
+            key={trialKey(change)}
+            {...pickable(
+              `change:${trialKey(change)}:${changeWords(change)}`,
+              () => trialPick(change, changeWords(change))
+            )}
             className={`${COLUMNS} items-center border-t border-line py-3`}
           >
             <span role="cell" className="min-w-0">

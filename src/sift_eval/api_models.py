@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, with_config
 from typing_extensions import NotRequired, TypedDict
 
 from sift_eval.agent_activity import AgentActivity
+from sift_eval.agent_requests import AgentRequest
 from sift_eval.check_answers import Evidence, ShownExample
 from sift_eval.proposal_preview import Preview
 from sift_eval.proposals import State, ThreadEntry
@@ -51,6 +52,43 @@ class BatchName(_Answer):
     name: str | None
 
 
+class PlannedCell(_Answer):
+    task: str
+    config: str = Field(description="Config slug")
+    trials: int = Field(description="How many trials of this task and config the call runs")
+
+
+class InFlightTrial(_Answer):
+    trial_id: str
+    task: str
+    config: str = Field(description="Config slug")
+    started_at: str
+
+
+class BatchProgress(_Answer):
+    batch_id: str
+    name: str | None
+    state: Literal["running", "finished", "stopped"] = Field(
+        description="stopped: the run was interrupted, or it no longer refreshes its record"
+    )
+    planned: int = Field(description="Trials the call set out to run")
+    started: int
+    finished: int = Field(description="Started trials that have a run.json")
+    started_at: str
+    heartbeat_at: str = Field(description="When the run last wrote its record")
+    ended_at: str | None
+    jobs: int
+    grader: str | None = Field(description="The grader `sift run --grade` named")
+    cells: list[PlannedCell] = Field(description="Empty for a finished batch")
+    in_flight: list[InFlightTrial] = Field(
+        description="Started trials without a run.json. Empty for a finished batch"
+    )
+
+
+class BatchProgressList(_Answer):
+    batches: list[BatchProgress] = Field(description="Newest first")
+
+
 # Request bodies. Documentation only: the handlers read a body themselves, so that the
 # order of the refusals and their messages stay theirs.
 
@@ -87,9 +125,16 @@ DECISION_BODY = _object(
 )
 REMOVAL_BODY = _object(["behaviour"], behaviour=_TEXT, match=_MATCH, tasks=_NAMES)
 _DIGEST = {**_TEXT, "description": "That of the revision the person read"}
-COMMENT_BODY = _object(["text"], text=_TEXT)
-SEND_BACK_BODY = _object(["text", "digest"], text=_TEXT, digest=_DIGEST)
-ANSWER_BODY = _object(["digest"], text=_TEXT, digest=_DIGEST)
+_PICKS = {"type": "array", "items": {"$ref": "#/components/schemas/Pick"}}
+COMMENT_BODY = _object(["text"], text=_TEXT, picks=_PICKS)
+SEND_BACK_BODY = _object(["text", "digest"], text=_TEXT, digest=_DIGEST, picks=_PICKS)
+ANSWER_BODY = _object(["digest"], text=_TEXT, digest=_DIGEST, picks=_PICKS)
+REQUEST_BODY = _object(
+    ["text"],
+    text=_TEXT,
+    picks=_PICKS,
+    page={**_TEXT, "description": "The screen it was written on, as a path inside the eval"},
+)
 NEW_EVAL_BODY = _object(
     ["name", "template", "folder"],
     name=_TEXT,
@@ -736,12 +781,15 @@ class BehaviourEvidence(_Answer):
 
 # Proposals
 
+_TITLE = "What the change does. Null in a proposal from before there were titles"
+
 
 class ProposalEntry(_Answer):
     id: str
     created_at: str
     agent: str
     state: State
+    title: str | None = Field(description=_TITLE)
     reason: str
     paths: list[str]
     revisions: int
@@ -762,6 +810,11 @@ class ProposalList(_Answer):
     unreadable: list[str] = Field(description="What is wrong with each file that holds none")
 
 
+class AgentRequestList(_Answer):
+    requests: list[AgentRequest] = Field(description="Newest first")
+    unreadable: list[str] = Field(description="What is wrong with each file that holds none")
+
+
 class ShownFileChange(_Answer):
     path: str
     diff: str = Field(description="Unified, with the whole file as context")
@@ -777,6 +830,7 @@ class ShownRevision(_Answer):
     sentence_in_intent: bool | None = Field(
         description="Whether intent.md holds the sentence now. Null without one"
     )
+    title: str | None = Field(description=_TITLE)
     reason: str
     files: list[ShownFileChange]
     preview: Preview
@@ -832,4 +886,4 @@ class AgentList(_Answer):
 
 
 class Change(_Answer):
-    changed: list[Literal["agents", "proposals"]]
+    changed: list[Literal["agents", "proposals", "batches", "trials"]]

@@ -18,10 +18,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import type { BatchProgress } from "@/lib/api"
 import { UNTRACKED } from "@/lib/data/batches"
 import { groupBy } from "@/lib/data/groupBy"
 import { Link } from "@/lib/route"
 import { cn } from "@/lib/utils"
+import { BatchMoon } from "@/shell/RunBar"
+import { useRuns } from "@/shell/runs"
 
 import type { BatchRow, ExperimentGroup } from "./experimentGroups"
 
@@ -115,6 +118,9 @@ const counted = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`
 
 function Row({ batch }: { batch: BatchRow }) {
+  const run = useRuns().batches.find(
+    ({ batch_id, state }) => batch_id === batch.id && state === "running"
+  )
   if (batch.id === UNTRACKED) {
     // The server has no batch filter that finds these trials, so the row opens nothing.
     return (
@@ -150,12 +156,49 @@ function Row({ batch }: { batch: BatchRow }) {
         {batch.name && <span className="text-xs text-muted">{when}</span>}
       </TableCell>
       <TableCell title={batch.id}>{shortBatchId(batch.id)}</TableCell>
-      <Figures batch={batch} />
+      <Figures batch={batch} run={run} />
     </LinkRow>
   )
 }
 
-function Figures({ batch }: { batch: BatchRow }) {
+function Figures({ batch, run }: { batch: BatchRow; run?: BatchProgress }) {
+  const { passed, undecided, failed } = batch
+  return (
+    <>
+      {run ? <RunningFigures run={run} /> : <SettledFigures batch={batch} />}
+      <TableCell>
+        <SplitBar
+          passed={passed}
+          undecided={undecided}
+          failed={failed}
+          range={run ? undefined : (batch.passRate ?? undefined)}
+        />
+      </TableCell>
+    </>
+  )
+}
+
+/** No pass rate or change: part of a batch compares badly with a whole one. */
+function RunningFigures({ run }: { run: BatchProgress }) {
+  const why = `still running: ${run.finished} of ${run.planned} trials`
+  return (
+    <>
+      {/* Unspaced, and the moon a column on: the row is then no wider than a finished one. */}
+      <TableCell title={why} className="text-right text-xs">
+        {run.finished}/{run.planned}
+      </TableCell>
+      <TableCell title={why} className="pl-8">
+        <BatchMoon state="running" />
+        <span className="sr-only">{why}</span>
+      </TableCell>
+      <TableCell title={why}>
+        <span className="sr-only">{why}</span>
+      </TableCell>
+    </>
+  )
+}
+
+function SettledFigures({ batch }: { batch: BatchRow }) {
   const { passRate, previousRate, passed, undecided, failed } = batch
   return (
     <>
@@ -180,14 +223,6 @@ function Figures({ batch }: { batch: BatchRow }) {
             <TrustMark {...batch.changeWarning} label="change" />
           )}
         </span>
-      </TableCell>
-      <TableCell>
-        <SplitBar
-          passed={passed}
-          undecided={undecided}
-          failed={failed}
-          range={passRate ?? undefined}
-        />
       </TableCell>
     </>
   )

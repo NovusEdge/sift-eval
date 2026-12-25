@@ -15,10 +15,11 @@ import {
   Workflow,
 } from "lucide-react"
 
-import { Moon } from "@/components/fabricui/moon"
+import { Moon, type MoonState } from "@/components/fabricui/moon"
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { type EvalList, usesFixtures } from "@/lib/api"
 import { hasHome } from "@/lib/data/evalList"
+import { runningCount } from "@/lib/data/runProgress"
 import {
   evalIn,
   Link,
@@ -41,6 +42,7 @@ import { EvalNav } from "./EvalNav"
 import { EvalSwitcher } from "./EvalSwitcher"
 import { FadingText } from "./FadingText"
 import { Logo } from "./Logo"
+import { useRuns } from "./runs"
 import { QUIET_ROW, ROW } from "./sidebarRow"
 import { StarLink } from "./StarLink"
 
@@ -203,11 +205,20 @@ function EvalName({
   )
   const current = evalIn(usePathname())
   const name = summary.data?.suite
+  const running = runningCount(useRuns().batches)
 
   let activity = "Idle"
-  if (isLoading) activity = "Loading"
-  else if (failedRefetch)
+  let moonState: MoonState = "idle"
+  if (running) {
+    activity = `Running: ${running.finished} of ${running.planned} trials finished`
+    // A run lasts for hours, and "thinking" hides the whole face for part of each cycle.
+    moonState = "searching"
+  } else if (isLoading) {
+    activity = "Loading"
+    moonState = "thinking"
+  } else if (failedRefetch) {
     activity = `Could not refresh: ${failedRefetch.error?.message}`
+  }
 
   const moon = (
     <span className="flex shrink-0">
@@ -215,7 +226,7 @@ function EvalName({
         // It caches its colours by the name of the preset, which a change of mode keeps.
         key={settings.mode}
         size={28}
-        state={isLoading ? "thinking" : "idle"}
+        state={moonState}
         label={activity}
         title={isHidden && name ? `${name}: ${activity}` : activity}
       />

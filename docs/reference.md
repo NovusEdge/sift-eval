@@ -11,6 +11,7 @@ my-eval/
   graders/      one .toml per grader
   decisions/    optional, see "Undecided behaviours" in cli.md
   proposals/    optional, grader changes an agent proposed; commit it with the eval
+  requests/     optional, what you asked an agent for; commit it with the eval
   runs/         written by sift run
   ui.json       optional, written by sift's UI; commit it with the eval or ignore it
 ```
@@ -104,9 +105,9 @@ One file `configs/<name>.toml` per agent setup.
 | `sandbox` | path | none | A wrapper script that runs the runner, and the command of every check that does not set `use_sandbox = false`, inside a sandbox |
 | `timeout_secs` | number | `300` | The trial's time limit. A trial that reaches it counts as failed |
 | `trace_parser` | string | `"auto"` | How the agent's steps are read from its output: `claude`, `codex`, `pi`, `opencode`, `none`, or `auto` for the program the runner reports. A runner that writes `trace.jsonl` and `usage.json` itself needs `none`: under any other value those files are set aside and not used |
-| `agent_settings` | `"user"` or `"isolated"` | `"user"` | With `"isolated"`, `run-claude.py` and `run-codex.py` start the agent without the plugins, skills, hooks, MCP servers and instruction files of whoever runs sift; the other bundled runners refuse it. See [Agent settings](design.md#agent-settings) |
+| `agent_settings` | `"user"` or `"isolated"` | `"user"` | With `"isolated"`, `run-claude.py`, `run-codex.py` and `run-opencode.py` start the agent without the plugins, skills, hooks, MCP servers and instruction files of whoever runs sift; `run-pi.py` refuses it. See [Agent settings](design.md#agent-settings) |
 | `inherit_env` | boolean | `true` | Whether the runner gets the environment of `sift run`, without git's repository variables and those of an agent session sift was started from (see [Agent settings](design.md#agent-settings)). With `false` it gets `PATH` and the names in `passthrough_env` |
-| `passthrough_env` | list of names | `[]` | Variables a sandbox wrapper forwards into the sandbox, the ones a runner keeps when `inherit_env = false`, and the `CLAUDE` variables `run-claude.py` does not drop under `agent_settings = "isolated"` |
+| `passthrough_env` | list of names | `[]` | Variables a sandbox wrapper forwards into the sandbox, the ones a runner keeps when `inherit_env = false`, and the `CLAUDE` and `OPENCODE_` variables `run-claude.py` and `run-opencode.py` do not drop under `agent_settings = "isolated"` |
 | `[env]` | table of strings | `{}` | Variables set for the runner, over the inherited ones. `run.json` saves their names, not their values |
 | `[prices]` | table of numbers | none | US dollars per million tokens, for a trial whose agent program reported no cost. The keys are listed below the table |
 | `ignore_globs` | list of globs | `.git`, `__pycache__`, `.venv`, `node_modules`, `.pytest_cache` | Files left out of the workspace's baseline and of the diff |
@@ -200,15 +201,15 @@ timeout_secs = 300
 
 ## Proposals
 
-A proposal is a change to a grader that an agent wrote and you answer. Each is one file, `proposals/<id>.json`. An agent writes them through [`sift mcp`](cli.md#connecting-an-agent). You answer them through the [routes of `sift serve`](api.md#proposals); a screen for that is planned in [issue 196](https://github.com/NovusEdge/sift-eval/issues/196).
+A proposal is a change to a grader that an agent wrote and you answer. Each is one file, `proposals/<id>.json`. An agent writes them through [`sift mcp`](cli.md#connecting-an-agent). You answer them on the Proposals screen of `sift serve`, or through its [routes](api.md#proposals).
 
 | Key | Meaning |
 |---|---|
 | `schema_version` | `1`. A file with another version, or with a key sift does not know, is reported and not changed |
 | `id`, `created_at`, `agent` | The id starts with the time. `agent` is the name and version the agent's program gave |
 | `state` | `open`, `sent_back`, `accepted`, `rejected` or `withdrawn` |
-| `revisions` | What the agent sent, oldest first. Each has a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change. It can have the user's `sentence`, the `examples` the agent named, the `dropped_examples` that only earlier revisions named, and the `evidence`: what each new or changed check answers on saved trials ([fields](api.md#proposals)). A proposal written before sift had these four still loads |
-| `thread` | The comments and answers of both sides, each with the time an agent was given it |
+| `revisions` | What the agent sent, oldest first. Each has a `title` of at most 80 characters, a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change. It can have the user's `sentence`, the `examples` the agent named, the `dropped_examples` that only earlier revisions named, and the `evidence`: what each new or changed check answers on saved trials ([fields](api.md#proposals)). A proposal written before sift had these four, or the title, still loads |
+| `thread` | The comments and answers of both sides, and the [request](#requests) that a revision answers. Each has the time an agent was given it, and the `picks` that came with it |
 | `acceptance` | Set only while an acceptance replaces the grader: when it started and the comment given with it |
 | `tryout` | The last permission to try a revision: the revision's `digest`, `allowed_at`, and the `answers` of the checks so far |
 | `verdicts_before` | After an acceptance, the verdicts from before the saved trials were graded again |
@@ -218,3 +219,15 @@ You can accept an open proposal, send it back with a comment, or reject it. Afte
 The old and new text are kept with `\n` line endings, and line endings do not count as a change. An accepted grader keeps the line endings its file had.
 
 `proposals/` belongs in git with the eval. The lock that keeps two sift processes from writing at once is `.proposals.lock` in the runs folder, and does not.
+
+## Requests
+
+A request is what you ask an agent for before there is a proposal. Each is one file, `requests/<id>.json`, and belongs in git with the eval. It has your `text`, the `picks` you made on a page ([fields](api.md#requests)) and the `page` itself.
+
+| `state` | Meaning |
+|---|---|
+| `asked` | No agent has it yet |
+| `taken` | It was given to the `agent` at `delivered_at` |
+| `answered` | The proposal `proposal_id` answers it, as a new one or with a new revision |
+| `declined` | The agent closed it, with its `reason` |
+| `withdrawn` | You took it back |

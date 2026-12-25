@@ -1,22 +1,36 @@
 import { CopyText } from "@/components/sift/CopyText"
 import { Skeleton } from "@/components/fabricui/skeleton"
-import { fetchProposals } from "@/lib/api"
+import { fetchProposals, fetchRequests } from "@/lib/api"
+import { programName } from "@/lib/data/agentName"
 import { useLiveApi } from "@/lib/live"
-import { evalIn, usePathname } from "@/lib/route"
-import { useAgentsData } from "@/shell/connectedAgents"
+import { useOpenEval } from "@/shell/connectedAgents"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
 import { connectCommands } from "./commands"
 import { Notice } from "./effect/Notice"
 import { ProposalBoard } from "./ProposalBoard"
 
-/** Every change to a grader that an agent proposed for this eval. */
+async function fetchBoard() {
+  const [{ proposals, unreadable }, asked] = await Promise.all([
+    fetchProposals(),
+    fetchRequests(),
+  ])
+  return {
+    proposals,
+    requests: asked.requests,
+    unreadable: [...unreadable, ...asked.unreadable],
+  }
+}
+
+/** What the person asked agents for, and every change to a grader that one proposed. */
 export function Proposals() {
-  const { data, error, loading } = useLiveApi(
-    () => fetchProposals(),
+  const { data, error, loading, refetch } = useLiveApi(
+    fetchBoard,
     [],
     "proposals"
   )
+  const { name, entry, agents } = useOpenEval()
+  const [connected] = agents
   return (
     <ScreenFrame
       title="Proposals"
@@ -28,10 +42,16 @@ export function Proposals() {
       {data && (
         <div className="flex flex-col gap-7">
           <Unreadable messages={data.unreadable} />
-          {data.proposals.length === 0 ? (
-            <NoProposals />
+          {data.proposals.length === 0 && data.requests.length === 0 ? (
+            <NoProposals path={entry?.path ?? "/path/to/evals"} />
           ) : (
-            <ProposalBoard entries={data.proposals} />
+            <ProposalBoard
+              entries={data.proposals}
+              requests={data.requests}
+              evalName={name ?? ""}
+              agent={connected ? programName(connected.client) : null}
+              onChanged={() => refetch()}
+            />
           )}
         </div>
       )}
@@ -45,7 +65,7 @@ function Unreadable({ messages }: { messages: string[] }) {
   return (
     <Notice
       tone="error"
-      title={`${count} ${count === 1 ? "proposal" : "proposals"} cannot be read`}
+      title={`${count} ${count === 1 ? "file" : "files"} cannot be read`}
     >
       {messages.map((message) => (
         <p key={message}>{message}</p>
@@ -54,11 +74,7 @@ function Unreadable({ messages }: { messages: string[] }) {
   )
 }
 
-function NoProposals() {
-  const evalName = evalIn(usePathname())
-  const { evals } = useAgentsData()
-  const path =
-    evals.find((entry) => entry.name === evalName)?.path ?? "/path/to/evals"
+function NoProposals({ path }: { path: string }) {
   return (
     <div className="rounded-xl border border-dashed border-line px-6 py-7 text-sm">
       <p className="font-medium">No proposals yet</p>

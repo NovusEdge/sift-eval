@@ -39,6 +39,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  "/api/evals/{eval_name}/batches/progress": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Batch Progress */
+    get: operations["get_batch_progress"]
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   "/api/evals/{eval_name}/batches/{batch_id}/name": {
     parameters: {
       query?: never
@@ -247,6 +264,44 @@ export interface paths {
      * @description Lets the agent's `sift mcp` run the checks that have no answers yet. Runs nothing here.
      */
     post: operations["post_proposal_try"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  "/api/evals/{eval_name}/requests": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Requests */
+    get: operations["list_requests"]
+    put?: never
+    /**
+     * Post Request
+     * @description Saves it. An agent gets it with its next call to `sift mcp`.
+     */
+    post: operations["post_request"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  "/api/evals/{eval_name}/requests/{request_id}/withdraw": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Post Request Withdraw */
+    post: operations["post_request_withdraw"]
     delete?: never
     options?: never
     head?: never
@@ -490,6 +545,63 @@ export interface components {
        */
       agents: components["schemas"]["AgentActivity"][]
     }
+    /** AgentRequest */
+    AgentRequest: {
+      /** Agent */
+      agent?: string | null
+      /** Created At */
+      created_at: string
+      /** Delivered At */
+      delivered_at?: string | null
+      /** Ended At */
+      ended_at?: string | null
+      /** Id */
+      id: string
+      /**
+       * Page
+       * @default
+       */
+      page: string
+      /**
+       * Picks
+       * @default []
+       */
+      picks: components["schemas"]["Pick"][]
+      /** Proposal Id */
+      proposal_id?: string | null
+      /**
+       * Reason
+       * @default
+       */
+      reason: string
+      /**
+       * Schema Version
+       * @default 1
+       * @constant
+       */
+      schema_version: 1
+      /**
+       * State
+       * @default asked
+       * @enum {string}
+       */
+      state: "asked" | "taken" | "answered" | "declined" | "withdrawn"
+      /** Text */
+      text: string
+    }
+    /** AgentRequestList */
+    AgentRequestList: {
+      /**
+       * Requests
+       * @description Newest first
+       */
+      requests: components["schemas"]["AgentRequest"][]
+      /**
+       * Unreadable
+       * @description What is wrong with each file that holds none
+       */
+      unreadable: string[]
+    }
     /** AgentSummary */
     AgentSummary: {
       /** Model */
@@ -528,6 +640,65 @@ export interface components {
       /** Name */
       name: string | null
     }
+    /** BatchProgress */
+    BatchProgress: {
+      /** Batch Id */
+      batch_id: string
+      /**
+       * Cells
+       * @description Empty for a finished batch
+       */
+      cells: components["schemas"]["PlannedCell"][]
+      /** Ended At */
+      ended_at: string | null
+      /**
+       * Finished
+       * @description Started trials that have a run.json
+       */
+      finished: number
+      /**
+       * Grader
+       * @description The grader `sift run --grade` named
+       */
+      grader: string | null
+      /**
+       * Heartbeat At
+       * @description When the run last wrote its record
+       */
+      heartbeat_at: string
+      /**
+       * In Flight
+       * @description Started trials without a run.json. Empty for a finished batch
+       */
+      in_flight: components["schemas"]["InFlightTrial"][]
+      /** Jobs */
+      jobs: number
+      /** Name */
+      name: string | null
+      /**
+       * Planned
+       * @description Trials the call set out to run
+       */
+      planned: number
+      /** Started */
+      started: number
+      /** Started At */
+      started_at: string
+      /**
+       * State
+       * @description stopped: the run was interrupted, or it no longer refreshes its record
+       * @enum {string}
+       */
+      state: "running" | "finished" | "stopped"
+    }
+    /** BatchProgressList */
+    BatchProgressList: {
+      /**
+       * Batches
+       * @description Newest first
+       */
+      batches: components["schemas"]["BatchProgress"][]
+    }
     /** BehaviourEvidence */
     BehaviourEvidence: {
       /** Behaviour */
@@ -547,7 +718,7 @@ export interface components {
     /** Change */
     Change: {
       /** Changed */
-      changed: ("agents" | "proposals")[]
+      changed: ("agents" | "proposals" | "batches" | "trials")[]
     }
     /** ChangedFiles */
     ChangedFiles: {
@@ -1224,6 +1395,20 @@ export interface components {
       /** Trial Id */
       trial_id: string
     }
+    /** InFlightTrial */
+    InFlightTrial: {
+      /**
+       * Config
+       * @description Config slug
+       */
+      config: string
+      /** Started At */
+      started_at: string
+      /** Task */
+      task: string
+      /** Trial Id */
+      trial_id: string
+    }
     /** JudgeCheck */
     JudgeCheck: {
       /** Check */
@@ -1328,6 +1513,67 @@ export interface components {
       high: number
       /** Low */
       low: number
+    }
+    /** Pick */
+    Pick: {
+      /**
+       * Detail
+       * @default
+       */
+      detail: string
+      /** First Line */
+      first_line?: number | null
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind:
+        "trials" | "finding" | "check" | "task" | "config" | "lines" | "text"
+      /** Last Line */
+      last_line?: number | null
+      /** Name */
+      name?: string | null
+      /** Path */
+      path?: string | null
+      /** Revision */
+      revision?: number | null
+      /** Text */
+      text?: string | null
+      /** Title */
+      title: string
+      /**
+       * Trials
+       * @default []
+       */
+      trials: components["schemas"]["PickedTrial"][]
+    }
+    /** PickedTrial */
+    PickedTrial: {
+      /** Config Slug */
+      config_slug: string
+      /** Reason */
+      reason?: string | null
+      /** Task */
+      task: string
+      /** Trial Id */
+      trial_id: string
+      /** Verdict */
+      verdict?: string | null
+    }
+    /** PlannedCell */
+    PlannedCell: {
+      /**
+       * Config
+       * @description Config slug
+       */
+      config: string
+      /** Task */
+      task: string
+      /**
+       * Trials
+       * @description How many trials of this task and config the call runs
+       */
+      trials: number
     }
     /** Preview */
     Preview: {
@@ -1452,6 +1698,11 @@ export interface components {
        * @enum {string}
        */
       state: "open" | "sent_back" | "accepted" | "rejected" | "withdrawn"
+      /**
+       * Title
+       * @description What the change does. Null in a proposal from before there were titles
+       */
+      title: string | null
       /**
        * Updated At
        * @description When its last revision, comment or answer came
@@ -1724,6 +1975,11 @@ export interface components {
        * @description Whether intent.md holds the sentence now. Null without one
        */
       sentence_in_intent: boolean | null
+      /**
+       * Title
+       * @description What the change does. Null in a proposal from before there were titles
+       */
+      title: string | null
     }
     /** ShownTryout */
     ShownTryout: {
@@ -1909,12 +2165,18 @@ export interface components {
        * @enum {string}
        */
       event:
+        | "asked"
         | "comment"
         | "sent_back"
         | "try_allowed"
         | "accepted"
         | "rejected"
         | "withdrawn"
+      /**
+       * Picks
+       * @default []
+       */
+      picks: components["schemas"]["Pick"][]
       /**
        * Text
        * @default
@@ -2338,6 +2600,46 @@ export interface operations {
       }
     }
   }
+  get_batch_progress: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["BatchProgressList"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
   put_batch_name: {
     parameters: {
       query?: never
@@ -2715,6 +3017,7 @@ export interface operations {
         "application/json": {
           /** @description That of the revision the person read */
           digest: string
+          picks?: components["schemas"]["Pick"][]
           text?: string
         }
       }
@@ -2762,6 +3065,7 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": {
+          picks?: components["schemas"]["Pick"][]
           text: string
         }
       }
@@ -2811,6 +3115,7 @@ export interface operations {
         "application/json": {
           /** @description That of the revision the person read */
           digest: string
+          picks?: components["schemas"]["Pick"][]
           text?: string
         }
       }
@@ -2860,6 +3165,7 @@ export interface operations {
         "application/json": {
           /** @description That of the revision the person read */
           digest: string
+          picks?: components["schemas"]["Pick"][]
           text: string
         }
       }
@@ -2909,6 +3215,7 @@ export interface operations {
         "application/json": {
           /** @description That of the revision the person read */
           digest: string
+          picks?: components["schemas"]["Pick"][]
           text?: string
         }
       }
@@ -2921,6 +3228,136 @@ export interface operations {
         }
         content: {
           "application/json": components["schemas"]["ProposalDetail"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  list_requests: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["AgentRequestList"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  post_request: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description The screen it was written on, as a path inside the eval */
+          page?: string
+          picks?: components["schemas"]["Pick"][]
+          text: string
+        }
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["AgentRequest"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  post_request_withdraw: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+        request_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["AgentRequest"]
         }
       }
       /** @description Client Error */

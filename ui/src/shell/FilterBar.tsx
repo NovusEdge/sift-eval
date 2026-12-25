@@ -15,9 +15,10 @@ import {
   ComboboxTrigger,
 } from "@/components/ui/combobox"
 import { Input } from "@/components/ui/input"
-import type { Summary, TrialListItem } from "@/lib/api"
+import type { BatchProgress, Summary, TrialListItem } from "@/lib/api"
 import { type Agent, distinctAgents } from "@/lib/data/agents"
 import { groupByBatch, UNTRACKED } from "@/lib/data/batches"
+import { stoppedText } from "@/lib/data/runProgress"
 import { shownBatch } from "@/lib/data/shownBatch"
 import { ALL_BATCHES, asksForAllBatches } from "@/lib/filterQuery"
 import { type FilterName, type Filters, useFilters } from "@/lib/filters"
@@ -26,6 +27,8 @@ import { cn } from "@/lib/utils"
 
 import { useEvalData } from "./evalData"
 import { filterControlId } from "./filterControl"
+import { BatchMoon } from "./RunBar"
+import { useRuns } from "./runs"
 
 type Option = {
   value: string
@@ -184,6 +187,7 @@ function FilterChoice({
   items: Option[]
   onChange: (value: string | undefined) => void
 }) {
+  const { batches: runs } = useRuns()
   // A link can carry a value this eval has no trial for.
   const selected = value
     ? (items.find((option) => option.value === value) ?? {
@@ -245,7 +249,10 @@ function FilterChoice({
                 name={option.batch.name}
               >
                 <ComboboxItem value={option} className="min-w-0 flex-1">
-                  <BatchOptionText {...option.batch} />
+                  <BatchOption
+                    {...option.batch}
+                    run={runs.find((run) => run.batch_id === option.value)}
+                  />
                 </ComboboxItem>
               </BatchRename>
             ) : (
@@ -258,6 +265,37 @@ function FilterChoice({
       </ComboboxContent>
     </Combobox>
   )
+}
+
+/** A batch's row, with how far it got while it runs or when it stopped short. */
+function BatchOption({
+  run,
+  ...batch
+}: {
+  name?: string
+  stamp: string
+  run: BatchProgress | undefined
+}) {
+  if (run?.state === "running") {
+    return (
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        <BatchMoon state="running" />
+        <BatchOptionText {...batch} />
+        <span className="ml-auto shrink-0 text-xs">
+          {run.finished} / {run.planned}
+        </span>
+      </span>
+    )
+  }
+  if (run?.state === "stopped") {
+    return (
+      <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2">
+        <BatchOptionText {...batch} />
+        <span className="text-xs text-muted">{stoppedText(run)}</span>
+      </span>
+    )
+  }
+  return <BatchOptionText {...batch} />
 }
 
 function BatchOptionText({ name, stamp }: { name?: string; stamp: string }) {

@@ -9,7 +9,7 @@ Version 1 covers each eval `sift serve` finds, one at a time.
 | In | Out, and why |
 |---|---|
 | Home, new eval, eval switcher, Overview, Failures, Trial, Eval with Blind spots and Proposals, Agents, Experiments, Settings, Dashboards | Editing tasks or checks, starting a run, cross-eval views |
-| Expanded chart dialog, trust marks, step strip | Running batches: sift records only a batch's name at start |
+| Expanded chart dialog, trust marks, step strip, running batches | A running trial's steps |
 | Loading and empty state for every screen | Decisions for single tasks: made in the hand-edited file |
 | | Search, sounds, step graph with subagents, saving human reviews |
 
@@ -80,8 +80,30 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 - At the bottom, in this order: "Star on GitHub", a link to the repository that opens in a new tab; the mode switch, named after the mode a click changes to; Settings; the collapse control. Each shows its icon alone when collapsed.
 - The star beside the GitHub mark fills and twinkles once shortly after the page loads, and again on hover and focus. It never loops, and does not move under reduced motion. No star count is fetched: the UI calls no outside service.
 - A filter bar in the header of every screen but Settings: batch, experiment, config, task, then "More", which holds the agent filter and the two dates. A filter under More that has a value is shown in the bar, so nothing set is hidden; it moves there when More closes. It has a row of its own under the screen's title, aligned with the content's left edge, and wraps on a narrow window. A screen's own controls sit at the right end of the title's row. It lives in the URL query, so a link carries it. The config filter means exactly one config: it is sent as `config_slug`, so `fast` does not include `fast@model`. A batch is listed by its start time (UTC) and short id.
-- A named batch shows its name first, wherever a batch is shown or picked, with the time or short id as the quiet second part; a batch without one looks as above, and no "?" stands for a missing name. A long name is cut with an ellipsis and given in full in the title. A chart's batch axis is labelled with the name, cut to 16 characters. The picker's search matches names. Each batch's row in the picker, and the Batch fact on the trial screen, has a pencil that turns the name into a text field in place: Enter saves, Escape cancels, an empty field clears the name, the server's refusal shows under the field, and focus returns to the pencil.
+- A named batch shows its name first, wherever a batch is shown or picked, with the time or short id as the quiet second part; a batch without one looks as above, and no "?" stands for a missing name. A long name is cut with an ellipsis and given in full in the title. A chart's batch axis is labelled with the name, cut to 16 characters. The picker's search matches names, and its rows show a batch that is running or stopped (see Running batches). Each batch's row in the picker, and the Batch fact on the trial screen, has a pencil that turns the name into a text field in place: Enter saves, Escape cancels, an empty field clears the name, the server's refusal shows under the field, and focus returns to the pencil.
 - Dates go to the server as `since` and `until` on the summary, the trial list and the undecided routes, so every figure follows the date filter.
+
+## Running batches
+
+A batch that `sift run` is working on, as `batches/progress` reports it. The page asks again when `/api/events` names `batches` or `trials`, and every 15 seconds while a batch runs, because a killed run reports nothing.
+
+- A run bar is under the header's filters on every screen of an eval, one row for each batch: a moon, the batch's name (the picker's label when it has none), a track, and figures. With no batch to show the screen has no bar. A click on the name sets the batch filter.
+- The track shows the finished share in the accent and the trials in flight as a dithered edge after it. Nothing is printed on it. It is a progress bar to a screen reader, and hover or keyboard focus opens the counts (finished, in flight, waiting, jobs) and up to six of the trials in flight, each with its task, config and how long it has run, then "+N more".
+- A running bar has a working moon, "18 / 40", the elapsed time and, once as many trials have finished as the run has jobs, and at least 3, "about 4m left": the elapsed time per finished trial times the trials still to finish.
+- A batch that stopped, and was last heard from less than 24 hours ago, has a still moon, a grey track with no edge, "stopped at 31 of 48", the time it was last heard from and a dismiss button. Dismissed batches stay dismissed in that browser.
+- A bar the page saw running reads "finished · 40 of 40 · 12m 3s" for 8 seconds after its batch ends, then goes. A batch that had ended when the page loaded has no bar.
+- At most three running batches have a bar, newest first, then "2 more running". At most three stopped ones have one.
+- In a narrow window the time left goes first, then the elapsed time. A long name is cut with an ellipsis and given in full in the title. The bar never scrolls sideways.
+- While a batch of the open eval runs, its moon in the sidebar works and the tab's title starts with the count, "(18/40) Overview · sift". An eval's card on the home shows a working moon and the count in place of its line about failing tasks. With several batches running, the count is the sum of them.
+- The figures of every screen are read again as trials are saved and graded. A screen keeps what it shows until the new answer is there, with its focus, scroll position, page and open dialog.
+- A screen reader hears no announcement as the counts change.
+- Where a batch is working, a running trial is a small square filled with the accent and one still to start a hollow square with a dashed outline in the muted colour. Nothing is drawn on them, and verdict colours stay for finished trials.
+- By task marks a cell that a running batch has not finished: the running mark when at least one of its trials is in flight, else the waiting mark. The mark is under the figure, or alone in a cell with no result. The hover text and name add the counts ("1 of 1 passed, 1 running", "2 waiting"). A cell with no result opens nothing and is no button, but the arrow keys stop on it, and focus stays with the cell when its first result arrives. A config or task with no trial yet has its column or row, such a column after the others. A legend for the two marks is under the table while the page of configs shown has one.
+  - Per task and config, running is the trials in flight and waiting is the planned trials less those and less the batch's finished ones. Marks follow the batch, config and task filters. With an experiment, agent or date filter there are none, because a trial that has not run cannot be matched to it.
+  - The running mark pulses, and is still under reduced motion.
+- In the batch picker a running batch has a working moon before its label and "37 / 198" after it, and a stopped one "stopped at 16 of 56".
+- On Experiments a running batch's row has "37/198" under trials and a working moon in place of its pass rate. Its pass rate and change stay empty, and say "still running: 37 of 198 trials" on hover: part of a batch compares badly with a whole one.
+- The picker and Experiments list a batch once it has a finished trial under the filters.
 
 ## Addresses
 
@@ -140,7 +162,7 @@ With trials, the screen opens on the newest batch. Under the filters is one sent
   - passed · failed: a two-colour bar and both counts, then the undecided in amber, and timeouts, agent errors, infra errors, grading errors and trials without a grade in muted text, each only above zero
   - cost: the average of one trial, or "not recorded"
   - trials
-  - tasks: a cell per graded task, in the text colour when every repeat passes, muted when some do, the line colour when none does, with a key of the three behind the question mark in the column's header and the task and its state on hover. Above 24 tasks the strip is three segments as long as the states' shares
+  - tasks: a cell for each task with a graded run that passed or failed, or with repeats that differ, in the three treatments of Consistency, failing first. A task with one run is drawn by that run's result, passed as passes every time and failed as fails every time; mixed needs repeats. The key of the three is behind the question mark in the column's header, and the hover text has the task and its state, or "passed its one run". Above 24 such tasks the strip is three segments as long as the states' shares. A config with no task that has a verdict reads "?". The column sorts by the share drawn as passing, then the share that is mixed.
 - The best pass rate is first; equal rows go by most trials, then by name. The headers of pass rate, last batch, passed · failed, cost, trials and tasks sort by their column, and a second click reverses it. A missing value is last in both directions. Configs with no graded trial are a second group at the bottom under "No pass rate: nothing from these was graded", each saying why ("never ran: 9 infra errors").
 - The table is in pages of 10 configs, with a choice of 25 or 50 that is kept, and the pager of Blind spots as its last row. The position counts configs ("1 to 10 of 24 configs"). The sort applies to all configs, and the group without a pass rate comes last, its heading on every page that shows one of its rows. The page number is not stored: a change of sort or filters returns to page 1. It is not drawn for 10 configs or fewer.
 - The table scrolls sideways in its own box when the window is too narrow, and the config column stays in view. All columns fit a 1280px window with the sidebar expanded.
@@ -175,13 +197,13 @@ The screen scrolls as one column: Findings, then By task, then By check and Cons
   - Under the list, a line counts the passes of the tasks that no row names. With failures and no finding it reads "No finding for the N failed trials; the table below shows where they are.". With no finding, no failed trial and some not passed it reads "Nothing failed. N trials did not pass or fail.", and when every trial passed the 100% above takes its place.
   - The marks are grouped by config, in run order, up to the newest 20 of a config, with the earlier ones counted as `+N`. A mark opens its trial. Each strip is one tab stop: Left, Right, Home and End move inside it. Hovering a mark, or moving keyboard focus to it, shows a card with the trial's verdict, run status, task, config, repeat, start, batch, duration, cost, agent and record gaps, then its checks, failed and undecided first. The checks are fetched once per trial, only after the card has been open for a moment; there is no card on touch.
   - "Open N trials" opens the first of them, and the trial screen's previous and next then go through those trials only. The address names the finding (`finding=`), and previous and next are off until the finding's trials are known.
-- By task: a table of tasks against configs, worst task first. A cell reads passed over graded trials, or "?" when none of its trials was graded, with the number of them in its name and hover text. A click opens its first trial that did not pass, or its first trial when all passed. No task name is dimmed.
+- By task: a table of tasks against configs, worst task first. A cell reads passed over graded trials, or "?" when none of its trials was graded, with the number of them in its name and hover text. A click opens its first trial that did not pass, or its first trial when all passed. No task name is dimmed. A running batch adds its marks (see Running batches).
   - Columns are ordered by failed trials, most first, then by other trials that did not pass, then by name, so configs without a verdict come before those that passed everything.
   - A column's head is the config's name slanted, the mark of its newest trial's agent or model under it, and its count of failed trials under that. A name longer than 14 characters is cut at its end with an ellipsis; names that would then read the same are cut in the middle instead. A tooltip on hover and on keyboard focus has the full name, the model, the agent program where recorded and the failed count. The head's accessible name is the full config name.
   - The table never scrolls sideways. It shows as many configs as fit its width, and the rest on further pages under the same task column, with "1 to 11 of 24 configs", Previous and Next. A filter that leaves fewer pages goes to the last one. The page is not in the address; it is kept in the history entry, so that Back from a trial returns to it.
   - The heads are one tab stop and the cells another. In both, the arrow keys, Home and End move, and turn the page when they reach a config on another one.
 - By check: a ranked list, one line per check, the most failed first, with a rule between lines. The name is at the left, then the count of trials it failed and its share of the failed trials under the filters. Both figures count the trials the check failed that were graded as failed (`failed_trials` in the summary). A trial it failed that an error in grading left without a verdict is named in the line's hover text and is in neither figure. A trial counts under each check it failed, so the shares can add up to more than 100%. A check with no failed trial shows a dash for its share. Undecided trials follow the count in amber ("2 + 11"). The lines start at the top of the tile. The tile prints no footnote; the Dashboards "By check" chart keeps its one. Only checks that counted toward the verdict are tallied, so a check that ran after a required check had already failed the trial adds nothing. The lines do not open trials in v1: no route lists the trials a check failed.
-- Consistency: per config, tasks that always fail against tasks that sometimes fail, as two bars, expanded as on a dashboard with the groups always fail and sometimes fail. A click on either of a config's bars sets the config filter. The other configs stay in the tile, greyed, and a second click clears the filter.
+- Consistency: how the repeats of each task agree, one bar for each config, worst first: by the share of its tasks that fail every time, then the share that is mixed, then by name. A task with two or more graded runs is in one of three states: fails every time (solid fail colour), mixed (hatched amber: the graded runs differ, so a pass beside an undecided run is mixed) or passes every time (a quiet fill in the line colour). A task with one graded run, or with every run undecided or none graded, is in no state and has no piece. The bar is cut into one piece for each task, the states side by side, and nothing is printed on a piece. Beside it the counts stand under Fails, Mixed and Passes, left out under 460px; a config with no task in any state has no bar and reads "?" in those columns, or in the bar's place where they are left out. Below is the legend of the three. Where a piece would be under 8px wide, every bar of the chart is three segments instead. A piece's tooltip, on hover and keyboard focus, has the task, the config and "1 of 3 passed"; a segment's names its tasks, up to 8. A click on a piece opens the first trial of that task and config that did not pass, or the first when all passed; a segment of several tasks opens the expanded view from a tile, and there the config on Failures. The pieces are one tab stop: Left, Right, Home and End move along a bar, Up and Down between bars. A click on a config's name sets the config filter; the other rows stay, greyed, and a second click clears it. The tile lists 11 configs and counts the rest ("13 more"), which opens the expanded view: every config, scrolling down.
 
 ### Trial
 
@@ -303,21 +325,26 @@ States:
 
 ### Proposals
 
-At `/eval/proposals`: the changes to the eval that an agent proposed through `sift mcp`. The filters do not apply. The list and the page follow the server's changes without a reload.
+At `/eval/proposals`: what the person asked an agent for, and the changes to the eval that an agent proposed through `sift mcp`. The filters do not apply. The list and the page follow the server's changes without a reload.
 
 List:
 
-- A board with a column for each step and its count: With the agent (sent back, until a new revision comes), Waiting for you, Closed. A column with no card says what would be in it.
-- A card has the age, the revision, the first line of the agent's reason and the effect on the saved verdicts: "75 pass to fail of 399 trials compared", "No verdict changes", or "Effect not known". One that waits also gives the number of signs that its check is wrong. One sent back or closed quotes what was written with that answer, and a closed one says how it ended.
-- A card opens the proposal's page. It cannot be dragged: its column follows its state, and it moves there when the state changes, without motion when the system asks for less of it.
+- A board with a column for each step and its count: Asked (a request no agent has yet), With the agent (a request it has, or a proposal sent back), Waiting for you, Closed. A column with no card says what would be in it.
+- The look follows Linear's board. Each column is a lane with a faint fill that reaches down the window. A card has a lighter fill, 8px corners and a hairline ring, and no line inside it. In light mode the cards are white on a grey lane.
+- Every card has the same four parts: a title in medium weight, a muted description, pills, and a muted foot with the age. Title and description have at most two lines each.
+- A request's title is its first sentence, and its description is the rest. Its pills are up to three of the things the person picked, with the verdicts they had. The foot also says what keeps it waiting: "Claude Code gets it with its next call" or "No agent is connected". While an agent has it the card shows the agent's moon at the top right. An answered request has no card, because its proposal has one.
+- A request's card opens a dialog with the whole text and every pick. An open request can be withdrawn there, and with no agent connected the dialog has a prompt to paste into one. One that the agent closed gives its reason.
+- A proposal's title and description are the title and the reason the agent gave. One from before there were titles is split like a request. Its pill is the effect on the saved verdicts: "75 pass to fail", "No verdict changes" or "Effect not known". One that waits also has a pill with the number of signs that its check is wrong. One sent back or closed has what was written with that answer as its description, and a closed one has how it ended as its pill. The foot also has the revision.
+- A proposal's card opens its page. No card can be dragged: a card's column follows its state, and it moves there when the state changes, without motion when the system asks for less of it.
 - Closed shows the three closed last, then "Show 6 more" for the rest.
-- Where the screen is too narrow for three columns they stand under each other, with Waiting for you first.
-- With no proposals the screen gives the commands that connect Claude Code and Codex. Files that cannot be read are named above the board.
+- Where the screen is too narrow for four columns there are two beside each other, then one, with Waiting for you first.
+- With no proposals and no requests the screen gives the commands that connect Claude Code and Codex. Files that cannot be read are named above the board.
 
-A proposal's page, at `/eval/proposals/<id>`, has two columns from a window of 1280px, and one below that:
+A proposal's page, at `/eval/proposals/<id>`, is headed by its title, with the file it changes below. It has two columns from a window of 1280px, and one below that:
 
-- Left, 380px: the sentence of the intent it quotes, the reason, the comments, and the answer: a text box with Accept, Send back, Reject and Comment only. The box stays at the window's bottom while the page scrolls. Send back and Comment only need text.
+- Left, 380px: the sentence of the intent it quotes, the reason and the comments, each with the things picked for it.
 - Right: the effect, one row per task with changed verdicts, each opening to its trials; how the new check answers the agent's examples, with what suggests that the check is wrong; and the diff.
+- The answer is given in the bar at the window's bottom ([Writing to the agent](#writing-to-the-agent)), with Reject, Comment only, Send back and Accept. Send back and Comment only need text. Accept is the main button until something is typed or picked, and Send back is after that. The buttons keep their places. A closed proposal has the bar for a new request in its place.
 - Accept asks first when grading again runs a command or calls a model. The dialog gives the number of trials, every command in full, the models and who starts it. It also asks when sift cannot tell what grading would run. A saved grade that cannot be read leaves only the number unknown, and the page says so.
 - Commands, check names, endpoints and the diff show characters that are not drawn, direction controls included, as `\u` escapes.
 - A check that runs a command or calls a model has no known effect before it runs. The page shows what a try would run and has "Allow the try", which lets the agent grade a few trials without saving a grade.
@@ -341,7 +368,7 @@ Each agent that ran trials on this eval: program, version, model, config, the 12
 
 ### Experiments
 
-Each named experiment and its batches, newest first: when, trials, pass rate, change against the previous batch, outcome split. The split's column header names the three outcomes in the bars' order and colours. Batches with no experiment are listed as "untracked".
+Each named experiment and its batches, newest first: when, trials, pass rate, change against the previous batch, outcome split. The split's column header names the three outcomes in the bars' order and colours. Batches with no experiment are listed as "untracked". A running batch's row has its count and no pass rate or change (see Running batches).
 
 The table is in pages of 10 batch rows, with a choice of 25 or 50 that is kept, and the pager of Blind spots as its last row ("1 to 10 of 31 batches"). An experiment split across pages has its heading on each, counting all of its batches and trials. A change of filters returns to page 1. It is not drawn for 10 batches or fewer.
 
@@ -371,8 +398,8 @@ A tile grid the person arranges. A custom chart is a measure, a grouping and a c
   - The expanded chart has a time range and the config button of the line charts, and opens on the tile's five. A picked set is drawn as it is.
   - Hover or focus on a spoke reads out each drawn config's rate and "N of M passed", and a click opens Failures for that task. Long task names end in an ellipsis, with the full name on hover.
   - A tile under 240px high leaves out the legend and the note, and one under 280px wide asks to be widened.
-- Consistency: per config, two bars out of the config's tasks: a thick one for the tasks passing every repeat and a thin one for those passing only sometimes. The tile gives the two counts and the task count ("5 + 3 of 8") with a legend below.
-- The expanded Consistency chart has no sentence and no legend. Each bar carries its count and name just past its fill ("5 every repeat", "3 only sometimes"). A scale of tasks from 0 to the largest task count runs above the rows, all bars are drawn against it, and a row's track ends at that config's own task count. The tasks are not named here: with a dozen configs the names were a wall of text. A row's config name is a link to Failures with that config filtered, where its tasks are listed one by one.
+- Consistency: the chart of Failures, the same colours and clicks. The tile draws the rows that fit it and counts the rest ("13 more"), which opens the expanded view. In the chart builder's preview nothing can be clicked.
+- The expanded Consistency chart lists every config and scrolls down, over the chosen time range. A config's name there is a link to Failures with that config filtered.
 
 ### Settings
 
@@ -391,6 +418,18 @@ What the UI keeps goes into two files that `sift serve` reads and writes, with a
 - The file wins over the browser when it is read. A value the browser holds and the file lacks is added to the file, which is how settings kept before the files existed move into them.
 - A change is saved after a short pause. Where the file changed since it was read, the file's values are kept except those changed in this browser.
 - Where a file cannot be read or written, the UI keeps working from the browser's storage and does not write over the file. The screen's last line says where the settings are kept, and the reason when it is the browser only.
+
+## Writing to the agent
+
+Every screen of an eval has a button at the bottom centre, "Write to the agent". It grows into a bar: a text box, Pick and Send. The screen leaves room under its content, so neither covers the end of it.
+
+- Send saves a request ([Proposals](#proposals)). The bar folds and says for ten seconds who gets it and when, with a link to the board. With no agent connected the bar says that sift keeps the request, and a second button, "Send and copy prompt", also copies a prompt for the person's own agent.
+- Pick turns picking on until Escape or a second click. The thing under the pointer, or under the keyboard's focus, gets a frame with its name, and a click attaches it in place of using it. A second click takes it out. What is attached stays outlined. The sidebar and the bar work as always, and picking stays on when the screen changes, so things from several screens can go into one message. One message takes 50 picks and about 400 trials.
+- What can be picked by its data: a cell of By task (all of its trials), a finding, a check, a task, a config, a trial that a proposal names, and the lines of a proposal's diff, which are also picked by dragging. Anything else attaches its text and the name of the screen. A pick never holds a picture or a selector.
+- Each attached thing is a chip with a verdict mark, its name and its counts. It opens to the list of its trials, where some can be left out, and to "Show it on the page", which goes to the screen and filters it was picked under. After four chips the rest fold into "N more".
+- A trial deleted since it was picked is named in the chip and not sent.
+- Ctrl+Enter, or Cmd+Enter, presses the main button. Enter is a new line. Escape stops picking first, then folds the bar.
+- A message that is not sent stays while the person visits other screens, and the button then says "Continue your message". A reload loses it. A send that is still on its way goes on when the person changes screens, and the next screen's bar says how it ended.
 
 ## Expanded chart
 
@@ -447,6 +486,7 @@ Every source but `/api/evals` is under `/api/evals/<name>/`.
 | Change against the previous batch, average cost, time series | Computed in the UI from `trials` |
 | Check order, type and required mark; task prompt, tags, hidden tests | `definition` |
 | Date range | `since` and `until` on the summary and the trial list |
+| Running batches | `batches/progress`, again on `batches` and `trials` from `/api/events` |
 | Behaviours to decide and decided, with their verdicts, and incomplete records | `undecided/grades` with `decided=1`, filtered by `task`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
 | What a trial shows of a behaviour | `undecided/evidence` |
 | Decisions from both files; saving and removing one | `decisions`, `decisions/remove` |

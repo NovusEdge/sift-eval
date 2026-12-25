@@ -4,6 +4,8 @@ import { useMemo } from "react"
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { SymbolButton } from "@/components/sift/SymbolButton"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { pickable } from "@/composer/pickable"
+import { trialKey, trialPick } from "@/composer/picks"
 import { ApiError, fetchTrial, type TrialListItem } from "@/lib/api"
 import {
   Link,
@@ -43,6 +45,7 @@ export function TrialScreen({
   )
   const isMissing =
     !data && error instanceof ApiError && error.code === "trial_not_found"
+  const name = { task, config_slug: configSlug, trial_id: trialId }
 
   return (
     <ScreenFrame
@@ -51,7 +54,12 @@ export function TrialScreen({
       documentTitle={`${task} trial`}
       showFilters={false}
       titleAside={
-        <span className="font-mono text-base wrap-anywhere text-muted">
+        <span
+          {...pickable(`trial:${trialKey(name)}`, () =>
+            trialPick(name, "the trial on this page")
+          )}
+          className="font-mono text-base wrap-anywhere text-muted"
+        >
           {configSlug}
         </span>
       }

@@ -20,6 +20,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 # can put its own UI in place of it.
 from sift_eval import api_models as models
 from sift_eval import serve
+from sift_eval.batch_progress import batch_progress
 from sift_eval.batches import (
     BatchNameRefusedError,
     BatchRecordBusyError,
@@ -45,6 +46,7 @@ from sift_eval.proposals import (
     ProposalUnreadableError,
 )
 from sift_eval.remembered_folders import FolderError, checked_folder, remember
+from sift_eval.request_routes import request_router
 from sift_eval.saved_trials import (
     TrialAddressError,
     TrialNotFoundError,
@@ -624,7 +626,13 @@ def post_decision_removal(request: Request, body: _Body) -> Response:
     return _json_reply({"removed": True})
 
 
-# Batch names.
+# Batches.
+
+
+@eval_router.get("/batches/progress", response_model=models.BatchProgressList)
+def get_batch_progress(request: Request) -> Response:
+    suite = _load_eval(request)
+    return _json_reply({"batches": batch_progress(suite.runs_dir, suite.name)})
 
 
 @eval_router.put(
@@ -808,6 +816,7 @@ def build_app(state: ServeState) -> FastAPI:
     app.include_router(server_router)
     app.include_router(live_router)
     app.include_router(proposal_router, prefix="/api/evals/{eval_name:segment}/proposals")
+    app.include_router(request_router, prefix="/api/evals/{eval_name:segment}/requests")
     app.include_router(eval_router, prefix="/api/evals/{eval_name:segment}")
     # The same routes without the eval's name: the schema describes the named ones.
     app.include_router(eval_router, prefix="/api", include_in_schema=False)

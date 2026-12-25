@@ -31,7 +31,7 @@ With `rich` and `rich-argparse` installed, as they are by default, the plain `re
 
 | Command | Keys |
 |---|---|
-| `run --json` | `batch_id` (the id saved on every trial this call started), `batch_name` (or `null`), `warnings` (what holds for the whole call, such as hidden tests an unsandboxed agent can read, workspaces created next to the eval, trials that wrote outside their workspace, or checks that set `use_sandbox = false` under a config with a sandbox; also printed on stderr), `experiment`, `executed`, `ok`, `agent_error`, `infra_error`, `graded`, and `trials`: a list of `dir`, `task`, `config`, `status` |
+| `run --json` | `batch_id` (the id saved on every trial this call started), `batch_name` (or `null`), `warnings` (what holds for the whole call, such as hidden tests an unsandboxed agent can read, workspaces created next to the eval, trials that wrote outside their workspace, trials cut off at the model's output token limit, or checks that set `use_sandbox = false` under a config with a sandbox; also printed on stderr), `experiment`, `executed`, `ok`, `agent_error`, `infra_error`, `graded`, and `trials`: a list of `dir`, `task`, `config`, `status` |
 | `grade --json` | `warnings` (the checks that set `use_sandbox = false` under a config with a sandbox; also printed on stderr), `graded`, `current`, `stale`, `infra_skipped`, and `grades`: a list of `dir`, `verdict` for every trial it looked at, including grades that were already current or stale. Trials counted in `infra_skipped` are not listed |
 | `selfcheck --json` | `ok` (every task failed the trial in which nothing changed), `config`, `grader`, `warnings` (the checks that set `use_sandbox = false` under a config with a sandbox), and `tasks`: a list of `task`, `verdict` (`fail` is the good one; `null` when the trial could not be graded, with the reason in `error`) and `checks` (check name to its verdict) |
 | `reparse --json` | `dry_run`, `parser_revision`, `counts` (`rewritten`, `unchanged`, `skipped`) and `trials`, each with `task`, `config_slug`, `trial_id`, `result`, and `reason` for a skipped one or `events_before`, `events_after` and `kept_as` for the others |
@@ -250,15 +250,17 @@ codex mcp add sift -- sift mcp /path/to/evals
 | `read_trial` | One trial's record and check results. The diff, trace, output and check logs come in parts |
 | `list_unchecked` | Behaviours no check or decision covers. With a behaviour named, the trials that show it |
 | `list_check_types` | What each check type looks at, its settings, and whether a proposal with one comes with a preview |
-| `propose_change` | A new [proposal](reference.md#proposals), or a new revision of one. It can carry the user's `sentence` and up to 10 `examples`: trials with the answer each should get. The reply says which examples the check gets wrong, how many trials of each task it fails, and the verdicts that would change |
+| `read_requests` | The user's [requests](reference.md#requests) that nobody has answered. With `wait`, returns when a new one comes |
+| `close_request` | Ends a request that needs no change, with a reason for the user |
+| `propose_change` | A new [proposal](reference.md#proposals), or a new revision of one. It needs a short `title` and a `reason`. With `request_id`, it answers a request. It can carry the user's `sentence` and up to 10 `examples`: trials with the answer each should get. The reply says which examples the check gets wrong, how many trials of each task it fails, and the verdicts that would change |
 | `read_proposal` | Its state, preview and comments. With `wait`, returns when the user answers |
 | `reply_to_proposal` | Adds a comment, or withdraws the proposal |
 | `try_on_examples` | Runs the checks that have no preview on the examples and on trials sift picked, once the user has allowed it for this revision. No saved grade changes |
 | `regrade` | Grades the saved trials again with an accepted grader, and reports the verdicts that changed |
 
-No tool accepts a proposal, starts a trial, or changes a file of the eval other than those in `proposals/`. A grader's checks can run commands. `regrade` runs those of an accepted grader, and `try_on_examples` those of a proposal that the user allowed to be tried.
+No tool accepts a proposal, starts a trial, or changes a file of the eval other than those in `proposals/` and `requests/`. A grader's checks can run commands. `regrade` runs those of an accepted grader, and `try_on_examples` those of a proposal that the user allowed to be tried.
 
-`sift serve` has [routes](api.md#proposals) for reading and answering proposals. The web UI has no screen for them yet; it is planned in [issue 196](https://github.com/NovusEdge/sift-eval/issues/196).
+You read and answer proposals on the Proposals screen of `sift serve`. A new request or answer reaches the agent with the result of its next call to any of these tools.
 
 Codex asks before each `regrade`, and `codex exec` refuses it, until `~/.codex/config.toml` allows it:
 

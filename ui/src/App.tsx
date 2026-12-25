@@ -12,7 +12,7 @@ import {
   fetchTrials,
 } from "@/lib/api"
 import { redirectFrom } from "@/lib/data/evalList"
-import { useLiveApi } from "@/lib/live"
+import { useLiveApi, useOnChange } from "@/lib/live"
 import {
   evalIn,
   findingIn,
@@ -25,7 +25,7 @@ import {
 } from "@/lib/route"
 import { useSettings } from "@/lib/settings"
 import { useSettingsFiles } from "@/lib/settingsFile"
-import { type ApiState, useApi } from "@/lib/useApi"
+import { type ApiState, refetchWhatCanGoStale, useApi } from "@/lib/useApi"
 import { Agents } from "@/screens/Agents"
 import { Dashboards } from "@/screens/Dashboards"
 import { Eval } from "@/screens/Eval"
@@ -44,6 +44,7 @@ import { TrialScreen } from "@/screens/trial/TrialScreen"
 import { AgentsContext } from "@/shell/connectedAgents"
 import { EvalDataContext } from "@/shell/evalData"
 import { evalLeafOf } from "@/shell/evalLeaves"
+import { RunsContext, useRunsData } from "@/shell/runs"
 import { ScreenErrorBoundary } from "@/shell/ScreenErrorBoundary"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 import { Sidebar } from "@/shell/Sidebar"
@@ -58,6 +59,8 @@ export function App() {
   // Live, for the number of proposals that wait on each eval.
   const evals = useLiveApi(() => fetchEvalList(), [], "proposals")
   const agents = useLiveApi(() => fetchConnectedAgents(), [], "agents")
+  // A trial saved or graded changes figures on every screen.
+  useOnChange("trials", refetchWhatCanGoStale)
 
   // The home shows figures, which are older than the visit to an eval.
   const refreshEvals = useEffectEvent(() => {
@@ -121,6 +124,7 @@ function EvalApp({ evalName, evals }: { evalName: string; evals: Evals }) {
     refetchOnFocus: true,
   })
   useSettingsFiles(summary.data?.suite)
+  const runs = useRunsData(evalName)
   const entry = evals.data?.evals.find((listed) => listed.name === evalName)
   const undecided = useUndecidedReport(
     evalName,
@@ -136,15 +140,17 @@ function EvalApp({ evalName, evals }: { evalName: string; evals: Evals }) {
   return (
     <EvalDataContext value={{ summary, trials, entry }}>
       <UndecidedContext value={undecided}>
-        <div className="flex">
-          <Sidebar list={evals.data ?? undefined} />
-          {/* The sidebar stays through a switch, so the switcher keeps focus. */}
-          <main key={evalName} className="min-w-0 flex-1">
-            <ScreenErrorBoundary address={location.pathname + search}>
-              <Screen route={route} search={search} />
-            </ScreenErrorBoundary>
-          </main>
-        </div>
+        <RunsContext value={runs}>
+          <div className="flex">
+            <Sidebar list={evals.data ?? undefined} />
+            {/* The sidebar stays through a switch, so the switcher keeps focus. */}
+            <main key={evalName} className="min-w-0 flex-1">
+              <ScreenErrorBoundary address={location.pathname + search}>
+                <Screen route={route} search={search} />
+              </ScreenErrorBoundary>
+            </main>
+          </div>
+        </RunsContext>
       </UndecidedContext>
     </EvalDataContext>
   )
@@ -155,7 +161,11 @@ function UnknownEval({ evalName }: { evalName: string }) {
     <div className="flex">
       <Sidebar />
       <main className="min-w-0 flex-1">
-        <ScreenFrame title="Not found" showFilters={false}>
+        <ScreenFrame
+          title="Not found"
+          showFilters={false}
+          hasRequestBar={false}
+        >
           <div className="m-auto flex flex-col items-center gap-3">
             <p className="text-muted">
               No eval named <span className="font-mono">{evalName}</span>

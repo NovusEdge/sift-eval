@@ -14,6 +14,8 @@ import { HelpTip } from "@/components/sift/HelpTip"
 import { AgentLogo, ModelText } from "@/components/sift/ModelName"
 import { Pager } from "@/components/sift/Pager"
 import { usePaged } from "@/components/sift/paging"
+import { RepeatFill } from "@/components/sift/charts/RepeatFill"
+import { REPEAT_NAMES } from "@/components/sift/charts/repeatStates"
 import { ShareBar } from "@/components/sift/ShareBar"
 import { TrustMark } from "@/components/sift/TrustMark"
 import {
@@ -24,9 +26,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { pickable } from "@/composer/pickable"
+import { countPick } from "@/composer/picks"
 import type { Summary, TrialListItem } from "@/lib/api"
 import { type Agent, distinctAgents } from "@/lib/data/agents"
-import { type Consistency, consistencyByConfig } from "@/lib/data/consistency"
+import {
+  type Consistency,
+  consistencyByConfig,
+  outcomesByState,
+  REPEAT_STATES,
+} from "@/lib/data/consistency"
 import { formatCost } from "@/lib/data/cost"
 import { groupBy } from "@/lib/data/groupBy"
 import { isGraded } from "@/lib/data/passRate"
@@ -164,14 +173,14 @@ export function ConfigTable({
               help={
                 <HelpTip label="What the tasks strip shows">
                   <p>
-                    One cell for each task with a graded trial. Above{" "}
+                    One cell for each task with a graded run. Above{" "}
                     {MOST_TASK_CELLS} tasks, one segment for each state.
                   </p>
                   <ul className="flex flex-col gap-1">
-                    {TASK_STATES.map(({ state, color }) => (
+                    {REPEAT_STATES.map((state) => (
                       <li key={state} className="flex items-center gap-2">
-                        <span aria-hidden className={cn("h-3 w-2.5", color)} />
-                        {state}
+                        <RepeatFill state={state} className="h-3 w-2.5" />
+                        {REPEAT_NAMES[state]}
                       </li>
                     ))}
                   </ul>
@@ -306,6 +315,7 @@ function OpeningRow({
   return (
     <TableRow
       data-config={config}
+      {...pickable(`config:${config}`, () => countPick("config", config))}
       onClick={openFromRow}
       className="group h-11 cursor-pointer border-line hover:bg-raised"
     >
@@ -609,52 +619,60 @@ function Outcomes({
   )
 }
 
-const TASK_STATES = [
-  { list: "passEvery", state: "passes every repeat", color: "bg-text" },
-  {
-    list: "passSometimes",
-    state: "passes only sometimes",
-    color: "bg-muted-foreground",
-  },
-  { list: "neverPassed", state: "never passes", color: "bg-line" },
-] as const
-
 /** A cell for each task, or with many tasks a segment for each state, as long as its share. */
 function TaskStrip({ consistency }: { consistency: Consistency }) {
-  const groups = TASK_STATES.map((group) => ({
-    ...group,
-    tasks: consistency[group.list],
-  })).filter(({ tasks }) => tasks.length > 0)
-  const isProportional = consistency.tasks > MOST_TASK_CELLS
-  const cells = isProportional
-    ? groups.map(({ state, color, tasks }) => ({
-        key: state,
-        title: `${tasks.length} of ${consistency.tasks} tasks: ${state}\n${tasks.join("\n")}`,
-        color,
-        size: tasks.length,
+  const outcomes = outcomesByState(consistency)
+  const drawn = REPEAT_STATES.reduce(
+    (total, state) => total + outcomes[state].length,
+    0
+  )
+  if (drawn === 0) {
+    return <span title="no task has a verdict">?</span>
+  }
+  const isProportional = drawn > MOST_TASK_CELLS
+  const cells = REPEAT_STATES.flatMap((state) => {
+    const tasks = outcomes[state]
+    if (!isProportional) {
+      return tasks.map(({ task, graded }) => ({
+        key: task,
+        state,
+        title:
+          graded === 1
+            ? `${task}: ${state === "pass" ? "passed" : "failed"} its one run`
+            : `${task}: ${REPEAT_NAMES[state]}`,
+        size: 1,
       }))
-    : groups.flatMap(({ state, color, tasks }) =>
-        tasks.map((task) => ({
-          key: task,
-          title: `${task}: ${state}`,
-          color,
-          size: 1,
-        }))
-      )
+    }
+    if (tasks.length === 0) return []
+    const names = tasks.map(({ task }) => task).join("\n")
+    return [
+      {
+        key: state,
+        state,
+        title: `${tasks.length} of ${drawn} tasks: ${REPEAT_NAMES[state]}\n${names}`,
+        size: tasks.length,
+      },
+    ]
+  })
+  const counts = REPEAT_STATES.map(
+    (state) => `${REPEAT_NAMES[state]} ${outcomes[state].length}`
+  ).join(", ")
   return (
     <span
       role="img"
-      aria-label={`${consistency.tasks} tasks: ${groups.map(({ state, tasks }) => `${tasks.length} ${state}`).join(", ")}`}
+      aria-label={`${drawn} tasks: ${counts}`}
       className={cn("flex h-3 w-14 gap-px", "@min-[1160px]:w-28")}
     >
-      {cells.map(({ key, title, color, size }) => (
+      {cells.map(({ key, state, title, size }) => (
         <span
           key={key}
           title={title}
           // The cap keeps the cells of a config with few tasks the size of the others'.
-          className={cn("max-w-2.5", isProportional && "max-w-none", color)}
+          className={cn("flex max-w-2.5", isProportional && "max-w-none")}
           style={{ flex: `${size} 1 0` }}
-        />
+        >
+          <RepeatFill state={state} className="size-full" />
+        </span>
       ))}
     </span>
   )

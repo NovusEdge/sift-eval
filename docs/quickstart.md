@@ -35,7 +35,7 @@ sandbox = "../sandboxes/docker.py"
 
 The runner gets your whole environment. `passthrough_env` names the variables a sandbox wrapper forwards into the sandbox. With `inherit_env = false` the runner itself also gets only `PATH` and those names.
 
-Neither setting keeps your own agent setup out of a trial. Claude Code and Codex read their plugins, skills, hooks and MCP servers from your home folder, so a trial on your machine uses them and the same eval on another machine does not. `agent_settings = "isolated"` makes `run-claude.py` and `run-codex.py` start the program without them. `sift inspect` and `sift report` say which trials ran which way. [Agent settings](design.md#agent-settings) has what is kept out and what is not.
+Neither setting keeps your own agent setup out of a trial. Claude Code, Codex and opencode read their plugins, skills, hooks and MCP servers from your home folder, so a trial on your machine uses them and the same eval on another machine does not. `agent_settings = "isolated"` makes `run-claude.py`, `run-codex.py` and `run-opencode.py` start the program without them. `sift inspect` and `sift report` say which trials ran which way. [Agent settings](design.md#agent-settings) has what is kept out and what is not.
 
 ## Workspace
 

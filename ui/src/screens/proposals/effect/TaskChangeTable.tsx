@@ -1,10 +1,12 @@
 import { ChevronDown, ChevronRight } from "lucide-react"
 import { useId, useState } from "react"
 
+import { pickable } from "@/composer/pickable"
+import { trialGroupPick, trialKey, trialPick } from "@/composer/picks"
 import { Link, trialPath } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
-import { verdictWord } from "./outcomes"
+import { changeWords } from "./outcomes"
 import { LINK } from "./parts"
 import { type Passes, type TaskRow, trialsByConfig } from "./rows"
 
@@ -50,9 +52,13 @@ function Row({ row, columns }: { row: TaskRow; columns: string }) {
     <div className="border-t border-line last:[&>button:only-child]:rounded-b-[calc(var(--radius-xl)-1px)]">
       <button
         type="button"
+        // The words are in these ids because another revision can say something else.
+        {...pickable(`changes:${task}:${changedWords(row)}`, () =>
+          trialGroupPick(task, changes, changedWords(row))
+        )}
         aria-expanded={isOpen}
         aria-controls={isOpen ? panel : undefined}
-        aria-label={rowLabel(row)}
+        aria-label={`${task}: ${changedWords(row)}`}
         onClick={() => setIsOpen(!isOpen)}
         className={cn(
           columns,
@@ -83,12 +89,15 @@ function Row({ row, columns }: { row: TaskRow; columns: string }) {
             <li key={config} className="flex flex-wrap items-baseline gap-2">
               <span className="wrap-anywhere">{config}</span>
               {ofConfig.map((change, index) => {
-                const move = `${verdictWord(change.before)} to ${verdictWord(change.after)}`
+                const move = changeWords(change)
                 const isPassToFail =
                   change.before === "pass" && change.after === "fail"
                 return (
                   <Link
                     key={change.trial_id}
+                    {...pickable(`change:${trialKey(change)}:${move}`, () =>
+                      trialPick(change, move)
+                    )}
                     to={trialPath(task, config, change.trial_id)}
                     aria-label={`${config}, trial ${index + 1}, ${move}`}
                     className={cn(LINK, "min-w-4 text-center text-text")}
@@ -106,10 +115,10 @@ function Row({ row, columns }: { row: TaskRow; columns: string }) {
   )
 }
 
-function rowLabel({ task, changes, passes }: TaskRow): string {
+function changedWords({ changes, passes }: TaskRow): string {
   const changed = `${changes.length} changed`
-  if (!passes) return `${task}: ${changed}`
-  return `${task}: passes ${passes.before} to ${passes.after} of ${passes.compared}, ${changed}`
+  if (!passes) return changed
+  return `passes ${passes.before} to ${passes.after} of ${passes.compared}, ${changed}`
 }
 
 /** Of the compared trials: the passes that stay, those lost and those gained. */

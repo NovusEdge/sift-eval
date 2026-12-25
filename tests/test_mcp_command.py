@@ -98,4 +98,10 @@ def test_the_warning_and_the_clients_know_what_each_tool_is(tmp_path: Path) -> N
     assert set(reads) == SIFT_TOOL_NAMES
     # `codex exec` refuses a tool that is not marked, since it cannot ask.
     writing = {name for name, is_read in reads.items() if not is_read}
-    assert writing == {"propose_change", "reply_to_proposal", "regrade", "try_on_examples"}
+    assert writing == {
+        "close_request",
+        "propose_change",
+        "regrade",
+        "reply_to_proposal",
+        "try_on_examples",
+    }
