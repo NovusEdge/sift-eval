@@ -529,6 +529,30 @@
         "title": "CheckTally",
         "type": "object"
       },
+      "ComparedTask": {
+        "additionalProperties": false,
+        "properties": {
+          "compared": {
+            "default": 0,
+            "title": "Compared",
+            "type": "integer"
+          },
+          "passing": {
+            "default": 0,
+            "title": "Passing",
+            "type": "integer"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "title": "ComparedTask",
+        "type": "object"
+      },
       "Comparison": {
         "additionalProperties": false,
         "properties": {
@@ -2223,6 +2247,14 @@
             "default": 0,
             "title": "Not Reached",
             "type": "integer"
+          },
+          "per_task": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ComparedTask"
+            },
+            "title": "Per Task",
+            "type": "array"
           },
           "stale": {
             "default": 0,

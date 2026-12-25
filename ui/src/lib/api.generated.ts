@@ -609,6 +609,21 @@ export interface components {
       /** Uncertain */
       uncertain: number
     }
+    /** ComparedTask */
+    ComparedTask: {
+      /**
+       * Compared
+       * @default 0
+       */
+      compared: number
+      /**
+       * Passing
+       * @default 0
+       */
+      passing: number
+      /** Task */
+      task: string
+    }
     /** Comparison */
     Comparison: {
       /** A */
@@ -1263,6 +1278,11 @@ export interface components {
        * @default 0
        */
       not_reached: number
+      /**
+       * Per Task
+       * @default []
+       */
+      per_task: components["schemas"]["ComparedTask"][]
       /**
        * Stale
        * @default 0
