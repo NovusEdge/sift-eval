@@ -4,7 +4,7 @@ import { type ComponentProps, useState } from "react"
 
 import { formatAgo } from "@/components/sift/format"
 import { HoverText } from "@/components/sift/HoverText"
-import type { ConnectedAgent } from "@/lib/api"
+import { type ConnectedAgent, fetchRequests } from "@/lib/api"
 import {
   callSentence,
   callTarget,
@@ -16,9 +16,11 @@ import {
   servesEval,
 } from "@/lib/data/agentCalls"
 import { agentNames, programName } from "@/lib/data/agentName"
-import { Link } from "@/lib/route"
+import { useLiveApi } from "@/lib/live"
+import { Link, requestPath } from "@/lib/route"
 import { useNow } from "@/lib/useNow"
 import { cn } from "@/lib/utils"
+import { titleAndRest } from "@/screens/proposals/cardText"
 
 import { AgentFace, AgentFaces } from "./AgentFaces"
 import { AgentPicker } from "./AgentPicker"
@@ -131,7 +133,7 @@ export function AgentsInBar({
 }
 
 /** A button that opens what the agents have been doing. */
-function AgentActions({
+export function AgentActions({
   agents,
   here,
   side,
@@ -237,6 +239,9 @@ export function AgentSection({
           </p>
         </div>
       </header>
+      {here.evalName !== null && (
+        <HeldRequests agentId={agent.id} onFollow={onFollow} />
+      )}
       {lines.length === 0 ? (
         <p className="px-4 py-3 text-muted">No actions yet</p>
       ) : (
@@ -266,6 +271,37 @@ export function AgentSection({
         </button>
       )}
     </section>
+  )
+}
+
+/** The open eval's requests that this agent has taken and not yet answered, as links. */
+function HeldRequests({
+  agentId,
+  onFollow,
+}: {
+  agentId: string
+  onFollow: () => void
+}) {
+  const { data } = useLiveApi(() => fetchRequests(), [], "proposals")
+  const held = (data?.requests ?? []).filter(
+    ({ state, agent_id }) => state === "taken" && agent_id === agentId
+  )
+  if (held.length === 0) return null
+  return (
+    <ul className="flex flex-col gap-1 border-b border-line px-4 py-2.5">
+      {held.map(({ id, text }) => (
+        <li key={id} className="flex gap-2">
+          <span className="shrink-0 text-muted">Has your request</span>
+          <Link
+            to={requestPath(id)}
+            onClick={onFollow}
+            className="min-w-0 truncate rounded-sm underline outline-ring hover:text-accent focus-visible:outline-2"
+          >
+            {titleAndRest(text).title}
+          </Link>
+        </li>
+      ))}
+    </ul>
   )
 }
 
