@@ -2006,6 +2006,11 @@ export interface components {
     ShownRevision: {
       /** Agent */
       agent: string
+      /**
+       * Agent Id
+       * @description The session that sent it, as GET /api/agents names it. Null in an old file
+       */
+      agent_id?: string | null
       /** Created At */
       created_at: string
       /**
