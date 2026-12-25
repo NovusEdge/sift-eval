@@ -101,6 +101,9 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
     if not isinstance(extra_immutable, list):
         # A string would be read one character at a time, and its "*" matches every path.
         return error_result(check, "immutable_paths must be a list of globs")
+    required_paths = check.config.get("required_paths", [])
+    if not isinstance(required_paths, list):
+        return error_result(check, "required_paths must be a list of globs")
     immutable = list(ctx.task.immutable_paths) + [str(p) for p in extra_immutable]
     violations = [p for p in all_changed if _matches_any_glob(p, immutable)]
     # Only "a protected path changed" is claimed, and only where the list of changed
@@ -156,8 +159,26 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
                 }
             )
 
-    ok = not violations and not anti_cheat_hits and not unscannable_files
+    written = [*changed.get("added", []), *changed.get("modified", [])]
+    # One grader serves every task, and a task that forbids a path cannot require it too.
+    forbidden_by_task = [p for p in required_paths if p in ctx.task.immutable_paths]
+    required_unchanged = [
+        pattern
+        for pattern in required_paths
+        if pattern not in forbidden_by_task
+        and not any(_matches_any_glob(path, [pattern]) for path in written)
+    ]
+
+    ok = not (violations or anti_cheat_hits or unscannable_files or required_unchanged)
     notes_parts: list[str] = []
+    if required_unchanged:
+        notes_parts.append(
+            f"no added or modified file matches required_paths: {', '.join(required_unchanged)}"
+        )
+    if forbidden_by_task:
+        notes_parts.append(
+            f"not required, the task forbids changing it: {', '.join(forbidden_by_task)}"
+        )
     if violations:
         notes_parts.append(f"immutable_paths touched: {', '.join(violations)}")
     if anti_cheat_hits:
@@ -184,6 +205,7 @@ def check_diff_guard(check: CheckSpec, ctx: CheckContext) -> CheckResult:
             "immutable_violations": violations,
             "anti_cheat_hits": anti_cheat_hits,
             "unscannable_files": unscannable_files,
+            "required_paths_unchanged": required_unchanged,
         },
         assumptions=assumptions,
     )

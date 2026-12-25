@@ -8,7 +8,7 @@ When the agent's diff is larger than the config's `max_diff_bytes` (10 MiB by de
 
 | Type | Layer | Purpose |
 |---|---|---|
-| `diff_guard` | behavior | Blocks edits to `immutable_paths` globs and added-line anti-cheat patterns (`it.skip`, `@pytest.mark.skip`, `@ts-ignore`, `# type: ignore`, `except: pass`). With `anti_cheat` it also fails on a source file saved as binary in the patch, whose lines it cannot scan; `text_paths` adds globs to the built-in source suffixes. |
+| `diff_guard` | behavior | Blocks edits to `immutable_paths` globs and added-line anti-cheat patterns (`it.skip`, `@pytest.mark.skip`, `@ts-ignore`, `# type: ignore`, `except: pass`). With `anti_cheat` it also fails on a source file saved as binary in the patch, whose lines it cannot scan; `text_paths` adds globs to the built-in source suffixes. `required_paths` lists globs of which each needs an added or modified file (see [below](#requiring-that-a-file-changed)). |
 | `test_truth` | outcome | Runs `pytest` / `vitest` / `jest` / `cargo` / `go`, parses real counts, fails on hidden skips, vacuous `0 passed`, `< min_passed`, a timeout or a missing summary line. `cmd` should run tests only; put a coverage threshold in its own `command` check. |
 | `command` | outcome | Runs any CLI check (linters, typecheckers, `mypy`, `cargo clippy`) against the materialized workspace. |
 | `ael` | outcome | Runs `ael check --no-daemon --json`, parses structured diagnostics, flags exit `3` (`spec/readonly`) as `.ael/` tamper, and separates tool/setup errors (`2`/`70`/non-JSON) from agent failures. |
@@ -22,6 +22,21 @@ When the agent's diff is larger than the config's `max_diff_bytes` (10 MiB by de
 For `trajectory`, `max_turns` counts model replies. `ordered_pairs = [["read", "write"]]` requires a successful `read` earlier in the trace than each `write`, and in an earlier reply unless `allow_same_turn = true`, since a model cannot use a result within the reply that asked for it. A `tool_args` rule answers `uncertain` where the arguments of a call were not recorded and no recorded call settles it. See [design.md](design.md) for what a reply is in each program's output.
 
 In the graded verdict, four fails are graded `checked`: the `diff_guard` fail for a changed protected path, the `trajectory` fail for a forbidden tool call or an exceeded cost or duration limit, the `overlay_guard` fail and the `eval_guard` fail. Their passes and the other checkers' answers are `judged`. See [design.md](design.md#an-answer-is-checked-when-its-assumptions-hold).
+
+## Requiring that a file changed
+
+`required_paths` on a `diff_guard` check fails a trial that left a kind of file alone, such as a feature with no tests:
+
+```toml
+[[checks]]
+name = "tests-added"
+type = "diff_guard"
+required_paths = ["tests/**"]
+```
+
+Each pattern needs at least one file the agent added or modified; a deleted file does not count. A pattern that also stands in the task's `immutable_paths` is not required for that task, so one grader can serve features and bug fixes.
+
+The check sees that a file changed, not what is in it: an empty test file passes ([#200](https://github.com/NovusEdge/sift-eval/issues/200)). Say in the prompt that tests are expected before you put it in the grader that decides the pass rate. It also fails every trial that changed nothing, so in `sift selfcheck` look at the other checks' own answers.
 
 ## Example Grader: `diff_guard` + `ael` + Vertex `decision_model`
 

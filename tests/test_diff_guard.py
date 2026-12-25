@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from sift_eval.checkers import CheckContext
 from sift_eval.checkers.diff_guard import check_diff_guard
 from sift_eval.models import SCHEMA_VERSION, CheckSpec, RunRecord, TaskSpec
@@ -77,13 +79,41 @@ def test_a_protected_path_the_agent_changed_is_claimed_and_nothing_else_is(tmp_p
     assert claim("gone", deleted=["tests/test_auth.py"], modified=[".gitignore"])[1] == []
 
 
-def test_immutable_paths_given_as_a_string_is_an_error(tmp_path: Path):
+@pytest.mark.parametrize("key", ["immutable_paths", "required_paths"])
+def test_paths_given_as_a_string_are_an_error(tmp_path: Path, key: str):
     ctx = _make_ctx(tmp_path, changed_files={"added": [], "modified": ["src/a.py"], "deleted": []})
-    check = CheckSpec(
-        name="dg", type="diff_guard", layer="behavior", config={"immutable_paths": "docs/**"}
-    )
+    check = CheckSpec(name="dg", type="diff_guard", layer="behavior", config={key: "docs/**"})
     # Read one character at a time, its "*" would match every path.
     assert check_diff_guard(check, ctx).verdict == "error"
+
+
+def test_every_required_path_has_to_be_added_or_modified(tmp_path: Path):
+    check = CheckSpec(
+        name="dg",
+        type="diff_guard",
+        layer="behavior",
+        config={"required_paths": ["tests/**", "README.md"]},
+    )
+
+    def grade(name: str, *, immutable_paths: tuple[str, ...] = (), **changed: list[str]):
+        files = {"added": [], "modified": [], "deleted": [], **changed}
+        ctx = _make_ctx(tmp_path / name, changed_files=files, immutable_paths=immutable_paths)
+        return check_diff_guard(check, ctx)
+
+    both = grade("both", added=["tests/test_new.py"], modified=["README.md"])
+    assert both.verdict == "pass"
+
+    one = grade("one", modified=["README.md", "src/a.py"])
+    assert one.verdict == "fail"
+    assert one.details["required_paths_unchanged"] == ["tests/**"]
+
+    deleted = grade("deleted", modified=["README.md"], deleted=["tests/test_old.py"])
+    assert deleted.verdict == "fail"
+
+    # A task that forbids a path cannot also be failed for leaving it alone.
+    exempt = grade("exempt", modified=["README.md"], immutable_paths=("tests/**",))
+    assert exempt.verdict == "pass"
+    assert "tests/**" in exempt.notes
 
 
 def test_diff_guard_anti_cheat_checks_added_lines_only(tmp_path: Path):
