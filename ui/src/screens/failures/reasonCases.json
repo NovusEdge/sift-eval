@@ -1,7 +1,12 @@
 [
   {
     "name": "a pass",
-    "run": { "status": "ok", "timed_out": false, "error": null, "exit_code": 0 },
+    "run": {
+      "status": "ok",
+      "timed_out": false,
+      "error": null,
+      "exit_code": 0
+    },
     "grade": {
       "verdict": "pass",
       "checks": [{ "name": "tests", "verdict": "pass", "counted": true }],
@@ -11,7 +16,12 @@
   },
   {
     "name": "the first counted check with the trial's verdict",
-    "run": { "status": "ok", "timed_out": false, "error": null, "exit_code": 0 },
+    "run": {
+      "status": "ok",
+      "timed_out": false,
+      "error": null,
+      "exit_code": 0
+    },
     "grade": {
       "verdict": "fail",
       "checks": [
@@ -26,7 +36,12 @@
   },
   {
     "name": "an undecided trial",
-    "run": { "status": "ok", "timed_out": false, "error": null, "exit_code": 0 },
+    "run": {
+      "status": "ok",
+      "timed_out": false,
+      "error": null,
+      "exit_code": 0
+    },
     "grade": {
       "verdict": "uncertain",
       "checks": [
@@ -39,7 +54,12 @@
   },
   {
     "name": "a check that could not run",
-    "run": { "status": "ok", "timed_out": false, "error": null, "exit_code": 0 },
+    "run": {
+      "status": "ok",
+      "timed_out": false,
+      "error": null,
+      "exit_code": 0
+    },
     "grade": {
       "verdict": "error",
       "checks": [{ "name": "tests", "verdict": "error", "counted": true }],
@@ -112,7 +132,12 @@
   },
   {
     "name": "the grader broke",
-    "run": { "status": "ok", "timed_out": false, "error": null, "exit_code": 0 },
+    "run": {
+      "status": "ok",
+      "timed_out": false,
+      "error": null,
+      "exit_code": 0
+    },
     "grade": {
       "verdict": "error",
       "checks": [],
@@ -122,13 +147,23 @@
   },
   {
     "name": "not graded yet",
-    "run": { "status": "ok", "timed_out": false, "error": null, "exit_code": 0 },
+    "run": {
+      "status": "ok",
+      "timed_out": false,
+      "error": null,
+      "exit_code": 0
+    },
     "grade": null,
     "reason": null
   },
   {
     "name": "a failure nothing explains",
-    "run": { "status": "ok", "timed_out": false, "error": null, "exit_code": 0 },
+    "run": {
+      "status": "ok",
+      "timed_out": false,
+      "error": null,
+      "exit_code": 0
+    },
     "grade": { "verdict": "fail", "checks": [], "checker_errors": [] },
     "reason": null
   }

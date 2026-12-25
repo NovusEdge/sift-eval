@@ -126,6 +126,8 @@ The file is written with sorted keys and two-space indents, so an eval's `ui.jso
 
 ## Record gaps
 
+Each item of `trials` has `reason`, why the trial did not pass: the name of the first counted check, in the order they ran, that has the trial's verdict; or `timed out`, `diff not captured` or `agent crashed` for a run that ended in an agent error, whatever its checks say; or `run failed` or `grader failed` when no check settled it. It is `null` for a pass, and when the record says nothing, such as for a trial that is not graded yet.
+
 Each item of `trials` has `record_gaps`, a list of the ways its record is incomplete: `no steps recorded`, `run stopped at its timeout`, `diff truncated`, `diff capture failed`, `files left out of the diff by a .gitignore`, `files git could not record`. These are the gaps that show without reading the trial's trace. `sift report --undecided` reads the trace and also reports an unreadable line in it and a tool call without a name.
 
 ## Undecided lists

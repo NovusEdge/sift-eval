@@ -155,7 +155,10 @@ A screen for one trial at `/e/<name>/trial/<task>/<config>/<trial id>`. Two colu
 
 The header has the task, the config, the walk and the way back:
 
-- Previous and next go through a cell's repeats, then the next cell of By task, or through a finding's trials when the screen was opened by its "Open N trials". The counter is the trial's repeat in its cell, or during a finding's walk its place in the finding's trials ("2 / 19"), and is left out until those are known. A step replaces the history entry, so one Back leaves the trials, and a reload keeps the trial and the walk.
+- Previous, the counter and next all go through one set of trials: a finding's trials when the screen was opened by its "Open N trials", and otherwise the repeats of the trial's task and config that the filters let through. Previous is off on the first and next on the last. The counter is the trial's place in the set ("2 / 19"), and is left out until the set is known.
+- The counter is a button, with an up-down mark, that opens the set: a row for each trial with its verdict mark, task, config with the maker's mark (and the repeat number where the set has several trials of that task and config), the reason it did not pass, time and cost. The current trial is marked. A set of more than 10 has a search field that filters by task or config; typing shows it in a shorter one. The arrow keys move, Enter opens the trial, Escape closes and the focus returns to the button. At most 200 rows are drawn, and the list then ends "first 200 · search to narrow"; a search looks through the whole set.
+- The reason is the server's: the name of the deciding check, or "timed out", "diff not captured", "agent crashed", "run failed" or "grader failed", as the reason box in the rail has it. It is empty for a pass and "?" when the record says nothing.
+- A step or a pick replaces the history entry, so one Back leaves the trials, and a reload keeps the trial and the set.
 - The way back is named after the screen the trial was opened from, and is Failures when none is known. It and the browser's Back return that screen with its filters, its scroll position and its focused control. A dialog that was open there, and what had been expanded or picked on the screen, is not restored.
 - The heading takes the focus when the screen opens.
 

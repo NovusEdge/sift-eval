@@ -5,6 +5,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ## [Unreleased]
 
 ### Added
+- On the trial screen the counter between previous and next opens a list of the trials they go through, to jump to one. Each item of the server's trial list has `reason`, why it did not pass. See [docs/api.md](docs/api.md).
 - `sift mcp [path ...]` gives a coding agent tools over the Model Context Protocol: it reads reports, trials and unchecked behaviours, and proposes a change to a grader with the verdicts it would change. Only a person can accept a proposal. `fastmcp` and `platformdirs` are now installed with sift. See [docs/cli.md](docs/cli.md#connecting-an-agent).
 - `sift serve` has routes to read an agent's proposals and to comment on, send back, accept or reject them, `GET /api/agents` for the agents connected through `sift mcp`, and `GET /api/events`, a stream that tells an open page when either changed. `GET /api/evals` gained `open_proposals`. The web UI does not show any of this yet. See [docs/api.md](docs/api.md#proposals).
 - `sift run` warns about a trial whose agent had the tools of `sift mcp`, with which it could read the graders.
@@ -17,6 +18,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - `diff_guard` takes `required_paths`: globs of which each needs a file the agent added or modified, such as `tests/**` for a feature that has to come with tests. A pattern the task's `immutable_paths` also holds is not required for that task. See [docs/checkers.md](docs/checkers.md#requiring-that-a-file-changed). ([#200](https://github.com/NovusEdge/sift-eval/issues/200))
 
 ### Changed
+- On a trial opened without a finding, previous and next stay within the repeats of its task and config, which is what the counter counts. They no longer go on into the other cells.
 - In the web UI a trial opens on a screen of its own, at `/e/<name>/trial/<task>/<config>/<trial id>`, in place of the panel that slid over Failures. Its steps are a table with one line per tool call, and a row opens to the whole command, its output and the diff of the file it changed. It also shows the warnings the run recorded. An address of the old panel still opens the trial.
 - `sift serve` serves the packaged web UI when started on a folder of evals or on several paths, not only on one eval.
 - `sift serve` runs on FastAPI and uvicorn, which are now installed with sift. Other commands do not load them. With `--no-deps`, `sift serve` exits 2 and names the two packages. The routes and their answers are unchanged, except that a method other than `GET`, `POST` or `PUT` gets a JSON body with the code `unsupported_method` in place of an HTML page.
