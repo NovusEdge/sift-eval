@@ -40,7 +40,7 @@ def test_a_real_server_regrades_with_a_command_that_reads_its_input(tmp_path: Pa
         async with asyncio.timeout(40), Client(transport) as client:
             result = await client.call_tool("regrade", {"proposal_id": proposal_id})
             assert json.loads(result.content[0].text)["remaining"] == 0
-            assert len(await client.list_tools()) == 10
+            assert len(await client.list_tools()) == len(SIFT_TOOL_NAMES)
 
     asyncio.run(work())
     grade = load_json(

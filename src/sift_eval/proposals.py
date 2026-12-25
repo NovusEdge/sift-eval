@@ -8,16 +8,24 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Collection, Iterator
+import time
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from sift_eval.check_answers import MOST_EXAMPLES, Evidence, Example, gather_evidence
 from sift_eval.models import GraderSpec, SuiteSpec
-from sift_eval.proposal_preview import CheckFailedToRunError, Preview, preview_change
+from sift_eval.proposal_preview import (
+    CheckFailedToRunError,
+    Preview,
+    changed_checks,
+    preview_change,
+)
 from sift_eval.regrading import saved_grades
+from sift_eval.saved_trials import TrialAddressError, TrialNotFoundError, find_trial_dir
 from sift_eval.store import (
     _validate_name,
     atomic_write_bytes,
@@ -73,11 +81,18 @@ class FileChange(_Saved):
 class Revision(_Saved):
     created_at: str
     agent: str
+    sentence: str | None = None
+    """What the person said a good result is, in their words, which the change is for."""
     reason: str
     files: list[FileChange] = Field(min_length=1, max_length=1)
     """One, a grader, for now. A list so that files that belong together, such as a line
     of intent.md and the check that enforces it, can later be answered as one."""
     preview: Preview
+    examples: list[Example] = []
+    dropped_examples: list[Example] = []
+    """Those that earlier revisions named and this one does not. They are asked about too, so
+    that a check cannot be made to look right by leaving out where it is wrong."""
+    evidence: Evidence = Evidence()
 
     @property
     def digest(self) -> str:
@@ -317,6 +332,38 @@ def _written_change(
     return change, saved, new
 
 
+def _require_examples_that_show_something(
+    suite: SuiteSpec, examples: Sequence[Example], changed: Collection[str]
+) -> None:
+    if len(examples) > MOST_EXAMPLES:
+        raise ProposalRefusedError(f"There are more than {MOST_EXAMPLES} examples")
+    for example in examples:
+        _checked_text(example.why, "reason of an example")
+        if example.check not in changed:
+            raise ProposalRefusedError(
+                f"The check {example.check!r} is not new or changed, so an example of it shows "
+                "nothing about this change"
+            )
+        try:
+            find_trial_dir(suite, *example.key)
+        except (TrialAddressError, TrialNotFoundError) as exc:
+            raise ProposalRefusedError(f"There is no trial {'/'.join(example.key)}") from exc
+
+
+def _dropped_examples(
+    earlier: Sequence[Revision], examples: Sequence[Example], changed: Collection[str]
+) -> list[Example]:
+    """What `earlier` revisions named and this one does not, about a check it still changes."""
+
+    def named(example: Example) -> tuple[object, ...]:
+        # With the answer, so that turning it around is no way to make an example right.
+        return example.key, example.check, example.expected
+
+    before = {named(example): example for revision in earlier for example in revision.examples}
+    now = {named(example) for example in examples}
+    return [e for name, e in before.items() if name not in now and e.check in changed]
+
+
 def propose_change(
     suite: SuiteSpec,
     *,
@@ -325,22 +372,52 @@ def propose_change(
     new_text: str,
     reason: str,
     agent: str,
+    sentence: str | None = None,
+    examples: Sequence[Example] = (),
     proposal_id: str | None = None,
     preview_secs: float = 30.0,
 ) -> Proposal:
-    """Save a new proposal, or a new revision of the one with `proposal_id`."""
+    """Save a new proposal, or a new revision of the one with `proposal_id`.
+
+    A revision without a `sentence` keeps that of the one before it.
+    """
     reason = _checked_text(reason, "reason")
+    if sentence is not None:
+        sentence = _checked_text(sentence, "sentence")
     change, old, new = _written_change(suite, grader, base_sha256, new_text)
+    changed = {check.name for check in changed_checks(old, new)}
+    _require_examples_that_show_something(suite, examples, changed)
+    dropped: list[Example] = []
     if proposal_id is not None:
         # Before the preview, which can take its whole time.
-        _require_revisable(read_proposal(suite, proposal_id), change)
+        revised = read_proposal(suite, proposal_id)
+        _require_revisable(revised, change)
+        dropped = _dropped_examples(revised.revisions, examples, changed)
+        sentence = sentence or revised.revisions[-1].sentence
+    stop_at = time.monotonic() + preview_secs
     try:
         preview = preview_change(suite, old, new, give_up_after=preview_secs)
+        evidence = gather_evidence(
+            suite,
+            old,
+            new,
+            [*examples, *dropped],
+            preview,
+            give_up_after=max(1.0, stop_at - time.monotonic()),
+        )
     except CheckFailedToRunError as exc:
         raise ProposalRefusedError(f"The new text is not a working grader: {exc}") from exc
     now = utc_now_iso()
     revision = Revision(
-        created_at=now, agent=agent, reason=reason, files=[change], preview=preview
+        created_at=now,
+        agent=agent,
+        sentence=sentence,
+        reason=reason,
+        files=[change],
+        preview=preview,
+        examples=list(examples),
+        dropped_examples=dropped,
+        evidence=evidence,
     )
     if proposal_id is None:
         proposal = Proposal(id=make_trial_id(), created_at=now, agent=agent, revisions=[revision])

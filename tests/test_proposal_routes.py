@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -11,10 +12,11 @@ from test_serve import _request, _running_server
 
 from sift_eval import api_models as models
 from sift_eval import proposals
+from sift_eval.check_answers import Example
 from sift_eval.grader import grade_suite
 from sift_eval.proposals import Proposal
 from sift_eval.regrading import regrade_trials
-from sift_eval.store import file_lock, load_suite
+from sift_eval.store import atomic_write_json, file_lock, load_suite
 
 STRICTER = GRADER + '\n[[checks]]\nname = "says_done"\ntype = "output"\ncontains = "done"\n'
 BASE = "/api/evals/orders/proposals"
@@ -32,7 +34,9 @@ def _grader_file(root: Path) -> Path:
     return root / "graders" / "default.toml"
 
 
-def _propose(root: Path, new_text: str = STRICTER, proposal_id: str | None = None) -> Proposal:
+def _propose(
+    root: Path, new_text: str = STRICTER, proposal_id: str | None = None, **more: Any
+) -> Proposal:
     return proposals.propose_change(
         load_suite(root),
         grader="default",
@@ -41,6 +45,7 @@ def _propose(root: Path, new_text: str = STRICTER, proposal_id: str | None = Non
         reason="Trials that never finish pass",
         agent="codex 0.179.0",
         proposal_id=proposal_id,
+        **more,
     )
 
 
@@ -109,6 +114,39 @@ def test_a_person_reads_a_proposal_answers_it_and_sees_the_regrade(root: Path) -
         proposals.accept(load_suite(root), later.id, digest=later.revisions[0].digest)
         after = _get(addr, one)[1]
         assert (after["regrade_scope"], after["regrade_progress"]) == (None, None)
+
+
+def test_a_person_sees_the_sentence_the_examples_and_what_they_said_of_them(root: Path) -> None:
+    trial = root / "runs" / "orders" / "t1" / "default" / "20261225T100000Z-aaa111"
+    review = {"reviewer": "ana", "verdict": "pass", "annotated_at": "2026-12-25T10:00:00Z"}
+    atomic_write_json(trial / "grades" / "_human" / "ana.json", review)
+    (root / "intent.md").write_text("A trial says\n  when it is done.\n", encoding="utf-8")
+    example = Example(
+        task="t1",
+        config_slug="default",
+        trial_id=trial.name,
+        check="says_done",
+        expected="fail",
+        why="It never ends",
+    )
+    first = _propose(root, sentence="A trial says when it is done.", examples=[example])
+    _propose(root, proposal_id=first.id)
+    _propose(root, proposal_id=first.id, sentence="A trial ends")
+    one = f"{BASE}/{first.id}"
+    with _running_server(root) as addr:
+        _, shown = _get(addr, one)
+        _matches(models.ProposalDetail, shown)
+        named, left_out, reworded = shown["revisions"]
+        [seen] = named["examples"]
+        assert (seen["outcome"], seen["reviews"]) == ("right", {"ana": "pass"})
+        assert "ana" in " ".join(named["look_at"])
+        assert [(e["outcome"], e["dropped"]) for e in left_out["examples"]] == [("right", True)]
+        # A revision that says nothing about the sentence is still for the same one.
+        assert [r["sentence_in_intent"] for r in (named, left_out, reworded)] == [True, True, False]
+
+        shutil.rmtree(trial)
+        [gone] = _get(addr, one)[1]["revisions"][0]["examples"]
+        assert (gone["outcome"], gone["reviews"]) == ("right", {})
 
 
 def test_an_answer_that_cannot_be_used_changes_nothing(root: Path) -> None:
