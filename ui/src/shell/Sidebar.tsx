@@ -1,4 +1,4 @@
-import { type ReactNode, useContext } from "react"
+import { useContext } from "react"
 import {
   Bot,
   ChartNoAxesColumn,
@@ -37,8 +37,11 @@ import { useIsAnyRequestLoading } from "@/lib/useApi"
 import { cn } from "@/lib/utils"
 
 import { type EvalData, EvalDataContext } from "./evalData"
+import { EvalNav } from "./EvalNav"
 import { EvalSwitcher } from "./EvalSwitcher"
+import { FadingText } from "./FadingText"
 import { Logo } from "./Logo"
+import { QUIET_ROW, ROW } from "./sidebarRow"
 import { StarLink } from "./StarLink"
 
 const collapsedStore = textStore("sift.sidebarCollapsed", () => localStorage)
@@ -62,10 +65,6 @@ const SETTINGS: NavItem = {
   label: "Settings",
   icon: Settings2,
 }
-
-const ROW =
-  "flex w-full items-center gap-3 overflow-hidden rounded px-2.5 text-sm whitespace-nowrap outline-none transition-[height,color] duration-200 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-const QUIET_ROW = "text-muted hover:text-text"
 
 /** Outside an `EvalDataContext`, on the home, it has no eval and so no screens. */
 export function Sidebar({ list }: { list?: EvalList }) {
@@ -106,14 +105,23 @@ export function Sidebar({ list }: { list?: EvalList }) {
           <>
             <EvalName data={data} list={list} isCollapsed={isCollapsed} />
             <nav aria-label="Screens" className={cn("mt-6", listGap)}>
-              {SCREENS.map((item) => (
-                <NavLink
-                  key={item.path}
-                  item={item}
-                  isCollapsed={isCollapsed}
-                  className={rowHeight}
-                />
-              ))}
+              {SCREENS.map((item) =>
+                item.path === "/eval" ? (
+                  <EvalNav
+                    key={item.path}
+                    waiting={data.entry?.open_proposals ?? 0}
+                    isCollapsed={isCollapsed}
+                    className={rowHeight}
+                  />
+                ) : (
+                  <NavLink
+                    key={item.path}
+                    item={item}
+                    isCollapsed={isCollapsed}
+                    className={rowHeight}
+                  />
+                )
+              )}
             </nav>
           </>
         ) : (
@@ -258,13 +266,8 @@ function NavLink({
   className: string
 }) {
   const { screen } = useRoute()
-  // A trial counts as part of Failures, and Eval has two more addresses.
-  const parents: Partial<Record<typeof screen, typeof screen>> = {
-    trial: "failures",
-    "blind-spots": "eval",
-    "eval-canvas": "eval",
-  }
-  const openScreen = parents[screen] ?? screen
+  // A trial counts as part of Failures.
+  const openScreen = screen === "trial" ? "failures" : screen
   const isCurrent = openScreen === matchRoute(path).screen
 
   return (
@@ -284,25 +287,5 @@ function NavLink({
       />
       <FadingText isHidden={isCollapsed}>{label}</FadingText>
     </Link>
-  )
-}
-
-/** Hidden by opacity alone, so the text still names its control for a screen reader. */
-function FadingText({
-  isHidden,
-  children,
-}: {
-  isHidden: boolean
-  children: ReactNode
-}) {
-  return (
-    <span
-      className={cn(
-        "min-w-0 truncate transition-opacity duration-200 motion-reduce:transition-none",
-        isHidden && "opacity-0"
-      )}
-    >
-      {children}
-    </span>
   )
 }
