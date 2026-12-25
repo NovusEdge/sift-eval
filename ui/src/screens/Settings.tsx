@@ -3,7 +3,6 @@ import { type ReactNode, useId, useState } from "react"
 
 import type { ThemeMode, ThemeName } from "@/components/theme-provider"
 import { Input } from "@/components/ui/input"
-import { formatCost } from "@/lib/data/cost"
 import { isThreshold, useSettings } from "@/lib/settings"
 import { useLocalOnlyReason } from "@/lib/settingsFile"
 import { cn } from "@/lib/utils"
@@ -21,7 +20,7 @@ const MODES: { name: ThemeMode; label: string }[] = [
 
 export function Settings() {
   const { settings, isSaved, updateSettings } = useSettings()
-  const { theme, mode, regressionThreshold, currency, showProvider } = settings
+  const { theme, mode, regressionThreshold, showProvider } = settings
   const localOnlyReason = useLocalOnlyReason()
 
   return (
@@ -76,33 +75,6 @@ export function Settings() {
           <Note>
             Sets this UI&apos;s warning marks only. A pass rate is marked when
             its range is wider than this.
-          </Note>
-        </SettingRow>
-
-        <SettingRow title="Currency">
-          <div className="flex flex-wrap items-start gap-4">
-            <SymbolField
-              value={currency.symbol}
-              onChange={(symbol) =>
-                updateSettings({ currency: { ...currency, symbol } })
-              }
-            />
-            <NumberField
-              label="Rate per US dollar"
-              value={currency.rate}
-              isAllowed={(rate) => rate > 0}
-              requirement="Enter a number above 0."
-              onChange={(rate) =>
-                updateSettings({ currency: { ...currency, rate } })
-              }
-            />
-          </div>
-          <Note>
-            sift records dollars. A cost of 1 dollar shows as{" "}
-            <span className="font-mono text-text">
-              {formatCost(1, currency)}
-            </span>
-            .
           </Note>
         </SettingRow>
 
@@ -230,36 +202,6 @@ function Field({
       </label>
       {children(id)}
     </div>
-  )
-}
-
-/** Saves each keystroke. The store reads an empty symbol as `$`. */
-function SymbolField({
-  value,
-  onChange,
-}: {
-  value: string
-  onChange: (symbol: string) => void
-}) {
-  /** What is typed. Without it, emptying the field to type another symbol would fill in `$`. */
-  const [draft, setDraft] = useState<string | null>(null)
-  return (
-    <Field label="Symbol">
-      {(id) => (
-        <Input
-          id={id}
-          value={draft ?? value}
-          maxLength={8}
-          autoComplete="off"
-          onChange={({ target }) => {
-            setDraft(target.value)
-            onChange(target.value)
-          }}
-          onBlur={() => setDraft(null)}
-          className="w-24 font-mono"
-        />
-      )}
-    </Field>
   )
 }
 

@@ -1,6 +1,6 @@
 import { AgentAvatar } from "@/components/sift/AgentAvatar"
 import { ChangeArrow } from "@/components/sift/ChangeArrow"
-import { LinkRow } from "@/components/sift/LinkRow"
+import { isRowClick } from "@/components/sift/LinkRow"
 import { ModelName, ProgramName } from "@/components/sift/ModelName"
 import { PassRate } from "@/components/sift/PassRate"
 import { TrustMark } from "@/components/sift/TrustMark"
@@ -12,14 +12,24 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { Link } from "@/lib/route"
 
-import { type AgentRow, type LastBatch, overviewLink } from "./agentRows"
+import {
+  type AgentRow,
+  type LastBatch,
+  type OpenAgent,
+  openLabel,
+} from "./agentRows"
 import { CopyIdButton } from "./CopyIdButton"
 
 const HEAD = "h-10 text-xs font-normal text-muted"
 
-export function AgentTable({ rows }: { rows: AgentRow[] }) {
+export function AgentTable({
+  rows,
+  onOpen,
+}: {
+  rows: AgentRow[]
+  onOpen: OpenAgent
+}) {
   return (
     <Table className="font-mono [&_td:first-child]:pl-6 [&_td:last-child]:pr-6 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
       <TableHeader>
@@ -40,31 +50,40 @@ export function AgentTable({ rows }: { rows: AgentRow[] }) {
       </TableHeader>
       <TableBody>
         {rows.map((row) => (
-          <Row key={row.agent.agentId} row={row} />
+          <Row key={row.agent.agentId} row={row} onOpen={onOpen} />
         ))}
       </TableBody>
     </Table>
   )
 }
 
-function Row({ row }: { row: AgentRow }) {
+function Row({ row, onOpen }: { row: AgentRow; onOpen: OpenAgent }) {
   const { agent, gradedTrials, rateWarning, lastBatch } = row
   const configs = agent.configs.join(", ")
-  const { destination, label } = overviewLink(agent)
 
   return (
-    <LinkRow {...destination} className="h-18">
+    // A click anywhere in the row opens it; the keyboard has the button in its first cell.
+    <TableRow
+      onClick={(event) => {
+        if (isRowClick(event)) onOpen(agent, event.currentTarget)
+      }}
+      className="h-18 cursor-pointer"
+    >
       <TableCell>
         <span className="flex items-center gap-3">
           <AgentAvatar agentId={agent.agentId} size={32} />
-          <Link
-            {...destination}
-            aria-label={label}
-            className="rounded-sm outline-ring focus-visible:outline-2 focus-visible:outline-offset-4"
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-label={openLabel(agent)}
+            onClick={(event) =>
+              onOpen(agent, event.currentTarget.closest("tr")!)
+            }
+            className="cursor-pointer rounded-sm text-left outline-ring focus-visible:outline-2 focus-visible:outline-offset-4"
           >
             <ProgramName program={agent.program} model={agent.model} />{" "}
             <span className="text-xs text-muted">{agent.version}</span>
-          </Link>
+          </button>
         </span>
       </TableCell>
       <TableCell>
@@ -87,7 +106,7 @@ function Row({ row }: { row: AgentRow }) {
         {lastBatch && <LastBatchFigures lastBatch={lastBatch} />}
       </TableCell>
       <TableCell className="text-right">{agent.trials}</TableCell>
-    </LinkRow>
+    </TableRow>
   )
 }
 

@@ -61,7 +61,7 @@ sift's `uncertain` verdict is shown as "undecided". A "trial" is one agent attem
 
 ## Shell
 
-- A left sidebar, 232px expanded and 72px collapsed. Top: the sift logo (mark alone when collapsed), which links to Overview. Then the eval's name beside a 28px moon, then Overview, Failures, Eval, Agents, Experiments, Dashboards.
+- A left sidebar, 232px expanded and 72px collapsed. Top: the sift logo (mark alone when collapsed), which links to Overview. Then the eval's name beside a 28px moon, then Overview, Dashboards, Failures, Eval, Agents, Experiments.
 - At the bottom, in this order: "Star on GitHub", a link to the repository that opens in a new tab; the mode switch, named after the mode a click changes to; Settings; the collapse control. Each shows its icon alone when collapsed.
 - The star beside the GitHub mark fills and twinkles once shortly after the page loads, and again on hover and focus. It never loops, and does not move under reduced motion. No star count is fetched: the UI calls no outside service.
 - A filter bar in the header of every screen but Settings: batch, experiment, config, task, then "More", which holds the agent filter and the two dates. A filter under More that has a value is shown in the bar, so nothing set is hidden; it moves there when More closes. It has a row of its own under the screen's title, aligned with the content's left edge, and wraps on a narrow window. A screen's own controls sit at the right end of the title's row. It lives in the URL query, so a link carries it. The config filter means exactly one config: it is sent as `config_slug`, so `fast` does not include `fast@model`. A batch is listed by its start time (UTC) and short id.
@@ -112,7 +112,7 @@ The screen opens on the newest batch. Under the filters is one sentence about wh
   - the last batch as a sentence ("38%, down 13 from 51%", "100%, the same as the batch before" or "First graded batch: 100%"), with its warning marks, and the time and batch id of it and of the one before. The change in points, here and wherever a change is shown, is the difference of the two printed percentages
   - average and total cost, trials and batches
   - pass rate by batch, as a line with a time range, the previous batch as a dashed line, and a click on a point that opens its trials
-  - the radar by task (see Dashboards) for this config, over the lead's when this is not the lead. Where the two have fewer than 3 tasks in common the lead is left off. With fewer than 3 tasks of the config's own, its radar is drawn alone over every task under the filters, a ring on those it did not run; with fewer than 3 tasks under the filters, a sentence says a radar needs that many. A click on a spoke opens Failures for that task and config
+  - the radar by task for this config alone, over every task under the filters, with a ring on those it did not run; with fewer than 3 tasks under the filters, a sentence says a radar needs that many. A click on a spoke opens Failures for that task and config
   - "Trials per task", one line per task with the lowest share of its trials passed first, then by name: the task, one bar split into passed and failed trials (undecided, errored and ungraded trials leave the track empty), and "N of M passed". A line opens Failures under that task and config. The section has no key line and draws no mark per trial
   - each agent that ran the config: program, version, model and trial count
   - links to Failures, Experiments and Agents that set the config filter and keep the others
@@ -229,7 +229,7 @@ States:
 
 ### Agents
 
-Each agent that ran trials on this eval: program, version, model, config, the 12-character id, pass rate with change, trial count. A row or card opens Overview filtered to that agent.
+Each agent that ran trials on this eval: program, version, model, config, the 12-character id, pass rate with change, trial count. A row or card opens the config dialog (see Overview) for the agent's config, grown from the row or card, and the screen stays on Agents. An agent that ran under several configs opens its first.
 
 - Two modes, list (the default) and grid. The choice is kept.
 - List is a table with one row per agent. Grid is one card per agent, with the pass rate as the large figure.
@@ -280,7 +280,6 @@ A tile grid the person arranges. A custom chart is a measure, a grouping and a c
 - Theme: accent presets, periwinkle and lavender to start.
 - Mode: dark or light. It is the same saved value as the sidebar's switch.
 - Regression threshold, default 5 points. It sets the UI's warning marks only.
-- Currency: a symbol and a rate, default `$` and 1. sift records dollars.
 - Show the provider a model was run through, off by default: the host's logo (Nebius, opencode, OpenRouter) after the model's name, with its name on hover, or the name for a host without a logo.
 
 What the UI keeps goes into two files that `sift serve` reads and writes, with a copy in the browser's storage:
@@ -326,7 +325,7 @@ A number gets a warning mark only when shaky trials could change the conclusion,
 
 ## Cost
 
-A bare figure with the chosen symbol: the mean of `cost_usd` over trials that have one, times the rate. Under one unit of currency it keeps two significant digits (`$0.013`); from one unit up, two decimals. Hover text names it as the average cost of one trial.
+A bare figure: the mean of `cost_usd` over trials that have one, shown in US dollars as recorded. Under one dollar it keeps two significant digits (`$0.013`); from one dollar up, two decimals. Hover text names it as the average cost of one trial.
 
 ## Motion and states
 

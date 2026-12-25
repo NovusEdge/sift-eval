@@ -43,8 +43,9 @@ export function Lifecycle({
     >
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
         <h2 id="eval-lifecycle">Lifecycle</h2>
-        <span title="The default grader" className="font-mono text-text">
-          {shownName}
+        {/* A bare name beside the heading read as a lifecycle that could be switched. */}
+        <span title="The default grader">
+          grader <span className="font-mono text-text">{shownName}</span>
         </span>
         {otherNames.length > 0 && (
           <p>

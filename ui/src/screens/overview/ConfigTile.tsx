@@ -13,20 +13,17 @@ import { Tile } from "@/components/sift/Tile"
 import { TrustMark } from "@/components/sift/TrustMark"
 import type { TrialListItem } from "@/lib/api"
 import type { Batch } from "@/lib/data/batches"
-import type { Currency } from "@/lib/data/cost"
 
 import type { ConfigFigures, LastBatch } from "./figures"
 
 export function ConfigTile({
   figures,
   trials,
-  currency,
   className,
 }: {
   figures: ConfigFigures
   /** The trials the filters select, of any config. */
   trials: TrialListItem[]
-  currency: Currency
   className?: string
 }) {
   const { config, averageCostUsd, passRate, warning, lastBatch } = figures
@@ -50,7 +47,7 @@ export function ConfigTile({
         </>
       }
       isName
-      actions={<Cost usd={averageCostUsd} {...currency} />}
+      actions={<Cost usd={averageCostUsd} />}
       className={className}
     >
       <div className="@container relative mb-1 flex h-12 items-baseline gap-2.5">

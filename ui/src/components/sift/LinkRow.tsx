@@ -18,24 +18,27 @@ export function LinkRow({
   to: string
   filters: Filters
 }) {
-  function open(event: MouseEvent<HTMLTableRowElement>) {
-    const target = event.target as Element
-    // React also reports clicks in a trust mark's popover here, though it is drawn elsewhere.
-    const isInRow = event.currentTarget.contains(target)
-    if (!isInRow || target.closest("a, button")) return
-    // The browser opens a new tab for the link in the row, not for a click beside it.
-    const hasModifier =
-      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
-    // A drag that selects text in the row ends in a click too.
-    const hasSelection = !!window.getSelection()?.toString()
-    if (hasModifier || hasSelection) return
-    navigate(to, { filters })
-  }
   return (
     <TableRow
-      onClick={open}
+      onClick={(event) => {
+        if (isRowClick(event)) navigate(to, { filters })
+      }}
       className={cn("cursor-pointer", className)}
       {...props}
     />
   )
+}
+
+/** Whether a click in a row is meant for the row, and not for a control or a selection in it. */
+export function isRowClick(event: MouseEvent<HTMLTableRowElement>): boolean {
+  const target = event.target as Element
+  // React also reports clicks in a trust mark's popover here, though it is drawn elsewhere.
+  const isInRow = event.currentTarget.contains(target)
+  if (!isInRow || target.closest("a, button")) return false
+  // The browser opens a new tab for the link in the row, not for a click beside it.
+  const hasModifier =
+    event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+  // A drag that selects text in the row ends in a click too.
+  const hasSelection = !!window.getSelection()?.toString()
+  return !hasModifier && !hasSelection
 }

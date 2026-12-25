@@ -3,9 +3,7 @@ import { type ReactNode, type RefObject, useMemo } from "react"
 import { AgentAvatar } from "@/components/sift/AgentAvatar"
 import { changeInPoints } from "@/components/sift/changeInPoints"
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
-import { leadSeries } from "@/components/sift/charts/leadSeries"
-import { MIN_SPOKES, radarConfigs } from "@/components/sift/charts/radarData"
-import { RadarView } from "@/components/sift/charts/RadarView"
+import { MIN_SPOKES } from "@/components/sift/charts/radarData"
 import { TaskRadar } from "@/components/sift/charts/TaskRadar"
 import {
   formatDayTime,
@@ -27,7 +25,7 @@ import { buttonVariants } from "@/components/ui/button"
 import type { Summary, TrialListItem } from "@/lib/api"
 import { distinctAgents } from "@/lib/data/agents"
 import { type Batch, groupByBatch, UNTRACKED } from "@/lib/data/batches"
-import { type Currency, formatCost, totalCost } from "@/lib/data/cost"
+import { formatCost, totalCost } from "@/lib/data/cost"
 import { isGraded, suitePassRate } from "@/lib/data/passRate"
 import { passRateSeries, type SeriesPoint } from "@/lib/data/series"
 import { rateWarning } from "@/lib/data/trust"
@@ -59,7 +57,6 @@ export type ConfigDialogData = {
   summary: Summary
   /** The chart styles of the configs shown. */
   series: ChartSeries[]
-  currency: Currency
 }
 
 /** Everything about one config under the current filters, grown out of its row or tile. */
@@ -100,13 +97,7 @@ export function ConfigDialog({
   )
 }
 
-function ConfigDetails({
-  figures,
-  trials,
-  summary,
-  series,
-  currency,
-}: ConfigDialogData) {
+function ConfigDetails({ figures, trials, summary, series }: ConfigDialogData) {
   const { config } = figures
   const own = useMemo(
     () => trials.filter((trial) => trial.config_slug === config),
@@ -134,7 +125,7 @@ function ConfigDetails({
           />
         </Section>
         <Section title="Cost and runs">
-          <CostAndRuns own={own} figures={figures} currency={currency} />
+          <CostAndRuns own={own} figures={figures} />
         </Section>
         {points.length > 0 && (
           <PassRateByBatch points={points} series={series} figures={figures} />
@@ -214,10 +205,7 @@ function PassRateByBatch({
   )
 }
 
-/**
- * The config's radar over the lead's. A config with too few tasks of its own for that shape
- * is drawn alone over every task, so that the dialog always has its radar.
- */
+/** The config's own radar over every task under the filters, a ring on those it did not run. */
 function ByTask({
   config,
   trials,
@@ -227,35 +215,18 @@ function ByTask({
   trials: TrialListItem[]
   series: ChartSeries[]
 }) {
-  const lead = leadSeries(series)?.config ?? config
   const { withShownBatch } = useOverviewBatch()
-  // This config first, so that where the two share too few tasks it is the lead that goes.
-  const { drawn, skipped } = radarConfigs(
-    trials,
-    [...new Set([config, lead])],
-    2
-  )
   const openTask = (task: string) =>
     navigate("/failures", { filters: withShownBatch({ task, config }) })
   return (
     <Section title="By task" span="half">
       <div className="h-80">
-        {drawn.includes(config) ? (
-          <RadarView
-            trials={trials}
-            drawable={series.filter((entry) => drawn.includes(entry.config))}
-            drawn={drawn}
-            skipped={skipped}
-            onTaskOpen={openTask}
-          />
-        ) : (
-          <OwnRadar
-            series={series.find((entry) => entry.config === config)}
-            config={config}
-            trials={trials}
-            onTaskOpen={openTask}
-          />
-        )}
+        <OwnRadar
+          series={series.find((entry) => entry.config === config)}
+          config={config}
+          trials={trials}
+          onTaskOpen={openTask}
+        />
       </div>
     </Section>
   )
@@ -416,11 +387,9 @@ const stamp = ({ startedAt, id }: Batch) =>
 function CostAndRuns({
   own,
   figures: { averageCostUsd },
-  currency,
 }: {
   own: TrialListItem[]
   figures: ConfigFigures
-  currency: Currency
 }) {
   const total = totalCost(own)
   const batches = groupByBatch(own)
@@ -430,15 +399,13 @@ function CostAndRuns({
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
       <dt className="text-muted">Average per trial</dt>
       <dd className="font-mono">
-        {averageCostUsd === null
-          ? "not recorded"
-          : formatCost(averageCostUsd, currency)}
+        {averageCostUsd === null ? "not recorded" : formatCost(averageCostUsd)}
       </dd>
       {total && (
         <>
           <dt className="text-muted">Total</dt>
           <dd className="font-mono">
-            {formatCost(total.usd, currency)}
+            {formatCost(total.usd)}
             {total.recordedTrials < own.length && (
               <span className="block text-xs text-muted">
                 over {total.recordedTrials} with a cost
@@ -496,7 +463,6 @@ function Tasks({ own }: { own: TrialListItem[] }) {
   )
 }
 
-/** One bar split by count. Decoration: the words beside it carry the numbers. */
 function Agents({ own, summary }: { own: TrialListItem[]; summary: Summary }) {
   return (
     <ul className="flex flex-col gap-2">

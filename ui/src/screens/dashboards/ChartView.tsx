@@ -6,7 +6,7 @@ import {
   failedOf,
 } from "@/components/sift/charts/CheckBars"
 import {
-  averageCostIn,
+  AVERAGE_COST,
   type Measure,
   PASS_RATE,
 } from "@/components/sift/charts/measure"
@@ -18,7 +18,6 @@ import { NothingToDraw } from "@/components/sift/NothingToDraw"
 import type { Summary, TrialListItem } from "@/lib/api"
 import { UNTRACKED } from "@/lib/data/batches"
 import { checkCounts } from "@/lib/data/checkCounts"
-import type { Currency } from "@/lib/data/cost"
 import type { Filters } from "@/lib/filters"
 import { navigate, trialPath } from "@/lib/route"
 import type { ConfigFigures } from "@/screens/overview/figures"
@@ -61,7 +60,6 @@ export type DashboardData = {
   figures: ConfigFigures[]
   /** What to call each agent, by id. */
   agentNames: ReadonlyMap<string, string>
-  currency: Currency
   /** A share: 5 points is 0.05. */
   threshold: number
 }
@@ -69,9 +67,9 @@ export type DashboardData = {
 const count = (value: number) =>
   value.toLocaleString("en-US", { maximumFractionDigits: 1 })
 
-export function measureIn(measure: MeasureId, currency: Currency): Measure {
+export function measureOf(measure: MeasureId): Measure {
   if (measure === "pass-rate") return PASS_RATE
-  if (measure === "average-cost") return averageCostIn(currency)
+  if (measure === "average-cost") return AVERAGE_COST
   return { name: MEASURE_NAMES[measure], format: count }
 }
 
@@ -95,8 +93,8 @@ export function ChartView({
   onShowAll?: () => void
 }) {
   const { type, measure: measureId, grouping, secondMeasure } = chart
-  const { series, currency, agentNames, summary, threshold } = data
-  const measure = measureIn(measureId, currency)
+  const { series, agentNames, summary, threshold } = data
+  const measure = measureOf(measureId)
   const name = chartTitle(chart)
 
   if (grouping === "check") {
@@ -124,7 +122,6 @@ export function ChartView({
           agentNames
         )}
         measure={measureId}
-        currency={currency}
         onTrialOpen={openTrial}
       />
     )
@@ -169,7 +166,7 @@ export function ChartView({
           dots={dots}
           trials={trials}
           itemsName={GROUPING_PLURALS[grouping]}
-          xMeasure={measureIn(x, currency)}
+          xMeasure={measureOf(x)}
           yMeasure={measure}
           hasAxes={isExpanded}
           onDotClick={openByLabel}
@@ -181,10 +178,7 @@ export function ChartView({
         return <NothingToDraw>{NO_VALUE["average-cost"]}</NothingToDraw>
       }
       return (
-        <TrialStrip
-          {...{ name, groups, colorOf, currency }}
-          onTrialOpen={openTrial}
-        />
+        <TrialStrip {...{ name, groups, colorOf }} onTrialOpen={openTrial} />
       )
     case "range":
       return (
@@ -241,7 +235,7 @@ const NO_VALUE: Record<MeasureId, string> = {
 /** A check's bars and dots open nothing: no route lists the trials a check ran on. */
 function CheckChart({
   chart: { type, measure: measureId, secondMeasure },
-  data: { filteredSummary, filters, currency },
+  data: { filteredSummary, filters },
   isExpanded,
 }: {
   chart: ChartDefinition
@@ -252,7 +246,7 @@ function CheckChart({
   if (checks.length === 0) {
     return <NothingToDraw>No check has a result</NothingToDraw>
   }
-  const measure = measureIn(measureId, currency)
+  const measure = measureOf(measureId)
   const valueOf = (check: (typeof checks)[number], id: MeasureId) =>
     id === "failures" ? failedOf(check) : check.ran
 
@@ -266,7 +260,7 @@ function CheckChart({
           y: valueOf(check, measureId),
         }))}
         itemsName={GROUPING_PLURALS.check}
-        xMeasure={measureIn(secondMeasure!, currency)}
+        xMeasure={measureOf(secondMeasure!)}
         yMeasure={measure}
         hasAxes={isExpanded}
       />

@@ -55,8 +55,8 @@ export function agentRows(
     .sort((a, b) => compareNames(configNames(a), configNames(b)))
 }
 
-/** Where a row or a card leads, and the accessible name of its link. */
-export function overviewLink(agent: Agent) {
+/** The accessible name of the control that opens an agent's row or card. */
+export function openLabel(agent: Agent): string {
   const name = [
     agent.program ?? "agent not recorded",
     agent.version,
@@ -65,11 +65,11 @@ export function overviewLink(agent: Agent) {
   ]
     .filter(Boolean)
     .join(" ")
-  return {
-    destination: { to: "/", filters: { agent: agent.agentId } },
-    label: `${name}: open in Overview`,
-  }
+  return `${name}: open details`
 }
+
+/** Opens an agent, given what was pressed, for the dialog to grow from. */
+export type OpenAgent = (agent: Agent, origin: Element) => void
 
 const configNames = ({ agent }: AgentRow) => agent.configs.join()
 

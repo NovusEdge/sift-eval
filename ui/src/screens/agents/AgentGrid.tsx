@@ -2,25 +2,29 @@ import { AgentAvatar } from "@/components/sift/AgentAvatar"
 import { ModelName, ProgramName } from "@/components/sift/ModelName"
 import { Tile } from "@/components/sift/Tile"
 import { TrustMark } from "@/components/sift/TrustMark"
-import { Link } from "@/lib/route"
 
-import { type AgentRow, overviewLink } from "./agentRows"
+import { type AgentRow, type OpenAgent, openLabel } from "./agentRows"
 import { LastBatchFigures } from "./AgentTable"
 import { CopyIdButton } from "./CopyIdButton"
 
-export function AgentGrid({ rows }: { rows: AgentRow[] }) {
+export function AgentGrid({
+  rows,
+  onOpen,
+}: {
+  rows: AgentRow[]
+  onOpen: OpenAgent
+}) {
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-4">
       {rows.map((row) => (
-        <Card key={row.agent.agentId} row={row} />
+        <Card key={row.agent.agentId} row={row} onOpen={onOpen} />
       ))}
     </div>
   )
 }
 
-function Card({ row }: { row: AgentRow }) {
+function Card({ row, onOpen }: { row: AgentRow; onOpen: OpenAgent }) {
   const { agent, gradedTrials, rateWarning, lastBatch } = row
-  const { destination, label } = overviewLink(agent)
   const meaning =
     agent.passRate === null
       ? "pass rate: no graded trials"
@@ -34,22 +38,25 @@ function Card({ row }: { row: AgentRow }) {
       actions={
         <span className="font-mono text-xs text-muted">{agent.version}</span>
       }
-      // The link lies over the whole card, so every button has to be raised above it.
-      className="relative outline-offset-2 outline-ring has-[a:focus-visible]:outline-2 [&_button]:relative [&_button]:z-10"
+      // The cover lies over the whole card, so every other button has to be raised above it.
+      className="relative outline-offset-2 outline-ring has-[[data-cover]:focus-visible]:outline-2 [&_button:not([data-cover])]:relative [&_button:not([data-cover])]:z-10"
     >
-      <Link
-        {...destination}
-        aria-label={label}
-        className="absolute inset-0 rounded-sm outline-none"
+      <button
+        type="button"
+        data-cover
+        aria-haspopup="dialog"
+        aria-label={openLabel(agent)}
+        onClick={(event) => onOpen(agent, event.currentTarget)}
+        className="absolute inset-0 cursor-pointer rounded-sm outline-none"
       >
-        {/* The link takes the hover, and a title on the link itself would be read out as its
-            description, on top of the model in the card. */}
+        {/* The cover takes the hover, and a title on the button itself would be read out as
+            its description, on top of the model in the card. */}
         <span
           aria-hidden
           title={agent.model ?? undefined}
           className="absolute inset-0"
         />
-      </Link>
+      </button>
       <div className="mb-4 flex items-center gap-4 font-mono">
         <AgentAvatar agentId={agent.agentId} size={48} />
         <div className="min-w-0">

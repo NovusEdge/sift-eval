@@ -2,12 +2,20 @@ import { type ReactNode, useRef, useState } from "react"
 
 import { BarAcross } from "@/components/dither-kit/bar-across"
 import type { DitherColor } from "@/components/dither-kit/palette"
-import { costOfPass, rateAndCost } from "@/components/sift/charts/costForms"
+import {
+  type CostSort,
+  type CostSortKey,
+  costOfPass,
+  FIRST_DIRECTION,
+  OPENING_SORT,
+  rateAndCost,
+} from "@/components/sift/charts/costForms"
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import { formatPercent } from "@/components/sift/format"
 import { ConfigLogo } from "@/components/sift/ModelName"
 import type { Summary, TrialListItem } from "@/lib/api"
-import { type Currency, formatCost } from "@/lib/data/cost"
+import { formatCost } from "@/lib/data/cost"
+import { cn } from "@/lib/utils"
 
 import { ConfigDialog } from "./ConfigDialog"
 import type { ConfigFigures } from "./figures"
@@ -18,12 +26,11 @@ export type DialogSources = {
   trials: TrialListItem[]
   summary: Summary
   series: ChartSeries[]
-  currency: Currency
 }
 
 const ROW =
   "w-full cursor-pointer items-center gap-x-3 rounded-sm py-1 text-left outline-ring hover:bg-raised focus-visible:outline-2"
-const PASS_COLUMNS = "grid grid-cols-[minmax(0,21ch)_4ch_minmax(0,1fr)]"
+const PASS_COLUMNS = "grid grid-cols-[minmax(0,21ch)_7ch_minmax(0,1fr)]"
 /** A narrow card has the name on a line of its own, over the two bars. */
 const BAR_COLUMNS =
   "grid grid-cols-2 @min-[420px]:grid-cols-[minmax(0,20ch)_minmax(0,1fr)_minmax(0,1fr)]"
@@ -50,7 +57,6 @@ export function CostForms({
   const [opening, setOpening] = useState({ config: "", isOpen: false })
   const openedRef = useRef<HTMLButtonElement>(null)
   const opened = dialog.figures.find(({ config }) => config === opening.config)
-  const money = (usd: number) => formatCost(usd, dialog.currency)
 
   const open = (config: string, row: HTMLButtonElement) => {
     openedRef.current = row
@@ -76,8 +82,17 @@ export function CostForms({
     </li>
   )
 
-  const perPass = form === "pass-cost" ? costOfPass(shown, configs) : null
-  const bars = form === "bars" ? rateAndCost(shown, configs) : null
+  // Each form keeps its own order while the card is open.
+  const [sorts, setSorts] =
+    useState<Record<typeof form, CostSort>>(OPENING_SORT)
+  const sort = sorts[form]
+  const sortProps = {
+    sort,
+    onSort: (next: CostSort) => setSorts({ ...sorts, [form]: next }),
+  }
+
+  const perPass = form === "pass-cost" ? costOfPass(shown, configs, sort) : null
+  const bars = form === "bars" ? rateAndCost(shown, configs, sort) : null
   const { unpriced, ungraded } = (perPass ?? bars)!
   const highest = perPass
     ? Math.max(0, ...perPass.rows.map((entry) => entry.perPass))
@@ -89,12 +104,22 @@ export function CostForms({
         <div className="min-w-0 flex-1">
           {perPass && (
             <>
-              <p className={HEADING}>cost per passed trial, cheapest first</p>
+              <div className={`${PASS_COLUMNS} gap-x-3 ${HEADING}`}>
+                <SortHeader {...sortProps} sortKey="config">
+                  config
+                </SortHeader>
+                <SortHeader {...sortProps} sortKey="rate" isAtRight>
+                  rate
+                </SortHeader>
+                <SortHeader {...sortProps} sortKey="cost">
+                  cost per pass
+                </SortHeader>
+              </div>
               <ul>
                 {perPass.rows.map(({ config, rate, perPass: each }) =>
                   row(
                     config,
-                    `${money(each)} a pass, ${formatPercent(rate)} passed`,
+                    `${formatCost(each)} a pass, ${formatPercent(rate)} passed`,
                     PASS_COLUMNS,
                     <>
                       <span className="truncate">{config}</span>
@@ -111,7 +136,7 @@ export function CostForms({
                         >
                           <BarAcross share={1} color="accent" />
                         </span>
-                        <span>{money(each)}</span>
+                        <span>{formatCost(each)}</span>
                       </span>
                     </>
                   )
@@ -122,11 +147,11 @@ export function CostForms({
                   {perPass.noPass.map(({ config, cost }) =>
                     row(
                       config,
-                      `no pass, ${money(cost)} a trial`,
+                      `no pass, ${formatCost(cost)} a trial`,
                       "flex justify-between",
                       <>
                         <span className="truncate">{config}</span>
-                        <span>{money(cost)}</span>
+                        <span>{formatCost(cost)}</span>
                       </>
                     )
                   )}
@@ -137,17 +162,23 @@ export function CostForms({
           {bars && (
             <>
               <div className={`${BAR_COLUMNS} gap-3 ${HEADING}`}>
-                <span className={`${NAME_CELL} hidden @min-[420px]:block`}>
-                  config
+                <span className={NAME_CELL}>
+                  <SortHeader {...sortProps} sortKey="config">
+                    config
+                  </SortHeader>
                 </span>
-                <span>pass rate</span>
-                <span>cost per trial, to {money(highest)}</span>
+                <SortHeader {...sortProps} sortKey="rate">
+                  pass rate
+                </SortHeader>
+                <SortHeader {...sortProps} sortKey="cost">
+                  cost per trial
+                </SortHeader>
               </div>
               <ul>
                 {bars.rows.map(({ config, rate, cost }) =>
                   row(
                     config,
-                    `${formatPercent(rate)} passed, ${money(cost)} a trial`,
+                    `${formatPercent(rate)} passed, ${formatCost(cost)} a trial`,
                     BAR_COLUMNS,
                     <>
                       <span
@@ -167,7 +198,7 @@ export function CostForms({
                         {formatPercent(rate)}
                       </Bar>
                       <Bar share={cost / (highest || 1)} color="accent">
-                        {money(cost)}
+                        {formatCost(cost)}
                       </Bar>
                     </>
                   )
@@ -220,10 +251,47 @@ export function CostForms({
           trials={dialog.trials}
           summary={dialog.summary}
           series={dialog.series}
-          currency={dialog.currency}
         />
       )}
     </div>
+  )
+}
+
+/** A column's name as a button that puts the rows in its order, and turns the order on a second press. */
+function SortHeader({
+  sortKey,
+  sort,
+  onSort,
+  isAtRight = false,
+  children,
+}: {
+  sortKey: CostSortKey
+  sort: CostSort
+  onSort: (sort: CostSort) => void
+  isAtRight?: boolean
+  children: string
+}) {
+  const direction = sort.key === sortKey ? sort.direction : undefined
+  const reversed = direction === "ascending" ? "descending" : "ascending"
+  const next = direction ? reversed : FIRST_DIRECTION[sortKey]
+  return (
+    <button
+      type="button"
+      title={`Sort by ${children}, ${next}`}
+      aria-pressed={direction !== undefined}
+      onClick={() => onSort({ key: sortKey, direction: next })}
+      className={cn(
+        "cursor-pointer rounded-sm whitespace-nowrap outline-ring hover:text-text focus-visible:outline-2",
+        isAtRight ? "justify-self-end" : "justify-self-start",
+        direction && "text-text"
+      )}
+    >
+      {children}
+      {/* The same marks as the columns of the config table. */}
+      <span aria-hidden className="ml-1">
+        {direction ? (direction === "ascending" ? "▲" : "▼") : "↕"}
+      </span>
+    </button>
   )
 }
 

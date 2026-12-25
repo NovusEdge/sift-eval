@@ -1,4 +1,4 @@
-import { type Currency, formatCost } from "@/lib/data/cost"
+import { formatCost } from "@/lib/data/cost"
 
 import { formatPercent } from "../format"
 
@@ -17,8 +17,7 @@ export const PASS_RATE: Measure = {
   isShare: true,
 }
 
-/** Values stay in dollars; the currency only changes how they print. */
-export const averageCostIn = (currency: Currency): Measure => ({
+export const AVERAGE_COST: Measure = {
   name: "average cost",
-  format: (usd) => formatCost(usd, currency),
-})
+  format: formatCost,
+}

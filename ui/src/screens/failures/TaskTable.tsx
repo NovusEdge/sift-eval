@@ -36,8 +36,9 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
   return (
     <section
       aria-label="By task"
-      // The scroll padding keeps a focused cell clear of the sticky task column.
-      className="min-w-0 rounded-sm border border-line bg-surface px-6 py-4 text-sm *:scroll-pl-56 *:[scrollbar-width:thin]"
+      // The scroll padding keeps a focused cell clear of the sticky task column, and the
+      // padding under the table keeps the scroll bar off its last row.
+      className="min-w-0 rounded-sm border border-line bg-surface px-6 py-4 text-sm *:scroll-pl-56 *:[scrollbar-width:thin] *:pb-4"
       {...navigationProps}
     >
       <Table>
@@ -50,7 +51,7 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
                 "pl-0 font-sans font-normal text-muted"
               )}
             >
-              By task, passed / graded
+              By task · passed / graded
             </TableHead>
             {configs.map((config) => (
               <TableHead

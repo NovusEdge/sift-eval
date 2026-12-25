@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { Pager } from "@/components/sift/Pager"
@@ -13,13 +13,17 @@ import { useEvalData } from "@/shell/evalData"
 import { ScreenBody, ScreenFrame } from "@/shell/ScreenFrame"
 
 import { AgentGrid } from "./agents/AgentGrid"
-import { agentRows } from "./agents/agentRows"
+import { agentRows, type OpenAgent } from "./agents/agentRows"
 import { AgentsToolbar } from "./agents/AgentsToolbar"
 import { AgentTable } from "./agents/AgentTable"
 import { matchesQuery } from "./agents/matchesQuery"
 import { useAgentsView } from "./agents/useAgentsView"
+import { ConfigDialog } from "./overview/ConfigDialog"
+import { useConfigFigures } from "./overview/useConfigFigures"
 
 const SKELETON = <Skeleton shape="block" height={400} />
+/** One array for every render without trials, so that what is worked out from it is kept. */
+const NO_TRIALS: TrialListItem[] = []
 
 export function Agents() {
   // The summary only describes agents and names shaky trials, and no filter changes either.
@@ -86,6 +90,22 @@ function AgentList({
     )
   }, [trials.data, evalTrials, summary, task, config, regressionThreshold])
   const shown = rows.filter((row) => matchesQuery(row.agent, query))
+
+  const shownTrials = trials.data ?? NO_TRIALS
+  const { figures, series } = useConfigFigures({
+    summary,
+    evalTrials,
+    trials: shownTrials,
+  })
+  // The config stays while its dialog is closed, for the closing animation.
+  const [opening, setOpening] = useState({ config: "", isOpen: false })
+  const originRef = useRef<Element | null>(null)
+  const opened = figures.find(({ config }) => config === opening.config)
+  const openAgent: OpenAgent = (agent, origin) => {
+    originRef.current = origin
+    // An agent mostly runs under one config. With several, the dialog is its first one's.
+    setOpening({ config: agent.configs[0], isOpen: true })
+  }
   const resetKey = JSON.stringify([query, filters])
   const listPage = usePaged(shown, "agentsList", resetKey)
   const gridPage = usePaged(shown, "agentsGrid", resetKey)
@@ -104,12 +124,12 @@ function AgentList({
     >
       {view === "list" ? (
         <>
-          <AgentTable rows={listPage.rows} />
+          <AgentTable rows={listPage.rows} onOpen={openAgent} />
           <Pager paged={listPage} className="border-t border-line px-6 py-3" />
         </>
       ) : (
         <div className="flex flex-col gap-4">
-          <AgentGrid rows={gridPage.rows} />
+          <AgentGrid rows={gridPage.rows} onOpen={openAgent} />
           <Pager paged={gridPage} sizeLabel="Cards per page" />
         </div>
       )}
@@ -138,6 +158,20 @@ function AgentList({
         />
       </div>
       {content}
+      {opened && (
+        <ConfigDialog
+          key={opened.config}
+          open={opening.isOpen}
+          onOpenChange={(isOpen) =>
+            setOpening({ config: opened.config, isOpen })
+          }
+          originRef={originRef}
+          figures={opened}
+          trials={shownTrials}
+          summary={summary}
+          series={series}
+        />
+      )}
     </div>
   )
 }

@@ -2,7 +2,7 @@ import { type RefObject, useMemo, useRef, useState } from "react"
 
 import { COST_FORMS, type CostForm } from "@/components/sift/charts/costForms"
 import { FormLines } from "@/components/sift/charts/FormLines"
-import { averageCostIn } from "@/components/sift/charts/measure"
+import { AVERAGE_COST } from "@/components/sift/charts/measure"
 import {
   batchForm,
   intervalByTrial,
@@ -28,7 +28,6 @@ import { Tile } from "@/components/sift/Tile"
 import { SegmentedControl } from "@/components/sift/TimeRangeControl"
 import type { Summary, TrialListItem } from "@/lib/api"
 import { type CardId, useCardView } from "@/lib/cardViews"
-import type { Currency } from "@/lib/data/cost"
 import { isGraded } from "@/lib/data/passRate"
 import { trialsOfEveryBatch } from "@/lib/data/shownBatch"
 import { useFilters } from "@/lib/filters"
@@ -174,7 +173,7 @@ function PassRateChart({
             aria-hidden
             className="h-2.5 w-3.5 shrink-0 bg-[repeating-conic-gradient(var(--color-accent)_0_25%,transparent_0_50%)] bg-[length:4px_4px] opacity-50"
           />
-          the range {lead}&apos;s figure could lie in, after each trial
+          {lead} range
         </p>
       )}
     </div>
@@ -244,7 +243,7 @@ function PassRateDialog({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <FormSwitch value={form} onChange={setForm} />
         <span className="text-xs text-muted">
-          {which}, {drawn.length} {drawn.length === 1 ? "config" : "configs"}
+          {which} · {drawn.length} {drawn.length === 1 ? "config" : "configs"}
         </span>
       </div>
       <div className="min-h-0 flex-1">
@@ -320,17 +319,15 @@ export function CostTile({
   figures,
   summary,
   threshold,
-  currency,
   className,
 }: ChartTileProps & {
   figures: ConfigFigures[]
   summary: Summary
   /** A share: 5 points is 0.05. */
   threshold: number
-  currency: Currency
 }) {
   const costMeasure = {
-    ...averageCostIn(currency),
+    ...AVERAGE_COST,
     name: "cost per trial",
   }
   const dotsOf = (shown: TrialListItem[]) =>
@@ -348,7 +345,7 @@ export function CostTile({
   const [dialogForm, setDialogForm] = useState<CostForm>(DEFAULT_COST_FORM)
   const dialogSeries =
     pickedSeries(series, dialogConfigs ?? undefined) ?? series
-  const sources = { figures, trials, summary, series, currency }
+  const sources = { figures, trials, summary, series }
   return (
     <ExpandingTile
       title="Pass rate against cost"

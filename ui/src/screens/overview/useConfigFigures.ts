@@ -18,7 +18,7 @@ export function useConfigFigures({
   trials: TrialListItem[]
 }) {
   const { task } = useFilters().filters
-  const { currency, regressionThreshold } = useSettings().settings
+  const { regressionThreshold } = useSettings().settings
   /** A share: 5 points is 0.05. */
   const threshold = regressionThreshold / 100
 
@@ -35,5 +35,5 @@ export function useConfigFigures({
     return seriesStyles(evalTrials, shownConfigs)
   }, [trials, evalTrials])
 
-  return { figures, series, threshold, currency }
+  return { figures, series, threshold }
 }
