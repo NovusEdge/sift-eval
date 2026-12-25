@@ -49,10 +49,14 @@ jobs:
     strategy:
       fail-fast: false
       # Branch protection on main requires these jobs by name, such as
-      # "test (ubuntu-latest, 3.11)", so `os` stays although it has one value.
+      # "test (ubuntu-latest, 3.11)".
       matrix:
         os: [ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        # One Python version: the Windows job takes twice as long as the others.
+        include:
+          - os: windows-latest
+            python-version: "3.13"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -60,22 +64,6 @@ jobs:
           python-version: ${{ matrix.python-version }}
       # No git identity is set here: tests/conftest.py gives each test its own home
       # folder with one, so a test that needs the machine's settings fails here too.
-      - name: Run pytest
-        run: uv run --group dev pytest -v
-
-  # Not on pull requests, and it reports without blocking: many tests fail on Windows
-  # (issue 161), so there the job told nothing and took a job slot from a queue that was
-  # 18 runs long. To try a branch on Windows: `gh workflow run ci.yml --ref BRANCH`. Back
-  # into the matrix above once it is green.
-  test-windows:
-    if: github.event_name != 'pull_request'
-    runs-on: windows-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
-          python-version: "3.13"
       - name: Run pytest
         run: uv run --group dev pytest -v
 
