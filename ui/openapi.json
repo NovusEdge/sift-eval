@@ -92,10 +92,22 @@
             },
             "title": "Agents",
             "type": "array"
+          },
+          "started": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StartedAgentState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agent that sift starts itself when nobody takes a message, where the person chose one"
           }
         },
         "required": [
-          "agents"
+          "agents",
+          "started"
         ],
         "title": "AgentList",
         "type": "object"
@@ -4164,6 +4176,66 @@
           "expected_hash"
         ],
         "title": "StaleTrial",
+        "type": "object"
+      },
+      "StartedAgentState": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "program": {
+            "title": "Program",
+            "type": "string"
+          },
+          "turns": {
+            "description": "Only evals with a turn that runs or failed",
+            "items": {
+              "$ref": "#/components/schemas/StartedTurn"
+            },
+            "title": "Turns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "program",
+          "model",
+          "turns"
+        ],
+        "title": "StartedAgentState",
+        "type": "object"
+      },
+      "StartedTurn": {
+        "additionalProperties": false,
+        "properties": {
+          "eval_path": {
+            "title": "Eval Path",
+            "type": "string"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the last turn left the person without an answer. sift starts no other turn for the same messages",
+            "title": "Failure"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "eval_path",
+          "running",
+          "failure"
+        ],
+        "title": "StartedTurn",
         "type": "object"
       },
       "StuckCall": {

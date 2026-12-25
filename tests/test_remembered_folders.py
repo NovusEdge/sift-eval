@@ -290,7 +290,9 @@ def test_sift_mcp_serves_the_remembered_folders_from_any_folder(
     world: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     handed: list[list[Path]] = []
-    monkeypatch.setattr("sift_eval.mcp_server.serve_mcp", lambda paths: handed.append(paths) or 0)
+    monkeypatch.setattr(
+        "sift_eval.mcp_server.serve_mcp", lambda paths, **_: handed.append(paths) or 0
+    )
     remember(world / "other")
     monkeypatch.chdir(world / "empty")
 

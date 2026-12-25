@@ -581,6 +581,8 @@ export interface components {
        * @description The one that acted last comes first
        */
       agents: components["schemas"]["AgentActivity"][]
+      /** @description The agent that sift starts itself when nobody takes a message, where the person chose one */
+      started: components["schemas"]["StartedAgentState"] | null
     }
     /** AgentRequest */
     AgentRequest: {
@@ -2173,6 +2175,30 @@ export interface components {
       task: string
       /** Trial Id */
       trial_id: string
+    }
+    /** StartedAgentState */
+    StartedAgentState: {
+      /** Model */
+      model: string
+      /** Program */
+      program: string
+      /**
+       * Turns
+       * @description Only evals with a turn that runs or failed
+       */
+      turns: components["schemas"]["StartedTurn"][]
+    }
+    /** StartedTurn */
+    StartedTurn: {
+      /** Eval Path */
+      eval_path: string
+      /**
+       * Failure
+       * @description Why the last turn left the person without an answer. sift starts no other turn for the same messages
+       */
+      failure: string | null
+      /** Running */
+      running: boolean
     }
     /**
      * StuckCall

@@ -30,7 +30,7 @@ export function OpenRequests({ lastSent }: { lastSent: string | null }) {
     [lastSent],
     "proposals"
   )
-  const { agents, areAgentsKnown } = useOpenEval()
+  const { agents, started, areAgentsKnown } = useOpenEval()
   const route = useRoute()
   const now = useNow(5_000)
   const [notWithdrawn, setNotWithdrawn] = useState<string | null>(null)
@@ -43,7 +43,7 @@ export function OpenRequests({ lastSent }: { lastSent: string | null }) {
   // Nor before the agents are known, when one that is taken would read as given up.
   if (!newest || isShownByScreen || !areAgentsKnown) return null
 
-  const outcome = requestOutcome(newest, agents, now)
+  const outcome = requestOutcome(newest, agents, now, started)
   const isWithAgent =
     newest.state === "taken" && !hasLostItsAgent(newest, agents)
   const more = open.length - 1
@@ -80,7 +80,7 @@ export function OpenRequests({ lastSent }: { lastSent: string | null }) {
           // What keeps it waiting can be long, so it gives way as the title does.
           className={`truncate ${outcome?.isStuck ? "text-undecided" : "text-muted"}`}
         >
-          {openRequestStatus(newest, agents, now)}
+          {openRequestStatus(newest, agents, now, started)}
         </span>
       </Link>
       {outcome?.isStuck && (

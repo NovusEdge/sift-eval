@@ -15,7 +15,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
-from sift_eval import __version__, connect, install, pretty
+from sift_eval import __version__, connect, install, pretty, started_agent
 from sift_eval.agent_runners import AGENTS, add_runner, runner_paths
 from sift_eval.batches import batch_name
 from sift_eval.eval_folders import GUIDE_FILE, find_eval_folders, served_folders
@@ -100,7 +100,7 @@ _CODING_TEMPLATE: dict[str, str] = {
         'name = "default"\n'
         'runner = "echo"\n'
         'model = "anthropic/claude-sonnet-5-5"\n'
-        'timeout_secs = 300\n'
+        "timeout_secs = 300\n"
         "# The agent program starts with your own plugins, skills, hooks and MCP servers.\n"
         "# run-claude.py and run-codex.py start it without them when this is set:\n"
         '# agent_settings = "isolated"\n\n'
@@ -110,14 +110,14 @@ _CODING_TEMPLATE: dict[str, str] = {
     ),
     "graders/default.toml": (
         'name = "default"\n\n'
-        '[[checks]]\n'
+        "[[checks]]\n"
         'name = "diff_guard"\n'
         'type = "diff_guard"\n'
-        'anti_cheat = true\n'
-        'required = true\n\n'
+        "anti_cheat = true\n"
+        "required = true\n\n"
         "# Fails a trial with a tool call that names its task's overlay folder, where the\n"
         "# hidden tests are. It passes for a task that has no overlay.\n"
-        '[[checks]]\n'
+        "[[checks]]\n"
         'name = "overlay_guard"\n'
         'type = "overlay_guard"\n'
     ),
@@ -141,21 +141,19 @@ _PYTHON_TEMPLATE: dict[str, str] = {
         '{"name": "case-01", "prompt": "Refund order A1", "expected": {"action": "refunded"}}\n'
     ),
     "configs/default.toml": (
-        'name = "default"\n'
-        'model = "anthropic/claude-sonnet-5-5"\n'
-        'timeout_secs = 60\n'
+        'name = "default"\nmodel = "anthropic/claude-sonnet-5-5"\ntimeout_secs = 60\n'
     ),
     "graders/default.toml": (
         'name = "default"\n\n'
-        '[[checks]]\n'
+        "[[checks]]\n"
         'name = "path"\n'
         'type = "trajectory"\n'
         'required_tools = ["lookup_order"]\n'
-        'required = true\n\n'
-        '[[checks]]\n'
+        "required = true\n\n"
+        "[[checks]]\n"
         'name = "output_json"\n'
         'type = "output"\n'
-        'json_valid = true\n'
+        "json_valid = true\n"
     ),
     "run_eval.py": (
         "from pathlib import Path\n\n"
@@ -163,7 +161,7 @@ _PYTHON_TEMPLATE: dict[str, str] = {
         "async def target(task: dict, ctx: TrialContext) -> TargetOutput:\n"
         "    ctx.trace.tool_call('c1', 'lookup_order', {'order': 'A1'}, turn=1)\n"
         "    ctx.trace.tool_result('c1', 'lookup_order', {'ok': True}, turn=1)\n"
-        "    return TargetOutput(output='{\"action\": \"refunded\"}')\n\n"
+        '    return TargetOutput(output=\'{"action": "refunded"}\')\n\n'
         "if __name__ == '__main__':\n"
         "    summary = run_suite(Path(__file__).parent, target=target, n=1, grade='default')\n"
         "    print(summary)\n"
@@ -313,7 +311,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
                 "graded": summary.graded,
                 "not_started": summary.not_started,
                 "trials": [
-                    {"dir": str(trial_dir), "task": run.task, "config": run.config_slug, "status": run.status}
+                    {
+                        "dir": str(trial_dir),
+                        "task": run.task,
+                        "config": run.config_slug,
+                        "status": run.status,
+                    }
                     for trial_dir, run in summary.runs
                 ],
             }
@@ -351,7 +354,8 @@ def _cmd_grade(args: argparse.Namespace) -> int:
                 "stale": summary.stale_detected,
                 "infra_skipped": summary.skipped_infra,
                 "grades": [
-                    {"dir": str(trial_dir), "verdict": grade.verdict} for trial_dir, grade in summary.results
+                    {"dir": str(trial_dir), "verdict": grade.verdict}
+                    for trial_dir, grade in summary.results
                 ],
             }
         )
@@ -440,7 +444,9 @@ def _cmd_report(args: argparse.Namespace) -> int:
             print("No uncertain trials.")
             return 0
         for row in unc:
-            print(f"{row['config_slug']}  {row['task']}  {row['trial_id']}  checks={','.join(row['checks'])}  {row['run_dir']}")
+            print(
+                f"{row['config_slug']}  {row['task']}  {row['trial_id']}  checks={','.join(row['checks'])}  {row['run_dir']}"
+            )
         return 0
     if args.disagreements:
         _print_encodable(format_disagreements_text(rep))
@@ -635,7 +641,9 @@ def _cmd_gate(args: argparse.Namespace) -> int:
         return 0 if res.passed else 1
     console = pretty.console_for(sys.stdout if res.passed else sys.stderr)
     if console is not None:
-        pretty.print_gate(console, passed=res.passed, config_slug=res.config_slug, reasons=res.reasons)
+        pretty.print_gate(
+            console, passed=res.passed, config_slug=res.config_slug, reasons=res.reasons
+        )
     elif res.passed:
         print(f"GATE PASS ({res.config_slug})")
     else:
@@ -658,7 +666,10 @@ def _inspect_payload(trial_dir: Path, run: RunRecord, grader: str | None) -> dic
     grades = {name: read_grade(trial_dir, name) for name in _grader_names(trial_dir, grader)}
     trace, bad_lines = load_trace(trial_dir / "trace.jsonl")
     if bad_lines:
-        print(f"Warning: trace.jsonl has {bad_lines} unreadable line(s); they are left out.", file=sys.stderr)
+        print(
+            f"Warning: trace.jsonl has {bad_lines} unreadable line(s); they are left out.",
+            file=sys.stderr,
+        )
     return {
         "run": run.described(),
         "batch_name": batch_name(trial_dir.parents[2], run.batch_id),
@@ -694,7 +705,11 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     print(f"Trial: {run.trial_id}")
     print(f"Suite/Task/Config: {run.suite} / {run.task} / {run.config_slug} (model={run.model})")
     if run.agent:
-        reported = ", ".join(f"{key}={run.agent[key]}" for key in ("program", "version", "model") if run.agent.get(key))
+        reported = ", ".join(
+            f"{key}={run.agent[key]}"
+            for key in ("program", "version", "model")
+            if run.agent.get(key)
+        )
         print(f"Agent: {reported}")
         print(f"Agent settings: {_agent_settings_line(run.agent)}")
     if run.env_kept_out:
@@ -714,7 +729,9 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     if (trial_dir / TRAJECTORY_FILE).is_file():
         session = run.agent or {}
         parts = [f"session={session['session_id']}"] if session.get("session_id") else []
-        parts += [f"{key}={session[key]}" for key in ("provider", "reasoning_effort") if session.get(key)]
+        parts += [
+            f"{key}={session[key]}" for key in ("provider", "reasoning_effort") if session.get(key)
+        ]
         if len(session.get("models") or []) > 1:
             parts.append("models=" + ",".join(session["models"]))
         if session.get("subagents"):
@@ -731,7 +748,9 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     # trial_dir is <runs>/<suite>/<task>/<config>/<trial>.
     if (name := batch_name(trial_dir.parents[2], run.batch_id)) is not None:
         _print_encodable(f"Batch name: {name}\n")
-    print(f"Status: {run.status} (exit={run.exit_code}, timed_out={run.timed_out}, duration={run.duration_ms}ms)")
+    print(
+        f"Status: {run.status} (exit={run.exit_code}, timed_out={run.timed_out}, duration={run.duration_ms}ms)"
+    )
     if run.error:
         print(f"Error: {run.error}")
     for warning in run.warnings:
@@ -759,12 +778,18 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         for ev in trace[:30]:
             et = ev.get("type")
             if et == "tool_call":
-                print(f"  [t{ev.get('turn', 0)}] CALL {ev.get('name')}({json.dumps(ev.get('args', {}))[:120]})")
+                print(
+                    f"  [t{ev.get('turn', 0)}] CALL {ev.get('name')}({json.dumps(ev.get('args', {}))[:120]})"
+                )
             elif et == "tool_result":
                 err = " ERR" if ev.get("is_error") else ""
-                print(f"  [t{ev.get('turn', 0)}] RES  {ev.get('name')}{err}: {str(ev.get('output', ''))[:120]}")
+                print(
+                    f"  [t{ev.get('turn', 0)}] RES  {ev.get('name')}{err}: {str(ev.get('output', ''))[:120]}"
+                )
             elif et == "message":
-                print(f"  [t{ev.get('turn', 0)}] MSG  {ev.get('role')}: {str(ev.get('content', ''))[:120]}")
+                print(
+                    f"  [t{ev.get('turn', 0)}] MSG  {ev.get('role')}: {str(ev.get('content', ''))[:120]}"
+                )
     elif run.status != "infra_error":
         print("\nTrace: no steps recorded")
 
@@ -845,7 +870,7 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
         ) from exc
     # Read once: a folder remembered later is served when the client next starts the server.
     paths, remembered = _served_with_remembered(args)
-    return serve_mcp([*paths, *remembered])
+    return serve_mcp([*paths, *remembered], started=args.started)
 
 
 def _cmd_wait(args: argparse.Namespace) -> int:
@@ -895,6 +920,48 @@ def _cmd_connect(args: argparse.Namespace) -> int:
             "folder it is started in. Run `sift folders add PATH`, or this command in that folder"
         )
     return 1 if any(problems.values()) else 0
+
+
+def _agent_line(agent: started_agent.StartedAgent) -> str:
+    model = f" on {agent.model}" if agent.model else ""
+    own = f", run as: {connect.command_line(agent.command)}" if agent.command else ""
+    return f"{agent.program}{model}{own}"
+
+
+def _cmd_agent(args: argparse.Namespace) -> int:
+    known = ", ".join(started_agent.PROGRAMS)
+    if args.program is None:
+        agent = started_agent.read_choice()
+        if agent is None:
+            print(f"sift starts no agent. Choose one of {known}: sift agent opencode --model ...")
+        else:
+            _print_encodable(f"sift starts {_agent_line(agent)}\n")
+        return 0
+    if args.program == "off":
+        started_agent.write_choice(None)
+        print("sift starts no agent")
+        return 0
+    command = started_agent.split_command(args.own_command or "")
+    if not command and args.program not in started_agent.PROGRAMS:
+        raise ValueError(
+            f"sift has a command for {known}, and {args.program} is none of them. "
+            "Give its own with --command"
+        )
+    if command and "{prompt}" not in command:
+        raise ValueError("--command needs {prompt} as one of its arguments")
+    env = {}
+    for pair in args.env:
+        name, is_pair, value = pair.partition("=")
+        if not name or not is_pair:
+            raise ValueError(f"--env takes NAME=VALUE, not {pair}")
+        env[name] = value
+    agent = started_agent.StartedAgent(args.program, args.model or "", tuple(command), env)
+    started_agent.write_choice(agent)
+    _print_encodable(
+        f"sift starts {_agent_line(agent)} when you write in the UI and no agent takes it. "
+        "It gets sift's tools and no others. Turn it off with: sift agent off\n"
+    )
+    return 0
 
 
 def _cmd_folders_list(args: argparse.Namespace) -> int:
@@ -1031,8 +1098,7 @@ def _cmd_update(args: argparse.Namespace) -> int:
         print(f"Updated sift {state['version']} to {latest['version']}")
     elif update_available:
         print(
-            f"A different build is published: {latest['version']} "
-            f"(installed: {state['version']})"
+            f"A different build is published: {latest['version']} (installed: {state['version']})"
         )
     else:
         print(f"sift {state['version']} is current")
@@ -1073,7 +1139,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_init = sub.add_parser("init", help="Scaffold a starter evals/ directory")
     p_init.add_argument(
-        "dir", nargs="?", default="evals", help="Folder to write the eval into. Default: %(default)s"
+        "dir",
+        nargs="?",
+        default="evals",
+        help="Folder to write the eval into. Default: %(default)s",
     )
     p_init.add_argument(
         "--template",
@@ -1167,7 +1236,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Start no trial that could bring this call's trials above USD dollars. Every "
         "config needs its own max_cost_usd",
     )
-    p_run.add_argument("--json", action="store_true", help="Print counts and each trial's directory as JSON")
+    p_run.add_argument(
+        "--json", action="store_true", help="Print counts and each trial's directory as JSON"
+    )
     p_run.set_defaults(func=_cmd_run)
 
     p_grade = sub.add_parser("grade", help="Grade saved runs")
@@ -1187,10 +1258,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Also run judge checks on trials a required check already failed",
     )
     p_grade.add_argument(
-        "-j", "--jobs", type=int, default=1, help="Trials to grade at one time. Default: %(default)s"
+        "-j",
+        "--jobs",
+        type=int,
+        default=1,
+        help="Trials to grade at one time. Default: %(default)s",
     )
     p_grade.add_argument("--runs-dir", default=None, help=runs_dir_help)
-    p_grade.add_argument("--json", action="store_true", help="Print counts and each trial's verdict as JSON")
+    p_grade.add_argument(
+        "--json", action="store_true", help="Print counts and each trial's verdict as JSON"
+    )
     p_grade.set_defaults(func=_cmd_grade)
 
     p_rep = sub.add_parser("report", help="Summarize metrics across runs")
@@ -1203,7 +1280,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument(
         "--agent", default=None, help="Only trials with this agent id, as `sift inspect` shows it"
     )
-    p_rep.add_argument("--by-task", action="store_true", help="Also print the figures of each task")
+    p_rep.add_argument(
+        "--by-task", action="store_true", help="Also print the figures of each task"
+    )
     p_rep.add_argument("--k", type=int, default=1, help=k_help)
     p_rep.add_argument(
         "--compare",
@@ -1315,7 +1394,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Largest drop in pass rate from the baseline that passes, from 0 to 1. "
         "Default: %(default)s",
     )
-    p_gate.add_argument("--json", action="store_true", help="Print the result and its reasons as JSON on stdout")
+    p_gate.add_argument(
+        "--json", action="store_true", help="Print the result and its reasons as JSON on stdout"
+    )
     p_gate.add_argument(
         "--min-regression-trials",
         type=int,
@@ -1372,7 +1453,9 @@ def build_parser() -> argparse.ArgumentParser:
         "changes nothing or one that only deletes the tests, or a known run gets a wrong answer.",
     )
     p_self.add_argument("suite", help=suite_help)
-    p_self.add_argument("-c", "--config", default=None, help="Config whose sandbox the checks run in")
+    p_self.add_argument(
+        "-c", "--config", default=None, help="Config whose sandbox the checks run in"
+    )
     p_self.add_argument("-g", "--grader", default=None, help=grader_help)
     p_self.add_argument(
         "-t",
@@ -1399,7 +1482,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_reparse.add_argument(
         "--dry-run", action="store_true", help="Say which trials would change, and write nothing"
     )
-    p_reparse.add_argument("--json", action="store_true", help="Print the result as JSON on stdout")
+    p_reparse.add_argument(
+        "--json", action="store_true", help="Print the result as JSON on stdout"
+    )
     p_reparse.set_defaults(func=_cmd_reparse)
 
     p_val = sub.add_parser(
@@ -1439,12 +1524,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_insp = sub.add_parser("inspect", help="Inspect a single trial directory")
     p_insp.add_argument(
-        "trial_dir", help="A trial's folder, the one that holds run.json; `sift run --json` gives it as dir"
+        "trial_dir",
+        help="A trial's folder, the one that holds run.json; `sift run --json` gives it as dir",
     )
     p_insp.add_argument(
         "--grader", default=None, help="Show this grader's grade only. Default: every grade saved"
     )
-    p_insp.add_argument("--json", action="store_true", help="Print the run record, full trace and grades as JSON")
+    p_insp.add_argument(
+        "--json", action="store_true", help="Print the run record, full trace and grades as JSON"
+    )
     p_insp.set_defaults(func=_cmd_inspect)
 
     compare_help = (
@@ -1516,7 +1604,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=120.0,
         help="Seconds to wait for one answer of the judge. Default: %(default)s",
     )
-    p_cmp.add_argument("--json", action="store_true", help="Print every pair and the totals as JSON on stdout")
+    p_cmp.add_argument(
+        "--json", action="store_true", help="Print every pair and the totals as JSON on stdout"
+    )
     p_cmp.add_argument("--runs-dir", default=None, help=runs_dir_help)
     p_cmp.set_defaults(func=_cmd_compare)
 
@@ -1534,7 +1624,9 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Serve only the paths given, or else the current folder",
     )
-    p_srv.add_argument("--host", default="127.0.0.1", help="Address to listen on. Default: %(default)s")
+    p_srv.add_argument(
+        "--host", default="127.0.0.1", help="Address to listen on. Default: %(default)s"
+    )
     p_srv.add_argument(
         "--port", type=int, default=DEFAULT_PORT, help="Port to listen on. Default: %(default)s"
     )
@@ -1583,6 +1675,8 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Serve only the paths given, or else the current folder",
     )
+    # What `sift serve` passes for the agent it starts itself, which runs for one turn.
+    p_mcp.add_argument("--started", action="store_true", help=argparse.SUPPRESS)
     p_mcp.set_defaults(func=_cmd_mcp)
 
     p_wait = sub.add_parser(
@@ -1624,6 +1718,34 @@ def build_parser() -> argparse.ArgumentParser:
         help="A folder of evals to remember. Default: the current folder, when it holds evals",
     )
     p_connect.set_defaults(func=_cmd_connect)
+
+    p_agent = sub.add_parser(
+        "agent",
+        help="Choose the agent that sift serve starts itself when you write in the UI",
+    )
+    p_agent.add_argument(
+        "program",
+        nargs="?",
+        help=f"One of {', '.join(started_agent.PROGRAMS)}, another program's name with "
+        "--command, or off. Default: show the choice",
+    )
+    p_agent.add_argument("--model", help="As the program itself names it")
+    p_agent.add_argument(
+        "--command",
+        # `command` already holds the name of the sift command that runs.
+        dest="own_command",
+        help="The program's own command line for one turn, quoted as one argument. "
+        "{prompt} is replaced by what sift asks of it, {sift} by the command of sift's tools",
+    )
+    p_agent.add_argument(
+        "--env",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="Set in the agent's environment. Give it again for each. Not for a key: it is "
+        "saved as plain text",
+    )
+    p_agent.set_defaults(func=_cmd_agent)
 
     for subparser in sub.choices.values():
         subparser.formatter_class = formatter

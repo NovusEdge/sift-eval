@@ -140,6 +140,7 @@ class _SiftServer:
         try:
             import uvicorn
 
+            from sift_eval.agent_starter import Starter
             from sift_eval.serve_app import ServeState, build_app
             from sift_eval.serve_http import ServedFolders
         except ImportError as exc:
@@ -162,7 +163,9 @@ class _SiftServer:
             bound_to_loopback=bound_to_loopback,
             accepts_writes=self.accepts_writes,
             trial_figures_cache={},
+            starter=Starter(lambda: state.served_paths) if self.accepts_writes else None,
         )
+        self._starter = state.starter
         self._server = uvicorn.Server(
             uvicorn.Config(
                 build_app(state),
@@ -185,6 +188,8 @@ class _SiftServer:
         )
 
     def serve_forever(self) -> None:
+        if self._starter is not None:
+            self._starter.start()
         self._server.run(sockets=[self.socket])
 
     def shutdown(self) -> None:
@@ -192,6 +197,8 @@ class _SiftServer:
         self._server.should_exit = True
 
     def server_close(self) -> None:
+        if self._starter is not None:
+            self._starter.stop()
         self.socket.close()
 
 

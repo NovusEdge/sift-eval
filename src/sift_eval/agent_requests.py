@@ -220,8 +220,13 @@ def decline(
     return request
 
 
+def new_ids(suite: SuiteSpec, agent_id: str | None) -> list[str]:
+    """The requests that the session's next call is given. With no session, any agent's."""
+    return [request.id for request in open_requests(suite) if _is_free_for(request, agent_id)]
+
+
 def has_new(suite: SuiteSpec, agent_id: str | None) -> bool:
-    return any(_is_free_for(request, agent_id) for request in open_requests(suite))
+    return bool(new_ids(suite, agent_id))
 
 
 def _hold(request: AgentRequest, agent: str, agent_id: str | None) -> None:

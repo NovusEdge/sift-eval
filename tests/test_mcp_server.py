@@ -44,10 +44,10 @@ Call = Callable[..., Awaitable[tuple[Any, list[str]]]]
 
 @asynccontextmanager
 async def _connected(
-    path: Path, *, wait_secs: float = 5, name: str | None = None
+    path: Path, *, wait_secs: float = 5, name: str | None = None, started: bool = False
 ) -> AsyncIterator[Call]:
     """A connected agent. A call gives the answer and the comments beside it."""
-    server = create_mcp_server([path], wait_secs=wait_secs)
+    server = create_mcp_server([path], wait_secs=wait_secs, started=started)
     client_info = Implementation(name=name, version="1") if name else None
     async with Client(server, client_info=client_info) as client:
 
@@ -474,9 +474,7 @@ def test_half_a_character_pair_does_not_end_the_connection(root: Path) -> None:
 
 
 def test_only_a_plain_log_of_the_grading_is_read(root: Path, tmp_path: Path) -> None:
-    logs = (
-        root / "runs/orders/t1/default" / TRIAL["trial_id"] / "grades" / "default" / "artifacts"
-    )
+    logs = root / "runs/orders/t1/default" / TRIAL["trial_id"] / "grades" / "default" / "artifacts"
     logs.mkdir(parents=True, exist_ok=True)
     (logs / "tests.log").write_text("2 failed", encoding="utf-8")
     secret = tmp_path / "secret"

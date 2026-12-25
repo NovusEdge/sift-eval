@@ -924,8 +924,27 @@ class ProposalDetail(_Answer):
 # Agents, and what changed
 
 
+class StartedTurn(_Answer):
+    eval_path: str
+    running: bool
+    failure: str | None = Field(
+        description="Why the last turn left the person without an answer. sift starts no "
+        "other turn for the same messages"
+    )
+
+
+class StartedAgentState(_Answer):
+    program: str
+    model: str
+    turns: list[StartedTurn] = Field(description="Only evals with a turn that runs or failed")
+
+
 class AgentList(_Answer):
     agents: list[AgentActivity] = Field(description="The one that acted last comes first")
+    started: StartedAgentState | None = Field(
+        description="The agent that sift starts itself when nobody takes a message, where "
+        "the person chose one"
+    )
 
 
 class Change(_Answer):
