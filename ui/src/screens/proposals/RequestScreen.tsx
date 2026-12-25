@@ -5,7 +5,9 @@ import { PickTags } from "@/components/sift/PickTags"
 import { Tag } from "@/components/sift/Tag"
 import { Button } from "@/components/ui/button"
 import { type AgentRequest, fetchRequests, withdrawRequest } from "@/lib/api"
+import { formatAgo } from "@/components/sift/format"
 import { servesEval } from "@/lib/data/agentCalls"
+import { agentNames } from "@/lib/data/agentName"
 import { useLiveApi } from "@/lib/live"
 import { placeOf, placeText } from "@/composer/place"
 import {
@@ -19,11 +21,14 @@ import { useNow } from "@/lib/useNow"
 import { cn } from "@/lib/utils"
 import { AgentSection } from "@/shell/AgentLine"
 import { useAgentsData, useOpenEval } from "@/shell/connectedAgents"
+import { useEvalData } from "@/shell/evalData"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 
 import { titleAndRest } from "./cardText"
 import { requestPrompt } from "./commands"
+import { AgentMark } from "./Comments"
 import { ContinueNotice } from "./ContinueNotice"
+import { AgentText } from "./Discussion"
 import { Notice } from "./effect/Notice"
 import { BackLink } from "./ProposalScreen"
 import {
@@ -125,6 +130,33 @@ function Meta({ request }: { request: AgentRequest }) {
   )
 }
 
+/** What the agent wrote when it closed the request without a proposal. */
+function AgentAnswer({ request, now }: { request: AgentRequest; now: number }) {
+  // Its text names trials by their ids, which link to them.
+  const trials = useEvalData().trials.data ?? []
+  const agent = request.agent ?? ""
+  return (
+    <section
+      aria-label="The agent's answer"
+      className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-6 text-sm"
+    >
+      <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <AgentMark agent={agent} />
+        <span className="font-medium">
+          {agentNames(agent).program || "The agent"}
+        </span>
+        <span className="text-xs text-muted">
+          answered without a proposal
+          {request.ended_at && ` · ${formatAgo(request.ended_at, now)}`}
+        </span>
+      </h2>
+      <div className="max-w-prose">
+        <AgentText text={request.reason} trials={trials} />
+      </div>
+    </section>
+  )
+}
+
 function Loaded({
   request,
   onChanged,
@@ -166,66 +198,75 @@ function Loaded({
           holder ? "@4xl:grid-cols-[minmax(0,1fr)_24rem]" : "max-w-3xl"
         )}
       >
-        <section
-          aria-label="Your message"
-          className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-6 text-sm"
-        >
-          <p className="leading-relaxed wrap-anywhere whitespace-pre-wrap">
-            {request.text}
-          </p>
-          <PickTags picks={request.picks} />
-          {isOpen && agents.length === 0 ? (
-            <ContinueNotice
-              what="your request"
-              prompt={requestPrompt(request.id, evalName ?? "")}
-            />
-          ) : (
-            outcome && (
-              <p
-                className={cn(
-                  "border-t border-line pt-4 wrap-anywhere",
-                  outcome.isStuck ? "text-undecided" : "text-muted"
-                )}
-              >
-                {outcome.title && (
-                  <span className="font-medium text-text">{outcome.title}</span>
-                )}
-                {outcome.title && outcome.basis && ": "}
-                {outcome.basis}
-              </p>
-            )
-          )}
-          {failure && (
-            <div role="alert">
-              <Notice tone="error" title="It was not withdrawn">
-                <p>{failure}</p>
-              </Notice>
-            </div>
-          )}
-          {(isOpen || request.proposal_id) && (
-            <div className="flex gap-2">
-              {request.proposal_id && (
-                <Button
-                  size="lg"
-                  nativeButton={false}
-                  render={<Link to={proposalPath(request.proposal_id)} />}
+        <div className="flex min-w-0 flex-col gap-4">
+          <section
+            aria-label="Your message"
+            className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-6 text-sm"
+          >
+            <p className="leading-relaxed wrap-anywhere whitespace-pre-wrap">
+              {request.text}
+            </p>
+            <PickTags picks={request.picks} />
+            {isOpen && agents.length === 0 ? (
+              <ContinueNotice
+                what="your request"
+                prompt={requestPrompt(request.id, evalName ?? "")}
+              />
+            ) : (
+              // An agent's answer is below, as a block of its own.
+              outcome &&
+              request.state !== "declined" && (
+                <p
+                  className={cn(
+                    "border-t border-line pt-4 wrap-anywhere",
+                    outcome.isStuck ? "text-undecided" : "text-muted"
+                  )}
                 >
-                  Show the proposal
-                </Button>
-              )}
-              {isOpen && (
-                <Button
-                  variant="outline"
-                  size="lg"
-                  disabled={isSending}
-                  onClick={withdraw}
-                >
-                  Withdraw
-                </Button>
-              )}
-            </div>
+                  {outcome.title && (
+                    <span className="font-medium text-text">
+                      {outcome.title}
+                    </span>
+                  )}
+                  {outcome.title && outcome.basis && ": "}
+                  {outcome.basis}
+                </p>
+              )
+            )}
+            {failure && (
+              <div role="alert">
+                <Notice tone="error" title="It was not withdrawn">
+                  <p>{failure}</p>
+                </Notice>
+              </div>
+            )}
+            {(isOpen || request.proposal_id) && (
+              <div className="flex gap-2">
+                {request.proposal_id && (
+                  <Button
+                    size="lg"
+                    nativeButton={false}
+                    render={<Link to={proposalPath(request.proposal_id)} />}
+                  >
+                    Show the proposal
+                  </Button>
+                )}
+                {isOpen && (
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    disabled={isSending}
+                    onClick={withdraw}
+                  >
+                    Withdraw
+                  </Button>
+                )}
+              </div>
+            )}
+          </section>
+          {request.state === "declined" && (
+            <AgentAnswer request={request} now={now} />
           )}
-        </section>
+        </div>
         {holder && (
           // Its latest calls to sift, of which the request's own are not told apart.
           <div className="overflow-hidden rounded-xl border border-line bg-surface text-sm">
