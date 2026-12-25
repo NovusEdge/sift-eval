@@ -879,6 +879,40 @@ def test_a_program_that_failed_before_any_model_call_is_not_the_agents_failure(t
     assert unread.status == "agent_error"
 
 
+@pytest.mark.parametrize("program", ["opencode", "pi"])
+def test_a_trial_cut_off_at_the_output_token_limit_says_so(tmp_path: Path, program: str):
+    """Both programs exit 0 then. Six real opencode trials that ended this way read like
+    wrong answers: nothing in their records said the model had run out of tokens."""
+
+    def reply(reason: str) -> dict:
+        if program == "opencode":
+            tokens = {"input": 2383, "output": 0, "reasoning": 32000}
+            return {"type": "step_finish", "part": {"reason": reason, "tokens": tokens}}
+        message = {"role": "assistant", "content": [], "usage": {"output": 32000}}
+        return {"type": "message_end", "message": {**message, "stopReason": reason}}
+
+    def trial_of(task: str, *reasons: str):
+        printed = "\n".join(json.dumps(reply(reason)) for reason in reasons)
+        (suite / "run.py").write_text(f"#!{sys.executable}\nprint({printed!r})\n")
+        return run_suite(suite, tasks=[task], n=1)
+
+    suite = _make_suite(tmp_path, "")
+    config = suite / "configs" / "default.toml"
+    config.write_text(config.read_text() + f'trace_parser = "{program}"\n')
+
+    cut_off = trial_of("t1", "stop", "length")
+    ((trial_dir, run),) = cut_off.runs
+    assert run.status == "ok"
+    assert [w for w in run.warnings if "output token limit" in w]
+    (said_once,) = [w for w in cut_off.warnings if "output token limit" in w]
+    assert str(trial_dir) in said_once
+
+    # An agent that went on after a cut-off reply had its chance to finish.
+    went_on = trial_of("t2", "length", "stop")
+    assert not [w for w in went_on.runs[0][1].warnings if "output token limit" in w]
+    assert not [w for w in went_on.warnings if "output token limit" in w]
+
+
 def test_sync_target_timeout_and_jobs(tmp_path: Path):
     import threading
     import time
