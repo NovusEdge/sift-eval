@@ -7,7 +7,7 @@ import { useFilters } from "@/lib/filters"
 import { useApi } from "@/lib/useApi"
 
 /**
- * `walk` is the trials not passed of the finding with this id, which the panel's previous and
+ * `walk` is the trials not passed of the finding with this id, which a trial's previous and
  * next go through: undefined without an id and when no finding has the id any more. While
  * `isPending` it is not yet known which, and stepping would leave the finding.
  */
