@@ -1,6 +1,6 @@
 import { gradingErrors, withoutGrade } from "@/components/sift/format"
 import type { TrialListItem } from "@/lib/api"
-import { comparedCount, type Consistency } from "@/lib/data/consistency"
+import { type Consistency, outcomesByState } from "@/lib/data/consistency"
 import { groupBy } from "@/lib/data/groupBy"
 
 import type { ConfigFigures } from "./figures"
@@ -43,13 +43,11 @@ const SORT_VALUES: Record<SortKey, (row: ConfigRow) => (number | null)[]> = {
   trials: ({ trials }) => [trials.length],
   // By share, so a config that ran more tasks does not lead for that alone.
   tasks: ({ consistency }) => {
-    const compared = consistency ? comparedCount(consistency) : 0
-    if (!consistency || compared === 0) return [null]
-    return [
-      consistency.pass.length / compared,
-      consistency.mixed.length / compared,
-      compared,
-    ]
+    if (!consistency) return [null]
+    const { fail, mixed, pass } = outcomesByState(consistency)
+    const drawn = fail.length + mixed.length + pass.length
+    if (drawn === 0) return [null]
+    return [pass.length / drawn, mixed.length / drawn, drawn]
   },
 }
 

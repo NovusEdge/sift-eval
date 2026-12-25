@@ -23,10 +23,26 @@ export type TaskRepeats = {
  */
 export type Consistency = Record<RepeatState, TaskRepeats[]> & {
   config: string
-  /** One graded run: there is no second one to agree or disagree with it. */
+  /** One graded run, passed or failed: there is no second one to agree or disagree with it. */
   oneRun: TaskRepeats[]
-  /** No run that says anything: none graded, or every one of several undecided. */
+  /** No run that says anything: none graded, or every graded one undecided. */
   noVerdict: TaskRepeats[]
+}
+
+/**
+ * Each task with a verdict under the state its runs ended in, a task with one run by that
+ * run's result. Consistency compares repeats and leaves those out; a view of outcomes
+ * cannot, or a config that ran each task once would show nothing.
+ */
+export function outcomesByState(
+  entry: Consistency
+): Record<RepeatState, TaskRepeats[]> {
+  const withOnce = (state: "fail" | "pass") =>
+    [
+      ...entry[state],
+      ...entry.oneRun.filter(({ passed }) => passed > 0 === (state === "pass")),
+    ].sort((a, b) => a.task.localeCompare(b.task))
+  return { fail: withOnce("fail"), mixed: entry.mixed, pass: withOnce("pass") }
 }
 
 /** The tasks of an entry that are in one of the three states. */
@@ -84,9 +100,9 @@ function listOf(
   verdicts: TrialListItem["verdict"][],
   passed: number
 ): RepeatState | "oneRun" | "noVerdict" {
-  if (verdicts.length === 0) return "noVerdict"
-  if (verdicts.length === 1) return "oneRun"
+  // Also true of no verdicts at all.
   if (verdicts.every((verdict) => verdict === "uncertain")) return "noVerdict"
+  if (verdicts.length === 1) return "oneRun"
   if (passed === verdicts.length) return "pass"
   return verdicts.every((verdict) => verdict === "fail") ? "fail" : "mixed"
 }

@@ -5,6 +5,7 @@ import {
   type Consistency,
   consistencyByConfig,
   gradedTaskCount,
+  outcomesByState,
 } from "./consistency"
 import { testTrial } from "./testTrial"
 
@@ -43,6 +44,7 @@ it("puts each task in one list by how its graded repeats agree", () => {
     ...repeats("once", ["fail"]),
     ...repeats("once-with-an-error", ["pass", "error"]),
     ...repeats("undecided", ["uncertain", "uncertain"]),
+    ...repeats("undecided-once", ["uncertain"]),
     ...repeats("never-graded", ["ungraded", "error"]),
     ...repeats("not-run-by-default", ["pass", "pass"], "careful"),
   ]).filter(({ config }) => config === "default")
@@ -52,8 +54,25 @@ it("puts each task in one list by how its graded repeats agree", () => {
     mixed: ["fail-or-undecided", "flaky", "pass-or-undecided"],
     pass: ["steady", "steady-with-an-error"],
     oneRun: ["once", "once-with-an-error"],
-    noVerdict: ["never-graded", "undecided"],
+    noVerdict: ["never-graded", "undecided", "undecided-once"],
   })
+})
+
+it("draws a task that ran once by that run's result, among the outcomes", () => {
+  const [entry] = consistencyByConfig([
+    ...repeats("broken", ["fail", "fail"]),
+    ...repeats("failed-once", ["fail"]),
+    ...repeats("flaky", ["pass", "fail"]),
+    ...repeats("passed-once", ["pass", "error"]),
+    ...repeats("undecided-once", ["uncertain"]),
+  ])
+  const { fail, mixed, pass } = outcomesByState(entry)
+
+  expect([fail, mixed, pass].map((tasks) => tasks.map((t) => t.task))).toEqual([
+    ["broken", "failed-once"],
+    ["flaky"],
+    ["passed-once"],
+  ])
 })
 
 it("lists configs by the share that always fails, then mixed, then none", () => {

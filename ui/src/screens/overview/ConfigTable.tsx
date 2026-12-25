@@ -29,9 +29,9 @@ import {
 import type { Summary, TrialListItem } from "@/lib/api"
 import { type Agent, distinctAgents } from "@/lib/data/agents"
 import {
-  comparedCount,
   type Consistency,
   consistencyByConfig,
+  outcomesByState,
   REPEAT_STATES,
 } from "@/lib/data/consistency"
 import { formatCost } from "@/lib/data/cost"
@@ -171,7 +171,7 @@ export function ConfigTable({
               help={
                 <HelpTip label="What the tasks strip shows">
                   <p>
-                    One cell for each task with two or more graded runs. Above{" "}
+                    One cell for each task with a graded run. Above{" "}
                     {MOST_TASK_CELLS} tasks, one segment for each state.
                   </p>
                   <ul className="flex flex-col gap-1">
@@ -618,38 +618,46 @@ function Outcomes({
 
 /** A cell for each task, or with many tasks a segment for each state, as long as its share. */
 function TaskStrip({ consistency }: { consistency: Consistency }) {
-  const compared = comparedCount(consistency)
-  if (compared === 0) {
-    return <span title="no task has repeats to compare">?</span>
+  const outcomes = outcomesByState(consistency)
+  const drawn = REPEAT_STATES.reduce(
+    (total, state) => total + outcomes[state].length,
+    0
+  )
+  if (drawn === 0) {
+    return <span title="no task has a verdict">?</span>
   }
-  const isProportional = compared > MOST_TASK_CELLS
+  const isProportional = drawn > MOST_TASK_CELLS
   const cells = REPEAT_STATES.flatMap((state) => {
-    const tasks = consistency[state].map(({ task }) => task)
+    const tasks = outcomes[state]
     if (!isProportional) {
-      return tasks.map((task) => ({
+      return tasks.map(({ task, graded }) => ({
         key: task,
         state,
-        title: `${task}: ${REPEAT_NAMES[state]}`,
+        title:
+          graded === 1
+            ? `${task}: ${state === "pass" ? "passed" : "failed"} its one run`
+            : `${task}: ${REPEAT_NAMES[state]}`,
         size: 1,
       }))
     }
     if (tasks.length === 0) return []
+    const names = tasks.map(({ task }) => task).join("\n")
     return [
       {
         key: state,
         state,
-        title: `${tasks.length} of ${compared} tasks: ${REPEAT_NAMES[state]}\n${tasks.join("\n")}`,
+        title: `${tasks.length} of ${drawn} tasks: ${REPEAT_NAMES[state]}\n${names}`,
         size: tasks.length,
       },
     ]
   })
   const counts = REPEAT_STATES.map(
-    (state) => `${REPEAT_NAMES[state]} ${consistency[state].length}`
+    (state) => `${REPEAT_NAMES[state]} ${outcomes[state].length}`
   ).join(", ")
   return (
     <span
       role="img"
-      aria-label={`${compared} tasks: ${counts}`}
+      aria-label={`${drawn} tasks: ${counts}`}
       className={cn("flex h-3 w-14 gap-px", "@min-[1160px]:w-28")}
     >
       {cells.map(({ key, state, title, size }) => (
