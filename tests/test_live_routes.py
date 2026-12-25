@@ -9,12 +9,13 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from pydantic import TypeAdapter
-from small_eval import GRADER, make_eval
+from small_eval import GRADER, make_eval, save_trial
 from test_serve import _request, _running_server
 
 from sift_eval import api_models as models
 from sift_eval import proposals
 from sift_eval.agent_activity import ActivityFile, activity_folder
+from sift_eval.batches import save_batch_name
 from sift_eval.store import load_suite
 
 
@@ -41,7 +42,7 @@ def test_an_open_page_hears_of_each_change_and_of_nothing_else(tmp_path: Path) -
     suite = load_suite(root)
     with _running_server(root.parent) as addr, _open_page(addr) as events:
         # Read after this one, so that a change made before it is not missed.
-        assert next(events) == ["agents", "proposals"]
+        assert next(events) == ["agents", "proposals", "batches", "trials"]
 
         agent = ActivityFile([root])
         agent.connected("codex", "0.179.0")
@@ -68,6 +69,21 @@ def test_an_open_page_hears_of_each_change_and_of_nothing_else(tmp_path: Path) -
         a_minute_ago = time.time() - 60
         os.utime(file, (a_minute_ago, a_minute_ago))
         assert next(events) == ["agents"]
+
+
+def test_an_open_page_hears_of_saved_trials_grades_and_batch_records(tmp_path: Path) -> None:
+    root = make_eval(tmp_path / "evals" / "orders")
+    with _running_server(root.parent) as addr, _open_page(addr) as events:
+        next(events)
+        trial_dir = save_trial(root, "20261225T100000Z-aaa111")
+        assert next(events) == ["trials"]
+        # By a grader that is not the eval's default.
+        grade = trial_dir / "grades" / "other" / "grade.json"
+        grade.parent.mkdir(parents=True)
+        grade.write_text("{}", encoding="utf-8")
+        assert next(events) == ["trials"]
+        save_batch_name(root / "runs" / "orders", "20261225T100000Z-abc123", "nightly")
+        assert next(events) == ["batches"]
 
 
 def test_a_server_stops_while_a_page_is_open(tmp_path: Path) -> None:

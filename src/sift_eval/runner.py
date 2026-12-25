@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import time
 import traceback
+from collections import Counter
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
@@ -24,7 +25,7 @@ from sift_eval.adapters.trace_parsers import (
     reported_setup,
     resolve_parser,
 )
-from sift_eval.batches import checked_name, save_batch_name
+from sift_eval.batches import RunProgress, checked_name, save_batch_name
 from sift_eval.grader import checks_outside_sandbox_warning, grade_run
 from sift_eval.models import (
     EX_TEMPFAIL,
@@ -391,6 +392,16 @@ def _build_schedule(
 _MAX_LISTED_PATHS = 20
 
 
+def _planned_cells(
+    schedule: Sequence[tuple[TaskSpec, ConfigSpec, str | None, str]],
+) -> list[dict[str, Any]]:
+    cells = Counter((task.name, slug) for task, _, _, slug in schedule)
+    return [
+        {"task": task, "config": slug, "trials": trials}
+        for (task, slug), trials in cells.items()
+    ]
+
+
 def _finalize_workspace_diff(
     ws: ProvisionedWorkspace | None,
     run_dir: Path,
@@ -450,10 +461,12 @@ def _finalize_workspace_diff(
 
 @dataclass(frozen=True)
 class _Batch:
-    """One `sift run` call: every trial it starts carries the same two values."""
+    """One `sift run` call: every trial it starts carries its id and experiment, and
+    notes its start in `progress`."""
 
     batch_id: str
     experiment: str | None
+    progress: RunProgress
 
 
 @dataclass
@@ -516,6 +529,8 @@ def _begin_trial(
     run_dir = run_dir_for(suite.runs_dir, suite.name, task.name, slug, trial_id)
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "artifacts").mkdir(exist_ok=True)
+    # Before the workspace is provisioned, which can take long.
+    batch.progress.trial_started(trial_id, task.name, slug)
     start = _TrialStart(
         suite, task, cfg, model, slug, batch, trial_id, run_dir, utc_now_iso(), time.monotonic()
     )
@@ -1204,13 +1219,23 @@ def run_suite(
     grader_to_warn_about = grader or suite.graders.get(suite.default_grader)
 
     # A batch id has the same shape as a trial id: a UTC timestamp and a random suffix.
-    batch = _Batch(batch_id=make_trial_id(), experiment=(experiment or "").strip() or None)
-    schedule = _build_schedule(suite, selected_tasks, pairs, n=n, experiment=batch.experiment)
+    batch_id = make_trial_id()
+    experiment = (experiment or "").strip() or None
+    schedule = _build_schedule(suite, selected_tasks, pairs, n=n, experiment=experiment)
+    suite_root = suite.runs_dir / suite.name
     if not schedule:
         # No trial will carry this batch's id, so there is nothing to name.
         batch_label = None
     elif batch_label is not None:
-        save_batch_name(suite.runs_dir / suite.name, batch.batch_id, batch_label)
+        save_batch_name(suite_root, batch_id, batch_label)
+    progress = RunProgress(
+        suite_root,
+        batch_id,
+        planned=_planned_cells(schedule),
+        jobs=max(1, jobs),
+        grader=grader.name if grader else None,
+    )
+    batch = _Batch(batch_id, experiment, progress)
     results: list[tuple[Path, RunRecord]] = []
     graded_count = 0
     finished = 0
@@ -1221,8 +1246,6 @@ def run_suite(
             finished += 1
         if on_progress is not None:
             on_progress(finished, len(schedule), rec)
-
-    _notify(None)
 
     def _maybe_grade(rdir: Path, rec: RunRecord, task: TaskSpec, cfg: ConfigSpec) -> int:
         if grader is None or rec.status == "infra_error":
@@ -1239,46 +1262,48 @@ def run_suite(
         )
         return 1
 
-    if target is not None:
+    with progress:
+        _notify(None)
+        if target is not None:
 
-        async def _run_all_async() -> list[tuple[Path, RunRecord, TaskSpec, ConfigSpec]]:
-            sem = asyncio.Semaphore(max(1, jobs))
+            async def _run_all_async() -> list[tuple[Path, RunRecord, TaskSpec, ConfigSpec]]:
+                sem = asyncio.Semaphore(max(1, jobs))
 
-            async def _wrapped(item: tuple[TaskSpec, ConfigSpec, str | None, str]):
-                task, cfg, model, slug = item
-                async with sem:
-                    rdir, rec = await _execute_python_trial(
-                        suite, task, cfg, model, slug, batch, target
-                    )
-                    _notify(rec)
-                    return rdir, rec, task, cfg
+                async def _wrapped(item: tuple[TaskSpec, ConfigSpec, str | None, str]):
+                    task, cfg, model, slug = item
+                    async with sem:
+                        rdir, rec = await _execute_python_trial(
+                            suite, task, cfg, model, slug, batch, target
+                        )
+                        _notify(rec)
+                        return rdir, rec, task, cfg
 
-            return list(await asyncio.gather(*(_wrapped(it) for it in schedule)))
+                return list(await asyncio.gather(*(_wrapped(it) for it in schedule)))
 
-        done_items = asyncio.run(_run_all_async())
-        for rdir, rec, task, cfg in done_items:
-            results.append((rdir, rec))
-            graded_count += _maybe_grade(rdir, rec, task, cfg)
-    elif jobs <= 1:
-        for task, cfg, model, slug in schedule:
-            rdir, rec = _execute_subprocess_trial(suite, task, cfg, model, slug, batch)
-            results.append((rdir, rec))
-            graded_count += _maybe_grade(rdir, rec, task, cfg)
-            _notify(rec)
-    else:
-        with ThreadPoolExecutor(max_workers=jobs) as pool:
-            fut_map = {
-                pool.submit(
-                    _execute_subprocess_trial, suite, task, cfg, model, slug, batch
-                ): (task, cfg)
-                for task, cfg, model, slug in schedule
-            }
-            for fut in as_completed(fut_map):
-                task, cfg = fut_map[fut]
-                rdir, rec = fut.result()
+            done_items = asyncio.run(_run_all_async())
+            for rdir, rec, task, cfg in done_items:
+                results.append((rdir, rec))
+                graded_count += _maybe_grade(rdir, rec, task, cfg)
+        elif jobs <= 1:
+            for task, cfg, model, slug in schedule:
+                rdir, rec = _execute_subprocess_trial(suite, task, cfg, model, slug, batch)
                 results.append((rdir, rec))
                 graded_count += _maybe_grade(rdir, rec, task, cfg)
                 _notify(rec)
+        else:
+            with ThreadPoolExecutor(max_workers=jobs) as pool:
+                fut_map = {
+                    pool.submit(
+                        _execute_subprocess_trial, suite, task, cfg, model, slug, batch
+                    ): (task, cfg)
+                    for task, cfg, model, slug in schedule
+                }
+                for fut in as_completed(fut_map):
+                    task, cfg = fut_map[fut]
+                    rdir, rec = fut.result()
+                    results.append((rdir, rec))
+                    graded_count += _maybe_grade(rdir, rec, task, cfg)
+                    _notify(rec)
 
     ok_c = sum(1 for _, r in results if r.status == "ok")
     ae_c = sum(1 for _, r in results if r.status == "agent_error")
@@ -1302,6 +1327,7 @@ def run_suite(
                     suite.graders.get(grade or suite.default_grader),
                 ),
                 _workspace_location_warning(suite.root_dir, selected_tasks, selected_configs),
+                progress.warning,
                 _worked_outside_warning(results),
                 sift_tools_warning(results),
                 checks_outside_sandbox_warning(grader_to_warn_about, selected_configs)

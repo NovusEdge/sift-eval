@@ -20,6 +20,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 # can put its own UI in place of it.
 from sift_eval import api_models as models
 from sift_eval import serve
+from sift_eval.batch_progress import batch_progress
 from sift_eval.batches import (
     BatchNameRefusedError,
     BatchRecordBusyError,
@@ -624,7 +625,13 @@ def post_decision_removal(request: Request, body: _Body) -> Response:
     return _json_reply({"removed": True})
 
 
-# Batch names.
+# Batches.
+
+
+@eval_router.get("/batches/progress", response_model=models.BatchProgressList)
+def get_batch_progress(request: Request) -> Response:
+    suite = _load_eval(request)
+    return _json_reply({"batches": batch_progress(suite.runs_dir, suite.name)})
 
 
 @eval_router.put(
