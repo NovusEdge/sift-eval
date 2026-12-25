@@ -12,6 +12,20 @@ Start `sift serve` on a folder that holds evals, empty or not, and press "New ev
 
 Before you spend trials on tasks of your own, run `sift selfcheck my-eval`. It grades a trial in which the agent did nothing and names every task that passes it: such a task's checks hold before any work is done. The scaffold's example task is one, since its only check is `diff_guard`.
 
+## Changing a check and regrading
+
+After you change a grader, saved grades are stale. `sift grade` reports them, and `--regrade` rescores the same saved trials without starting the agent again:
+
+```console
+$ sift grade my-eval
+Warning: 3 stale grade(s) detected; pass --regrade to refresh.
+graded=0 current=0 stale=3 infra_skipped=0
+$ sift grade my-eval --regrade
+graded=3 current=0 stale=0 infra_skipped=0
+```
+
+`sift inspect <trial_dir>` prints one trial's grade and the answer of each check. `sift gate my-eval --min-pass-rate 0.8` turns the result into a CI exit code, and exits 1 when the threshold is missed.
+
 ## Agents
 
 Name the agent when you scaffold, or add it to an eval you already have. The agents are `claude`, `codex`, `pi` and `opencode`:

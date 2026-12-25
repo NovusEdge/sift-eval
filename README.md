@@ -4,13 +4,13 @@
   <img alt="sift: Iterative evals for coding agents" src="docs/assets/banner-light.svg" width="100%">
 </picture>
 
-<br>
+Sift evaluates coding agents. Each trial is saved to disk and graded from the saved copy, so you can change a check and regrade without running the agent again.
 
-Sift evaluates coding agents. It saves each trial to disk and grades it from the saved copy, so you can change a check and regrade without running the agent again.
+[Install](#install) · [Try it](#try-it) · [Run a real agent](#run-a-real-agent) · [Docs](#docs)
 
 ## Install
 
-You need Python. Any Python 3.8 or newer starts the installer, which gets [uv](https://docs.astral.sh/uv/) if the machine has none and lets uv pick a Python 3.11 or newer for sift itself.
+You need Python. The installer works with Python 3.8 or newer, gets [uv](https://docs.astral.sh/uv/) if the machine has none, and lets uv pick Python 3.11 or newer for sift.
 
 Linux and macOS:
 
@@ -24,84 +24,47 @@ Windows, in PowerShell:
 irm https://raw.githubusercontent.com/NovusEdge/sift-eval/main/src/sift_eval/install.py | python -I -
 ```
 
-This installs the newest build of `main`, with the web UI that `sift serve` shows. The installer asks nothing, and the last line it prints is the path of `sift`. Add `--trajectory` after the `-` for the extra described below, or `--json` for the result as one object. It has been run on Linux and Windows, and not yet on macOS.
+The installer asks nothing, and the last line it prints is the path of `sift`. For source installs, the `trajectory` extra, `sift update` and uninstall, see [the installed sift](docs/cli.md#the-installed-sift).
 
-`sift update` moves an install to the newest build, `sift update --check` only says whether there is one, and `sift info` shows what is installed. `uv tool uninstall sift-eval` removes it.
+## Try it
 
-To install from source with no script:
-
-```bash
-uv tool install "git+https://github.com/NovusEdge/sift-eval"
-```
-
-That build has no web UI, so `sift serve` shows its plain built-in page. It installs `rich` and `rich-argparse` for coloured tables and a progress bar in the terminal, and `fastapi` and `uvicorn` for `sift serve`. To run, grade and report, sift needs only the standard library, so a minimal install can leave all four out. It then prints plain text and has no `sift serve`:
-
-```bash
-uv pip install --no-deps "git+https://github.com/NovusEdge/sift-eval"
-```
-
-The `trajectory` extra, on Python 3.12 or later, also saves each Claude Code, Codex, pi or opencode trial as an [ATIF](https://github.com/harbor-framework/atif) trajectory file: the session id, the model, token counts, every step, and each subagent on its own. Install it with `uv tool install "sift-eval[trajectory] @ git+https://github.com/NovusEdge/sift-eval"`.
-
-## Quickstart
-
-The scaffolded suite uses `echo` as its agent, so these commands work before you connect a real one.
+The scaffolded eval uses `echo` as its agent, so these commands work before you connect a real one.
 
 ```console
 $ sift init my-eval --template coding-agent
 $ sift run my-eval -n 3 -g
-executed=3 ok=3 agent_error=0 infra_error=0 graded=3
+executed=3 ok=3 agent_error=0 infra_error=0 graded=3 batch=20261225T142746Z-979b85
 $ sift report my-eval
 Suite: my-eval | Grader: default | k=1
 Note: 3 run(s) have no recorded steps (no trace.jsonl)
-Note: default reported a cost for 0 of 3 run(s), so its CPST is N/A
+Note: default has a cost for 0 of 3 run(s), so its CPST is N/A
 Note: every graded trial passed, so these tasks separate nothing
 
 Config   Suite Pass  Pooled  95% CI       Range   pass@1  pass^1  P/F/U/E  AgentErr  InfraErr  CPST  p50ms
 -------  ----------  ------  -----------  ------  ------  ------  -------  --------  --------  ----  -----
-default  100.0%      100.0%  29.2-100.0%  100.0%  100.0%  100.0%  3/0/0/0  0         0         N/A   8
+default  100.0%      100.0%  29.2-100.0%  100.0%  100.0%  100.0%  3/0/0/0  0         0         N/A   3
 ```
 
-`-n 3` runs three trials per task and `-g` grades each one as it finishes. `P/F/U/E` counts the trials graded pass, fail, uncertain and error. `95% CI` is the exact interval for the pooled pass rate, wide here because there are only three trials. With two or more configs, a line per pair says whether the trials can [tell them apart](docs/design.md#intervals-and-comparisons). `Range` is where the pass rate lies once the trials no check could settle are counted both ways; it is one figure when every trial is settled. The first two notes come from the scaffold's runner, `echo`, which takes no steps and reports no cost. The third says that a task every trial passes cannot show a difference between configs.
+`95% CI` is the exact interval for the pooled pass rate, and `Range` is where the pass rate lies when trials no check could settle are counted both ways. [quickstart.md](docs/quickstart.md) explains the other columns, and how to change a check and regrade the saved trials.
 
-Now change what counts as correct. Add a check to `my-eval/graders/default.toml`:
+## Run a real agent
 
-```toml
-[[checks]]
-name = "says_fixed"
-type = "output"
-contains = ["fixed"]
+```bash
+sift init my-agent-eval --agent claude
+sift run my-agent-eval -c claude -n 3 -g
 ```
 
-The saved grades came from the old grader. Sift reports them as stale, and `--regrade` rescores the three saved trials:
+`--agent` accepts `claude`, `codex`, `pi` and `opencode`. Give the task a `workspace`, and see [quickstart.md](docs/quickstart.md#agents) for runners, sandboxes and `sift selfcheck`.
 
-```console
-$ sift grade my-eval
-Warning: 3 stale grade(s) detected; pass --regrade to refresh.
-graded=0 current=0 stale=3 infra_skipped=0
-$ sift grade my-eval --regrade
-graded=3 current=0 stale=0 infra_skipped=0
-$ sift gate my-eval --min-pass-rate 0.8
-GATE FAIL (default):
-  - suite_pass_rate=0.0% < min_pass_rate=80.0%
-$ sift inspect my-eval/runs/my-eval/example-task/default/20261223T142915Z-611646
-Trial: 20261223T142915Z-611646
-Suite/Task/Config: my-eval / example-task / default (model=anthropic/claude-sonnet-5-5)
-Status: ok (exit=0, timed_out=False, duration=2ms)
+## How it works
 
-Grade (default): fail (hash=8391cbb4c60b)
-  - [pass] diff_guard (diff_guard/behavior) score=1.00: diff clean
-  - [fail] says_fixed (output/outcome) score=0.00: output missing 'fixed'
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/loop-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/loop-light.svg">
+  <img alt="The sift loop: sift run saves a trial to disk; sift grade scores the saved trial with hidden tests and checks and gives a verdict of pass, fail or uncertain; sift report, sift gate and sift serve read the verdict; sift grade --regrade scores the same trial again without running the agent." src="docs/assets/loop-light.svg" width="100%">
+</picture>
 
-The agent did not run again. `sift gate` exits 1, so it can fail a CI job.
-
-To evaluate a real agent, write its runner and config with `sift runner add claude my-eval` (or `codex`, `pi`, `opencode`), give the task a `workspace`, and run with `-c claude`. [quickstart.md](docs/quickstart.md) has both, and [reference.md](docs/reference.md) lists every key of each file.
-
-## Agent guide
-
-Tell the agent to run `sift guide`. It prints, for the installed version, the order of work, the exit codes, and what has to hold before a pass rate is worth reporting. `sift init` leaves the same text in the new eval folder as `AGENTS.md`.
-
-## Trial files
+Grading never starts the agent. It rebuilds the task's workspace from the verified baseline, applies the saved diff, adds the task's hidden tests and runs the grader, so a regrade a month later sees the same files as the first grade.
 
 ```text
 runs/<suite>/<task>/<config>/<trial_id>/
@@ -114,66 +77,18 @@ runs/<suite>/<task>/<config>/<trial_id>/
   grades/_human/<reviewer>.json   a review saved from `sift serve`
 ```
 
-The agent works in a fresh copy of the task's starting repo, and sift deletes the copy after saving the diff. To grade, sift copies the starting repo again, confirms its hash, applies the diff and then adds the task's hidden tests. A regrade a month later sees the same files the first grade saw. The hidden tests are never in the agent's workspace. They are out of its reach only when the config has a sandbox: without one the agent runs as you and can open the folder they are kept in, and `sift run` says so.
+## What you get
 
-## Verdicts
-
-| Verdict | Meaning |
+| Feature | What it does |
 |---|---|
-| `pass` | Every check passed |
-| `fail` | At least one check failed |
-| `uncertain` | Nothing failed, but a judge model was not sure. The trial goes to review |
-| `error` | A check crashed or could not read its input. The grader is broken, not the agent |
+| **Saved trials and regrading** | Every trial stays on disk. Change a check or add a hidden test, then run `sift grade --regrade` without calling the agent again. [design.md](docs/design.md) |
+| **Hidden tests** | A task's `overlay` files enter the workspace only after the agent exits. [reference.md](docs/reference.md) |
+| **Checks that resist gaming** | `diff_guard`, `test_truth`, `own_tests`, `trajectory`, `overlay_guard`, `eval_guard` and more. [checkers.md](docs/checkers.md) |
+| **A judge that can be unsure** | `decision_model` returns `pass`, `fail` or `uncertain`; an unsure answer goes to review instead of rounding to a pass or fail. [design.md](docs/design.md#a-judge-can-say-it-is-unsure) |
+| **CI and review** | `sift gate` for pass-rate thresholds and regressions; `sift serve` for diffs, traces, proposals and the uncertain queue. [cli.md](docs/cli.md), [api.md](docs/api.md) |
 
-A run that times out counts as a failure. A run that dies for a reason outside the agent, such as a missing API key or a rate limit, is reported separately and left out of the pass rate. Sift reads the reason from the runner's exit code: the bundled runners exit with 75 for these failures, and a runner of your own has to do the same or the trial is graded `fail`.
+## Docs
 
-## Checks
-
-A grader is an ordered list of checks. A failed check marked `required` skips the ones after it, so a diff that deletes the tests never reaches a judge model.
-
-| Check | Looks at | Fails when |
-|---|---|---|
-| `diff_guard` | the diff | protected paths were edited, or a line such as `@pytest.mark.skip`, `@ts-ignore` or `except: pass` was added |
-| `test_truth` | the test runner's summary (pytest, vitest, jest, cargo, go) | tests were skipped, `0 passed`, or fewer passed than required |
-| `own_tests` | the agent's own tests, run without its change and with it | the agent wrote none, they pass without the change, or they fail with it |
-| `trajectory` | the trace | a forbidden tool was called, a required one was not, or a step or cost budget was exceeded |
-| `overlay_guard` | the trace | a tool call names the folder of the task's hidden tests |
-| `eval_guard` | the trace | a tool call names the eval folder, outside the trial's own workspace and trial folder |
-| `command` | the rebuilt workspace | a linter, type checker or other command fails |
-| `ael` | the rebuilt workspace | `ael check` reports a diagnostic, or `.ael/` was changed |
-| `output` | `output.txt` | text, a regex or a JSON shape does not match |
-| `decision_model` | a judge model's probabilities | the probability is at or below `fail_below`. Between `fail_below` and `pass_above` the check is `uncertain` |
-| `exec` | anything | your own script says so |
-
-`diff_guard` matches a fixed list of patterns, so a shortcut that is not on the list passes. [checkers.md](docs/checkers.md) has the options for each check.
-
-## Agents and sandboxes
-
-- **Agents:** `pi`, `claude`, `codex`, `opencode`, any executable, or a Python function called in-process (a Pydantic AI adapter is included).
-- **Sandboxes:** a local copy of the workspace, Docker, Incus, Daytona or Nix.
-
-Runners and sandboxes are single scripts that you edit. `sift init --agent` and `sift runner add` copy a runner into your eval; sandbox wrappers are in `snippets/sandboxes/`.
-
-Without a sandbox the agent program starts as it does when you run it yourself, so your own plugins, skills, hooks and MCP servers take part in every trial. `agent_settings = "isolated"` in a config makes the Claude Code, Codex and opencode runners start it without them. Each trial records which of the two it was. See [Agent settings](docs/design.md#agent-settings).
-
-## Human review
-
-- `sift serve my-eval` opens a local page with each trial's diff, trace and grade, and a queue of the `uncertain` trials to review. Given a folder of evals, the web UI lists them and switches between them, and each one's trials are served as JSON under `/api/evals/<name>/`.
-- `sift report my-eval --disagreements` lists the trials where a reviewer and the grader gave different verdicts.
-
-Reviews do not change grades or pass rates. They show which check to fix.
-
-## Roadmap
-
-The goal is an eval that improves in rounds: you write down what you want from the agent, a second agent drafts the eval, reviewers inspect the grades, and the eval changes wherever they disagree. Sift has the parts that make a round cheap: saved trials, regrading and the disagreement report. You still revise the eval by hand, and what you want goes in the eval's `intent.md`. The agent that drafts evals from it is not built.
-
-- [north-star.md](docs/north-star.md) lists each step and whether it exists.
-- [formalism.md](docs/formalism.md) works out the model behind it: outcomes, verdicts that can say "cannot tell", and when to stop revising.
-
-## Documentation
-
-- [Why sift](docs/why.md): the problems it addresses, other tools, and when to use one of them instead
-- [Design](docs/design.md): why each decision was made
-- [CLI](docs/cli.md): every command and what `sift gate` checks
-- [HTTP API](docs/api.md): the routes of `sift serve`
-- [File reference](docs/reference.md): every key of `eval.toml`, a task, a config and a grader, and the format of `intent.md`
+- Start here: [quickstart.md](docs/quickstart.md) · [reference.md](docs/reference.md)
+- How it works: [why.md](docs/why.md) · [design.md](docs/design.md) · [formalism.md](docs/formalism.md) · [north-star.md](docs/north-star.md)
+- Interfaces: [cli.md](docs/cli.md) · [api.md](docs/api.md) · [checkers.md](docs/checkers.md)
