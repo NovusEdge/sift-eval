@@ -114,6 +114,17 @@
             ],
             "title": "Agent"
           },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -194,6 +205,16 @@
           "text": {
             "title": "Text",
             "type": "string"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentSession"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -229,6 +250,26 @@
           "unreadable"
         ],
         "title": "AgentRequestList",
+        "type": "object"
+      },
+      "AgentSession": {
+        "additionalProperties": false,
+        "description": "One running `sift mcp`. Several can run one program, so the name alone says too little.",
+        "properties": {
+          "client": {
+            "title": "Client",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "client"
+        ],
+        "title": "AgentSession",
         "type": "object"
       },
       "AgentSummary": {
@@ -4302,6 +4343,16 @@
             ],
             "title": "Delivered At"
           },
+          "delivered_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentSession"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "event": {
             "enum": [
               "asked",
@@ -4348,6 +4399,16 @@
             "default": "",
             "title": "Text",
             "type": "string"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentSession"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -5890,6 +5951,10 @@
                   },
                   "text": {
                     "type": "string"
+                  },
+                  "to": {
+                    "description": "The id of a connected agent, to be the only one given this",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -6187,6 +6252,10 @@
                   },
                   "text": {
                     "type": "string"
+                  },
+                  "to": {
+                    "description": "The id of a connected agent, to be the only one given this",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -6395,6 +6464,10 @@
                     "type": "array"
                   },
                   "text": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "description": "The id of a connected agent, to be the only one given this",
                     "type": "string"
                   }
                 },

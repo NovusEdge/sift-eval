@@ -62,6 +62,10 @@ class ActivityFile:
         )
 
     @property
+    def id(self) -> str:
+        return self._activity.id
+
+    @property
     def _path(self) -> Path:
         return activity_folder() / f"{self._activity.id}.json"
 
