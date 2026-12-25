@@ -108,7 +108,8 @@ export class Folder {
     root.addEventListener("lostpointercapture", e => this.#up(e, true));
     root.addEventListener("keydown", e => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this.toggle(); }
-      else if (e.key === "Escape" && this.open) { e.preventDefault(); this.setOpen(false); }
+      // sift: stopped here, or the Escape that shuts the folder also closes a dialog around it
+      else if (e.key === "Escape" && this.open) { e.preventDefault(); e.stopPropagation(); this.setOpen(false); }
     });
     // focused from the keyboard it gives as if pointed at (it has no ring)
     root.addEventListener("focusin", () => { this.focused = root.matches(":focus-visible"); this.#warm(true); this.#kick(); });
@@ -300,7 +301,9 @@ export class Folder {
     }
     if (!lively) { this.hv = this.pr = this.wb = this.gx = this.gy = 0; this.hvv = this.prv = this.wbv = this.gvx = this.gvy = 0; }
     this.#show(lively);
-    if (!still || !settled) this.raf = requestAnimationFrame(this.frame);
+    // sift: with reduced motion one frame is the whole answer. The springs are held at zero, so
+    // under a resting pointer they never "settle" and the loop ran for as long as it stayed.
+    if (!this.reduce.matches && (!still || !settled)) this.raf = requestAnimationFrame(this.frame);
   }
 
   /** Everything where it is: the front tipped, the back leaning, the papers up, the shadow under the front's edge. */

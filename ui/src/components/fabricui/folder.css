@@ -70,7 +70,9 @@
 }
 .fdr-frame:where(.fui-folder, .fui-folder *) { position: absolute; inset: 40px 40px 30px; perspective: 640px; pointer-events: auto; }
 .fdr-defs:where(.fui-folder, .fui-folder *) { position: absolute; width: 0; height: 0; overflow: hidden; }
-/* no ring: focused from the keyboard, it lifts its papers as if pointed at (the engine) */
+/* sift: the published file draws no ring, and lifting the papers alone does not show where
+   the keyboard is */
+.fdr:where(.fui-folder, .fui-folder *):focus-visible { outline: 2px solid var(--color-ring); outline-offset: 4px; border-radius: 12px; }
 
 /* the cloth, on both pieces: each piece's own light over the weave */
 .fdr-back:where(.fui-folder, .fui-folder *),
@@ -130,6 +132,14 @@
   color: #1e1e1e;
   font-size: 12px;
   transform-origin: 50% 100%;
+}
+/* sift: papers that carry a file name. The published 7px stagger leaves only the front one
+   readable, so each gets its own 22px strip and ends above the folder's foot. */
+.fdr[data-named] .fdr-file:where(.fui-folder, .fui-folder *) {
+  top: calc(6% + var(--i, 0) * 22px);
+  bottom: 8%;
+  height: auto;
+  padding: 3px 10px;
 }
 .fdr-sk:where(.fui-folder, .fui-folder *) { display: block; flex: none; height: 5px; border-radius: 3px; background: var(--fdr-ink); }
 .fdr-sk--head:where(.fui-folder, .fui-folder *) { height: 7px; margin-bottom: 3px; background: rgb(30 30 30 / 0.13); }

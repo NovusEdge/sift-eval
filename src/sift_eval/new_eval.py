@@ -103,5 +103,7 @@ def create_eval(
             finally:
                 shutil.rmtree(staging, ignore_errors=True)
     except OSError as exc:
-        raise NewEvalError(500, "create_failed", f"Could not create the eval: {exc}") from exc
+        # The exception's own text names the temporary folder, which the person never asked for.
+        reason = exc.strerror or str(exc)
+        raise NewEvalError(500, "create_failed", f"Cannot write in {folder}: {reason}") from exc
     return target

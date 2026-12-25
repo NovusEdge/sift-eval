@@ -24,6 +24,7 @@ import { CostTile, PassRateTile } from "./overview/ChartTiles"
 import { ChecksCard } from "./overview/ChecksCard"
 import { DEFAULT_SORT, type Sort } from "./overview/configRows"
 import { ConfigTable } from "./overview/ConfigTable"
+import { FirstRun } from "./overview/FirstRun"
 import { overviewSentence } from "./overview/sentence"
 import { TasksCard } from "./overview/TasksCard"
 import { useConfigFigures } from "./overview/useConfigFigures"
@@ -43,7 +44,7 @@ const VIEWS = [{ id: "charts" }, { id: "table" }] as const
 
 export function Overview() {
   // The summary only says which trials are stale or undecided, and no filter changes that.
-  const { summary, trials: evalTrials } = useEvalData()
+  const { summary, trials: evalTrials, entry } = useEvalData()
   const { filters } = useFilters()
   const { batch } = useOverviewBatch()
   const { from, to, ...namedFilters } = filters
@@ -71,6 +72,15 @@ export function Overview() {
         : trials.data,
     [trials.data, batch]
   )
+
+  // No filter could change what an eval with no trials at all shows.
+  if (entry && evalTrials.data?.length === 0) {
+    return (
+      <ScreenFrame title="Overview" showFilters={false}>
+        <FirstRun entry={entry} />
+      </ScreenFrame>
+    )
+  }
 
   return (
     <ScreenFrame
