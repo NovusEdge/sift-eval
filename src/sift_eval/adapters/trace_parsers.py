@@ -533,14 +533,12 @@ def parse_agent_output(
                 raw_metadata = state.get("metadata")
                 metadata = raw_metadata if isinstance(raw_metadata, dict) else {}
                 exit_code = _as_whole(metadata.get("exit")) if name == "bash" else None
-                errored = state.get("status") == "error"
+                failed = state.get("status") == "error"
                 rec.tool_result(
                     cid,
                     name,
-                    state.get("error", "") if errored else state.get("output", ""),
-                    # opencode calls a command that exits non-zero "completed". The other
-                    # programs call it failed, and the trajectory check needs one meaning.
-                    is_error=errored or exit_code not in (None, 0),
+                    state.get("error", "") if failed else state.get("output", ""),
+                    is_error=failed,
                     turn=max(turn, 1),
                     ms=None if started is None or ended is None else ended - started,
                     at=_time_from_epoch_ms(ended),

@@ -107,7 +107,7 @@ def test_pi_reports_how_long_a_call_ran_and_when_its_result_came():
     assert _events("pi", *rows, kind="tool_call")["a"]["at"] == "2026-01-01T10:00:01.500Z"
 
 
-def test_opencode_reports_start_duration_and_a_non_zero_exit_as_a_failed_call():
+def test_opencode_reports_start_duration_and_exit_code_apart_from_its_own_verdict():
     def use(cid: str, tool: str, **state: object) -> dict:
         return {"type": "tool_use", "part": {"tool": tool, "callID": cid, "state": state}}
 
@@ -124,7 +124,7 @@ def test_opencode_reports_start_duration_and_a_non_zero_exit_as_a_failed_call():
         "at": "2026-01-01T10:00:00.250Z",
         "ms": 250,
         "exit_code": 1,
-        "is_error": True,
+        "is_error": False,
     }
     assert _facts(results["killed"]) == {"is_error": False}
     assert _facts(results["edit"]) == {

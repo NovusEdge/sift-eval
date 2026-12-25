@@ -10,7 +10,6 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 - An eval can hold `intent.md`: what a good result is, in prose, for every task and under `## <task name>` for one. `sift init` writes a short one and never overwrites it, also not with `--force`. `sift validate` warns about a heading that names no task, a task's name under another kind of heading, and a file it cannot read. `sift guide` tells an agent that builds an eval to write the checks from it. No runner is given the file and no grade depends on it. See [docs/reference.md](docs/reference.md#intentmd).
 
 ### Changed
-- An opencode command that exits non-zero is a failed call (`is_error`), as in the other agent programs. opencode itself calls it completed, so a `trajectory` check counted a failed test run as a successful call: `max_tool_errors` and `ordered_pairs` can now answer differently for opencode trials.
 - `sift serve` serves the packaged web UI when started on a folder of evals or on several paths, not only on one eval.
 
 ## [0.2.0] - 2026-12-25

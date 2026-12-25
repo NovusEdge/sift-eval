@@ -33,7 +33,7 @@ An event also says when it happened and how a call ended, where the agent progra
 - `at` is the time of the event, ISO 8601 in UTC with milliseconds: a `tool_call` when the agent made it, a `tool_result` when the result came back, a `message` when its text was complete.
 - `ms`, on a `tool_result`, is how long the call ran.
 - `exit_code`, on a `tool_result`, is what a shell command returned.
-- `is_error`, on a `tool_result`, says the call failed. A command that exits non-zero has failed, except where Claude Code reads the code as an answer, such as `grep` finding nothing.
+- `is_error`, on a `tool_result`, is the agent program's own verdict on the call, and the programs differ: opencode does not count a command that exits non-zero as an error. Look at `exit_code` for a command's status.
 
 | Program | `at` on `tool_call` | `at` on `tool_result` | `ms` | `exit_code` |
 |---|---|---|---|---|
