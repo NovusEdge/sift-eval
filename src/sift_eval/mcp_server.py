@@ -163,7 +163,13 @@ def _from_the_person(proposal_id: str, entry: ThreadEntry) -> str:
         "rejected": "rejected",
     }.get(entry.event, entry.event)
     said = f": {entry.text}" if entry.text else "."
-    return f"From the person, who {did} proposal {proposal_id}{said}"
+    message = f"From the person, who {did} proposal {proposal_id}{said}"
+    if entry.event == "sent_back":
+        # Codex answered one with a new proposal, and the person then had two.
+        message += (
+            f"\n\n(From sift: to revise it, call propose_change with proposal_id={proposal_id}.)"
+        )
+    return message
 
 
 class _Watch(Middleware):
