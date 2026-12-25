@@ -140,13 +140,19 @@ export class ApiError extends Error {
 export async function fetchEvalList(): Promise<EvalList> {
   if (usesFixtures()) {
     const { fixtureEvals } = await import("./fixtures")
-    return { evals: fixtureEvals(), new_eval_folders: [] }
+    const evals = fixtureEvals()
+    return { evals, new_eval_folders: [], can_add_folders: false }
   }
   return requestJson<EvalList>("/api/evals")
 }
 
 export function createEval(wanted: NewEval): Promise<EvalEntry> {
   return postJson<EvalEntry>("/api/evals", wanted)
+}
+
+/** Has the server serve this folder from now on. Answers with it as the list names it. */
+export function addFolder(path: string): Promise<Schemas["AddedFolder"]> {
+  return postJson<Schemas["AddedFolder"]>("/api/folders", { path })
 }
 
 /** The route of the eval the address is in. */
