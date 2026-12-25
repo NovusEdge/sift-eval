@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import multiprocessing
+import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -12,9 +13,11 @@ import pytest
 from test_serve import _get_json, _make_eval, _request, _running_server
 
 from sift_eval import cli
+from sift_eval import remembered_folders as remembered
 from sift_eval.cli import main
 from sift_eval.remembered_folders import list_path, remember, remembered_folders
 from sift_eval.serve import create_server
+from sift_eval.store import file_lock
 
 
 @pytest.fixture(autouse=True)
@@ -153,6 +156,33 @@ def test_a_list_that_cannot_be_read_is_empty_and_is_left_alone(
         assert (status, body["code"]) == (500, "folders_unreadable")
         assert _names(addr) == ["shop"]
     assert list_path().read_bytes() == damaged
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="needs a folder its owner cannot list"
+)
+def test_a_folder_that_cannot_be_listed_is_refused(world: Path) -> None:
+    (world / "empty").chmod(0)
+    try:
+        with _running_server(world / "given") as addr:
+            status, body = _add(addr, {"path": str(world / "empty")})
+    finally:
+        (world / "empty").chmod(0o755)
+    assert (status, body["code"]) == (400, "folder_not_readable")
+    assert remembered_folders() == []
+
+
+def test_a_list_another_process_holds_is_not_written(
+    world: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(remembered, "_LOCK_WAIT_SECS", 0.1)
+    list_path().parent.mkdir(parents=True)
+    lock = list_path().with_name(f".{list_path().name}.lock")
+    with file_lock(lock), _running_server(world / "given") as addr:
+        status, body = _add(addr, {"path": str(world / "other")})
+        assert _names(addr) == ["shop"]
+    assert (status, body["code"]) == (409, "folders_busy")
+    assert not list_path().exists()
 
 
 def _remember_each(folders: list[Path]) -> None:
