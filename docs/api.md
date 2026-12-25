@@ -6,7 +6,7 @@
 
 ## Evals
 
-`sift serve` takes any number of paths. Each is an eval (a folder with an `eval.toml`) or a folder whose direct children are evals. With no path it uses the current folder. It looks the paths up again on every request, so an eval added or removed while it runs needs no restart, and it starts even when it finds none.
+`sift serve` takes any number of paths. Each is an eval (a folder with an `eval.toml`) or a folder whose direct children are evals. It serves the [remembered folders](cli.md#remembered-folders) beside them, and with neither it uses the current folder. It looks the paths up again on every request, so an eval added or removed while it runs needs no restart, and it starts even when it finds none.
 
 `GET /api/evals` lists what it found:
 
@@ -50,7 +50,8 @@
       "error": "Name 'twin' is shared by: /home/you/evals/copy-a, /home/you/evals/copy-b"
     }
   ],
-  "new_eval_folders": ["/home/you/evals"]
+  "new_eval_folders": ["/home/you/evals"],
+  "can_add_folders": true
 }
 ```
 
@@ -87,6 +88,20 @@ An entry's `error` names a problem with that eval, and the other entries are lis
 - A name that an eval under any served path has, or that something in `folder` has, is refused, compared without case. Nothing is written over.
 
 The eval is built beside the target and then renamed into place, so a failure leaves nothing of it.
+
+## Adding a folder
+
+`POST /api/folders` adds a folder to the [remembered list](cli.md#remembered-folders), and the running server serves it from then on. It creates nothing on disk. It answers with the folder as `new_eval_folders` has it.
+
+```json
+{"path": "~/work/shop/evals"}
+```
+
+- `path` is absolute or starts with `~`, on the server's machine. It is saved resolved, without `..` or symlinks.
+- It names an existing folder the server can list, which is neither an eval nor inside one.
+- A folder that is served already is a success, and is not served twice.
+
+It is a write, so the [rules for writes](#refused-requests) apply. It decides where sift may write, so a server bound to a non-loopback address refuses it with `local_only` also with `--allow-remote-writes`, and `can_add_folders` in the list of evals is then `false`.
 
 ## Routes
 
@@ -260,6 +275,14 @@ An error is a JSON body with a message and a `code` that does not change between
 |---|---|---|
 | `eval_not_found` | 404 | No eval with that name under the served paths |
 | `folder_not_offered` | 400 | `POST /api/evals` names a folder that is not in `new_eval_folders` |
+| `invalid_path` | 400 | `POST /api/folders` names a path that is relative or cannot be a path |
+| `folder_not_found` | 400 | There is no folder at that path |
+| `folder_not_readable` | 400 | The server cannot open or list the folder |
+| `inside_an_eval` | 400 | The folder is an eval, or inside one |
+| `local_only` | 403 | `POST /api/folders` on a server bound to a non-loopback address |
+| `folders_busy` | 409 | Another process held the list of folders for 10 seconds; send it again |
+| `folders_unreadable` | 500 | The list of folders is not a JSON list of absolute paths; the message names the file, which is left as it is |
+| `folders_unwritable` | 500 | The list of folders could not be written |
 | `invalid_name` | 400 | A new eval cannot have this name; the message says why |
 | `agent_not_allowed` | 400 | A new eval names an agent with a template that takes none |
 | `eval_exists` | 409 | The name is an eval's already, or something in the folder has it |
@@ -280,7 +303,7 @@ An error is a JSON body with a message and a `code` that does not change between
 | `settings_changed` | 412 | See [UI settings](#ui-settings) |
 | `precondition_required` | 428 | A `PUT` with no `If-Match` |
 | `settings_unreadable` | 500 | A `ui.json` cannot be read or is not a JSON object; the message names the file |
-| `no_home_folder` | 500 | `/api/preferences` on a machine with no home folder to keep the file under |
+| `no_home_folder` | 500 | `/api/preferences` or `/api/folders` on a machine with no home folder to keep the file under |
 | `unknown_grader` | 400 | `?grader=` names a grader the eval does not define |
 | `invalid_request` | 400 | A malformed name, body or field |
 | `body_too_large` | 413 | A request body over 64 KB |
@@ -294,7 +317,7 @@ An error is a JSON body with a message and a `code` that does not change between
 `sift serve` has no login, so it checks two request headers to keep other websites open in the same browser away from the saved trials.
 
 - **Host.** Bound to a loopback address (the default, `127.0.0.1`), the server answers a request only when its `Host` header is `localhost` or a loopback IP. A page on a domain that its owner points at `127.0.0.1` is refused with 403, where it could otherwise read every prompt, diff and trace.
-- **Origin.** A write (creating an eval, saving a review, saving or removing a decision, answering a proposal, or a `PUT` of UI settings) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header itself:
+- **Origin.** A write (creating an eval, adding a folder, saving a review, saving or removing a decision, answering a proposal, or a `PUT` of UI settings) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header itself:
 
 ```sh
 curl -X POST http://127.0.0.1:8765/api/trial/<task>/<config>/<trial-id>/annotate \

@@ -80,9 +80,13 @@ The switcher is the eval's name in the sidebar, with its folder under it; collap
 
 ## New eval
 
-The server can create an eval in a served path that is a folder of evals; a server started on a single eval has none, and shows no button. Where it can, the home has a "New eval" button in its header, and with no evals the same button is the main action, over the folder's path.
+The server can create an eval in a served path that is a folder of evals. The home has a "New eval" button in its header when such a folder is offered or one can be added (`can_add_folders`), and with no evals the same button is the main action, over the first folder's path. A server started on a single eval opens that eval, so it has no home and no button.
 
-The button opens a dialog: name, template ("Coding agent", "Python agent", one line each), agent (coding agent only), and the folder's path with the name on it, a select when several folders are offered. The name is checked while typed against the server's rules, and against the names of the evals listed; the server's refusal is shown under the field, and any other failure under the form with its reason. The dialog stays open while it creates. On success the UI opens the new eval's Overview.
+The button opens a dialog: name, template ("Coding agent", "Python agent", one line each), agent (coding agent only), and the folder's path with the name on it, a select when several folders are offered.
+
+Where a folder can be added, "Another folder…" is a quiet button beside the one path, or the select's last choice. It turns the field into a path input, whose placeholder has the shape of the server's paths, with Add and Cancel. Enter adds, Escape returns to the list without closing the dialog, and the server's refusal shows under the input. The added folder is selected. With no folder offered the form opens on the input, with no Cancel. Create is off while the input shows. A folder with no eval in it shows nothing on the home.
+
+The name is checked while typed against the server's rules, and against the names of the evals listed; the server's refusal is shown under the field, and any other failure under the form with its reason. The dialog stays open while it creates. On success the UI opens the new eval's Overview.
 
 Beside the form, under 900px below it, is Fabric Kit's Folder, open: one paper for each file the current choices write, and the name on its front. The list is `ui/src/lib/data/initFiles.json`, which a Python test compares with what is written. The vendored component differs from the published one where its comments say so.
 

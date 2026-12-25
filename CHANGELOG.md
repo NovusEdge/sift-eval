@@ -5,6 +5,7 @@ All notable changes to `sift-eval` (`sift`) are documented in this file.
 ## [Unreleased]
 
 ### Added
+- sift remembers folders of evals: "Another folder…" in the "New eval" form, `sift folders add PATH`, or `POST /api/folders`. `sift serve` serves them beside the paths it is given, and with no path it serves them in place of the current folder; `--no-remembered` leaves them out. `GET /api/evals` gained `can_add_folders`. See [docs/cli.md](docs/cli.md#remembered-folders).
 - A batch can have a name: `sift run --name NAME`, or a rename in the web UI's batch picker and on the trial screen. Reports, `sift inspect`, the routes of `sift serve` and the UI show it beside the batch id. See [docs/design.md](docs/design.md#batch-names).
 - The web UI creates an eval: "New eval" on the home of a `sift serve` started on a folder of evals, through `POST /api/evals`, which writes what `sift init` writes and never over an existing folder. An eval with no trials opens on the steps to write tasks, run and read results. `GET /api/evals` gained `new_eval_folders`, and each eval `guide_path` and `run_script_path`. A server on a folder now opens on the home also when it holds one eval or none. See [docs/api.md](docs/api.md#creating-an-eval).
 - On the trial screen the counter between previous and next opens a list of the trials they go through, to jump to one. Each item of the server's trial list has `reason`, why it did not pass. See [docs/api.md](docs/api.md).

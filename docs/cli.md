@@ -17,8 +17,9 @@ Run `sift <command> --help` for every flag. `--runs-dir DIR` is accepted by ever
 | `sift gate <suite> [--min-pass-rate R] [--min-trials N] [--baseline FILE] [--max-regression R] [--json] ...` | Exit 1 if a CI threshold is not met |
 | `sift inspect <trial_dir> [--grader GRADER] [--json]` | Print one trial and its grades |
 | `sift compare <suite> --config-a A --config-b B [--provider vertex\|ollama\|system_one] ...` | Pairwise A/B judging, run in both orders, by a judge model over saved trials; no agent runs. The judge is served by Ollama on this machine unless `--provider` says otherwise. Exits 1 when no pair was judged |
-| `sift serve [path ...] [--host HOST] [--port PORT] [-g GRADER] [--allow-remote-writes]` | Local web UI and JSON API for diffs, traces and human review. A path is an eval or a folder of evals; [api.md](api.md) lists the routes. Needs `fastapi`, `uvicorn` and `platformdirs`, which are installed with sift; an install with `--no-deps` exits 2 and names them |
-| `sift mcp [path ...]` | [Give an agent sift's tools](#connecting-an-agent), over the Model Context Protocol on stdin and stdout. The paths are those of `sift serve`. Needs `fastmcp`, which is installed with sift; an install with `--no-deps` exits 2 and names it |
+| `sift serve [path ...] [--no-remembered] [--host HOST] [--port PORT] [-g GRADER] [--allow-remote-writes]` | Local web UI and JSON API for diffs, traces and human review. A path is an eval or a folder of evals, and the [remembered folders](#remembered-folders) are served beside them; [api.md](api.md) lists the routes. Needs `fastapi`, `uvicorn` and `platformdirs`, which are installed with sift; an install with `--no-deps` exits 2 and names them |
+| `sift folders [--json]`, `sift folders add PATH`, `sift folders remove PATH` | List, add to and take from the [remembered folders](#remembered-folders) |
+| `sift mcp [path ...]` | [Give an agent sift's tools](#connecting-an-agent), over the Model Context Protocol on stdin and stdout. A path is an eval or a folder of evals, and with none it is the current folder; the remembered folders are not added. Needs `fastmcp`, which is installed with sift; an install with `--no-deps` exits 2 and names it |
 | `sift update [--check] [--from SOURCE] [--json]` | [Update the installed sift](#the-installed-sift) to the published build of `main`. No eval is touched |
 | `sift info [--json]` | Show how the [installed sift](#the-installed-sift) was installed |
 
@@ -44,6 +45,27 @@ A `dir` from `run --json` is the argument `inspect` takes:
 ```bash
 sift run evals -n 3 -g --json | jq -r '.trials[] | select(.status != "ok") | .dir'
 ```
+
+## Remembered folders
+
+`sift serve` also serves every folder you told it to remember, so the evals of several projects open together without naming them each time. The "New eval" form of the web UI adds to the same list.
+
+```sh
+sift folders add ~/work/shop/evals
+sift folders
+sift folders remove ~/work/shop/evals
+```
+
+| `sift serve` with | Remembered folders | Serves |
+|---|---|---|
+| no path | none | the current folder |
+| no path | some | those folders only, not the current one |
+| paths | some | the paths, then the folders, each once |
+| `--no-remembered` | ignored | the paths, or else the current folder |
+
+A remembered folder that is not there is skipped with a warning and stays in the list. A server started on one eval keeps the routes without the eval's name when folders are served beside it. Two evals with one name cannot be addressed, also when one of them is in a remembered folder.
+
+`add` takes an existing folder that sift can list and that is neither an eval nor inside one. A relative path is taken from the current folder. The list is `folders.json` in sift's [configuration folder](api.md#ui-settings), a JSON list of absolute paths. A file that is something else is read as an empty list, with a warning, and is not written over.
 
 ## Exit codes
 
