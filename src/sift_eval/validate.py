@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shlex
+import tomllib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -194,16 +195,9 @@ def validate_suite(suite_dir: Path) -> list[Problem]:
         raw = found.read(path)
         if raw is None:
             continue
-        if raw.get("allow_unknown_keys") is not True:
-            found.unknown_keys(raw, _GRADER_KEYS, path)
-        # The parser would report this again, or a grader with no checks once it is dropped.
-        if found.wrong_types(raw, {"checks": list}, path):
-            continue
-        _check_raw_check_types(raw, path, found)
-        grader = found.parsed(path, raw, store._parse_grader)
+        grader = _check_grader_table(raw, path, found)
         if grader is not None:
             found.named_once("grader", grader.name, path, grader_files)
-            _check_checks(grader, path, found)
 
     try:
         suite = store.load_suite(root)
@@ -390,6 +384,33 @@ def _check_config(cfg: ConfigSpec, path: Path, found: _Findings) -> None:
     if parser not in ("auto", "none") and parser.lower().strip() not in KNOWN_PARSERS:
         accepted = ", ".join(("auto", "none", *KNOWN_PARSERS))
         found.add(ERROR, path, f"'trace_parser' {parser!r} is not one of: {accepted}")
+
+
+def _check_grader_table(raw: dict[str, Any], path: Path, found: _Findings) -> GraderSpec | None:
+    if raw.get("allow_unknown_keys") is not True:
+        found.unknown_keys(raw, _GRADER_KEYS, path)
+    # The parser would report this again, or a grader with no checks once it is dropped.
+    if found.wrong_types(raw, {"checks": list}, path):
+        return None
+    _check_raw_check_types(raw, path, found)
+    grader = found.parsed(path, raw, store._parse_grader)
+    if grader is not None:
+        _check_checks(grader, path, found)
+    return grader
+
+
+def grader_from_text(text: str, path: Path) -> tuple[GraderSpec | None, list[Problem]]:
+    """The grader that `path` would hold with this text, and what is wrong with it.
+
+    `path` is only named and resolved against. It is neither read nor written.
+    """
+    found = _Findings(path.parent.parent)
+    try:
+        raw = tomllib.loads(text)
+    except (tomllib.TOMLDecodeError, RecursionError) as exc:
+        found.add(ERROR, path, f"does not parse as TOML: {exc}")
+        return None, found.problems
+    return _check_grader_table(raw, path, found), found.problems
 
 
 def _check_raw_check_types(raw: dict[str, Any], path: Path, found: _Findings) -> None:

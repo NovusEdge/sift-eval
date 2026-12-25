@@ -567,14 +567,21 @@ def atomic_write_json(path: Path, data: dict[str, Any]) -> None:
 
 
 def atomic_write_text(path: Path, payload: str) -> None:
+    atomic_write_bytes(path, payload.encode("utf-8"))
+
+
+def atomic_write_bytes(path: Path, payload: bytes) -> None:
+    """Replace `path` in one step. A file that was there keeps its permissions."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
     tmp_path = Path(tmp_name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "wb") as f:
             f.write(payload)
             f.flush()
             os.fsync(f.fileno())
+        if path.is_file():
+            shutil.copymode(path, tmp_path)
         os.replace(tmp_path, path)
     except Exception:
         tmp_path.unlink(missing_ok=True)
@@ -787,6 +794,34 @@ def _lock_until(fd: int, give_up_at: float | None) -> None:
 
 
 @contextmanager
+def file_lock(path: Path, *, wait_secs: float | None = None) -> Iterator[None]:
+    """Held by one thread of one process at a time, through a lock file at `path`.
+
+    Without `wait_secs` this waits for as long as another holder takes. With it, it
+    raises BlockingIOError once the lock has been held by another for that long.
+    """
+    give_up_at = None if wait_secs is None else time.monotonic() + wait_secs
+    while True:
+        fd = _open_lock_file(path)
+        try:
+            _lock_until(fd, give_up_at)
+            # The file may have been set aside or deleted while this waited for it, and
+            # whoever opens the path now locks another one.
+            if os.path.samestat(os.fstat(fd), os.lstat(path)):
+                break
+        except FileNotFoundError:
+            pass
+        except BaseException:
+            os.close(fd)
+            raise
+        os.close(fd)
+    try:
+        yield
+    finally:
+        os.close(fd)
+
+
+@contextmanager
 def trial_grades_lock(run_dir: Path, *, wait_secs: float | None = None) -> Iterator[None]:
     """Held by whatever reads or writes a trial's `grades` folder as sift's own: a
     grading, or a saved review.
@@ -799,26 +834,8 @@ def trial_grades_lock(run_dir: Path, *, wait_secs: float | None = None) -> Itera
     The lock file is beside `grades`, not in it: a grading replaces that folder when a
     command changed it, and a second writer would then lock a new file.
     """
-    lock_path = run_dir / ".grades.lock"
-    give_up_at = None if wait_secs is None else time.monotonic() + wait_secs
-    while True:
-        fd = _open_lock_file(lock_path)
-        try:
-            _lock_until(fd, give_up_at)
-            # The file may have been set aside or deleted while this waited for it, and
-            # whoever opens the path now locks another one.
-            if os.path.samestat(os.fstat(fd), os.lstat(lock_path)):
-                break
-        except FileNotFoundError:
-            pass
-        except BaseException:
-            os.close(fd)
-            raise
-        os.close(fd)
-    try:
+    with file_lock(run_dir / ".grades.lock", wait_secs=wait_secs):
         yield
-    finally:
-        os.close(fd)
 
 
 def _open_lock_file(path: Path) -> int:
