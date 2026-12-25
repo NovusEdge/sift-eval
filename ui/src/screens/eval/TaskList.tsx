@@ -56,7 +56,7 @@ export function TaskList({
           {tasks.length > 0 && ` · ${hiddenText}`}
         </span>
       </header>
-      <div className="overflow-x-auto rounded-sm border border-line bg-surface px-4">
+      <div className="overflow-x-auto rounded-xl border border-line bg-surface px-4">
         <TaskTable
           tasks={paged.rows.map(({ task }) => task)}
           rates={{

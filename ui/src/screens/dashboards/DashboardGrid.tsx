@@ -88,7 +88,7 @@ export function DashboardGrid({
     <div
       ref={containerRef}
       // The library's stylesheet has no layer, so only important utilities override it.
-      className="motion-reduce:[&_.react-grid-item]:transition-none! motion-reduce:[&_.react-grid-layout]:transition-none! [&_.react-grid-placeholder]:rounded-sm [&_.react-grid-placeholder]:bg-accent!"
+      className="motion-reduce:[&_.react-grid-item]:transition-none! motion-reduce:[&_.react-grid-layout]:transition-none! [&_.react-grid-placeholder]:rounded-xl [&_.react-grid-placeholder]:bg-accent!"
     >
       {mounted && (
         <ReactGridLayout

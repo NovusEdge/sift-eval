@@ -13,7 +13,7 @@ export function Asked({ revision }: { revision: ProposalRevision }) {
   return (
     <section>
       <h2 className={HEADING}>What you asked for</h2>
-      <blockquote className="rounded-sm bg-raised px-3.5 py-3 leading-relaxed wrap-anywhere whitespace-pre-wrap">
+      <blockquote className="rounded-xl bg-raised px-3.5 py-3 leading-relaxed wrap-anywhere whitespace-pre-wrap">
         {revision.sentence}
       </blockquote>
       <p className="mt-2 text-xs text-muted">

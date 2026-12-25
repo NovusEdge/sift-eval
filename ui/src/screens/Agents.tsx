@@ -145,7 +145,7 @@ function AgentList({
     <div
       className={
         isList
-          ? "rounded-sm border border-line bg-surface"
+          ? "overflow-clip rounded-xl border border-line bg-surface"
           : "flex flex-col gap-4"
       }
     >

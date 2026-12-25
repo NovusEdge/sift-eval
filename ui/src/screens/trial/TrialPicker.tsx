@@ -77,7 +77,7 @@ export function TrialPicker({
       <ComboboxPrimitive.Trigger
         aria-label={`${meaning}. Pick a trial`}
         title={meaning}
-        className="flex cursor-pointer items-center gap-2 rounded-sm border border-line px-3 py-1.5 outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring data-popup-open:border-accent data-popup-open:bg-raised"
+        className="flex cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-1.5 outline-none hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring data-popup-open:border-accent data-popup-open:bg-raised"
       >
         <span>
           <span className="text-text">{step}</span>
@@ -146,7 +146,7 @@ function Row({ row }: { row: PickerRow }) {
       // The right padding stays clear for the current trial's check mark.
       className={cn(
         COLUMNS,
-        "border-l-2 border-transparent py-2 pl-2 font-mono data-[selected]:border-accent data-[selected]:bg-raised"
+        "rounded-l-none border-l-2 border-transparent py-2 pl-2 font-mono data-[selected]:border-accent data-[selected]:bg-raised"
       )}
     >
       <VerdictMark verdict={trial.verdict} />

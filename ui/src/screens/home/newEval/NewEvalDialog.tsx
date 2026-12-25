@@ -71,7 +71,7 @@ export function NewEvalDialog({
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-scrim" />
         <Dialog.Popup
           initialFocus={nameField}
-          className="fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100%-32px)] w-[880px] max-w-[calc(100%-32px)] flex-col gap-5 overflow-y-auto rounded-sm border border-line bg-surface px-8 py-6 text-sm text-text outline-none"
+          className="fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100%-32px)] w-[880px] max-w-[calc(100%-32px)] flex-col gap-5 overflow-y-auto rounded-2xl border border-line bg-surface px-8 py-6 text-sm text-text outline-none"
         >
           <header className="flex items-center gap-4">
             <Dialog.Title className="flex-1 text-2xl font-medium tracking-tight">
@@ -237,7 +237,7 @@ function NewEvalForm({
       </div>
 
       {refusal?.field === "form" && (
-        <div role="alert" className="rounded-sm border border-fail px-3 py-2">
+        <div role="alert" className="rounded-lg border border-fail px-3 py-2">
           <p className="text-fail">Could not create</p>
           <p className="font-mono text-xs leading-5 break-all text-muted">
             {refusal.text}
@@ -291,7 +291,7 @@ function Choice({
   return (
     <label
       className={cn(
-        "cursor-pointer rounded-sm border px-3 py-2 outline-ring has-[:focus-visible]:outline-2",
+        "cursor-pointer rounded-lg border px-3 py-2 outline-ring has-[:focus-visible]:outline-2",
         isChecked ? "border-accent bg-raised" : "border-line",
         className
       )}

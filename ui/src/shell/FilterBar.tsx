@@ -102,7 +102,7 @@ export function FilterBar() {
         >
           <Popover.Trigger
             render={<Button variant="ghost" />}
-            className="font-normal text-muted"
+            className="rounded-full font-normal text-muted"
           >
             More
             <ChevronDown aria-hidden />
@@ -111,7 +111,7 @@ export function FilterBar() {
             <Popover.Positioner sideOffset={8} align="start" className="z-50">
               <Popover.Popup
                 aria-label="More filters"
-                className="flex flex-col items-start gap-3 rounded-sm border border-line bg-surface p-3 text-sm text-text outline-none"
+                className="flex flex-col items-start gap-3 rounded-xl border border-line bg-surface p-3 text-sm text-text outline-none"
               >
                 {!isAgentOutside && choice("agent")}
                 {!areDatesOutside && (
@@ -126,6 +126,7 @@ export function FilterBar() {
         <Button
           variant="secondary"
           size="icon-sm"
+          className="rounded-full"
           title="Clear filters"
           aria-label="Clear filters"
           onClick={clearFilters}
@@ -213,7 +214,10 @@ function FilterChoice({
         // More than the entry that stands for no value.
         disabled={items.length <= 1}
         render={<Button variant="outline" />}
-        className={cn("font-normal", isWritten ? "text-text" : "text-muted")}
+        className={cn(
+          "rounded-full font-normal",
+          isWritten ? "text-text" : "text-muted"
+        )}
       >
         <span
           className={cn(

@@ -30,7 +30,7 @@ export function IncompleteRecords({
   return (
     <section
       aria-label="Incomplete records"
-      className="flex flex-col gap-3 rounded-sm border border-dashed border-line px-6 py-4 text-sm"
+      className="flex flex-col gap-3 rounded-xl border border-dashed border-line px-6 py-4 text-sm"
     >
       <div className="flex flex-wrap items-center gap-x-10 gap-y-3">
         <h2>

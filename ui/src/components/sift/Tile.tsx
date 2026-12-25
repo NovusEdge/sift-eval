@@ -36,7 +36,7 @@ export function Tile({
       ref={ref}
       data-pick={mark}
       className={cn(
-        "flex min-h-0 min-w-0 flex-col gap-4 rounded-sm border border-line bg-surface p-6 text-sm",
+        "flex min-h-0 min-w-0 flex-col gap-4 rounded-xl border border-line bg-surface p-6 text-sm",
         className
       )}
     >

@@ -50,14 +50,14 @@ function Step({
     <li
       aria-current={isNext ? "step" : undefined}
       className={cn(
-        "flex gap-4 rounded-sm border bg-surface p-6 text-sm",
+        "flex gap-4 rounded-xl border bg-surface p-6 text-sm",
         isNext ? "border-accent" : "border-line"
       )}
     >
       <span
         aria-hidden
         className={cn(
-          "flex size-7 shrink-0 items-center justify-center rounded-sm bg-raised font-mono",
+          "flex size-7 shrink-0 items-center justify-center rounded-md bg-raised font-mono",
           isNext ? "text-accent" : "text-muted"
         )}
       >

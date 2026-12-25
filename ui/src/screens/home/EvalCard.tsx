@@ -39,7 +39,7 @@ export function EvalCard({ entry }: { entry: EvalEntry }) {
           to={evalPath(entry.name)}
           leavesEval
           aria-label={`Open ${title}`}
-          className="absolute inset-0 rounded-sm outline-none"
+          className="absolute inset-0 rounded-xl outline-none"
         />
       )}
       <div className="flex h-full flex-col font-mono text-xs">
@@ -53,7 +53,7 @@ export function EvalCard({ entry }: { entry: EvalEntry }) {
 }
 
 const EMPTY =
-  "flex min-h-0 flex-1 flex-col justify-center-safe gap-3 rounded-sm border border-dashed border-line px-4 py-3"
+  "flex min-h-0 flex-1 flex-col justify-center-safe gap-3 rounded-lg border border-dashed border-line px-4 py-3"
 
 function CardBody({ entry }: { entry: EvalEntry }) {
   // ponytail: one progress request per eval listed. With many evals, put the count on the

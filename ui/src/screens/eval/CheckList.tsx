@@ -56,7 +56,7 @@ export function CheckList({
   return (
     <ol
       aria-label="Checks in run order"
-      className="rounded-sm border border-line bg-surface px-4 py-2 text-sm"
+      className="rounded-xl border border-line bg-surface px-4 py-2 text-sm"
     >
       {checks.map((check, index) => (
         <li key={check.name} className="relative">
@@ -115,7 +115,7 @@ export function CheckList({
             <div className="flex flex-col items-end gap-1 font-mono text-xs whitespace-nowrap">
               {isLoading ? (
                 <div className="w-20">
-                  <Skeleton shape="block" height={16} />
+                  <Skeleton shape="block" height={16} className="rounded-sm" />
                 </div>
               ) : check.results ? (
                 <Figures results={check.results} />

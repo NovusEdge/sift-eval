@@ -157,7 +157,7 @@ function DashboardRow({
 
   if (asking === "rename") {
     return (
-      <li className="rounded-sm border border-line px-3 py-2">
+      <li className="rounded-lg border border-line px-3 py-2">
         <form
           onKeyDown={cancelOnEscape}
           onSubmit={(event) => {
@@ -185,7 +185,7 @@ function DashboardRow({
     return (
       <li
         onKeyDown={cancelOnEscape}
-        className="flex flex-wrap items-center gap-2 rounded-sm border border-line px-3 py-2"
+        className="flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2"
       >
         <span className="min-w-0 flex-1 wrap-anywhere">Delete '{name}'?</span>
         <Button variant="destructive" size="sm" onClick={onDelete}>
@@ -205,7 +205,7 @@ function DashboardRow({
   return (
     <li
       className={cn(
-        "flex items-center gap-1 rounded-sm border border-transparent pr-2 hover:bg-raised",
+        "flex items-center gap-1 rounded-lg border border-transparent pr-2 hover:bg-raised",
         isOpen && "border-line bg-raised"
       )}
     >
@@ -214,7 +214,7 @@ function DashboardRow({
         type="button"
         aria-current={isOpen}
         onClick={onSelect}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm px-2 py-2 text-left outline-ring focus-visible:outline-2"
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-left outline-ring focus-visible:outline-2"
       >
         <Check
           aria-hidden

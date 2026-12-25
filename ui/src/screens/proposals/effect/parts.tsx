@@ -41,7 +41,7 @@ export function Verdict({ verdict }: { verdict: string }) {
       <span
         aria-hidden
         className={cn(
-          "size-2.5 shrink-0",
+          "size-2.5 shrink-0 rounded-xs",
           verdict === "pass" && "bg-pass",
           verdict === "fail" && "bg-fail",
           verdict !== "pass" &&

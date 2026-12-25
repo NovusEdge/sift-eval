@@ -126,7 +126,7 @@ function SettingRow({
     <div
       role={role}
       aria-labelledby={titleId}
-      className="grid gap-4 rounded-md border border-line p-6 md:grid-cols-[14rem_1fr]"
+      className="grid gap-4 rounded-xl border border-line p-6 md:grid-cols-[14rem_1fr]"
     >
       <h2 id={titleId}>{title}</h2>
       <div className="flex min-w-0 flex-col gap-4">{children}</div>
@@ -162,7 +162,7 @@ function ThemeSwatch({
       <span
         data-theme={name}
         className={cn(
-          "block rounded-md border-2 bg-surface p-4 peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50",
+          "block rounded-lg border-2 bg-surface p-4 peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50",
           isSelected ? "border-accent" : "border-line"
         )}
       >

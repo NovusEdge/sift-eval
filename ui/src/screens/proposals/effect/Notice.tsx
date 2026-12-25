@@ -22,7 +22,7 @@ export function Notice({
   action?: ReactNode
 }) {
   return (
-    <div className="flex flex-wrap items-start gap-3 rounded-sm border border-line px-3.5 py-3 text-sm leading-normal">
+    <div className="flex flex-wrap items-start gap-3 rounded-xl border border-line px-3.5 py-3 text-sm leading-normal">
       <CircleAlert
         aria-hidden
         className={cn("mt-0.5 size-4 shrink-0", ICON_COLOR[tone])}

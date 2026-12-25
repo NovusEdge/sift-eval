@@ -59,7 +59,11 @@ export function BarAcross({
   }, [size.width, size.height, share, seed, variant])
 
   return (
-    <div ref={ref} aria-hidden className={cn("h-2 w-full", className)}>
+    <div
+      ref={ref}
+      aria-hidden
+      className={cn("h-2 w-full overflow-hidden rounded-xs", className)}
+    >
       <canvas
         ref={canvasRef}
         className="block size-full"

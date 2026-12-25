@@ -31,7 +31,8 @@
   /* Over the page behind a dialog or drawer. */
   --color-scrim: rgb(10 11 14 / 0.65);
 
-  --radius: 4px;
+  /* shadcn's name for a control's corner. */
+  --radius: var(--radius-lg);
 
   /* shadcn's names. Its --muted and --accent are fills, not our colours of the
      same name; see --background-color-* below. They sit on --color-line because
@@ -205,13 +206,19 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  --radius-sm: var(--radius);
-  --radius-md: var(--radius);
-  --radius-lg: var(--radius);
-  --radius-xl: var(--radius);
-  --radius-2xl: var(--radius);
-  --radius-3xl: var(--radius);
-  --radius-4xl: var(--radius);
+}
+
+/* Corners by role, from a mark to a dialog; docs/ui-spec.md says which is which. Not in the
+   inline theme above, so that a stylesheet can read them as variables. */
+@theme static {
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: var(--radius-2xl);
+  --radius-4xl: var(--radius-2xl);
 }
 
 @layer base {

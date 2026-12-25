@@ -22,7 +22,7 @@ export function HelpTip({
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner sideOffset={8} className="z-50">
-          <Popover.Popup className="flex max-w-72 flex-col gap-2 rounded-sm border border-line bg-raised px-4 py-3 font-sans text-sm font-normal text-text outline-none">
+          <Popover.Popup className="flex max-w-72 flex-col gap-2 rounded-xl border border-line bg-raised px-4 py-3 font-sans text-sm font-normal text-text outline-none">
             {children}
           </Popover.Popup>
         </Popover.Positioner>

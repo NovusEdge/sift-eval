@@ -24,7 +24,7 @@ export function SelectionBar({
   onClear: () => void
 }) {
   return (
-    <div className="flex min-h-14 flex-wrap items-center gap-3 rounded-sm bg-raised px-4 py-2">
+    <div className="flex min-h-14 flex-wrap items-center gap-3 rounded-xl bg-raised px-4 py-2">
       <span className="mr-1 font-medium">{countText}</span>
       <Button
         variant="outline"

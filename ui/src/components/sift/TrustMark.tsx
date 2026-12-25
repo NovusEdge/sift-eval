@@ -23,13 +23,13 @@ export function TrustMark({
       <Popover.Trigger
         title={name}
         aria-label={name}
-        className="inline-flex size-6 cursor-pointer items-center justify-center rounded-sm text-undecided outline-ring hover:bg-raised focus-visible:outline-2"
+        className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-undecided outline-ring hover:bg-raised focus-visible:outline-2"
       >
         <TriangleAlert className="size-4" aria-hidden />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner sideOffset={8} className="z-50">
-          <Popover.Popup className="flex flex-col gap-2 rounded-sm border border-line bg-raised px-4 py-3 text-sm text-text outline-none">
+          <Popover.Popup className="flex flex-col gap-2 rounded-xl border border-line bg-raised px-4 py-3 text-sm text-text outline-none">
             <Popover.Title className="text-xs text-muted">{name}</Popover.Title>
             <ul className="flex flex-col gap-1">
               {reasons.map(({ reason, count }) => (

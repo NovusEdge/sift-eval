@@ -148,7 +148,7 @@ function TaskRows({
               className={cn(
                 // Keeps a long prompt out of the column widths, which would move on opening.
                 "max-w-3xl leading-6 wrap-anywhere whitespace-pre-wrap [contain:inline-size]",
-                rates && "max-w-none rounded-sm bg-raised p-4 font-mono text-xs"
+                rates && "max-w-none rounded-lg bg-raised p-4 font-mono text-xs"
               )}
             >
               {prompt}

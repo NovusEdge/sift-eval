@@ -65,7 +65,7 @@ export function FolderField({
             if (event.target.value === ANOTHER) onWantsPathChange(true)
             else onChoose(event.target.value)
           }}
-          className="h-9 rounded-sm border border-line bg-surface px-2 font-mono text-xs outline-ring focus-visible:outline-2"
+          className="h-9 rounded-lg border border-line bg-surface px-2 font-mono text-xs outline-ring focus-visible:outline-2"
         >
           {field.options.map((path) => (
             <option key={path}>{path}</option>

@@ -46,7 +46,7 @@ export function Pager({
           <select
             value={size}
             onChange={(event) => resize(Number(event.target.value))}
-            className="h-7 cursor-pointer rounded-sm border border-line bg-surface px-1 text-text outline-ring focus-visible:outline-2"
+            className="h-7 cursor-pointer rounded-lg border border-line bg-surface px-1 text-text outline-ring focus-visible:outline-2"
           >
             {sizes.map((each) => (
               <option key={each} value={each}>

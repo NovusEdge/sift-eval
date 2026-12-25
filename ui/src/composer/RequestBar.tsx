@@ -78,7 +78,7 @@ function OfEval({ evalName }: { evalName: string }) {
         {isOpen ? (
           <OpenBar evalName={evalName} onFold={fold} />
         ) : sent !== null ? (
-          <div className="flex flex-wrap items-center gap-x-3 rounded-lg border border-line bg-raised py-1 pr-1.5 pl-3.5 shadow-lg">
+          <div className="flex flex-wrap items-center gap-x-3 rounded-xl border border-line bg-raised py-1 pr-1.5 pl-3.5 shadow-lg">
             <p role="status">{sent}</p>
             <Button
               variant="ghost"
@@ -151,7 +151,7 @@ function OpenBar({
   return (
     <div className="flex flex-col gap-2">
       {failure && (
-        <div role="alert" className="rounded-sm bg-surface">
+        <div role="alert" className="rounded-xl bg-surface">
           <Notice tone={failure.tone} title={failure.title}>
             {failure.text}
           </Notice>

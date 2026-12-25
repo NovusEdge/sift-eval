@@ -109,7 +109,7 @@ export function Lifecycle({
         <>
           {noChecks}
           {/* The canvas takes its size from this box, so the box needs one of its own. */}
-          <div className="min-h-[440px] flex-1 rounded-sm border border-line">
+          <div className="min-h-[440px] flex-1 overflow-clip rounded-xl border border-line">
             <LifecycleCanvas
               // Another eval has other stages, and its own arrangement of them.
               key={definition.name}

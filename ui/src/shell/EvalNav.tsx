@@ -169,7 +169,7 @@ function RailEval({
         >
           <Popover.Popup
             initialFocus={false}
-            className="flex w-48 flex-col rounded-sm border border-line bg-raised p-1.5 text-sm text-text outline-none"
+            className="flex w-48 flex-col rounded-xl border border-line bg-raised p-1.5 text-sm text-text outline-none"
           >
             <Popover.Title className="px-2.5 py-1.5 text-xs text-muted">
               Eval
@@ -214,7 +214,7 @@ function LeafLink({
       onClick={(event) => onFollow?.(event.currentTarget)}
       aria-current={isCurrent ? "page" : undefined}
       className={cn(
-        "flex h-8 items-center rounded px-2.5 text-sm whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        "flex h-8 items-center rounded-md px-2.5 text-sm whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         isCurrent ? cn(fill, "font-medium text-text") : quiet
       )}
     >

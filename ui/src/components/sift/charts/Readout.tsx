@@ -74,7 +74,7 @@ export function Readout({
     <div
       ref={panelRef}
       className={cn(
-        "pointer-events-none absolute left-0 z-10 grid w-max gap-x-4 gap-y-1 rounded-sm border border-line bg-raised px-4 py-3 font-mono text-sm whitespace-nowrap",
+        "pointer-events-none absolute left-0 z-10 grid w-max gap-x-4 gap-y-1 rounded-lg border border-line bg-raised px-4 py-3 font-mono text-sm whitespace-nowrap",
         className
       )}
       style={vertical}

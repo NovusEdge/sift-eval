@@ -151,7 +151,7 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
   return (
     <section
       aria-label="By task"
-      className="min-w-0 rounded-sm border border-line bg-surface px-6 py-4 text-sm"
+      className="min-w-0 rounded-xl border border-line bg-surface px-6 py-4 text-sm"
     >
       <div ref={measure}>
         <Tooltip.Provider delay={200}>
@@ -410,7 +410,7 @@ function ConfigHead({
       </Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Positioner side="top" sideOffset={4} className="z-50">
-          <Tooltip.Popup className="max-w-xs rounded-sm border border-line bg-raised px-2 py-1 text-xs text-text">
+          <Tooltip.Popup className="max-w-xs rounded-md border border-line bg-raised px-2 py-1 text-xs text-text">
             <p className="font-mono wrap-anywhere">{slug}</p>
             <dl className="grid grid-cols-[auto_1fr] gap-x-2">
               <dt className="text-muted">Model</dt>

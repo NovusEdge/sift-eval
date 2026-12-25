@@ -124,7 +124,7 @@ export function Composer({
 
   return (
     <>
-      <InputGroup className="bg-raised shadow-xl dark:bg-raised">
+      <InputGroup className="rounded-xl bg-raised shadow-xl dark:bg-raised">
         {picks.length > 0 && (
           <InputGroupAddon
             align="block-start"

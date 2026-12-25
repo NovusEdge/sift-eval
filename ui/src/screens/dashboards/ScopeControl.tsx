@@ -191,7 +191,7 @@ function ScopeEditor({
                       onClick={() => move(config)}
                       title={config}
                       className={cn(
-                        "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-sm border border-line px-3 py-2 text-left outline-ring hover:border-muted focus-visible:outline-2",
+                        "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2 text-left outline-ring hover:border-muted focus-visible:outline-2",
                         isOn && "bg-raised"
                       )}
                     >
