@@ -33,6 +33,17 @@ export function answerBlock(
   return null
 }
 
+/** The buttons of the answer bar. The last is the main one. */
+export function offeredAnswers(
+  state: Proposal["state"],
+  { isEmpty }: { isEmpty: boolean }
+): Exclude<Answer, "try">[] {
+  if (isEmpty) return ["reject", "accept"]
+  // Only an open proposal can be sent back, and a comment reaches the agent the same way.
+  if (state !== "open") return ["reject", "accept", "comment"]
+  return ["reject", "accept", "comment", "send-back"]
+}
+
 export function newerRevision(
   { revisions }: Pick<Proposal, "revisions">,
   readDigest: string

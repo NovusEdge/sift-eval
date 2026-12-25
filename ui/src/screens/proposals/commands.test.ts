@@ -7,6 +7,7 @@ describe("connectCommands", () => {
     expect(connectCommands("/a b/evals")).toEqual([
       "claude mcp add sift -- sift mcp '/a b/evals'",
       "codex mcp add sift -- sift mcp '/a b/evals'",
+      "opencode mcp add sift -- sift mcp '/a b/evals'",
     ])
   })
 })

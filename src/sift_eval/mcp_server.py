@@ -820,6 +820,7 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
     ) -> str:
         """A proposal's state, thread and preview.
 
+        A wait that ends without an answer gives only the state. Without wait, all of it comes.
         Leave a comment whose `yours` is false: it is for another agent that is connected.
         """
         suite = await asyncio.to_thread(the_eval, eval_name)
@@ -834,6 +835,10 @@ def create_mcp_server(paths: Sequence[Path], *, wait_secs: float = 45.0) -> Fast
                 break
             await asyncio.sleep(_POLL_SECS)
         shown = await asyncio.to_thread(_shown_proposal, suite, proposal, activity.id)
+        if wait and not answered:
+            # Agents wait many times over, and each answer stays in their context.
+            kept = ("proposal_id", "state", "revision", "open_comments", "outdated")
+            shown = {name: shown[name] for name in kept if name in shown}
         shown["answered"] = answered
         if not answered:
             shown["next"] = "No answer yet. Call read_proposal with wait=true again."

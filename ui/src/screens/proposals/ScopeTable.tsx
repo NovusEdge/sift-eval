@@ -58,7 +58,8 @@ function Named({ name, children }: { name: string; children: ReactNode }) {
   return (
     <li className="grid grid-cols-[96px_minmax(0,1fr)] gap-3">
       <span className="wrap-anywhere">{printableCode(name)}</span>
-      <code className="font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-muted">
+      {/* A command can hold a whole script. A line cut in half at the bottom shows there is more. */}
+      <code className="max-h-47.5 overflow-y-auto font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-muted">
         {children}
       </code>
     </li>

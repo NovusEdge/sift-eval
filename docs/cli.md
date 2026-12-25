@@ -257,6 +257,7 @@ The list shows only what the record holds:
 ```bash
 claude mcp add sift -- sift mcp /path/to/evals
 codex mcp add sift -- sift mcp /path/to/evals
+opencode mcp add sift -- sift mcp /path/to/evals
 ```
 
 | Tool | Does |

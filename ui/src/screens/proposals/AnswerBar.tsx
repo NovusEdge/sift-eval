@@ -3,11 +3,12 @@ import { Check, type LucideIcon, MessageSquare, Send, X } from "lucide-react"
 import { Composer, ComposerIcon } from "@/composer/Composer"
 import { type Draft, isBlank } from "@/composer/drafts"
 import type { KnownTrials } from "@/composer/picks"
+import type { Proposal } from "@/lib/api"
 import { programName } from "@/lib/data/agentName"
 import { AgentsInBar } from "@/shell/AgentLine"
 import { recipientOf, useOpenEval } from "@/shell/connectedAgents"
 
-import type { Answer } from "./answering"
+import { type Answer, offeredAnswers } from "./answering"
 
 const NEEDS_TEXT: Partial<Record<Answer, string>> = {
   "send-back": "write what the agent should change",
@@ -29,6 +30,7 @@ export function AnswerBar({
   draft,
   onChange,
   known,
+  state,
   isSending,
   agentId,
   onAnswer,
@@ -37,6 +39,7 @@ export function AnswerBar({
   draft: Draft
   onChange: (change: Partial<Draft>) => void
   known: KnownTrials
+  state: Proposal["state"]
   isSending: boolean
   /** Of the session that sent the last revision, which gets the answer unless one is chosen. */
   agentId: string | null
@@ -48,13 +51,10 @@ export function AnswerBar({
   const hasText = draft.text.trim() !== ""
   // Picks alone are the start of an answer too, and Ctrl+Enter must not accept on them.
   const isEmpty = isBlank(draft)
-  const main = isEmpty ? "accept" : "send-back"
+  const shown = offeredAnswers(state, { isEmpty })
+  const main = shown[shown.length - 1]
   const whyOff = (answer: Answer) =>
     blockOf(answer) ?? (hasText ? null : (NEEDS_TEXT[answer] ?? null))
-  // The main one is last.
-  const shown = isEmpty
-    ? (["reject", "accept"] as const)
-    : (["reject", "accept", "comment", "send-back"] as const)
 
   return (
     <Composer
@@ -80,6 +80,11 @@ export function AnswerBar({
         <ComposerIcon
           key={answer}
           {...LOOKS[answer]}
+          label={
+            answer === "comment" && answer === main
+              ? "Comment"
+              : LOOKS[answer].label
+          }
           shortcut={answer === main ? "Ctrl+Enter" : undefined}
           whyOff={whyOff(answer)}
           isMain={answer === main}

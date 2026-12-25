@@ -127,7 +127,7 @@ export function ModelBesideProgram({
   model: string
 }) {
   const { mark } = modelParts(model)
-  const programsMark = (program ? programMark(program) : null) ?? mark
+  const programsMark = (program ? programMark(program, model) : null) ?? mark
   return programsMark === mark ? (
     <ModelText model={model} />
   ) : (
@@ -150,7 +150,7 @@ export function AgentLogo({
   fallback?: ReactNode
   className?: string
 }) {
-  const own = program ? programMark(program) : null
+  const own = program ? programMark(program, model) : null
   const { maker, mark } = modelParts(model ?? "")
   const drawn = program && own ? own : mark
   const label = program && own ? program : maker
@@ -200,7 +200,7 @@ export function ProgramName({
   program: string | null
   model?: string | null
 }) {
-  if (program && programMark(program)) {
+  if (program && programMark(program, model)) {
     return (
       <span title={program} className="inline-flex align-middle">
         <AgentLogo program={program} />

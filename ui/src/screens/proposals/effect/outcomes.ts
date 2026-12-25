@@ -24,7 +24,7 @@ export const counted = (count: number, noun: string) =>
   `${count} ${noun}${count === 1 ? "" : "s"}`
 
 /** "a, b and c" */
-function listed(items: string[]): string {
+export function listed(items: string[]): string {
   if (items.length < 2) return items.join("")
   return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`
 }

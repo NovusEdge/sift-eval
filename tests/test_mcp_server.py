@@ -153,6 +153,10 @@ def test_waiting_for_an_answer_ends_when_the_person_answers(root: Path) -> None:
         # Nobody answers: it returns by itself, and says so.
         again, _ = await call("read_proposal", proposal_id=proposal.id, wait=True)
         assert again["answered"] is False
+        # An agent waits many times, and reads each answer whole.
+        assert "diffs" not in again and "diffs" in answer
+        whole, _ = await call("read_proposal", proposal_id=proposal.id)
+        assert whole["diffs"] == answer["diffs"]
 
     _with_agent(root, work, wait_secs=1)
 
@@ -422,6 +426,14 @@ def test_a_trials_text_is_read_whole_in_parts_and_marked(root: Path) -> None:
             assert set(part) == {"from_the_trial", "total_chars", "next_offset"}
             read, offset = read + part["from_the_trial"], part["next_offset"]
         assert read == written
+
+    _with_agent(root, work)
+
+
+def test_a_trial_asked_for_under_another_task_is_said_to_be_elsewhere(root: Path) -> None:
+    async def work(call: Call) -> None:
+        refused, _ = await call("read_trial", **{**TRIAL, "task": "t2"})
+        assert "task t1" in refused and "config default" in refused
 
     _with_agent(root, work)
 

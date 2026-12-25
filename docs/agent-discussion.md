@@ -2,7 +2,7 @@
 
 Working notes on how an agent uses sift through an MCP server, and how a person follows and steers it. This file tracks where the discussion is and what has been settled, as [ui-discussion.md](ui-discussion.md) does for the UI. The work is tracked in [issue 191](https://github.com/NovusEdge/sift-eval/issues/191), one issue for each part.
 
-Version one is built except its last part, a check of the whole loop with real agents ([#197](https://github.com/NovusEdge/sift-eval/issues/197)). The rest of this file is not built.
+Version one is built, and real agents have gone through the whole loop with it ([#197](https://github.com/NovusEdge/sift-eval/issues/197)). The rest of this file is not built.
 
 ## Order
 
@@ -22,7 +22,7 @@ Version one is built except its last part, a check of the whole loop with real a
 | A chat bar in the UI | Put off |
 | A bar for writing to the agent about things picked on the page | In discussion: see [Writing to the agent from any screen](#writing-to-the-agent-from-any-screen) |
 | Showing the agent on the thing it reads | In discussion, with the bar |
-| Version one | Split into seven parts, tracked in [#191](https://github.com/NovusEdge/sift-eval/issues/191). All but the last, a full loop with real agents, are built |
+| Version one | Split into seven parts, tracked in [#191](https://github.com/NovusEdge/sift-eval/issues/191). All are built. The last was a full loop with real agents: see [The full loop with open models](#the-full-loop-with-open-models) |
 | Where proposals and the connected agent show in the UI | Settled from drawings: see [Version one in the UI](#version-one-in-the-ui) |
 | A special interface for web or computer-use agents | Proposed: none. The user has not answered |
 | How an idle agent hears a message | Open |
@@ -213,6 +213,26 @@ On 2026-12-25 a draft of the server ran against a copy of the sample eval, with 
 - Comments sent beside a tool's result reached the model in both.
 - Codex asks before each call of a tool that does not say it only reads, and `codex exec` refuses such a call. The reading tools now say so. `regrade` replaces saved grades, so Codex asks for it until the person's settings allow it.
 - The preview compared no trial, because a grade counts as stale once its eval has been copied to another folder and the grader has an `exec` check ([#204](https://github.com/NovusEdge/sift-eval/issues/204)).
+
+### The full loop with open models
+
+Later on 2026-12-25 three open models worked through opencode 1.18.33 on a copy of the sample eval with 66 graded trials. They had no tools but sift's. Another agent answered in the browser in the person's place, and the user sent one request of their own.
+
+| Model | What it did |
+|---|---|
+| DeepSeek V4.1 Flash | Proposed a check for "a rule lives in one place", was sent back once, dealt with both comments in revision 2, and regraded after the acceptance |
+| Qwen3.8 27B | Read the same logs of one trial over and over, in two runs, and proposed nothing |
+| DeepSeek V4 Pro | Took over the two requests that Qwen's session had left, and closed both with a reason |
+
+- The regrade changed four trials from pass to fail. On the 15 trials of the try, the check gave the same answer in the regrade.
+- DeepSeek V4 Pro was asked for a check that fails an endpoint without tests. It read the trials, found none that the check would fail, and said so in place of proposing one.
+- Qwen made 230 reads of three short logs in its first run, and each succeeded. sift does not notice an agent that repeats itself, and the agent's line counts no further than 50 calls.
+- The user picked a task and asked about its warning. The agent got the task's name only. A pick now carries the warning's reasons.
+- An agent killed in the middle of a regrade left the list after one second. Its server finished the trial in hand and stopped, with 16 of 66 graded. A new session graded the other 50, wrote none of the 16 again, and ended with the same verdicts as the first regrade.
+- An opencode trial whose workspace registers `sift mcp` got no sift tools: the server refused with exit code 2. Neither `sift run` nor the trial's record says so.
+- The rest of what the runs found is in the changelog of the same day: the note of a failed command, the size of an unanswered wait, and what the page says after a try.
+
+A check with a command has no preview, so no run compared a preview's verdicts with those of the regrade.
 
 ## Risks
 

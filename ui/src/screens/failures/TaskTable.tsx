@@ -189,7 +189,9 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
                     scope="col"
                     data-mark-id={headId(config.slug)}
                     {...pickable(`config:${config.slug}`, () =>
-                      countPick("config", config.slug, config.failed)
+                      countPick("config", config.slug, {
+                        failed: config.failed,
+                      })
                     )}
                     className="h-36 px-0 align-bottom font-normal"
                   >

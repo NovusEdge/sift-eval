@@ -308,11 +308,11 @@ type RowProps = {
 
 /** A table row that opens its config when clicked anywhere but on a control of its own. */
 function OpeningRow({
-  config,
+  figures: { config, warning },
   onOpen,
   children,
 }: {
-  config: string
+  figures: ConfigFigures
   onOpen: RowProps["onOpen"]
   children: ReactNode
 }) {
@@ -328,7 +328,9 @@ function OpeningRow({
   return (
     <TableRow
       data-config={config}
-      {...pickable(`config:${config}`, () => countPick("config", config))}
+      {...pickable(`config:${config}`, () =>
+        countPick("config", config, { warning })
+      )}
       onClick={openFromRow}
       className="group h-11 cursor-pointer border-line hover:bg-raised"
     >
@@ -442,10 +444,10 @@ function AgentText({
 
 function RatedRow({ isLead, ...props }: RowProps & { isLead: boolean }) {
   const { figures, trials, consistency } = props.row
-  const { config, passRate, warning, lastBatch } = figures
+  const { passRate, warning, lastBatch } = figures
   const tooFew = warning?.reasons.find(({ reason }) => reason === "few-trials")
   return (
-    <OpeningRow config={config} onOpen={props.onOpen}>
+    <OpeningRow figures={figures} onOpen={props.onOpen}>
       <NameCells {...props} isFaint={!!tooFew} />
       {passRate && (
         <>
@@ -530,7 +532,7 @@ function RatedRow({ isLead, ...props }: RowProps & { isLead: boolean }) {
 function UnratedRow(props: RowProps) {
   const { figures, trials } = props.row
   return (
-    <OpeningRow config={figures.config} onOpen={props.onOpen}>
+    <OpeningRow figures={figures} onOpen={props.onOpen}>
       <NameCells {...props} isFaint />
       {/* Spans pass rate to passed · failed. */}
       <TableCell colSpan={4} className="text-muted">

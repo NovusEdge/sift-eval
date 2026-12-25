@@ -1,5 +1,7 @@
 import { shortBatchId as shortTrialId, shorten } from "@/components/sift/format"
+import { reasonText } from "@/components/sift/reasonText"
 import type { PagePick, TrialListItem } from "@/lib/api"
+import type { TrustWarning } from "@/lib/data/trust"
 
 /** A pick in the bar, before it is sent. */
 export type Chosen = {
@@ -113,11 +115,14 @@ export function findingPick(
   }
 }
 
-/** A check, a task or a config, with how many trials failed where the page says it. */
+/**
+ * A check, a task or a config, with how many trials failed where the page says it, and the
+ * reasons of the warning beside its pass rate, because an agent does not see the mark.
+ */
 export function countPick(
   kind: "check" | "task" | "config",
   name: string,
-  failed?: number
+  { failed, warning }: { failed?: number; warning?: TrustWarning | null } = {}
 ): PagePick {
   const count =
     failed === undefined
@@ -125,7 +130,11 @@ export function countPick(
       : kind === "check"
         ? `, fails ${counted(failed, "trial")}`
         : `, ${counted(failed, "failed trial")}`
-  return { kind, name, title: name, detail: kind + count, trials: [] }
+  const reasons = warning?.reasons
+    .map(({ reason, count }) => `${count} ${reasonText(reason)}`)
+    .join(", ")
+  const warned = reasons ? `, warning beside its pass rate: ${reasons}` : ""
+  return { kind, name, title: name, detail: kind + count + warned, trials: [] }
 }
 
 export const linePick = ({
