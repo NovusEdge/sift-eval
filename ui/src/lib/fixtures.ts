@@ -5,6 +5,7 @@ import type {
   CheckVerdict,
   ConfigReport,
   EvalDefinition,
+  EvalEntry,
   GradeVerdict,
   StaleTrial,
   Summary,
@@ -251,6 +252,25 @@ type TrialPlan = {
 }
 
 const DETAILS: TrialDetail[] = planTrials().map(writeDetail)
+
+/** The one eval the sample data stands for, so the home and the switcher never list it. */
+export function fixtureEvals(): EvalEntry[] {
+  return [
+    {
+      path: "",
+      project: "",
+      name: fixtureSummary().suite,
+      error: null,
+      task_count: null,
+      trial_count: null,
+      last_run_at: null,
+      pass_rates: null,
+      lead: null,
+      worst_task: null,
+      tasks_failing_every_time: null,
+    },
+  ]
+}
 
 export function fixtureSummary(filters: SummaryFilters = {}): Summary {
   const details = fixtureDetails(filters)

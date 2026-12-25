@@ -1,9 +1,41 @@
+import { evalIn } from "./route"
+
 export type RunStatus = "ok" | "agent_error" | "infra_error"
 export type GradeVerdict = "pass" | "fail" | "uncertain" | "error"
 /** "ungraded" covers trials with no grade yet and every infra_error trial. */
 export type TrialVerdict = GradeVerdict | "ungraded"
 export type CheckVerdict = GradeVerdict | "skipped"
 export type HumanVerdict = "pass" | "fail" | "uncertain"
+
+/** One eval the server offers, as `/api/evals` lists it. */
+export type EvalEntry = {
+  path: string
+  /** The folder the eval belongs to. */
+  project: string
+  /** Null when `eval.toml` could not be read. */
+  name: string | null
+  /** Why the eval cannot be served, and then every figure is null. */
+  error: string | null
+  task_count: number | null
+  trial_count: number | null
+  last_run_at: string | null
+  /** One entry for each config with a trial. */
+  pass_rates: Record<string, unknown> | null
+  /** Null when no trial is graded. */
+  lead: {
+    config: string
+    program: string | null
+    model: string | null
+    pass_rate: number
+    graded: number
+    stale_trials: number
+    /** Over each of its batches, oldest first. */
+    batch_pass_rates: number[]
+  } | null
+  /** The task with the highest share of failed trials, null when none failed. */
+  worst_task: { task: string; failed: number; graded: number } | null
+  tasks_failing_every_time: number | null
+}
 
 export type SummaryFilters = {
   batch?: string
@@ -476,6 +508,20 @@ export class ApiError extends Error {
   }
 }
 
+export async function fetchEvals(): Promise<EvalEntry[]> {
+  if (usesFixtures()) {
+    const { fixtureEvals } = await import("./fixtures")
+    return fixtureEvals()
+  }
+  return (await requestJson<{ evals: EvalEntry[] }>("/api/evals")).evals
+}
+
+/** The route of the eval the address is in. */
+function evalRoute(route: string): string {
+  const name = encodeURIComponent(evalIn(location.pathname) ?? "")
+  return `/api/evals/${name}/${route}`
+}
+
 export async function fetchSummary(
   filters: SummaryFilters = {}
 ): Promise<Summary> {
@@ -483,7 +529,7 @@ export async function fetchSummary(
     const { fixtureSummary } = await import("./fixtures")
     return fixtureSummary(filters)
   }
-  return requestJson<Summary>(`/api/summary${queryString(filters)}`)
+  return requestJson<Summary>(evalRoute(`summary${queryString(filters)}`))
 }
 
 export async function fetchTrials(
@@ -493,7 +539,9 @@ export async function fetchTrials(
     const { fixtureTrials } = await import("./fixtures")
     return fixtureTrials(filters)
   }
-  return requestJson<TrialListItem[]>(`/api/trials${queryString(filters)}`)
+  const url = evalRoute(`trials${queryString(filters)}`)
+  // The route that names an eval wraps its list.
+  return (await requestJson<{ trials: TrialListItem[] }>(url)).trials
 }
 
 export async function fetchTrial(
@@ -510,7 +558,7 @@ export async function fetchTrial(
     return detail
   }
   const path = [task, configSlug, trialId].map(encodeURIComponent).join("/")
-  return requestJson<TrialDetail>(`/api/trial/${path}`)
+  return requestJson<TrialDetail>(evalRoute(`trial/${path}`))
 }
 
 /** `evalName` is the summary's `suite`. */
@@ -538,7 +586,7 @@ export async function fetchUndecided(
     return fixtureUndecided(filters)
   }
   const query = queryString({ ...filters, decided: "1" })
-  return requestJson<UndecidedReport>(`/api/undecided/grades${query}`)
+  return requestJson<UndecidedReport>(evalRoute(`undecided/grades${query}`))
 }
 
 /** `task` replaces the filter's task. */
@@ -553,7 +601,7 @@ export async function fetchEvidence(
     return fixtureEvidence(task, behaviour, sent)
   }
   const query = queryString({ ...sent, behaviour })
-  return requestJson<BehaviourEvidence>(`/api/undecided/evidence${query}`)
+  return requestJson<BehaviourEvidence>(evalRoute(`undecided/evidence${query}`))
 }
 
 export async function fetchDecisions(): Promise<DecisionList> {
@@ -561,7 +609,7 @@ export async function fetchDecisions(): Promise<DecisionList> {
     const { fixtureDecisions } = await import("./undecidedFixtures")
     return fixtureDecisions()
   }
-  return requestJson<DecisionList>("/api/decisions")
+  return requestJson<DecisionList>(evalRoute("decisions"))
 }
 
 /** Saves nothing. Counts every saved trial, whatever the screen's filters are. */
@@ -573,7 +621,7 @@ export async function fetchDecisionCoverage(
     return fixtureCoverage(pattern)
   }
   // The server refuses a decision with neither a check nor `ignored`; either covers the same.
-  return postJson<DecisionCoverage>("/api/decisions/coverage", {
+  return postJson<DecisionCoverage>(evalRoute("decisions/coverage"), {
     behaviour: pattern,
     match: "pattern",
     ignored: true,
@@ -586,7 +634,7 @@ export async function saveDecision(decision: NewDecision): Promise<Decision> {
     const { saveFixtureDecision } = await import("./undecidedFixtures")
     return saveFixtureDecision(decision)
   }
-  return postJson<Decision>("/api/decisions", decision)
+  return postJson<Decision>(evalRoute("decisions"), decision)
 }
 
 export async function removeDecision(decision: Decision): Promise<void> {
@@ -595,7 +643,7 @@ export async function removeDecision(decision: Decision): Promise<void> {
     return removeFixtureDecision(decision)
   }
   const { behaviour, match, tasks } = decision
-  await postJson("/api/decisions/remove", { behaviour, match, tasks })
+  await postJson(evalRoute("decisions/remove"), { behaviour, match, tasks })
 }
 
 /** True when `fixtures=1` in the address replaces the server's answers with sample data. */

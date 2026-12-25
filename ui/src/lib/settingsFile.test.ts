@@ -77,7 +77,7 @@ function browser(
 const quiet = () => vi.advanceTimersByTimeAsync(1000)
 
 const PREFERENCES = "/api/preferences"
-const SETTINGS = "/api/settings"
+const SETTINGS = "/api/evals/shop.api/settings"
 
 it("moves what the browser holds into empty files, readable and once", async () => {
   const server = fakeServer()
@@ -189,6 +189,19 @@ it("writes nothing over a file it could not read, until a read works", async () 
     sidebarCollapsed: true,
     agentsView: "grid",
   })
+})
+
+it("saves a waiting change to the eval it was made on after a switch", async () => {
+  const server = fakeServer()
+  const { settingsFile, write } = browser(server)
+  await settingsFile.loadEvalSettings("shop.api")
+
+  write("sift.overviewView.shop.api", "table")
+  await settingsFile.loadEvalSettings("other")
+  await quiet()
+
+  expect(server.body(SETTINGS)).toEqual({ overviewView: "table" })
+  expect(server.body("/api/evals/other/settings")).toEqual({})
 })
 
 it("keeps a change made while the file was on its way", async () => {

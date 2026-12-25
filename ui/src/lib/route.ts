@@ -28,6 +28,45 @@ export type Route =
 
 const NOT_FOUND: Route = { screen: "not-found" }
 
+/** Every screen of an eval is under `/e/<name>`; the address without it is the home's. */
+const EVAL_PREFIX = /^\/e\/([^/]+)/
+
+/** The eval the address is in, or null on the home and on an address with no eval. */
+export function evalIn(pathname: string): string | null {
+  const named = pathname.match(EVAL_PREFIX)?.[1]
+  if (named === undefined) return null
+  try {
+    return decodeURIComponent(named)
+  } catch {
+    // A stray % in a hand-edited address. The server has no eval of this name either.
+    return named
+  }
+}
+
+/** The screen's own part of an address, as `matchRoute` and `Link` take it. */
+export function screenPathIn(pathname: string): string {
+  return pathname.replace(EVAL_PREFIX, "") || "/"
+}
+
+export function evalPath(evalName: string, screenPath = "/"): string {
+  const rest = screenPath === "/" ? "" : screenPath
+  return `/e/${encodeURIComponent(evalName)}${rest}`
+}
+
+/** A screen's path inside the eval that `pathname` is in. A whole address is left as it is. */
+export function inEval(path: string, pathname: string): string {
+  const evalName = evalIn(pathname)
+  if (evalName === null || EVAL_PREFIX.test(path)) return path
+  return evalPath(evalName, path)
+}
+
+/** Filters name one eval's batches and configs, so only `fixtures=1` goes to another. */
+function queryForAnotherEval(search: string): string {
+  return new URLSearchParams(search).get("fixtures") === "1"
+    ? "?fixtures=1"
+    : ""
+}
+
 export function matchRoute(pathname: string): Route {
   const path = pathname.replace(/\/+$/, "") || "/"
   if (path in SCREEN_BY_PATH) {
@@ -85,19 +124,31 @@ export function buildUrl(
   return path + withFinding(query, finding)
 }
 
+type Destination = {
+  filters?: Filters
+  finding?: string
+  /** `path` is the whole address of the home or of an eval, and no filter goes there. */
+  leavesEval?: boolean
+}
+
+function addressOf(
+  path: string,
+  { pathname, search }: { pathname: string; search: string },
+  { filters, finding, leavesEval }: Destination
+): string {
+  if (leavesEval) return path + queryForAnotherEval(search)
+  return buildUrl(inEval(path, pathname), search, filters, finding)
+}
+
 /**
- * Goes to `buildUrl` of the path and the current query. `replace` changes the current
- * history entry instead of adding one.
+ * Goes to `buildUrl` of the path, inside the current eval, and the current query. `replace`
+ * changes the current history entry instead of adding one.
  */
 export function navigate(
   path: string,
-  {
-    filters,
-    finding,
-    replace = false,
-  }: { filters?: Filters; finding?: string; replace?: boolean } = {}
+  { replace = false, ...destination }: Destination & { replace?: boolean } = {}
 ) {
-  const url = buildUrl(path, location.search, filters, finding)
+  const url = addressOf(path, location, destination)
   const isCurrent = url === location.pathname + location.search
   if (replace || isCurrent) history.replaceState(null, "", url)
   else history.pushState(null, "", url)
@@ -105,9 +156,13 @@ export function navigate(
   window.dispatchEvent(new PopStateEvent("popstate"))
 }
 
+export function usePathname(): string {
+  return useSyncExternalStore(subscribe, () => location.pathname)
+}
+
 export function useRoute(): Route {
-  const pathname = useSyncExternalStore(subscribe, () => location.pathname)
-  return useMemo(() => matchRoute(pathname), [pathname])
+  const pathname = usePathname()
+  return useMemo(() => matchRoute(screenPathIn(pathname)), [pathname])
 }
 
 export function useSearch(): string {
@@ -120,16 +175,23 @@ function subscribe(onChange: () => void) {
 }
 
 /**
- * An anchor to a path in the app. It follows `buildUrl`: `to` is a path without a query, the
- * current query is kept, and `filters` changes the filters it names.
+ * An anchor to a screen of the current eval. It follows `buildUrl`: `to` is a path without a
+ * query, the current query is kept, and `filters` changes the filters it names. With
+ * `leavesEval`, `to` is the address of the home or of an eval.
  */
 export function Link({
   to,
   filters,
+  leavesEval,
   onClick,
   ...props
-}: Omit<ComponentProps<"a">, "href"> & { to: string; filters?: Filters }) {
+}: Omit<ComponentProps<"a">, "href"> & {
+  to: string
+  filters?: Filters
+  leavesEval?: boolean
+}) {
   const search = useSearch()
+  const pathname = usePathname()
 
   function follow(event: MouseEvent<HTMLAnchorElement>) {
     onClick?.(event)
@@ -137,12 +199,12 @@ export function Link({
       event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
     if (event.defaultPrevented || opensElsewhere) return
     event.preventDefault()
-    navigate(to, { filters })
+    navigate(to, { filters, leavesEval })
   }
 
   return createElement("a", {
     ...props,
-    href: buildUrl(to, search, filters),
+    href: addressOf(to, { pathname, search }, { filters, leavesEval }),
     onClick: follow,
   })
 }
