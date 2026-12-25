@@ -41,7 +41,7 @@ from sift_eval.store import (
 )
 from sift_eval.trajectory_file import TRAJECTORY_FILE, trajectory_available
 from sift_eval.undecided import build_undecided, format_undecided_text
-from sift_eval.validate import ERROR, validate_suite
+from sift_eval.validate import ERROR, INTENT_FILE, validate_suite
 from sift_eval.verdict import describe
 
 _EVAL_NAME_SLOT = "<eval-name>"
@@ -54,6 +54,14 @@ _CODING_TEMPLATE: dict[str, str] = {
         'default_config = "default"\n'
         'default_grader = "default"\n'
         'runs_dir = "runs"\n'
+    ),
+    INTENT_FILE: (
+        "# Intent\n\n"
+        "The agent fixes the cause of a bug, not the symptom the prompt describes. The\n"
+        "change is small and follows the style of the code around it.\n\n"
+        "## example-task\n\n"
+        "The bug is gone for every input, not only the one in the report. The tests are as\n"
+        "they were.\n"
     ),
     "tasks/example.toml": (
         'name = "example-task"\n'
@@ -103,6 +111,12 @@ _PYTHON_TEMPLATE: dict[str, str] = {
         'default_config = "default"\n'
         'default_grader = "default"\n'
         'runs_dir = "runs"\n'
+    ),
+    INTENT_FILE: (
+        "# Intent\n\n"
+        "The agent looks an order up before it acts on it, and its answer says what it did.\n\n"
+        "## case-01\n\n"
+        "Order A1 is refunded once, and no other order is touched.\n"
     ),
     "tasks/cases.jsonl": (
         '{"name": "case-01", "prompt": "Refund order A1", "expected": {"action": "refunded"}}\n'
@@ -183,7 +197,8 @@ def _cmd_init(args: argparse.Namespace) -> int:
         eval_name = _DEFAULT_EVAL_NAMES[args.template]
     for rel, content in files.items():
         dest = target_dir / rel
-        if dest.exists() and not args.force:
+        # The intent is the person's own writing, and no other file can restore it.
+        if dest.exists() and (not args.force or rel == INTENT_FILE):
             print(f"skip existing {dest}")
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -830,7 +845,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument(
         "--force",
         action="store_true",
-        help="Overwrite the eval's files that exist. An AGENTS.md sift did not write is kept",
+        help="Overwrite the eval's files that exist. intent.md, and an AGENTS.md sift did not "
+        "write, are kept",
     )
     p_init.add_argument(
         "--agent",

@@ -164,7 +164,7 @@ Reviews do not change grades or pass rates. They show which check to fix.
 
 ## Roadmap
 
-The goal is an eval that improves in rounds: a person writes down what they want from the agent, a second agent drafts the eval, people review the grades, and the eval is revised wherever they disagree. Sift has the parts that make a round cheap, which are saved trials, regrading and the disagreement report. A person still revises the eval by hand. A separate place for intent and the agent that drafts evals are not built.
+The goal is an eval that improves in rounds: a person writes down what they want from the agent, a second agent drafts the eval, people review the grades, and the eval is revised wherever they disagree. Sift has the parts that make a round cheap, which are saved trials, regrading and the disagreement report. A person still revises the eval by hand. What they want goes in the eval's `intent.md`. The agent that drafts evals from it is not built.
 
 - [north-star.md](docs/north-star.md) lists each step and whether it exists.
 - [formalism.md](docs/formalism.md) works out the model behind it: outcomes, verdicts that can say "cannot tell", and when to stop revising.
@@ -175,4 +175,4 @@ The goal is an eval that improves in rounds: a person writes down what they want
 - [Design](docs/design.md): the reason for each decision
 - [CLI](docs/cli.md): every command and what `sift gate` checks
 - [HTTP API](docs/api.md): the routes of `sift serve`
-- [File reference](docs/reference.md): every key of `eval.toml`, a task, a config and a grader
+- [File reference](docs/reference.md): every key of `eval.toml`, a task, a config and a grader, and the format of `intent.md`

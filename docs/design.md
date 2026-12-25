@@ -175,6 +175,20 @@ These limits remain:
 
 Each `git` call after the agent has 10 minutes, so a FIFO left where git reads a file fails the capture and does not hold the run open.
 
+## An eval's intent is prose beside its checks
+
+`intent.md` in the eval folder says what a good result is, apart from the prompt, which is what the agent is told, and apart from the grader, which is how sift checks it. A person and an agent rewrite it as runs show what was left unsaid, so it is one Markdown file and not a key in each task file. The cost is that a task's prompt and its intent sit in two files and can drift apart. [reference.md](reference.md#intentmd) has the format.
+
+No grade depends on it, so editing it makes no grade stale, and every problem `sift validate` finds in it is a warning. A check that is later given the intent has to put the text in its hash.
+
+Sift gives the file to no runner. As with the hidden tests, that does not close it to an agent without a sandbox:
+
+- A task with no `workspace` runs in its trial folder, which by default lies inside the eval folder, a fixed number of folders below `intent.md`.
+- An `eval_guard` check fails a trial whose tool call names the eval folder, but not one whose shell command reaches the file by a relative path, such as `cat ../../../../intent.md`.
+- A workspace that contains the eval folder copies the file into every trial. `sift validate` warns about such a workspace.
+
+Only a sandbox that does not mount the eval folder keeps it unread.
+
 ## A grade knows when it is out of date
 
 Every `grade.json` stores a `grader_hash`: a SHA-256 over the resolved grader spec, the sift version, the contents of every `exec` checker script it calls, a manifest of the task's overlay files, and the parts of the task file that a check reads: `immutable_paths` for `diff_guard`, `prompt` and `expected` for `decision_model`, and the whole task for an `exec` checker, which gets it in `SIFT_TASK_JSON`. If any of those change, the stored grade no longer matches and `sift grade` reports it as stale instead of reusing it. `sift gate` counts stale grades against `--allow-stale` (default 0) and fails when there are more.

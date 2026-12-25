@@ -4,21 +4,22 @@ sift runs an agent on tasks, saves what it did, and grades the saved trials. Thi
 
 ## Whose files are whose
 
-The eval folder (`eval.toml`, `tasks/`, `configs/`, `graders/`, `decisions/`, `runs/`) belongs to whoever runs the eval. sift gives the agent under test the prompt and, for a task with a workspace, a copy of it. It does not hand over the grader, the hidden tests or earlier trials, but without a sandbox the agent can still read any file you can. The runner also gets the task file in `SIFT_TASK_JSON`, without the overlay's path or what `expected` holds, and the bundled runners start the agent with no `SIFT_*` variable. A runner of your own must do the same. Never put an answer in a key of your own: on Linux the agent can still read the runner's environment. Keep it in `expected` or the overlay.
+The eval folder (`eval.toml`, `intent.md`, `tasks/`, `configs/`, `graders/`, `decisions/`, `runs/`) belongs to whoever runs the eval. sift gives the agent under test the prompt and, for a task with a workspace, a copy of it. It does not hand over the intent, the grader, the hidden tests or earlier trials, but without a sandbox the agent can still read any file you can. The runner also gets the task file in `SIFT_TASK_JSON`, without the overlay's path or what `expected` holds, and the bundled runners start the agent with no `SIFT_*` variable. A runner of your own must do the same. Never put an answer in a key of your own: on Linux the agent can still read the runner's environment. Keep it in `expected` or the overlay.
 
 - Keep the eval folder outside every task's workspace.
 - Give every task that `sift run <folder>` runs a `workspace`. Without one the agent runs in its trial folder, inside the eval folder, and an agent program that loads `AGENTS.md` from the folders above it can read this file.
 - Put the tests that decide the grade in a task's `overlay` folder, and add a check that runs them, such as `test_truth`. They are copied into the workspace at grading, after the agent has exited.
-- If you are the agent under test, do not open the eval folder. A grader with an `overlay_guard` check fails a trial with a tool call that names the hidden tests' folder or a path inside it.
+- If you are the agent under test, do not open the eval folder, `intent.md` included. A grader with an `overlay_guard` check fails a trial with a tool call that names the hidden tests' folder or a path inside it.
 
 ## The order of work
 
 1. For a new eval, `sift init <folder> --agent claude` writes a starting eval with a runner and a config for that agent program as its default; `sift runner list` names the others. Without `--agent` the default config runs `echo`, not an agent. For an eval that exists, `sift runner add claude <folder>` adds the runner and config, and `sift run <folder> -c claude` uses them. An eval made with `--template python-agent` is run with its own script, `run_eval.py`, in place of `sift run <folder>` (set `n` and `runs_dir` in its `run_suite` call); the other commands are the same.
-2. Edit the task, config and grader files. https://github.com/NovusEdge/sift-eval/blob/main/docs/reference.md lists every key.
-3. `sift validate <folder>` reports problems in the files without starting a trial. Correct every error.
-4. `sift selfcheck <folder>` grades a trial in which the agent did nothing. Every task must fail it: a task that passes has checks that hold before any work is done, so it measures nothing.
-5. `sift run <folder> -g -n 3` runs each task until it has three trials, and grades the new ones. One trial per task says little, because an agent that passes one time in three can look the same as one that always passes. `-n` counts trials already saved and the report pools them, so after changing a task or config give `run`, `grade`, `report` and `gate` the same new folder for trials with `--runs-dir`. A relative path there starts from the folder you are in.
-6. `sift report <folder> --json` gives the results. `sift gate <folder> --min-pass-rate 0.8` turns them into an exit code.
+2. If you are building the eval, start from `intent.md`: what a good result is, in the words of the person the eval is for. Where it is missing or still the text `sift init` wrote, ask that person and write down the answer. Text before the first `##` heading applies to every task, and `## <task name>` adds to it for one task. Write the checks from it, and tell the person which parts no check covers.
+3. Edit the task, config and grader files. https://github.com/NovusEdge/sift-eval/blob/main/docs/reference.md lists every key.
+4. `sift validate <folder>` reports problems in the files without starting a trial. Correct every error.
+5. `sift selfcheck <folder>` grades a trial in which the agent did nothing. Every task must fail it: a task that passes has checks that hold before any work is done, so it measures nothing.
+6. `sift run <folder> -g -n 3` runs each task until it has three trials, and grades the new ones. One trial per task says little, because an agent that passes one time in three can look the same as one that always passes. `-n` counts trials already saved and the report pools them, so after changing a task or config give `run`, `grade`, `report` and `gate` the same new folder for trials with `--runs-dir`. A relative path there starts from the folder you are in.
+7. `sift report <folder> --json` gives the results. `sift gate <folder> --min-pass-rate 0.8` turns them into an exit code.
 
 `run`, `grade`, `report`, `selfcheck`, `gate`, `inspect`, `compare`, `reparse` and `validate` take `--json` and print one JSON object on stdout.
 
