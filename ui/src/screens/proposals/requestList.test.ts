@@ -57,6 +57,29 @@ describe("requestOutcome", () => {
     )
   })
 
+  it("says that the agent which gets it is idle, once it has made no call for a while", () => {
+    const lastCalledAt = (at: string) => ({
+      ...claude,
+      started_at: "2026-12-25T09:00:00Z",
+      calls: [{ tool: "read_eval", about: {}, at, times: 1, unchanged: 0 }],
+    })
+    expect(
+      outcomeOf(request(), [lastCalledAt("2026-12-25T10:24:00Z")])
+    ).toEqual({ basis: "Claude Code gets it with its next call" })
+    expect(
+      outcomeOf(request(), [lastCalledAt("2026-12-25T10:07:00Z")])
+    ).toEqual({
+      basis:
+        "Claude Code gets it with its next call, and has made none for 18 min",
+      idleAgent: "Claude Code",
+    })
+    // One that connected and has called nothing is idle since it connected.
+    const silent = { ...claude, started_at: "2026-12-25T09:25:00Z", calls: [] }
+    expect(outcomeOf(request(), [silent])?.basis).toBe(
+      "Claude Code gets it with its next call, and has made none for 1 h"
+    )
+  })
+
   it("says that sift took it back, and promises it to no agent that lost it", () => {
     const takenBack = request({ taken_back_from: [claude] })
     const lost = "Taken back from Claude Code, which kept repeating one call."

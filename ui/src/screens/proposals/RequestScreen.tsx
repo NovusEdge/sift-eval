@@ -207,10 +207,11 @@ function Loaded({
               {request.text}
             </p>
             <PickTags picks={request.picks} />
-            {isOpen && agents.length === 0 ? (
+            {isOpen && (agents.length === 0 || outcome?.idleAgent) ? (
               <ContinueNotice
                 what="your request"
                 prompt={requestPrompt(request.id, evalName ?? "")}
+                idleAgent={outcome?.idleAgent}
               />
             ) : (
               // An agent's answer is below, as a block of its own.
