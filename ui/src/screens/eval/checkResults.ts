@@ -55,6 +55,38 @@ export function checkChain(
   })
 }
 
+export type OutcomeBracket = {
+  name: string
+  kind: string
+  isFirst: boolean
+  isLast: boolean
+}
+
+/**
+ * For each check in run order, its place among neighbours that observe the same outcome, or
+ * null where it observes one alone. A grader can put such checks apart, and each run of them
+ * then has a bracket of its own.
+ */
+export function outcomeBrackets({
+  checks,
+  outcomes,
+}: GraderDefinition): (OutcomeBracket | null)[] {
+  const shared = outcomes.filter((outcome) => outcome.checks.length > 1)
+  const observed = checks.map(({ name }) =>
+    shared.find((outcome) => outcome.checks.includes(name))
+  )
+  return observed.map((outcome, index) =>
+    outcome
+      ? {
+          name: outcome.name,
+          kind: outcome.kind,
+          isFirst: observed[index - 1] !== outcome,
+          isLast: observed[index + 1] !== outcome,
+        }
+      : null
+  )
+}
+
 export type RunCounts = {
   trials: number
   agentErrors: number

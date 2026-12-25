@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils"
 import {
   type ChainCheck,
   type CheckResults,
+  type OutcomeBracket,
   RAN_ON,
   REQUIRED_MEANING,
 } from "./checkResults"
@@ -32,17 +33,20 @@ const LOOKS_AT = new Map([
   ["runtime", "looks at the run"],
 ])
 
-/** A line through the numbers, from the first one's middle to the last one's. */
+/** A line through the numbers, which the first and last rows cut at their number's middle. */
 const JOINED =
-  "before:absolute before:inset-y-0 before:left-3 before:border-l before:border-muted first:before:top-1/2 last:before:bottom-1/2 only:before:hidden"
+  "before:absolute before:inset-y-0 before:left-3 before:border-l before:border-muted"
 
 /** The grader's checks in run order, with how many trials each failed. */
 export function CheckList({
   checks,
+  brackets,
   isLoading,
   hasCounts,
 }: {
   checks: ChainCheck[]
+  /** One for each check, in the same order. */
+  brackets: (OutcomeBracket | null)[]
   isLoading: boolean
   /** The summary is there and is about this grader, so a check without results never ran. */
   hasCounts: boolean
@@ -53,52 +57,87 @@ export function CheckList({
       className="rounded-sm border border-line bg-surface px-4 py-2 text-sm"
     >
       {checks.map((check, index) => (
-        <li
-          key={check.name}
-          className={cn(
-            "relative grid min-h-16 grid-cols-[24px_1fr_auto] items-center gap-x-3 py-2",
-            JOINED
-          )}
-        >
-          <span
-            aria-hidden
-            className="relative flex size-6 items-center justify-center rounded-full border border-line bg-surface font-mono text-xs text-muted"
-          >
-            {index + 1}
-          </span>
-          <div className="min-w-0">
-            <p className="flex flex-wrap items-center gap-2">
-              <span className="font-mono wrap-anywhere">{check.name}</span>
-              {check.required && (
-                <Tag
-                  title={REQUIRED_MEANING}
-                  className="border-muted py-0 text-text"
-                >
-                  required
-                </Tag>
+        <li key={check.name} className="relative">
+          {brackets[index] && <Bracket {...brackets[index]} />}
+          {brackets[index]?.isFirst && (
+            <p
+              className={cn(
+                "relative pt-2 pl-9 text-xs text-muted",
+                // The line through the numbers goes on past the label.
+                index > 0 &&
+                  "before:absolute before:inset-y-0 before:left-3 before:border-l before:border-muted"
               )}
+            >
+              <span className="sr-only">Outcome </span>
+              <span className="font-mono text-text">
+                {brackets[index].name}
+              </span>{" "}
+              · {brackets[index].kind}
             </p>
-            <p className="text-xs text-muted">
-              {RUNS.get(check.type) ?? `runs ${check.type}`} ·{" "}
-              {LOOKS_AT.get(check.layer) ?? check.layer}
-            </p>
-          </div>
-          <div className="flex flex-col items-end gap-1 font-mono text-xs whitespace-nowrap">
-            {isLoading ? (
-              <div className="w-20">
-                <Skeleton shape="block" height={16} />
-              </div>
-            ) : check.results ? (
-              <Figures results={check.results} />
-            ) : (
-              <span className="text-muted">
-                {hasCounts ? "no results" : "?"}
-              </span>
+          )}
+          <div
+            className={cn(
+              "relative grid min-h-16 grid-cols-[24px_1fr_auto] items-center gap-x-3 py-2",
+              JOINED,
+              index === 0 && "before:top-1/2",
+              index === checks.length - 1 && "before:bottom-1/2",
+              checks.length === 1 && "before:hidden"
             )}
+          >
+            <span
+              aria-hidden
+              className="relative flex size-6 items-center justify-center rounded-full border border-line bg-surface font-mono text-xs text-muted"
+            >
+              {index + 1}
+            </span>
+            <div className="min-w-0">
+              <p className="flex flex-wrap items-center gap-2">
+                <span className="font-mono wrap-anywhere">{check.name}</span>
+                {check.required && (
+                  <Tag
+                    title={REQUIRED_MEANING}
+                    className="border-muted py-0 text-text"
+                  >
+                    required
+                  </Tag>
+                )}
+              </p>
+              <p className="text-xs text-muted">
+                {RUNS.get(check.type) ?? `runs ${check.type}`} ·{" "}
+                {LOOKS_AT.get(check.layer) ?? check.layer}
+              </p>
+            </div>
+            <div className="flex flex-col items-end gap-1 font-mono text-xs whitespace-nowrap">
+              {isLoading ? (
+                <div className="w-20">
+                  <Skeleton shape="block" height={16} />
+                </div>
+              ) : check.results ? (
+                <Figures results={check.results} />
+              ) : (
+                <span className="text-muted">
+                  {hasCounts ? "no results" : "?"}
+                </span>
+              )}
+            </div>
           </div>
         </li>
       ))}
     </ol>
+  )
+}
+
+/** The part of an outcome's bracket beside one check, in the list's left margin. */
+function Bracket({ isFirst, isLast }: OutcomeBracket) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "absolute inset-y-0 -left-2 w-1.5 border-l border-muted",
+        isFirst && "top-3 rounded-tl-sm border-t",
+        isLast && "bottom-3 rounded-bl-sm border-b"
+      )}
+    />
   )
 }
 

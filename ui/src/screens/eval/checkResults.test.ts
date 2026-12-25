@@ -8,7 +8,35 @@ import {
   fixtureTrials,
 } from "@/lib/fixtures"
 
-import { checkChain, tasksByPassRate, verdictResults } from "./checkResults"
+import {
+  checkChain,
+  outcomeBrackets,
+  tasksByPassRate,
+  verdictResults,
+} from "./checkResults"
+
+it("brackets neighbours that share an outcome, and each run of them apart", () => {
+  const check = (name: string) => ({ ...grader.checks[0], name })
+  const outcome = (name: string, checks: string[]) => ({
+    name,
+    checks,
+    kind: "wanted" as const,
+    unobserved: false,
+  })
+  const brackets = outcomeBrackets({
+    name: "g",
+    checks: ["a", "b", "alone", "c"].map(check),
+    outcomes: [outcome("both", ["a", "b", "c"]), outcome("alone", ["alone"])],
+  })
+  expect(
+    brackets.map((each) => each && [each.name, each.isFirst, each.isLast])
+  ).toEqual([
+    ["both", true, false],
+    ["both", false, true],
+    null,
+    ["both", true, true],
+  ])
+})
 
 it("lists the worst task first, over graded trials only, and one without any last", () => {
   const trial = (task: string, verdict: TrialListItem["verdict"]) =>

@@ -7,7 +7,7 @@ import type { ApiState } from "@/lib/useApi"
 import { cn } from "@/lib/utils"
 
 import { CheckList } from "./CheckList"
-import { checkChain } from "./checkResults"
+import { checkChain, outcomeBrackets } from "./checkResults"
 import { LifecycleCanvas } from "./LifecycleCanvas"
 import { TaskList } from "./TaskList"
 import { TasksDrawer } from "./TasksDrawer"
@@ -143,6 +143,7 @@ export function Lifecycle({
             {noChecks || (
               <CheckList
                 checks={checks}
+                brackets={grader ? outcomeBrackets(grader) : []}
                 isLoading={loading}
                 hasCounts={hasCounts}
               />
