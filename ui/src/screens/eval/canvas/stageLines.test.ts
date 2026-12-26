@@ -67,14 +67,31 @@ describe("tasksLine", () => {
 })
 
 describe("configsLine", () => {
-  it("names the config with the most passes", () => {
+  const trial = (config_slug: string, verdict: "pass" | "fail") =>
+    testTrial({ config_slug, verdict })
+
+  it("ranks by pass rate, not by the count of passes", () => {
     const trials = [
-      testTrial({ config_slug: "slow", verdict: "fail" }),
-      testTrial({ config_slug: "fast", verdict: "pass" }),
+      trial("many", "pass"),
+      trial("many", "pass"),
+      trial("many", "fail"),
+      trial("few", "pass"),
     ]
-    expect(configsLine(["slow", "fast"], trials)).toBe(
-      "best: fast, 1 of 1 pass"
+    expect(configsLine(["many", "few"], trials)).toBe("best: few, 1 of 1 pass")
+  })
+  it("breaks a tie on rate by more graded trials", () => {
+    const trials = [
+      trial("once", "pass"),
+      trial("twice", "pass"),
+      trial("twice", "pass"),
+    ]
+    expect(configsLine(["once", "twice"], trials)).toBe(
+      "best: twice, 2 of 2 pass"
     )
+  })
+  it("says nothing when no config was graded", () => {
+    const trials = [testTrial({ config_slug: "slow", verdict: "error" })]
+    expect(configsLine(["slow"], trials)).toBeNull()
   })
   it("gives a tie to the first config in the eval's order", () => {
     const trials = [

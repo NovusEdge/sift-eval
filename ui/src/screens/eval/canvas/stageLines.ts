@@ -30,21 +30,25 @@ export function tasksLine(
   return `worst: ${worst.task.name}, ${passed} of ${graded} pass`
 }
 
+/** Best by pass rate, then by more graded trials, then by the eval's order. */
 export function configsLine(
   configs: readonly string[],
   trials: readonly TrialListItem[] | null
 ): string | null {
   if (!trials) return null
   const graded = trials.filter(isGraded)
-  let best: { config: string; passed: number; graded: number } | null = null
-  for (const config of configs) {
-    const own = graded.filter((trial) => trial.config_slug === config)
-    const passed = own.filter((trial) => trial.verdict === "pass").length
-    if (own.length > 0 && (!best || passed > best.passed)) {
-      best = { config, passed, graded: own.length }
-    }
-  }
-  return best && `best: ${best.config}, ${best.passed} of ${best.graded} pass`
+  const [best] = configs
+    .map((config) => {
+      const own = graded.filter((trial) => trial.config_slug === config)
+      const passed = own.filter((trial) => trial.verdict === "pass").length
+      return { config, passed, graded: own.length }
+    })
+    .filter((rate) => rate.graded > 0)
+    .sort(
+      (a, b) => b.passed / b.graded - a.passed / a.graded || b.graded - a.graded
+    )
+  if (!best) return null
+  return `best: ${best.config}, ${best.passed} of ${best.graded} pass`
 }
 
 export function verdictLine(
