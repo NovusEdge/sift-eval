@@ -13,6 +13,7 @@ export const revision = (
   title: "Fail trials that copy the price rule",
   reason: "why",
   hidden_tests: null,
+  new_task: null,
   files: [],
   preview: {
     compared: 0,

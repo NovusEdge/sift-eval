@@ -16,7 +16,9 @@ from sift_eval.file_changes import FileChange
 from sift_eval.grader import grade_trial
 from sift_eval.hidden_tests import NothingDone, suite_with_overlay
 from sift_eval.known_effects import KnownEffect, effect_by_grading
+from sift_eval.known_runs import run_patch, without_step_checks
 from sift_eval.models import GradeRecord, GraderSpec, RunRecord, SuiteSpec
+from sift_eval.new_tasks import ReferencePatch
 from sift_eval.runner import run_suite
 from sift_eval.saved_trials import TrialAddressError, TrialNotFoundError, find_trial_dir
 from sift_eval.store import load_json, trial_grades_lock
@@ -137,6 +139,57 @@ def try_nothing_done(
     return asked.model_copy(update={"effect": "passes", "says": ""})
 
 
+def try_new_task(
+    proposed: SuiteSpec, grader: GraderSpec, asked: NothingDone | ReferencePatch, patch: str
+) -> NothingDone | ReferencePatch:
+    """What the grader says of a proposed task when nothing was done, or with the reference
+    patch. `proposed` is the eval with the task."""
+
+    def answered(effect: str, says: str = "") -> NothingDone | ReferencePatch:
+        return asked.model_copy(update={"effect": effect, "says": says})
+
+    # Neither run has an agent's steps, and a guard of them would answer `uncertain` on both.
+    grader = without_step_checks(grader)
+    about: dict[str, Any] = {
+        "config": proposed.default_config,
+        "add_task": proposed.tasks[asked.task],
+    }
+    try:
+        with tempfile.TemporaryDirectory(prefix="sift-try-", ignore_cleanup_errors=True) as made:
+            if isinstance(asked, NothingDone):
+                [(trial, run)] = run_suite(
+                    proposed.root_dir,
+                    tasks=[asked.task],
+                    n=1,
+                    runs_dir=made,
+                    target=lambda _task, _ctx: "",
+                    **about,
+                ).runs
+                if run.status != "ok":
+                    return answered("not_known", f"the trial ended as {run.status}: {run.error}")
+            else:
+                trial, run = run_patch(
+                    proposed.root_dir, asked.task, patch.encode("utf-8"), runs_dir=made, **about
+                )
+                if run.workspace and run.workspace.get("diff_truncated"):
+                    return answered("not_known", "the patch is too large to be graded whole")
+            grade, _ = grade_trial(proposed, grader, trial, run)
+    except Exception as exc:  # noqa: BLE001
+        # Raised, it would end every later call too, since each starts with this trial.
+        return answered("not_known", f"it could not be graded: {type(exc).__name__}: {exc}")
+    if grade.verdict == "pass":
+        return answered("passes")
+    says = ", ".join(
+        f"{r.name!r} answers {r.verdict}"
+        for r in grade.checks
+        if r.verdict in ("fail", "error", "uncertain")
+    )
+    # An error or an `uncertain` is no sign that the work is missing.
+    return answered(
+        "fails" if grade.verdict == "fail" else "not_known", says or f"it is graded {grade.verdict}"
+    )
+
+
 def try_rest(
     suite: SuiteSpec, proposal_id: str, should_stop: Callable[[], bool] = lambda: False
 ) -> int:
@@ -155,7 +208,13 @@ def try_rest(
         grader = proposals.proposed_grader(suite, proposal)
         asked, names = left[0], latest.evidence.not_run
         found: dict[str, Any]
-        if isinstance(asked, NothingDone):
+        if latest.new_task is not None:
+            assert isinstance(asked, NothingDone | ReferencePatch)
+            with proposals.proposed_suite(suite, proposal) as proposed:
+                result = try_new_task(proposed, grader, asked, latest.new_task.patch)
+            is_reference = isinstance(result, ReferencePatch)
+            found = {"reference" if is_reference else "nothing_done": result}
+        elif isinstance(asked, NothingDone):
             found = {"nothing_done": try_nothing_done(suite, grader, names, asked, latest.files)}
         else:
             with proposals.proposed_suite(suite, proposal) as proposed:

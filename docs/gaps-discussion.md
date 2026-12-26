@@ -8,7 +8,7 @@ Working notes on what sift still needs before a person can trust an eval that an
 |---|---|---|---|---|
 | 1 | Nothing tests the grader itself, apart from a do-nothing trial | [Known runs](#1-known-runs) | | Built |
 | 2 | A reviewer and a judge do not see the intent | [Intent where trials are judged](#2-intent-where-trials-are-judged) | | Built for judges, not for reviewers |
-| 3 | An agent can propose only a change to one grader file | [Proposals for hidden tests and tasks](#3-proposals-for-hidden-tests-and-tasks) | 1 | Steps a and b of four are built |
+| 3 | An agent can propose only a change to one grader file | [Proposals for hidden tests and tasks](#3-proposals-for-hidden-tests-and-tasks) | 1 | Steps a to c of four are built |
 | 4 | Nothing says when an eval is good enough to stop | [Stop rule](#4-stop-rule) | 1 | Built as a command, not in the UI |
 | 5 | A trial that could reach its hidden tests looks like any other | [Hidden tests without a sandbox](#5-hidden-tests-without-a-sandbox) | | Built, a light wrapper is open |
 | 6 | A judge's probabilities are not checked | [Judge calibration](#6-judge-calibration) | 1, and labels | Waits for data |
@@ -43,7 +43,7 @@ A person confirms a suggested run on the Eval screen, where it stands under its 
 
 ## 3. Proposals for hidden tests and tasks
 
-**Today.** A proposal changes a grader the eval already has, and `intent.md` with it when the agent adds a line there. A proposal of its own changes the [hidden tests of one task](reference.md#proposed-hidden-tests). A `command` check can carry a short script in `cmd`.
+**Today.** A proposal changes a grader the eval already has, and `intent.md` with it when the agent adds a line there. A proposal of its own changes the [hidden tests of one task](reference.md#proposed-hidden-tests), or adds a [new task](reference.md#proposed-tasks). A `command` check can carry a short script in `cmd`.
 
 **Proposed.** Let a proposal hold several files that are accepted or rejected together, and add kinds of file one at a time:
 
@@ -51,7 +51,7 @@ A person confirms a suggested run on the Eval screen, where it stands under its 
 |---|---|---|
 | a (built) | A line of `intent.md`, with the check that enforces it | As now. A judge that is shown the intent is tried with the new text |
 | b (built) | Files in a task's `overlay` folder | The new test's answer on a do-nothing run, on the known runs and on saved trials |
-| c | A new task | Its do-nothing trial fails and a reference patch passes |
+| c (built) | A new task | Its do-nothing trial fails and a reference patch passes |
 | d | A script for an `exec` check | The answers of the try step |
 
 - A hidden test runs code, so its evidence always comes from the try step, after the person has read the test and allowed it.
@@ -59,6 +59,7 @@ A person confirms a suggested run on the Eval screen, where it stands under its 
 - A test that is broken fails the do-nothing run too. Only a run that has to pass tells the two apart, which is why known runs come first. A hidden test that fails a confirmed known-good run is shown in red and takes a second confirmation, as for a grader, because the known run can be the one that is wrong.
 - A proposal of hidden tests can be accepted only after it was tried.
 - Only an overlay inside the eval folder can be changed, and only one that a single task uses. The path is relative to the task's file, so `../hidden/delete-item` in reference.md lies inside the eval.
+- A new task works on a folder that a task of the eval already uses. Its reference patch is graded as a known run made from a patch is, and becomes one on acceptance.
 - Accepting writes all the files or none. When sift is stopped between two of them, the next read of the proposal puts the old text back.
 - Step d waits for [#135](https://github.com/NovusEdge/sift-eval/issues/135): an `exec` script does not run inside the Docker, Incus or Daytona wrapper.
 
