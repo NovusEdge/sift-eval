@@ -162,6 +162,11 @@ export function useCanvasFile(evalName: string) {
   )
   const loaded = useMemo(() => data && parseCanvas(data.doc), [data])
   const [held, setHeld] = useState<Held | null>(null)
+  // Not reset with the eval: it reports the one that was left.
+  const [unsaved, setUnsaved] = useState<{
+    evalName: string
+    message: string
+  } | null>(null)
   const sessionRef = useRef<Session | null>(null)
   if (held && held.evalName !== evalName) setHeld(null)
 
@@ -176,7 +181,7 @@ export function useCanvasFile(evalName: string) {
   }, [evalName])
 
   function openSaver(base: CanvasDoc, tag: string): CanvasSaver {
-    // A save that ends after the screen moved on must not touch the new one.
+    // A save that ends after the screen moved on must not touch the new document.
     const isShown = () => sessionRef.current?.saver === saver
     const update = (change: Partial<Held>) =>
       setHeld((previous) => previous && { ...previous, ...change })
@@ -192,7 +197,13 @@ export function useCanvasFile(evalName: string) {
         update({ doc })
       },
       onError: (error) => {
-        if (!isShown()) return
+        if (!isShown()) {
+          // Nothing retries this saver. After an unmount only the log is left.
+          console.error(`Changes to ${evalName} were not saved`, error)
+          const message = error instanceof Error ? error.message : String(error)
+          setUnsaved({ evalName, message })
+          return
+        }
         const isRefused = error instanceof ApiError && error.status === 403
         update(isRefused ? { error, isRefused } : { error })
       },
@@ -226,5 +237,7 @@ export function useCanvasFile(evalName: string) {
     error: shown?.error ?? loadError,
     change,
     isReadOnly: usesFixtures() || (shown?.isRefused ?? false),
+    /** The last eval left whose final save failed. */
+    unsaved,
   }
 }
