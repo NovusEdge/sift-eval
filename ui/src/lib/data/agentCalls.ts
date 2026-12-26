@@ -42,6 +42,7 @@ function words({ tool, about }: NamedCall): [string, string, string?] {
         : ["reading hidden tests", "Read hidden tests"]
     case "propose_change":
     case "propose_hidden_tests":
+    case "propose_task":
       return proposalId
         ? ["sending a revision of", "Sent a revision of", "a proposal"]
         : ["sending", "Sent", "a proposal"]

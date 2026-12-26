@@ -76,7 +76,8 @@ export function listEffect(entry: ProposalEntry): ListEffect {
 }
 
 function measuredEffect(entry: ProposalEntry): ListEffect {
-  const { verdict_changes: changes, compared } = entry
+  const { verdict_changes: changes, compared, new_task: added } = entry
+  if (added) return { title: "A new task", basis: added }
   if (changes === null) return { title: "Effect not known" }
   const trials = `${compared} trials compared`
   if (compared === 0)

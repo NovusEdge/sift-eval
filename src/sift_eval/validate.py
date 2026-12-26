@@ -330,6 +330,13 @@ def _check_task_paths(task: TaskSpec, path: Path, found: _Findings) -> None:
         )
 
 
+def task_path_errors(root: Path, task: TaskSpec, path: Path) -> list[str]:
+    """What `validate_suite` would refuse about the folders a task names."""
+    found = _Findings(root)
+    _check_task_paths(task, path, found)
+    return [problem.message for problem in found.problems if problem.severity == ERROR]
+
+
 def _check_task_key_spelling(
     task: TaskSpec, raw: dict[str, Any], path: Path, found: _Findings
 ) -> None:

@@ -138,7 +138,13 @@ def _file_in(overlay: Path, name: str) -> Path:
 
 def changes_of(suite: SuiteSpec, task: str, files: Sequence[HiddenTestFile]) -> list[FileChange]:
     """The change to save for each file whose text is not what the overlay has."""
-    overlay = overlay_of(suite, task)
+    return changes_in(suite, overlay_of(suite, task), files)
+
+
+def changes_in(
+    suite: SuiteSpec, overlay: Path, files: Sequence[HiddenTestFile]
+) -> list[FileChange]:
+    """The same for an overlay folder that may not be there yet."""
     if len(files) > MOST_FILES:
         raise ProposalRefusedError(f"There are more than {MOST_FILES} files")
     # In any letter case: on macOS and Windows two names that differ only there are one file.

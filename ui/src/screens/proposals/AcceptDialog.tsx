@@ -38,12 +38,13 @@ export function AcceptDialog({
   const [agreedTo, setAgreedTo] = useState("")
   if (!asking.isOpen && agreedTo) setAgreedTo("")
   const keepable = trialsToKeep(revision.examples)
+  const isNewTask = revision.new_task !== null
   const [keeps, setKeeps] = useState(true)
   if (!asking.isOpen && !keeps) setKeeps(true)
   return (
     <AnswerDialog
       {...asking}
-      onConfirm={() => onConfirm(keeps && keepable > 0)}
+      onConfirm={() => onConfirm(keeps && (keepable > 0 || isNewTask))}
       isReady={agreedTo === breaks}
       title="Accept this change?"
       description={`${addedLines(revision.files)} ${
@@ -89,7 +90,7 @@ export function AcceptDialog({
           </label>
         </BrokenRuns>
       )}
-      {keepable > 0 && (
+      {(keepable > 0 || isNewTask) && (
         <label className="flex cursor-pointer items-start gap-2.5 leading-normal">
           <Checkbox
             className="mt-0.5"
@@ -98,12 +99,15 @@ export function AcceptDialog({
           />
           <span>
             <span className="font-medium">
-              {keepable === 1
-                ? "Keep the example it gets right as a known run"
-                : `Keep the ${keepable} examples it gets right as known runs`}
+              {isNewTask
+                ? "Keep the reference patch as a known run that has to pass"
+                : keepable === 1
+                  ? "Keep the example it gets right as a known run"
+                  : `Keep the ${keepable} examples it gets right as known runs`}
             </span>
             <span className="block text-muted">
-              A later change that turns one of these answers around is then
+              A later change that turns{" "}
+              {isNewTask ? "its answer" : "one of these answers"} around is then
               shown in red.
             </span>
           </span>
@@ -130,8 +134,12 @@ export function RejectDialog({
     <AnswerDialog
       {...asking}
       title="Reject this change?"
-      description={`${paths.join(" and ")} ${
-        paths.length === 1 ? "stays as it is" : "stay as they are"
+      description={`${
+        revision.new_task
+          ? "No task is added"
+          : `${paths.join(" and ")} ${
+              paths.length === 1 ? "stays as it is" : "stay as they are"
+            }`
       }, and the proposal closes for good.${delivery}`}
       confirm="Reject"
     >

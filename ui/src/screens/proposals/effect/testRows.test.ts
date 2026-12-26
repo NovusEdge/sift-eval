@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { noKnownGoodRow, nothingDoneRow } from "./testRows"
+import { newTaskRows, noKnownGoodRow, nothingDoneRow } from "./testRows"
 
 describe("nothingDoneRow", () => {
   it("takes a fail for the good answer and a pass for the bad one", () => {
@@ -30,5 +30,19 @@ describe("noKnownGoodRow", () => {
     expect(noKnownGoodRow(without)?.text).toMatch(/^Not checked: t1 /)
     expect(noKnownGoodRow(having)).toBeNull()
     expect(noKnownGoodRow({ hidden_tests: null })).toBeNull()
+  })
+})
+
+describe("newTaskRows", () => {
+  it("shows a patch that does not pass as bad, with why", () => {
+    const [, reference] = newTaskRows({
+      trials: 2,
+      remaining: 0,
+      allowed_at: "2026-12-26T10:00:00Z",
+      nothing_done: { task: "mul", effect: "fails", says: "" },
+      reference: { task: "mul", effect: "fails", says: "'tests' answers fail" },
+    })
+    expect(reference).toMatchObject({ verdict: "fail", tone: "bad" })
+    expect(reference.text).toContain("'tests' answers fail")
   })
 })

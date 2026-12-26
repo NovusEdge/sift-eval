@@ -133,8 +133,11 @@ export function notKnownText(
 /** "12: the agent's 2 examples, and 10 that sift picked", or the number alone. */
 export function trialsTried(
   trials: number,
-  { examples, evidence, hidden_tests }: ProposalRevision
+  { examples, evidence, hidden_tests, new_task }: ProposalRevision
 ): string {
+  if (new_task) {
+    return `${trials}: one where nothing was done, and one with the reference patch`
+  }
   const named = examples.filter((example) => !example.dropped).length
   const picked = evidence.picks.length
   const nothingDone = hidden_tests ? 1 : 0

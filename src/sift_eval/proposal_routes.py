@@ -71,6 +71,11 @@ def _regrade(
     """What a regrade takes and how far it is, while this proposal decides the grader."""
     if grader is None or proposal.state in ("rejected", "withdrawn"):
         return None, None
+    if proposal.revisions[-1].new_task:
+        # What a try would run. No saved trial is of the task, so none is graded again.
+        if proposal.state == "accepted":
+            return None, None
+        return regrade_scope(suite, grader).model_copy(update={"trials": 0}), None
     if proposal.state == "accepted" and not proposals.decides_verdicts(suite, proposal):
         return None, None
     try:
@@ -107,6 +112,7 @@ def _shown_tryout(proposal: Proposal) -> models.ShownTryout | None:
         remaining=sum(trial.key not in tried for trial in trials),
         allowed_at=tryout.allowed_at if tryout else None,
         nothing_done=tryout.nothing_done if tryout else None,
+        reference=tryout.reference if tryout else None,
     )
 
 
@@ -134,6 +140,7 @@ def _shown_revision(
         title=revision.title,
         reason=revision.reason,
         hidden_tests=revision.hidden_tests,
+        new_task=revision.new_task,
         files=[
             models.ShownFileChange(path=change.path, diff=_whole_file_diff(change))
             for change in revision.files
@@ -246,6 +253,7 @@ def _entry(suite: SuiteSpec, proposal: Proposal) -> models.ProposalEntry:
         title=latest.title,
         reason=latest.reason,
         paths=[change.path for change in latest.files],
+        new_task=latest.new_task.task if latest.new_task else None,
         revisions=len(proposal.revisions),
         compared=latest.preview.compared,
         verdict_changes=None if latest.preview.not_possible else changes.total(),

@@ -15,7 +15,14 @@ from typing import Any
 
 from sift_eval.eval_hashes import known_run_hash
 from sift_eval.grader import _JUDGE_CHECK_TYPES, grade_trial
-from sift_eval.models import GradeRecord, GraderSpec, RunRecord, SuiteSpec, UnknownNameError
+from sift_eval.models import (
+    GradeRecord,
+    GraderSpec,
+    RunRecord,
+    SuiteSpec,
+    TaskSpec,
+    UnknownNameError,
+)
 from sift_eval.runner import run_suite
 from sift_eval.store import (
     KNOWN_DIR,
@@ -156,7 +163,7 @@ def confirm_known_run(suite: SuiteSpec, task: str, name: str, *, digest: str) ->
     return confirmed
 
 
-def _toml_string(text: str) -> str:
+def toml_string(text: str) -> str:
     # A JSON string is a TOML string, except that TOML wants DEL escaped too.
     return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")
 
@@ -170,21 +177,21 @@ def _known_toml(
     suggested: bool,
     trial_folder: str | None,
 ) -> str:
-    lines = [f"why = {_toml_string(why)}"]
+    lines = [f"why = {toml_string(why)}"]
     if verdict is not None:
-        lines.append(f"verdict = {_toml_string(verdict)}")
+        lines.append(f"verdict = {toml_string(verdict)}")
     if grader is not None:
-        lines.append(f"grader = {_toml_string(grader)}")
+        lines.append(f"grader = {toml_string(grader)}")
     if suggested:
         lines += [_SUGGESTED_NOTE, "suggested = true"]
     if trial_folder is not None:
         lines += [
             "# Where the trial lay. overlay_guard and eval_guard compare it with the trace.",
-            f"trial_folder = {_toml_string(trial_folder)}",
+            f"trial_folder = {toml_string(trial_folder)}",
         ]
     if checks:
         lines += ["", "[checks]"]
-        lines += [f"{_toml_string(name)} = {_toml_string(checks[name])}" for name in checks]
+        lines += [f"{toml_string(name)} = {toml_string(checks[name])}" for name in checks]
     return "\n".join(lines) + "\n"
 
 
@@ -303,39 +310,63 @@ def add_known_patch(
     config = config or suite.default_config
     if config not in suite.configs:
         raise UnknownNameError(f"Unknown config {config!r} in suite {suite.name!r}")
-    patch_bytes = patch.read_bytes()
+    with tempfile.TemporaryDirectory(prefix="sift-known-", ignore_cleanup_errors=True) as runs_dir:
+        trial_dir = run_patch(
+            suite.root_dir, task, patch.read_bytes(), config=config, runs_dir=runs_dir
+        )[0]
+        return add_known_run(suite, name, trial_dir, made_from_a_patch=True, **expectation)
+
+
+def run_patch(
+    suite_root: Path,
+    task: str,
+    patch: bytes,
+    *,
+    config: str,
+    runs_dir: str,
+    add_task: TaskSpec | None = None,
+) -> tuple[Path, RunRecord]:
+    """A trial whose only work is the patch. `add_task` is as in `run_suite`."""
 
     def apply_patch(_task: dict[str, Any], ctx: Any) -> str:
         applied = _git(
             ["apply", "--whitespace=nowarn", "-"],
             cwd=ctx.workspace,
             check=False,
-            input_bytes=patch_bytes,
+            input_bytes=patch,
         )
         if applied.returncode != 0:
             raise ValueError(applied.stderr.decode("utf-8", "replace").strip())
         return ""
 
-    with tempfile.TemporaryDirectory(prefix="sift-known-", ignore_cleanup_errors=True) as runs_dir:
-        summary = run_suite(
-            suite.root_dir, config=config, tasks=[task], n=1, runs_dir=runs_dir, target=apply_patch
+    summary = run_suite(
+        suite_root,
+        config=config,
+        tasks=[task],
+        n=1,
+        runs_dir=runs_dir,
+        target=apply_patch,
+        add_task=add_task,
+    )
+    trial_dir, run = summary.runs[0]
+    if run.status != "ok":
+        raise ValueError(f"the patch could not be applied to {task!r}: {run.error}")
+    left_out = (run.workspace or {}).get("ignored_paths")
+    if left_out:
+        raise ValueError(
+            "the patch writes files that a .gitignore leaves out of the diff: "
+            f"{', '.join(left_out)}"
         )
-        trial_dir, run = summary.runs[0]
-        if run.status != "ok":
-            raise ValueError(f"{patch} could not be applied to {task!r}: {run.error}")
-        left_out = (run.workspace or {}).get("ignored_paths")
-        if left_out:
-            raise ValueError(
-                f"{patch} writes files that a .gitignore leaves out of the diff: "
-                f"{', '.join(left_out)}"
-            )
-        return add_known_run(suite, name, trial_dir, made_from_a_patch=True, **expectation)
+    return trial_dir, run
 
 
 def without_checks_of_steps(known: KnownRun, grader: GraderSpec) -> GraderSpec:
     """The grader as it grades this run: one made from a patch has no steps to read."""
-    if known.trial_folder is not None:
-        return grader
+    return grader if known.trial_folder is not None else without_step_checks(grader)
+
+
+def without_step_checks(grader: GraderSpec) -> GraderSpec:
+    """The grader without the checks that read an agent's steps, for a run that has none."""
     answering = [check for check in grader.checks if check.type not in _CHECKS_OF_STEPS]
     return replace(grader, checks=tuple(answering))
 

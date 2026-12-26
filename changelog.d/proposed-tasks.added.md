@@ -1,0 +1,1 @@
+- An agent can propose a new task, with the tool `propose_task` of `sift mcp`: its prompt, its workspace (one the eval already uses), hidden tests and a reference patch. You allow a try, and can accept it only when a trial that did nothing fails it and the patch passes it. See [docs/reference.md](docs/reference.md#proposed-tasks).
