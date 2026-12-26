@@ -333,6 +333,32 @@ Open questions, to settle before any drawing:
 
 When this is picked up, it follows the same order as the rest of the UI: the questions first, then the views, then mockups in Doop.
 
+Picked up on 2026-12-26. The user's note of 2026-12-25 adds that the blocks are pre-set components (tasks, configs, checks, hidden tests, intent lines), that a person writes rough prompts into them, and that connected agents build the eval out through sift's MCP tools and proposals. On what a card is, the user said: "the card is both a step in an eval, where one could link data into it or something similar, and then define branches going into it and out of it or something, its quite open ended".
+
+What sift can run today, against which a branch has to be read:
+
+- Graders run checks in a fixed order. A required check that fails settles the verdict; later checks still run and are saved as not counted, and model judges after it are skipped. That is the one branch sift executes: fail goes to the verdict.
+- A task picks its grader, so tasks can take different paths through checks.
+- Data that goes into a step today: the task's prompt and workspace, hidden tests in an overlay, the eval's intent lines (to a judge), the trial's diff and trace.
+- An agent can propose a new task only with a workspace that a task of the eval already uses, so on an eval with no tasks it cannot add one.
+
+Settled on 2026-12-26: a branch is a sketch the agent translates, not a flow sift runs. In the user's words: "its a sketch that the agent translates kinda, but in-place with some tweaks if needed or something similar so that the rough wording/instructions and whatnot the user has passed can be turned into an actual eval like they intended". So the translation happens on the same canvas: a rough card becomes the real task or check where it stands, and the agent may reshape the sketch (merge cards, reorder, redraw a branch) where sift cannot run it as drawn. Every file still changes only through a proposal the person accepts, so an in-place change shows on the card as proposed until then. The result is an ordinary sift eval ("and then this eval can be run via sift too"): `sift run` and the UI run it like any other, and the sketch is not needed to run it.
+
+The sketch is saved in a file of sift's own, with the extension `.sift`, in the eval's folder beside `eval.toml`. The user raised the format ("i wonder if it makes sense for us to come up with a new file format something like .sift") and wanted it. It is plain text, so git diffs it and an agent reads it: the cards, their rough text, the links between them, their positions, and for each card that became real, the file it became. `sift run` never reads it. A whole eval stays a folder, because hidden tests must be real files for the test runner and git diffs an eval file by file. A `.sift` bundle of a whole eval, for sharing, is a possible later idea and not designed.
+
+A canvas can start three ways, chosen as in the New eval dialog ("i think a canvas can start with all 3, depending on where the user wants to take it, similar to how we do new eval creation"):
+
+- From an eval that exists: its real tasks, configs and checks are finished cards, and rough cards go beside them.
+- From a `sift init` template: the template's task and grader are cards to rewrite or delete.
+- Blank, apart from what an agent needs to add a first task.
+
+First drawings, 2026-12-26, on the Doop page "Open: sketching an eval": the shop eval with rough cards beside its real stages; the same canvas after the agent answered; the start dialog; one card through its states. They assume, and the user has not yet confirmed:
+
+- The sketch is a third view of the Eval screen beside Table and Canvas, with a palette of cards at its left in three groups: steps (Task, Config, Check, Judge, Verdict), data a person links into a step (Workspace, Dataset, Files, Example trial), and notes (Intent line, Note). A note is never sent.
+- A card has four states: rough (the person's words only), writing (an agent is on it), proposed (the agent's version waits, the person's words stay above it), in the eval (accepted). A link between real stages is solid, a sketch link dashed, a proposed link solid in the accent colour.
+- One button sends every rough card as one request. The agent may reshape the sketch where sift cannot run it as drawn: in the drawing it merges a new check into the existing `guard`, and turns "only when tests fail" into a judge that runs on every trial and counts for nothing, saying why on the card.
+- A proposed card links to its proposal, where it is accepted as any proposal is.
+
 ## Left out
 
 - Reviewing single trials by hand.
