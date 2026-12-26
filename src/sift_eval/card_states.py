@@ -8,10 +8,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from sift_eval.agent_requests import AgentRequest
-from sift_eval.proposals import Proposal, State
+from sift_eval.proposal_preview import changed_checks
+from sift_eval.proposals import Proposal, Revision, State
+from sift_eval.validate import grader_from_text
 
 CardStateName = Literal["rough", "proposed", "sent_back", "rejected", "not_done", "folded"]
 
@@ -84,3 +87,17 @@ def closings_of(requests: Sequence[AgentRequest]) -> list[Closing]:
         for request in requests
         if request.not_done is not None
     ]
+
+
+def stages_of(root_dir: Path, revision: Revision) -> list[str]:
+    """The canvas stages the revision changes, by the ids the UI gives them."""
+    if revision.new_task or revision.hidden_tests:
+        return ["tasks"]
+    change = revision.files[0]
+    path = root_dir / change.path
+    new = grader_from_text(change.new_text, path)[0]
+    if new is None:
+        return []
+    old = None if change.base_text is None else grader_from_text(change.base_text, path)[0]
+    checks = new.checks if old is None else changed_checks(old, new)
+    return [f"check {check.name}" for check in checks]

@@ -622,6 +622,31 @@
         "title": "BehaviourEvidence",
         "type": "object"
       },
+      "CardCopy": {
+        "additionalProperties": false,
+        "description": "A canvas card's words as they were when a revision named it.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "text"
+        ],
+        "title": "CardCopy",
+        "type": "object"
+      },
       "Change": {
         "additionalProperties": false,
         "properties": {
@@ -3474,6 +3499,14 @@
             "description": "What was written with the answer that gave it its state. Null while it is open, and when nothing was written",
             "title": "Answer Text"
           },
+          "cards": {
+            "description": "The canvas cards its last revision answers, with their words as they were",
+            "items": {
+              "$ref": "#/components/schemas/CardCopy"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
           "compared": {
             "description": "Saved trials that the preview covers",
             "title": "Compared",
@@ -3492,6 +3525,11 @@
             "title": "Id",
             "type": "string"
           },
+          "known_broken": {
+            "description": "Confirmed known runs the last revision breaks",
+            "title": "Known Broken",
+            "type": "integer"
+          },
           "new_task": {
             "anyOf": [
               {
@@ -3503,6 +3541,23 @@
             ],
             "description": "The task it adds. Null for any other change",
             "title": "New Task"
+          },
+          "nothing_done": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fails",
+                  "passes",
+                  "not_known"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a trial in which the agent did nothing gives under hidden tests or a new task. Null before a try, and for a grader change",
+            "title": "Nothing Done"
           },
           "pass_to_fail": {
             "description": "Of the verdict changes",
@@ -3520,6 +3575,28 @@
             "title": "Reason",
             "type": "string"
           },
+          "reference": {
+            "anyOf": [
+              {
+                "enum": [
+                  "passes",
+                  "fails",
+                  "not_known"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a new task's reference patch gives. Null before a try, and otherwise",
+            "title": "Reference"
+          },
+          "revised_at": {
+            "description": "When its last revision came",
+            "title": "Revised At",
+            "type": "string"
+          },
           "revisions": {
             "title": "Revisions",
             "type": "integer"
@@ -3528,6 +3605,14 @@
             "description": "How many lines the last revision has in look_at, and known runs it breaks whose right answer a person confirmed",
             "title": "Signs",
             "type": "integer"
+          },
+          "stages": {
+            "description": "The canvas stages its last revision changes: `tasks`, or `check <name>`",
+            "items": {
+              "type": "string"
+            },
+            "title": "Stages",
+            "type": "array"
           },
           "state": {
             "enum": [
@@ -3586,7 +3671,13 @@
           "pass_to_fail",
           "fail_to_pass",
           "signs",
-          "answer_text"
+          "answer_text",
+          "cards",
+          "revised_at",
+          "stages",
+          "nothing_done",
+          "reference",
+          "known_broken"
         ],
         "title": "ProposalEntry",
         "type": "object"
@@ -4520,6 +4611,14 @@
             "description": "The session that sent it, as GET /api/agents names it. Null in an old file",
             "title": "Agent Id"
           },
+          "cards": {
+            "description": "The canvas cards it answers, with their words as they were",
+            "items": {
+              "$ref": "#/components/schemas/CardCopy"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -4641,6 +4740,7 @@
           "hidden_tests",
           "new_task",
           "files",
+          "cards",
           "preview",
           "examples",
           "evidence",

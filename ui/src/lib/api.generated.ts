@@ -881,6 +881,18 @@ export interface components {
       /** Trials */
       trials: components["schemas"]["EvidenceTrial"][]
     }
+    /**
+     * CardCopy
+     * @description A canvas card's words as they were when a revision named it.
+     */
+    CardCopy: {
+      /** Id */
+      id: string
+      /** Text */
+      text: string
+      /** Title */
+      title: string
+    }
     /** Change */
     Change: {
       /** Changed */
@@ -2043,6 +2055,11 @@ export interface components {
        */
       answer_text: string | null
       /**
+       * Cards
+       * @description The canvas cards its last revision answers, with their words as they were
+       */
+      cards: components["schemas"]["CardCopy"][]
+      /**
        * Compared
        * @description Saved trials that the preview covers
        */
@@ -2057,10 +2074,20 @@ export interface components {
       /** Id */
       id: string
       /**
+       * Known Broken
+       * @description Confirmed known runs the last revision breaks
+       */
+      known_broken: number
+      /**
        * New Task
        * @description The task it adds. Null for any other change
        */
       new_task: string | null
+      /**
+       * Nothing Done
+       * @description What a trial in which the agent did nothing gives under hidden tests or a new task. Null before a try, and for a grader change
+       */
+      nothing_done: ("fails" | "passes" | "not_known") | null
       /**
        * Pass To Fail
        * @description Of the verdict changes
@@ -2070,6 +2097,16 @@ export interface components {
       paths: string[]
       /** Reason */
       reason: string
+      /**
+       * Reference
+       * @description What a new task's reference patch gives. Null before a try, and otherwise
+       */
+      reference: ("passes" | "fails" | "not_known") | null
+      /**
+       * Revised At
+       * @description When its last revision came
+       */
+      revised_at: string
       /** Revisions */
       revisions: number
       /**
@@ -2077,6 +2114,11 @@ export interface components {
        * @description How many lines the last revision has in look_at, and known runs it breaks whose right answer a person confirmed
        */
       signs: number
+      /**
+       * Stages
+       * @description The canvas stages its last revision changes: `tasks`, or `check <name>`
+       */
+      stages: string[]
       /**
        * State
        * @enum {string}
@@ -2431,6 +2473,11 @@ export interface components {
        * @description The session that sent it, as GET /api/agents names it. Null in an old file
        */
       agent_id?: string | null
+      /**
+       * Cards
+       * @description The canvas cards it answers, with their words as they were
+       */
+      cards: components["schemas"]["CardCopy"][]
       /** Created At */
       created_at: string
       /**

@@ -28,6 +28,12 @@ const entry = (changes: Partial<ProposalEntry> = {}): ProposalEntry => ({
   fail_to_pass: 0,
   signs: 0,
   answer_text: null,
+  cards: [],
+  revised_at: "2026-12-25T10:00:00Z",
+  stages: [],
+  nothing_done: null,
+  reference: null,
+  known_broken: 0,
   ...changes,
 })
 

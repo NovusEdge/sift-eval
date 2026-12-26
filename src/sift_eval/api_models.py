@@ -19,7 +19,7 @@ from sift_eval.kept_examples import KeptExamples
 from sift_eval.known_effects import KnownEffect
 from sift_eval.new_tasks import NewTask, ReferencePatch
 from sift_eval.proposal_preview import Preview
-from sift_eval.proposals import State, ThreadEntry
+from sift_eval.proposals import CardCopy, State, ThreadEntry
 from sift_eval.regrading import RegradeProgress, RegradeScope
 
 RunStatus = Literal["ok", "agent_error", "infra_error"]
@@ -889,6 +889,21 @@ class ProposalEntry(_Answer):
         description="What was written with the answer that gave it its state. Null while it is "
         "open, and when nothing was written"
     )
+    cards: list[CardCopy] = Field(
+        description="The canvas cards its last revision answers, with their words as they were"
+    )
+    revised_at: str = Field(description="When its last revision came")
+    stages: list[str] = Field(
+        description="The canvas stages its last revision changes: `tasks`, or `check <name>`"
+    )
+    nothing_done: Literal["fails", "passes", "not_known"] | None = Field(
+        description="What a trial in which the agent did nothing gives under hidden tests or a "
+        "new task. Null before a try, and for a grader change"
+    )
+    reference: Literal["passes", "fails", "not_known"] | None = Field(
+        description="What a new task's reference patch gives. Null before a try, and otherwise"
+    )
+    known_broken: int = Field(description="Confirmed known runs the last revision breaks")
 
 
 class ProposalList(_Answer):
@@ -934,6 +949,9 @@ class ShownRevision(_Answer):
         "first file is the task's, the others are its hidden tests. Null for any other change"
     )
     files: list[ShownFileChange]
+    cards: list[CardCopy] = Field(
+        description="The canvas cards it answers, with their words as they were"
+    )
     preview: Preview
     examples: list[ShownExample] = Field(
         description="Trials the agent named, then those that only earlier revisions named"

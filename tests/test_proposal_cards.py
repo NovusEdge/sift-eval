@@ -10,8 +10,11 @@ import pytest
 from pydantic import TypeAdapter
 from small_eval import GRADER, make_eval
 from test_mcp_server import CHANGE, Call, _with_agent
+from test_proposal_routes import _get
+from test_serve import _running_server
 
 from sift_eval import agent_requests, proposals
+from sift_eval.card_states import stages_of
 from sift_eval.file_changes import FileChange
 from sift_eval.picks import Pick
 from sift_eval.proposal_preview import Preview
@@ -238,3 +241,25 @@ def test_close_request_tells_the_agent_which_cards_are_not_done(root: Path) -> N
         assert answer["not_done"] == ["c-slow"]
 
     _with_agent(root, work)
+
+
+def test_a_grader_change_names_the_checks_it_adds_or_changes(root: Path) -> None:
+    changed = STRICTER.replace('contains = "ok"', 'contains = "okay"')
+    revision = propose(root, changed).revisions[-1]
+    assert stages_of(root, revision) == ["check says_ok", "check says_done"]
+
+
+def test_the_proposal_list_carries_cards_stages_and_checks(root: Path) -> None:
+    made = propose(root, cards=["c-rate"])
+    with _running_server(root) as addr:
+        status, listed = _get(addr, "/api/evals/orders/proposals")
+        [entry] = listed["proposals"]
+        assert status == 200
+        assert entry["cards"] == [
+            {"id": "c-rate", "title": "rate limit", "text": "429 after 10 requests"}
+        ]
+        assert entry["revised_at"] == made.revisions[-1].created_at
+        assert entry["stages"] == ["check says_done"]
+        assert (entry["nothing_done"], entry["reference"]) == (None, None)
+        _, page = _get(addr, f"/api/evals/orders/proposals/{made.id}")
+        assert page["revisions"][-1]["cards"] == entry["cards"]
