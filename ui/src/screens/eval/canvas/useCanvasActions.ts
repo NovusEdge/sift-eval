@@ -11,7 +11,6 @@ import {
   type CardKind,
   isCardId,
   newCardId,
-  removeCards,
   removeLinks,
   reverseLink,
   updateCard,
@@ -23,6 +22,7 @@ import {
   nodeContext,
   pasteCards,
   pinnedPlace,
+  removeThings,
   selectedNodes,
   stageTitle,
   tidyCards,
@@ -208,20 +208,18 @@ export function useCanvasActions({
     setLabelling({ id: linkId, x, y: box.y + box.height / 2 })
   }
 
-  /** Stages and the eval's own lines are not in the document, so they stay. */
   function removeSelected() {
-    const ids = [...selected]
-    change((before) => removeLinks(removeCards(before, ids), ids))
+    change((before) => removeThings(before, [...selected]))
   }
 
   function remove(context: WheelContext, ids: string[]) {
     if (context.on === "link") {
       change((before) => removeLinks(before, [context.linkId]))
-      return
-    }
-    change((before) => removeCards(before, ids))
-    if (context.on === "selection") {
-      change((before) => removeLinks(before, [...selected]))
+    } else if (context.on === "selection") {
+      // `ids` has no links, and the selection may hold some.
+      removeSelected()
+    } else {
+      change((before) => removeThings(before, ids))
     }
   }
 

@@ -7,6 +7,8 @@ import {
   moveCards,
   newCardId,
   newLinkId,
+  removeCards,
+  removeLinks,
   type SketchCard,
   type SketchLink,
   updateCard,
@@ -14,6 +16,14 @@ import {
 } from "./canvasDoc"
 import { KIND_OF } from "./cardKinds"
 import type { WheelContext } from "./wheels"
+
+/** Removes the cards and links among `ids`. A stage cannot go, so its links and pins stay. */
+export function removeThings(
+  doc: CanvasDoc,
+  ids: readonly string[]
+): CanvasDoc {
+  return removeLinks(removeCards(doc, ids.filter(isCardId)), ids)
+}
 
 export const KIND_KEY: Partial<Record<CardKind, string>> = {
   task: "T",

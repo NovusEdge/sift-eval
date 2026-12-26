@@ -9,6 +9,7 @@ import {
   nodeContext,
   pasteCards,
   presentSelection,
+  removeThings,
   tidyCards,
 } from "./canvasEdits"
 
@@ -47,6 +48,20 @@ it("lists a card's links by the name of their other end", () => {
       { linkId: "l-out", name: "c-b" },
     ],
   })
+})
+
+it("keeps other cards' links and pins on a stage that was selected", () => {
+  const onStage = {
+    ...doc,
+    cards: [
+      ...doc.cards,
+      card("c-pin", { kind: "instruction", pinned_to: "tasks" }),
+    ],
+    links: [{ id: "l-b", from: "c-b", to: "tasks", label: "" }],
+  }
+  const next = removeThings(onStage, ["c-a", "tasks"])
+  expect(next.links).toEqual(onStage.links)
+  expect(next.cards.at(-1)).toMatchObject({ id: "c-pin", pinned_to: "tasks" })
 })
 
 describe("copy and paste", () => {
