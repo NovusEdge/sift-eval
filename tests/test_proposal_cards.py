@@ -7,14 +7,21 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import TypeAdapter
 from small_eval import GRADER, make_eval
 from test_mcp_server import CHANGE, Call, _with_agent
 
-from sift_eval import proposals
+from sift_eval import agent_requests, proposals
 from sift_eval.file_changes import FileChange
+from sift_eval.picks import Pick
 from sift_eval.proposal_preview import Preview
-from sift_eval.proposals import Proposal, ProposalRefusedError, Revision
-from sift_eval.store import load_suite
+from sift_eval.proposals import (
+    Proposal,
+    ProposalConflictError,
+    ProposalRefusedError,
+    Revision,
+)
+from sift_eval.store import atomic_write_json, load_json, load_suite
 
 STRICTER = GRADER + '\n[[checks]]\nname = "says_done"\ntype = "output"\ncontains = "done"\n'
 LAXER = GRADER.replace('contains = "ok"', 'contains = "o"')
@@ -158,5 +165,76 @@ def test_the_tools_answer_shows_the_copied_cards(root: Path) -> None:
         assert answer["cards"] == [
             {"id": "c-rate", "title": "rate limit", "text": "429 after 10 requests"}
         ]
+
+    _with_agent(root, work)
+
+
+def ask_about(root: Path, *card_ids: str) -> str:
+    picks = [
+        {"kind": "canvas", "name": card_id, "title": f"Card: {card_id}", "text": "words"}
+        for card_id in card_ids
+    ]
+    whole = {"kind": "canvas", "name": "canvas.sift", "title": "canvas 2 cards"}
+    found = TypeAdapter(list[Pick]).validate_python([*picks, whole])
+    return agent_requests.ask(load_suite(root), "Do these", picks=found).id
+
+
+def test_closing_after_a_proposal_marks_only_the_unnamed_cards(root: Path) -> None:
+    request_id = ask_about(root, "c-rate", "c-slow")
+    suite = load_suite(root)
+    agent_requests.propose_for(
+        suite,
+        request_id,
+        agent="codex",
+        propose=proposals.propose_change,
+        grader="default",
+        base_sha256=proposals.grader_sha256(GRADER.encode()),
+        new_text=STRICTER,
+        title="t",
+        reason="r",
+        cards=["c-rate"],
+    )
+    closed = agent_requests.decline(
+        suite, request_id, "No tool can propose a config", agent="codex"
+    )
+    assert closed.state == "answered"
+    assert closed.not_done is not None
+    assert (closed.not_done.cards, closed.not_done.reason) == (
+        ["c-slow"],
+        "No tool can propose a config",
+    )
+    with pytest.raises(ProposalConflictError):
+        agent_requests.decline(suite, request_id, "again", agent="codex")
+
+
+def test_a_proposal_from_before_the_request_does_not_answer_its_cards(root: Path) -> None:
+    made = propose(root, cards=["c-rate"])
+    # Times have whole seconds, so the proposal is moved back to come before the request.
+    path = root / "proposals" / f"{made.id}.json"
+    saved = load_json(path)
+    saved["revisions"][-1]["created_at"] = "2026-01-01T00:00:00Z"
+    atomic_write_json(path, saved)
+    request_id = ask_about(root, "c-rate")
+    closed = agent_requests.decline(
+        load_suite(root), request_id, "Already proposed", agent="codex"
+    )
+    assert closed.state == "declined"
+    assert closed.not_done is not None and closed.not_done.cards == ["c-rate"]
+
+
+def test_a_request_without_cards_closes_as_before(root: Path) -> None:
+    request_id = agent_requests.ask(load_suite(root), "Is the grader right?").id
+    closed = agent_requests.decline(load_suite(root), request_id, "It is", agent="codex")
+    assert (closed.state, closed.not_done) == ("declined", None)
+    saved = json.loads((root / "requests" / f"{request_id}.json").read_text(encoding="utf-8"))
+    assert "not_done" not in saved
+
+
+def test_close_request_tells_the_agent_which_cards_are_not_done(root: Path) -> None:
+    request_id = ask_about(root, "c-slow")
+
+    async def work(call: Call) -> None:
+        answer, _ = await call("close_request", request_id=request_id, reason="Needs a config")
+        assert answer["not_done"] == ["c-slow"]
 
     _with_agent(root, work)

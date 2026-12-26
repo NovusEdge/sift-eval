@@ -14,6 +14,7 @@ from pydantic import Field
 
 from sift_eval import proposals
 from sift_eval.agent_activity import ToolCall, has_left
+from sift_eval.canvas_file import CARD_ID_PREFIX
 from sift_eval.models import SuiteSpec
 from sift_eval.picks import Pick
 from sift_eval.proposals import (
@@ -55,6 +56,14 @@ class StuckCall(_Saved):
     since: str = Field(description="When the holder was first seen to be stuck")
 
 
+class NotDone(_Saved):
+    """The cards of a request that the agent closed without a proposal naming them."""
+
+    cards: list[str]
+    at: str
+    reason: str
+
+
 class AgentRequest(_WithId):
     schema_version: Literal[1] = 1
     created_at: str
@@ -84,6 +93,11 @@ class AgentRequest(_WithId):
         description="The sessions it was taken back from, for repeating a call to no effect. "
         "None of them is given it again",
     )
+    not_done: NotDone | None = Field(
+        default=None,
+        description="The canvas cards of the request that no proposal names, set when the "
+        "agent closed it",
+    )
 
     @property
     def is_open(self) -> bool:
@@ -97,7 +111,7 @@ def _file_of(suite: SuiteSpec, request_id: str) -> Path:
 def _write(suite: SuiteSpec, request: AgentRequest) -> None:
     # An older sift refuses a file with a field it does not know, so these are left out
     # until they say something.
-    later_fields = ("calls", "last_call_at", "stuck", "taken_back_from")
+    later_fields = ("calls", "last_call_at", "stuck", "taken_back_from", "not_done")
     unset = {name for name in later_fields if not getattr(request, name)}
     atomic_write_json(_file_of(suite, request.id), request.model_dump(exclude=unset))
 
@@ -207,16 +221,47 @@ def withdraw(suite: SuiteSpec, request_id: str) -> AgentRequest:
     return request
 
 
+def card_ids(request: AgentRequest) -> list[str]:
+    """The canvas cards the person picked. A stage or the whole canvas is no card."""
+    named = (
+        pick.name
+        for pick in request.picks
+        if pick.kind == "canvas" and pick.name and pick.name.startswith(CARD_ID_PREFIX)
+    )
+    return list(dict.fromkeys(named))
+
+
+def unanswered_cards(request: AgentRequest, saved: Sequence[Proposal]) -> list[str]:
+    """The request's cards that no proposal revised since it was asked names."""
+    named = {
+        card.id
+        for proposal in saved
+        if proposal.state != "withdrawn"
+        and proposal.revisions[-1].created_at >= request.created_at
+        for card in proposal.revisions[-1].cards
+    }
+    return [card_id for card_id in card_ids(request) if card_id not in named]
+
+
 def decline(
     suite: SuiteSpec, request_id: str, reason: str, *, agent: str, agent_id: str | None = None
 ) -> AgentRequest:
+    """Close a request without a proposal, or close what proposals left of its cards."""
     reason = _checked_text(reason, "reason")
+    # Read before the lock: reading a proposal can take the same lock to settle an acceptance.
+    saved = proposals.list_proposals(suite)[0]
     with _changing(suite, request_id) as request:
-        _require_open(request)
-        _require_yours(request, agent_id)
-        _end(request, "declined")
-        _hold(request, agent, agent_id)
-        request.reason = reason
+        left = unanswered_cards(request, saved)
+        if request.state == "answered" and left and request.not_done is None:
+            _require_yours(request, agent_id)
+        else:
+            _require_open(request)
+            _require_yours(request, agent_id)
+            _end(request, "declined")
+            _hold(request, agent, agent_id)
+            request.reason = reason
+        if left:
+            request.not_done = NotDone(cards=left, at=utc_now_iso(), reason=reason)
     return request
 
 

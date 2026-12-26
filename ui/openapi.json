@@ -185,6 +185,17 @@
             "description": "When the latest of them was",
             "title": "Last Call At"
           },
+          "not_done": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotDone"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The canvas cards of the request that no proposal names, set when the agent closed it"
+          },
           "page": {
             "default": "",
             "title": "Page",
@@ -2918,6 +2929,34 @@
           "patch"
         ],
         "title": "NewTask",
+        "type": "object"
+      },
+      "NotDone": {
+        "additionalProperties": false,
+        "description": "The cards of a request that the agent closed without a proposal naming them.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "cards": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cards",
+          "at",
+          "reason"
+        ],
+        "title": "NotDone",
         "type": "object"
       },
       "NothingDone": {

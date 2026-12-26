@@ -702,6 +702,8 @@ export interface components {
        * @description When the latest of them was
        */
       last_call_at?: string | null
+      /** @description The canvas cards of the request that no proposal names, set when the agent closed it */
+      not_done?: components["schemas"]["NotDone"] | null
       /**
        * Page
        * @default
@@ -1815,6 +1817,18 @@ export interface components {
       patch: string
       /** Task */
       task: string
+    }
+    /**
+     * NotDone
+     * @description The cards of a request that the agent closed without a proposal naming them.
+     */
+    NotDone: {
+      /** At */
+      at: string
+      /** Cards */
+      cards: string[]
+      /** Reason */
+      reason: string
     }
     /**
      * NothingDone

@@ -1323,10 +1323,18 @@ def create_mcp_server(
     def close_request(
         ctx: Context,
         request_id: Annotated[str, Field(description="As the request came with.")],
-        reason: Annotated[str, Field(description="For the person: why nothing has to change.")],
+        reason: Annotated[
+            str,
+            Field(
+                description="For the person: why nothing has to change, or why no tool can do "
+                "what the cards that no proposal names ask."
+            ),
+        ],
         eval_name: EvalName = None,
     ) -> str:
-        """Answer a request without a proposal."""
+        """Answer a request without a proposal, or after proposals that answer only some of its
+        canvas cards: those no proposal names turn not done, with your reason.
+        """
         suite = the_eval(eval_name)
         closed = agent_requests.decline(
             suite, request_id, reason, agent=_agent_name(ctx), agent_id=activity.id
@@ -1335,6 +1343,7 @@ def create_mcp_server(
             {
                 "request_id": closed.id,
                 "state": closed.state,
+                "not_done": closed.not_done.cards if closed.not_done else [],
                 "next": "Call read_requests for what else is waiting.",
             }
         )
