@@ -9,7 +9,7 @@ describe("screenAfterSwitch", () => {
   })
 
   it("leaves what belongs to one eval", () => {
-    expect(screenAfterSwitch("/e/shop/trial/a/b/c")).toBe("/failures")
+    expect(screenAfterSwitch("/e/shop/trial/a/b/c")).toBe("/observations")
     expect(screenAfterSwitch("/e/shop/eval/proposals/p1")).toBe(
       "/eval/proposals"
     )

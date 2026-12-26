@@ -34,9 +34,8 @@ import {
   useUndecidedReport,
 } from "@/screens/eval/blindSpots/useUndecidedReport"
 import { Experiments } from "@/screens/Experiments"
-import { Failures } from "@/screens/Failures"
 import { Home } from "@/screens/Home"
-import { Overview } from "@/screens/Overview"
+import { Observations } from "@/screens/Observations"
 import { ProposalScreen } from "@/screens/proposals/ProposalScreen"
 import { Proposals } from "@/screens/proposals/Proposals"
 import { RequestScreen } from "@/screens/proposals/RequestScreen"
@@ -44,7 +43,6 @@ import { Settings } from "@/screens/Settings"
 import { TrialScreen } from "@/screens/trial/TrialScreen"
 import { AgentsContext } from "@/shell/connectedAgents"
 import { EvalDataContext } from "@/shell/evalData"
-import { evalLeafOf } from "@/shell/evalLeaves"
 import { RunsContext, useRunsData } from "@/shell/runs"
 import { ScreenErrorBoundary } from "@/shell/ScreenErrorBoundary"
 import { ScreenFrame } from "@/shell/ScreenFrame"
@@ -138,7 +136,9 @@ function EvalApp({ evalName, evals }: { evalName: string; evals: Evals }) {
   const entry = evals.data?.evals.find((listed) => listed.name === evalName)
   const undecided = useUndecidedReport(
     evalName,
-    evalLeafOf(route.screen) !== null
+    route.screen === "eval" ||
+      route.screen === "eval-canvas" ||
+      route.screen === "blind-spots"
   )
 
   const isUnknown =
@@ -196,10 +196,8 @@ function UnknownEval({ evalName }: { evalName: string }) {
 
 function Screen({ route, search }: { route: Route; search: string }) {
   switch (route.screen) {
-    case "overview":
-      return <Overview />
-    case "failures":
-      return <Failures />
+    case "observations":
+      return <Observations />
     case "trial":
       return (
         <TrialScreen

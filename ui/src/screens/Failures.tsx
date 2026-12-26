@@ -1,61 +1,34 @@
 import type { ReactNode } from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
-import { fetchSummary } from "@/lib/api"
-import { startTimeRange } from "@/lib/data/dateRange"
-import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
-import { useFilters } from "@/lib/filters"
-import { combineAnswers, useApi } from "@/lib/useApi"
-import { useEvalData } from "@/shell/evalData"
-import { ScreenFrame } from "@/shell/ScreenFrame"
+import type { Summary, TrialListItem } from "@/lib/api"
 
 import { ByCheckTile, ConsistencyTile } from "./failures/FailureTiles"
 import { FindingsTile } from "./failures/FindingsTile"
 import { TaskTable } from "./failures/TaskTable"
-import { useShownTrials } from "./failures/useShownTrials"
 
-export function Failures() {
-  const { filters } = useFilters()
-  const { experiment, batch, agent, from, to } = filters
-  const serverFilters = {
-    experiment,
-    batch,
-    agent,
-    ...startTimeRange(from, to),
-  }
-  const summary = useApi(() => fetchSummary(serverFilters), [serverFilters], {
-    refetchOnFocus: true,
-  })
-  const shownTrials = useShownTrials()
-  const { data, error, loading } = combineAnswers(
-    shownTrials,
-    summary,
-    useEvalData().trials
-  )
-
+export function FailuresBody({
+  trials,
+  summary,
+  ofEveryConfig,
+}: {
+  trials: TrialListItem[]
+  summary: Summary
+  ofEveryConfig: TrialListItem[]
+}) {
   return (
-    <ScreenFrame
-      title="Failures"
-      loading={loading && <FailuresSkeleton />}
-      error={error}
-      data={data}
-      empty={data && noTrialsMessage(data[2], data[0])}
-    >
-      {data && (
-        <Layout>
-          <FindingsTile trials={data[0]} summary={data[1]} />
-          <TaskTable trials={data[0]} />
-          <SideBySide>
-            <ByCheckTile summary={data[1]} />
-            <ConsistencyTile trials={shownTrials.ofEveryConfig ?? data[0]} />
-          </SideBySide>
-        </Layout>
-      )}
-    </ScreenFrame>
+    <Layout>
+      <FindingsTile trials={trials} summary={summary} />
+      <TaskTable trials={trials} />
+      <SideBySide>
+        <ByCheckTile summary={summary} />
+        <ConsistencyTile trials={ofEveryConfig} />
+      </SideBySide>
+    </Layout>
   )
 }
 
-function FailuresSkeleton() {
+export function FailuresSkeleton() {
   return (
     <Layout>
       <Skeleton shape="block" height={440} />

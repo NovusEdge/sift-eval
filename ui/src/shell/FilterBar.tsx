@@ -22,13 +22,14 @@ import { stoppedText } from "@/lib/data/runProgress"
 import { shownBatch } from "@/lib/data/shownBatch"
 import { ALL_BATCHES, asksForAllBatches } from "@/lib/filterQuery"
 import { type FilterName, type Filters, useFilters } from "@/lib/filters"
-import { useRoute, useSearch } from "@/lib/route"
+import { useSearch } from "@/lib/route"
 import { cn } from "@/lib/utils"
 
 import { useEvalData } from "./evalData"
 import { filterControlId } from "./filterControl"
 import { BatchMoon } from "./RunBar"
 import { useRunningIds, useRuns } from "./runs"
+import { useShowsNewestBatch } from "./useOverviewBatch"
 
 type Option = {
   value: string
@@ -42,7 +43,7 @@ export function FilterBar() {
   const { summary, trials } = useEvalData()
   const { filters, setFilters, clearFilters } = useFilters()
   const asksForAll = asksForAllBatches(useSearch())
-  const isOverview = useRoute().screen === "overview"
+  const isOverview = useShowsNewestBatch()
   const options = filterOptions(trials.data ?? [], summary.data)
   // Where each stood when "More" was opened: moving it out from under a half-typed date
   // would take the box away.

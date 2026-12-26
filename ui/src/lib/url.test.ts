@@ -42,9 +42,13 @@ describe("matchRoute", () => {
   })
 
   it("matches a screen with or without a trailing slash", () => {
-    expect(matchRoute("/")).toEqual({ screen: "overview" })
-    expect(matchRoute("/failures")).toEqual({ screen: "failures" })
-    expect(matchRoute("/failures/")).toEqual({ screen: "failures" })
+    expect(matchRoute("/observations")).toEqual({ screen: "observations" })
+    expect(matchRoute("/observations/")).toEqual({ screen: "observations" })
+  })
+
+  it("opens Observations at the addresses of Overview and Failures", () => {
+    expect(matchRoute("/")).toEqual({ screen: "observations" })
+    expect(matchRoute("/failures")).toEqual({ screen: "observations" })
   })
 
   it("keeps the eval's canvas in the address, for a reload", () => {
