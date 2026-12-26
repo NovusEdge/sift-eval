@@ -2,26 +2,15 @@ import {
   Background,
   type Edge,
   type EdgeChangeset,
-  Handle,
   MarkerType,
   type Node,
   type NodeChangeset,
-  type NodeProps,
   Panel,
-  Position,
   ReactFlow,
   useNodesInitialized,
   useReactFlow,
 } from "@xyflow/react"
-import {
-  ChevronRight,
-  Maximize2,
-  Minimize2,
-  Minus,
-  Plus,
-  Scan,
-  Undo2,
-} from "lucide-react"
+import { Maximize2, Minimize2, Minus, Plus, Scan, Undo2 } from "lucide-react"
 import {
   useCallback,
   useEffect,
@@ -46,7 +35,6 @@ import {
   removeCards,
   removeLinks,
 } from "./canvas/canvasDoc"
-import { CanvasCard } from "./canvas/CanvasCard"
 import type { useCanvasFile } from "./canvas/canvasFile"
 import {
   ARROW,
@@ -55,43 +43,16 @@ import {
   type SketchNode,
   sketchNodes,
 } from "./canvas/sketchNodes"
-import {
-  checkLine,
-  configsLine,
-  tasksLine,
-  verdictLine,
-} from "./canvas/stageLines"
+import { type CheckNode, NODE_TYPES, type StageNode } from "./canvas/stageNodes"
 import {
   type ChainCheck,
   type CheckResults,
-  runCounts,
   verdictResults,
 } from "./checkResults"
 import { movedStagesStore } from "./movedStages"
-import { highestTopAcross, type Side, stepSides } from "./stageSides"
+import { handleId, highestTopAcross, stepSides } from "./stageSides"
 
-/** `trials` is null until the trials have loaded, and stays so if they fail to. */
-type TrialsData = { trials: TrialListItem[] | null; isLoading: boolean }
-type TasksNode = Node<
-  TrialsData & { tasks: TaskDefinition[]; onOpen: () => void },
-  "tasks"
->
-type ConfigsNode = Node<TrialsData & { configs: string[] }, "configs">
-type RunNode = Node<TrialsData, "run">
-type CheckNode = Node<{ check: ChainCheck; isLoading: boolean }, "check">
-type VerdictNode = Node<TrialsData, "verdict">
-type StageNode = TasksNode | ConfigsNode | RunNode | CheckNode | VerdictNode
 type LifecycleNode = StageNode | SketchNode
-
-// React Flow builds its node renderers again whenever this object is a new one.
-const NODE_TYPES = {
-  tasks: TasksStage,
-  configs: ConfigsStage,
-  run: RunStage,
-  check: CheckStage,
-  verdict: VerdictStage,
-  sketch: SketchStage,
-}
 
 /** The width of a `CanvasCard`. */
 const STAGE_WIDTH = 232
@@ -99,8 +60,6 @@ const GAP = 64
 const COLUMN = STAGE_WIDTH + GAP
 /** How far the two inputs sit above and below the row of stages they feed. */
 const INPUT_OFFSET = 168
-/** The names an input lists before it counts the rest, which keeps its height known. */
-const MOST_NAMES = 4
 // React Flow takes away its own focus outline from a node that can be selected.
 const NODE_CLASS = "rounded-xl outline-ring focus-visible:outline-2"
 
@@ -143,6 +102,8 @@ export function LifecycleCanvas({
   trials,
   isLoadingTrials,
   isLoadingCounts,
+  hasCounts,
+  isTasksOpen,
   onOpenTasks,
 }: {
   evalName: string
@@ -154,6 +115,9 @@ export function LifecycleCanvas({
   trials: TrialListItem[] | null
   isLoadingTrials: boolean
   isLoadingCounts: boolean
+  /** The summary is there and is about the grader shown. */
+  hasCounts: boolean
+  isTasksOpen: boolean
   onOpenTasks: () => void
 }) {
   const store = movedStagesStore(evalName)
@@ -206,7 +170,7 @@ export function LifecycleCanvas({
         type: "check",
         ariaLabel: `Check ${check.name}${failedOf(check.results)}`,
         position: at(2 + index),
-        data: { check, isLoading: isLoadingCounts },
+        data: { check, isLoading: isLoadingCounts, hasCounts },
       })),
       {
         id: "verdict",
@@ -227,6 +191,7 @@ export function LifecycleCanvas({
     trials,
     isLoadingTrials,
     isLoadingCounts,
+    hasCounts,
     onOpenTasks,
     moved,
   ])
@@ -410,7 +375,8 @@ export function LifecycleCanvas({
           onConnect={({ source, target }) =>
             canvas.change((before) => addLink(before, source, target))
           }
-          deleteKeyCode={canEdit ? DELETE_KEYS : null}
+          // The key is heard on the whole document, so a press in the drawer would reach here.
+          deleteKeyCode={canEdit && !isTasksOpen ? DELETE_KEYS : null}
           onNodesDelete={(gone) =>
             canvas.change((before) =>
               removeCards(
@@ -596,224 +562,4 @@ function boxOf({ position, measured }: LifecycleNode) {
     right: position.x + width,
     top: position.y - height / 2,
   }
-}
-
-const POSITION_OF: Record<Side, Position> = {
-  top: Position.Top,
-  right: Position.Right,
-  bottom: Position.Bottom,
-  left: Position.Left,
-}
-const SIDES = Object.keys(POSITION_OF) as Side[]
-
-const handleId = (type: "source" | "target", side: Side) => `${type} ${side}`
-
-/**
- * A point on each side for a line to leave by and one to arrive at; the lines choose.
- * A stage's have no size, so a link can end on one but not start there.
- */
-function SideHandles({
-  isConnectable,
-  isShown,
-}: {
-  isConnectable: boolean
-  /** Dots that appear while the pointer is over the card. */
-  isShown?: boolean
-}) {
-  return SIDES.flatMap((side) =>
-    // The source last, so it is on top: a link drawn from a target runs backwards.
-    (["target", "source"] as const).map((type) => (
-      <Handle
-        key={handleId(type, side)}
-        id={handleId(type, side)}
-        type={type}
-        position={POSITION_OF[side]}
-        isConnectable={isConnectable}
-        className={
-          isShown && isConnectable
-            ? "size-2 border-0 bg-muted opacity-0 group-hover:opacity-100"
-            : "size-0 min-h-0 min-w-0 border-0 bg-transparent"
-        }
-      />
-    ))
-  )
-}
-
-function Names({ names }: { names: string[] }) {
-  const shown = names.slice(0, MOST_NAMES)
-  const more = names.length - shown.length
-  return (
-    <ul className="flex flex-col gap-1 font-mono text-muted">
-      {shown.map((name) => (
-        <li key={name} title={name} className="truncate">
-          {name}
-        </li>
-      ))}
-      {more > 0 && <li>+{more} more</li>}
-    </ul>
-  )
-}
-
-/** A line of trial results as `CanvasCard` takes it. */
-const resultOf = (text: string | null) => (text ? { text } : null)
-
-function TasksStage({
-  data: { tasks, trials, isLoading, onOpen },
-  selected,
-  isConnectable,
-}: NodeProps<TasksNode>) {
-  return (
-    <>
-      <div className="relative">
-        <CanvasCard
-          kind="task"
-          title={`${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`}
-          result={resultOf(tasksLine(tasks, trials))}
-          isLoading={isLoading}
-          isSelected={selected}
-        >
-          <Names names={tasks.map(({ name }) => name)} />
-          <span className="flex items-center gap-1 text-xs text-muted">
-            Prompts and tags <ChevronRight aria-hidden className="size-3" />
-          </span>
-        </CanvasCard>
-        {/* Over the whole card, which holds text and a list and so cannot be a button. */}
-        <button
-          type="button"
-          aria-label={`Open the ${tasks.length} tasks`}
-          onClick={onOpen}
-          className="absolute inset-0 cursor-pointer rounded-xl outline-ring hover:bg-text/5 focus-visible:outline-2"
-        />
-      </div>
-      <SideHandles isConnectable={isConnectable} />
-    </>
-  )
-}
-
-function ConfigsStage({
-  data: { configs, trials, isLoading },
-  selected,
-  isConnectable,
-}: NodeProps<ConfigsNode>) {
-  return (
-    <>
-      <CanvasCard
-        kind="config"
-        title={`${configs.length} ${configs.length === 1 ? "config" : "configs"}`}
-        result={resultOf(configsLine(configs, trials))}
-        isLoading={isLoading}
-        isSelected={selected}
-      >
-        <Names names={configs} />
-      </CanvasCard>
-      <SideHandles isConnectable={isConnectable} />
-    </>
-  )
-}
-
-function RunStage({
-  data: { trials, isLoading },
-  selected,
-  isConnectable,
-}: NodeProps<RunNode>) {
-  const run = trials && runCounts(trials)
-  return (
-    <>
-      <CanvasCard
-        kind="run"
-        title={
-          run
-            ? `${run.trials} ${run.trials === 1 ? "trial" : "trials"}`
-            : "Trials"
-        }
-        facts="Each task on each config"
-        isLoading={isLoading}
-        isSelected={selected}
-      >
-        {run && run.agentErrors + run.infraErrors > 0 && (
-          <ul className="flex flex-col gap-1 font-mono text-xs text-muted">
-            {run.agentErrors > 0 && (
-              <li title="Trials where the agent's run ended in an error">
-                {run.agentErrors} agent{" "}
-                {run.agentErrors === 1 ? "error" : "errors"}
-              </li>
-            )}
-            {run.infraErrors > 0 && (
-              <li title="Trials that could not be run, which get no grade">
-                {run.infraErrors} infra{" "}
-                {run.infraErrors === 1 ? "error" : "errors"}
-              </li>
-            )}
-          </ul>
-        )}
-      </CanvasCard>
-      <SideHandles isConnectable={isConnectable} />
-    </>
-  )
-}
-
-function CheckStage({
-  data: { check, isLoading },
-  selected,
-  isConnectable,
-}: NodeProps<CheckNode>) {
-  return (
-    <>
-      <CanvasCard
-        kind="check"
-        title={check.name}
-        facts={check.required ? `${check.type} · required` : check.type}
-        result={checkLine(check)}
-        isLoading={isLoading}
-        isSelected={selected}
-      />
-      <SideHandles isConnectable={isConnectable} />
-    </>
-  )
-}
-
-function VerdictStage({
-  data: { trials, isLoading },
-  selected,
-  isConnectable,
-}: NodeProps<VerdictNode>) {
-  return (
-    <>
-      <CanvasCard
-        kind="verdict"
-        title="verdict"
-        facts="A required check that fails settles it"
-        result={resultOf(verdictLine(trials))}
-        isLoading={isLoading}
-        isSelected={selected}
-      />
-      <SideHandles isConnectable={isConnectable} />
-    </>
-  )
-}
-
-function SketchStage({
-  data: { card, isSelected },
-  isConnectable,
-}: NodeProps<SketchNode>) {
-  const isNote = card.kind === "instruction"
-  return (
-    <div className="group">
-      <CanvasCard
-        kind={card.kind}
-        title={card.title}
-        text={card.text}
-        badge={
-          isNote
-            ? undefined
-            : card.kind === "branch"
-              ? "Agent reshapes"
-              : "Yours"
-        }
-        isRough={!isNote}
-        isSelected={isSelected}
-      />
-      <SideHandles isConnectable={isConnectable} isShown />
-    </div>
-  )
 }

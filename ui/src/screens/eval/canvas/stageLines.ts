@@ -7,15 +7,28 @@ import {
   verdictResults,
 } from "../checkResults"
 
-/** Amber for a check that never failed: it may be a blind spot. */
+/**
+ * Amber for a check that passed every trial: it may be a blind spot. `hasCounts` tells a
+ * check that never ran from one whose counts have not loaded.
+ */
 export function checkLine(
-  check: ChainCheck
+  check: ChainCheck,
+  hasCounts: boolean
 ): { text: string; isAmber: boolean } | null {
-  if (!check.results || check.results.ran === 0) return null
-  const { ran, failed } = check.results
-  return failed > 0
-    ? { text: `fails ${failed} of ${ran}`, isAmber: false }
-    : { text: `never failed in ${ran}`, isAmber: true }
+  if (!check.results || check.results.ran === 0) {
+    return hasCounts ? { text: "never ran", isAmber: false } : null
+  }
+  const { ran, passed, undecided, failed, errors } = check.results
+  if (passed === ran) {
+    return { text: `never failed in ${ran}`, isAmber: true }
+  }
+  // Fails lead; "of N" follows whichever comes first.
+  const [first, ...rest] = [
+    failed > 0 && `fails ${failed}`,
+    errors > 0 && `could not grade ${errors}`,
+    undecided > 0 && `undecided ${undecided}`,
+  ].filter((part) => part !== false)
+  return { text: [`${first} of ${ran}`, ...rest].join(" · "), isAmber: false }
 }
 
 export function tasksLine(

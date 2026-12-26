@@ -30,22 +30,39 @@ describe("checkLine", () => {
       failed: 104,
       errors: 0,
     }
-    expect(checkLine(check(results))).toEqual({
+    expect(checkLine(check(results), true)).toEqual({
       text: "fails 104 of 198",
       isAmber: false,
     })
   })
-  it("marks a check that never failed in amber", () => {
+  it("marks a check that passed every trial in amber", () => {
     const results = { ran: 50, passed: 50, undecided: 0, failed: 0, errors: 0 }
-    expect(checkLine(check(results))).toEqual({
+    expect(checkLine(check(results), true)).toEqual({
       text: "never failed in 50",
       isAmber: true,
     })
   })
-  it("says nothing without results", () => {
-    expect(checkLine(check(null))).toBeNull()
+  it.each([
+    [{ errors: 10 }, "could not grade 10 of 10"],
+    [{ undecided: 10 }, "undecided 10 of 10"],
+    [
+      { passed: 5, errors: 2, undecided: 3 },
+      "could not grade 2 of 10 · undecided 3",
+    ],
+    [{ passed: 5, failed: 4, errors: 1 }, "fails 4 of 10 · could not grade 1"],
+  ])("does not call %o a possible blind spot", (counts, text) => {
+    const none = { ran: 10, passed: 0, undecided: 0, failed: 0, errors: 0 }
+    expect(checkLine(check({ ...none, ...counts }), true)).toEqual({
+      text,
+      isAmber: false,
+    })
+  })
+  it("says a check never ran once the counts are there", () => {
     const none = { ran: 0, passed: 0, undecided: 0, failed: 0, errors: 0 }
-    expect(checkLine(check(none))).toBeNull()
+    const neverRan = { text: "never ran", isAmber: false }
+    expect(checkLine(check(null), true)).toEqual(neverRan)
+    expect(checkLine(check(none), true)).toEqual(neverRan)
+    expect(checkLine(check(null), false)).toBeNull()
   })
 })
 
