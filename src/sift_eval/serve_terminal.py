@@ -180,7 +180,7 @@ class Snapshot:
 
 def _about(text: str) -> str:
     line = _safe(" ".join(text.split()))
-    return line if len(line) <= _MAX_ABOUT_CHARS else line[: _MAX_ABOUT_CHARS - 3] + "..."
+    return line if len(line) <= _MAX_ABOUT_CHARS else line[: _MAX_ABOUT_CHARS - 1] + "…"
 
 
 def events_between(before: Snapshot, now: Snapshot) -> list[tuple[str, str]]:
