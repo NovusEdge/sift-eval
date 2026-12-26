@@ -70,7 +70,11 @@ A link gains `author` like a card. The agent's version of a person's card goes i
 
 `/api/events` gains the kind `canvas`, keyed on the eval's `canvas.sift` ETag. `useCanvasFile` subscribes, reads the canvas again, and rebases its unsaved edits on it with `rebaseCanvas`, as the 412 path does. An agent's edit shows on an open canvas without a save, and the person's typing is kept.
 
-The canvas has no undo today, so each agent edit carries its own. `edit_canvas` returns, beside the new canvas, the inverse edits (a removal for each card it added, the old words for each it changed, the opposite move). The canvas shows a notice, "demo-agent added 3 cards and moved 2 · Undo", and Undo applies the inverse edits locally and saves them through the PUT path. The notice stays until the next agent edit.
+The canvas has no undo today, so each agent edit carries its own. `edit_canvas` returns, beside the new canvas, the inverse edits (a removal for each card it added, the old words for each it changed, the opposite move). The status line under the canvas, where the save error and the unsaved notice show today, reads "demo-agent changed 3 cards · Undo · Dismiss". The rail does not change.
+
+- Undo applies the inverse edits through `change()`, like any edit, so it saves and rebases as usual.
+- Only the newest batch can be undone. The offer goes when the person edits anything the batch touched, or when the next agent batch arrives.
+- An inverse edit whose target changed since the batch (from another tab, or arriving through a rebase) is skipped, and the line says so: "Undid 2 of 3: you changed one since". Undo never overwrites the person's later work.
 
 ## Errors
 
@@ -100,6 +104,7 @@ Server, against the same cases as the UI functions, so a canvas the server write
 
 UI:
 
+- Undo after the person changed one of the batch's cards in another tab skips that card and reports "Undid 2 of 3"; an edit in this tab to a touched card drops the offer.
 - On a `canvas` event, a canvas with unsaved edits keeps them: an item one side changed and the other removed is kept, as `rebaseItems` does.
 - Browser: an agent's edit (stand-in `demo-agent`, no model) appears while the person types in another card, and the notice's Undo takes it back.
 
