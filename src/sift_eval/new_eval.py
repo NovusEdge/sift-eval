@@ -101,27 +101,64 @@ def _checked_folder(source: str, ref: str | None) -> str:
     return resolved if ref is None else f"{resolved}@{ref}"
 
 
+def _without_userinfo(text: str) -> str:
+    """`text` with no user name or password in any URL, which may be a token."""
+    return re.sub(r"(?<=://)[^/\s]*@", "", text)
+
+
+def _clone_env(cwd: Path) -> dict[str, str]:
+    """For the one git call that must reach a remote as the person does, so unlike `_git`
+    it reads their git config. Nothing may wait for an answer: nobody is asked."""
+    # These say which config and which ssh the person uses. The other GIT_* variables
+    # can point git at another repository.
+    kept = {
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM",
+        "GIT_CONFIG_NOSYSTEM",
+        "GIT_SSH",
+        "GIT_SSH_COMMAND",
+    }
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in kept}
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["LC_ALL"] = "C"
+    if "GIT_SSH" in env or "GIT_SSH_COMMAND" in env:
+        return env
+    configured = subprocess.run(
+        ["git", "config", "--get", "core.sshCommand"], cwd=cwd, env=env, capture_output=True
+    )
+    if configured.returncode != 0:
+        # ssh asks for a passphrase or a host key on the terminal, past GIT_TERMINAL_PROMPT.
+        env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"
+    return env
+
+
 def _clone(url: str, ref: str | None, target: Path) -> str:
     """Clone into `target` and give the eval.toml text. sift's workspaces are local folders."""
+    shown = _without_userinfo(url)
+    # autocrlf off, as in a trial's own repository, or Windows would check out CRLF here.
+    options = ["-c", "protocol.ext.allow=never", "-c", "core.autocrlf=false"]
     try:
-        done = _git(
-            ["-c", "protocol.ext.allow=never", "clone", "--quiet", "--", url, str(target)],
+        done = subprocess.run(
+            ["git", *options, "clone", "--quiet", "--", url, str(target)],
             cwd=target.parent,
-            check=False,
-            timeout_secs=_CLONE_SECS,
+            env=_clone_env(target.parent),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=_CLONE_SECS,
         )
     except subprocess.TimeoutExpired as exc:
         message = f"git clone took over {_CLONE_SECS:.0f} seconds"
         raise NewEvalError(400, "clone_failed", message) from exc
     if done.returncode != 0:
         said = done.stderr.decode("utf-8", "replace").strip()
-        raise NewEvalError(400, "clone_failed", f"git clone {url} failed: {said}")
+        message = _without_userinfo(f"git clone {url} failed: {said}")
+        raise NewEvalError(400, "clone_failed", message)
     if ref is None:
         return _CLONE_FOLDER
     if not ref.startswith("-") and not _is_a_tree_in(target, ref):
         # A clone has a local branch for the default one only. A trial reads the ref by name.
         _git(["branch", "--quiet", ref, f"refs/remotes/origin/{ref}"], cwd=target, check=False)
-    _checked_ref(target, ref, shown=url)
+    _checked_ref(target, ref, shown=shown)
     return f"{_CLONE_FOLDER}@{ref}"
 
 

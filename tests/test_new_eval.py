@@ -333,15 +333,39 @@ def test_a_git_url_with_a_ref_is_cloned_and_its_tasks_can_be_proposed(
 
 
 @pytest.mark.parametrize(
-    "repository, ref, code",
-    [("no-repo", "", "clone_failed"), ("app", "@no-such-ref", "invalid_workspace")],
+    "url, code",
+    [
+        ("{base}/no-repo", "clone_failed"),
+        ("{base}/app@no-such-ref", "invalid_workspace"),
+        # Nothing listens on port 1, so this fails without the network.
+        ("https://someone:s3cret@127.0.0.1:1/r.git", "clone_failed"),
+    ],
 )
 def test_a_url_that_gives_no_eval_leaves_nothing(
-    tmp_path: Path, served: Path, repository: str, ref: str, code: str
+    tmp_path: Path, served: Path, url: str, code: str
 ):
     make_repo(tmp_path / "app")
-    url = f"{(tmp_path / repository).as_uri()}{ref}"
+    wanted = blank(served, "nope", workspace=url.format(base=tmp_path.as_uri()))
     with _running_server(served) as addr:
-        status, body = _post(addr, blank(served, "nope", workspace=url))
+        status, body = _post(addr, wanted)
     assert (status, body["code"]) == (400, code)
+    assert "s3cret" not in json.dumps(body)
     assert sorted(child.name for child in served.iterdir()) == ["shop"]
+
+
+def test_the_clone_follows_the_persons_git_config(
+    tmp_path: Path, served: Path, monkeypatch: pytest.MonkeyPatch
+):
+    make_repo(tmp_path / "app")
+    config = tmp_path / "gitconfig"
+    url = "https://example.invalid/app.git"
+    config.write_text(
+        f'[url "{(tmp_path / "app").as_uri()}"]\n\tinsteadOf = {url}\n', encoding="utf-8"
+    )
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+
+    with _running_server(served) as addr:
+        status, body = _post(addr, blank(served, "rewritten", workspace=url))
+
+    assert status == 200, body
+    assert (served / "rewritten" / "repo" / "app.py").is_file()
