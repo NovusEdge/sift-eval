@@ -62,6 +62,7 @@ from sift_eval.store import (
     write_trace_jsonl,
 )
 from sift_eval.trajectory_file import TRAJECTORY_FILE, record_trajectory, trajectory_summary
+from sift_eval.versions import store_versions
 from sift_eval.workspace import (
     ProvisionedWorkspace,
     WorkspaceError,
@@ -1273,6 +1274,13 @@ def run_suite(
         batch_label = None
     elif batch_label is not None:
         save_batch_name(suite_root, batch_id, batch_label)
+    versions_warning = None
+    # Not for a proposed task, which is not part of the eval.
+    if schedule and add_task is None:
+        try:
+            store_versions(suite, selected_tasks, "hand edit")
+        except (OSError, ValueError) as exc:
+            versions_warning = f"the eval's files could not be kept for this version: {exc}"
     progress = RunProgress(
         suite_root,
         batch_id,
@@ -1397,6 +1405,7 @@ def run_suite(
                 ),
                 _workspace_location_warning(suite.root_dir, selected_tasks, selected_configs),
                 progress.warning,
+                versions_warning,
                 _worked_outside_warning(results),
                 _cut_off_warning(results),
                 sift_tools_warning(results),
