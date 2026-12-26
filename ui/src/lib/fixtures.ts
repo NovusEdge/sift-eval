@@ -352,6 +352,7 @@ export function fixtureDefinition(evalName: string): EvalDefinition | null {
     description: "Everyday changes to a small web shop",
     default_config: "default",
     default_grader: GRADER,
+    workspace: null,
     configs: CONFIGS.map((config) => config.name),
     tasks: TASKS.map(({ name, prompt, tags, hasHiddenTests }) => ({
       name,

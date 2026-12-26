@@ -103,18 +103,15 @@ def _as_written_in_tasks(suite: SuiteSpec, folder: str) -> str:
 
 def _require_known_workspace(suite: SuiteSpec, workspace: str, path: Path) -> None:
     source, ref = _source_and_ref(_resolve_workspace_ref(workspace, path))
-    known = {
-        _source_and_ref(task.workspace)[0]
-        for task in suite.tasks.values()
-        if task.workspace is not None
-    }
+    declared = [suite.workspace, *(task.workspace for task in suite.tasks.values())]
+    known = {_source_and_ref(folder)[0] for folder in declared if folder is not None}
     if source not in known:
         there = (
             ", ".join(sorted(_as_written_in_tasks(suite, folder) for folder in known)) or "none"
         )
         raise ProposalRefusedError(
-            f"No task of the eval uses the workspace {workspace!r}. A new task works on one of "
-            f"these, with or without @ref: {there}"
+            f"No task of the eval uses the workspace {workspace!r}, and eval.toml does not name "
+            f"it either. A new task works on one of these, with or without @ref: {there}"
         )
     # git would read it as an option.
     if ref is not None and ref.startswith("-"):

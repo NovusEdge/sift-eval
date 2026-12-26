@@ -35,7 +35,7 @@ ERROR = "error"
 WARNING = "warning"
 
 _EVAL_KEYS = frozenset(
-    {"name", "description", "default_config", "default_grader", "runs_dir", "ready"}
+    {"name", "description", "default_config", "default_grader", "runs_dir", "ready", "workspace"}
 )
 # A config key has the name of the ConfigSpec field it fills, so a key added to
 # _parse_config is known here as soon as it has its field.

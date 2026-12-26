@@ -1646,6 +1646,18 @@
             },
             "title": "Tasks",
             "type": "array"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The repository eval.toml names, resolved. Null when it names none",
+            "title": "Workspace"
           }
         },
         "required": [
@@ -1653,6 +1665,7 @@
           "description",
           "default_config",
           "default_grader",
+          "workspace",
           "configs",
           "tasks",
           "graders"

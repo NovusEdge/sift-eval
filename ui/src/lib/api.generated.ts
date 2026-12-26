@@ -1298,6 +1298,11 @@ export interface components {
       name: string
       /** Tasks */
       tasks: components["schemas"]["TaskDefinition"][]
+      /**
+       * Workspace
+       * @description The repository eval.toml names, resolved. Null when it names none
+       */
+      workspace: string | null
     }
     /** EvalList */
     EvalList: {

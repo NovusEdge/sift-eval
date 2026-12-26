@@ -296,6 +296,9 @@ class EvalDefinition(_Answer):
     description: str
     default_config: str = Field(description="Can name a config the eval does not define")
     default_grader: str = Field(description="Can name a grader the eval does not define")
+    workspace: str | None = Field(
+        description="The repository eval.toml names, resolved. Null when it names none"
+    )
     configs: list[str]
     tasks: list[TaskDefinition]
     graders: list[GraderDefinition]

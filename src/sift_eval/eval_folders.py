@@ -357,6 +357,7 @@ def eval_definition(suite: SuiteSpec) -> dict[str, Any]:
         "description": suite.description,
         "default_config": suite.default_config,
         "default_grader": suite.default_grader,
+        "workspace": suite.workspace,
         "configs": sorted(suite.configs),
         "tasks": [
             {

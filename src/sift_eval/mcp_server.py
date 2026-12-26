@@ -1183,8 +1183,9 @@ def create_mcp_server(
         workspace: Annotated[
             str,
             Field(
-                description="The folder the agent works in: one that a task of the eval uses, "
-                "written as in a task's file, optionally with @ref. No other folder is taken."
+                description="The folder the agent works in: the eval's workspace as read_eval "
+                "shows it, or a task's workspace written as in its file, optionally with @ref. "
+                "No other folder is taken."
             ),
         ],
         reference_patch: Annotated[
