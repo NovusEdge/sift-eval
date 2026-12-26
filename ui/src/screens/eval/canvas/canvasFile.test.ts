@@ -66,6 +66,21 @@ describe("rebaseCanvas", () => {
     ).toEqual([card("c-2")])
   })
 
+  it("keeps a card that one side edited and the other removed", () => {
+    const base = doc(card("c-1"), card("c-2"))
+    const rewritten = card("c-1", "rewritten")
+    const without = doc(card("c-2"))
+    const withEdit = doc(rewritten, card("c-2"))
+    expect(rebaseCanvas(without, withEdit, base).cards).toEqual([
+      card("c-2"),
+      rewritten,
+    ])
+    expect(rebaseCanvas(withEdit, without, base).cards).toEqual([
+      rewritten,
+      card("c-2"),
+    ])
+  })
+
   it("drops a link added here to a card removed there", () => {
     const base = doc(card("c-1"), card("c-2"))
     const local = {

@@ -127,14 +127,23 @@ function rebaseItems<T extends Item>(stored: T[], local: T[], base: T[]): T[] {
   const before = new Map(base.map((item) => [item.id, item]))
   const mine = new Map(local.map((item) => [item.id, item]))
   const storedIds = new Set(stored.map(({ id }) => id))
+  const isNewOrEdited = (item: T) => {
+    const old = before.get(item.id)
+    return !old || !isSame(item, old)
+  }
+  // A removal wins only over an item the other side left as it was: an edit is a
+  // person's words, and they must not vanish without a message.
   const kept = stored
-    .filter(({ id }) => mine.has(id) || !before.has(id))
+    .filter((item) => mine.has(item.id) || isNewOrEdited(item))
     .map((item) => {
-      const old = before.get(item.id)
       const current = mine.get(item.id)
-      return old && current && !isSame(current, old) ? current : item
+      return current && before.has(item.id) && isNewOrEdited(current)
+        ? current
+        : item
     })
-  const added = local.filter(({ id }) => !before.has(id) && !storedIds.has(id))
+  const added = local.filter(
+    (item) => !storedIds.has(item.id) && isNewOrEdited(item)
+  )
   return [...kept, ...added]
 }
 
