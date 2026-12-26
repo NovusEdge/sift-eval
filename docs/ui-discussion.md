@@ -376,6 +376,7 @@ A third pass, at the user's request ("a bit more intuitive, with a tool rail as 
 - A tool rail at the left (select, pan, connect, instruction, the shapes) beside the existing zoom rail.
 - A shape per kind, draw.io style: a rounded box for a task, a parallelogram for configs, hexagons for checks in a numbered lane in run order, a diamond for a branch, a cylinder for a dataset, a pill for the verdict, a sticky for an instruction. A shape holds a short name; detail is in a side panel on select.
 - Instructions are stickies on the canvas, pinned to a shape or to empty space; the prompt bar sends the canvas with them.
+- Revised the same day after the user's corrections: nodes are rounded cards again, never polygons ("I asked for symbols"); each card's kind is a lucide icon in its header. Cards keep the person's words and one line of facts per real stage ("i didnt mean strip out ALL fucking text"). No standing list of kinds: a "+" in the tool rail, and a right-click wheel on the canvas as the main way in (on empty canvas it adds a card there; on a card it gives that card's actions). A click on a card opens a modal with everything about it, in three states: just created, answered by the agent, and a stage already in the eval.
 - The agent's answer numbers each shape by the proposal that answers it, marks with an amber dot where it differs from the drawing, keeps a branch sift cannot run as a struck ghost, and lists the proposals with their proof in a side panel. The agent can ask back on an instruction.
 
 ## Left out
