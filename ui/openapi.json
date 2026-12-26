@@ -3790,6 +3790,13 @@
             "title": "Judges",
             "type": "array"
           },
+          "known_runs": {
+            "items": {
+              "$ref": "#/components/schemas/RoundKnownRun"
+            },
+            "title": "Known Runs",
+            "type": "array"
+          },
           "made_at": {
             "title": "Made At",
             "type": "string"
@@ -3836,9 +3843,76 @@
           "judge_checks_not_run",
           "judges",
           "judge_calls",
-          "trials"
+          "trials",
+          "known_runs"
         ],
         "title": "Round",
+        "type": "object"
+      },
+      "RoundKnownRun": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_checks": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Expected Checks",
+            "type": "object"
+          },
+          "expected_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Verdict"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          },
+          "wrong": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wrong"
+          }
+        },
+        "required": [
+          "task",
+          "name",
+          "expected_verdict",
+          "expected_checks",
+          "verdict",
+          "wrong"
+        ],
+        "title": "RoundKnownRun",
         "type": "object"
       },
       "RoundList": {

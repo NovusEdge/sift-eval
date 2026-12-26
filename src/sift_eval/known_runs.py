@@ -372,10 +372,16 @@ def without_step_checks(grader: GraderSpec) -> GraderSpec:
 
 
 def grade_a_copy(
-    suite: SuiteSpec, grader: GraderSpec, known: KnownRun, config: str | None = None
+    suite: SuiteSpec,
+    grader: GraderSpec,
+    known: KnownRun,
+    config: str | None = None,
+    *,
+    task: TaskSpec | None = None,
+    judge_skip_note: str | None = None,
 ) -> GradeRecord:
     """Commands run in the sandbox of `config`, or in that of the config the run was made
-    under while the eval still has it."""
+    under while the eval still has it. `task` and `judge_skip_note` are as in `grade_trial`."""
     with tempfile.TemporaryDirectory(prefix="sift-known-", ignore_cleanup_errors=True) as folder:
         copy = Path(folder) / known.name
         shutil.copytree(known.folder, copy, symlinks=True)
@@ -384,7 +390,7 @@ def grade_a_copy(
         run = RunRecord.from_dict(load_json(copy / "run.json"))
         if run.task != known.task:
             raise ValueError(f"run.json is of task {run.task!r}")
-        workspace = suite.tasks[known.task].workspace
+        workspace = (task or suite.tasks[known.task]).workspace
         if run.workspace and workspace is not None:
             # run.json has the fixture's path on the machine the trial ran on. Its tree hash
             # still says whether this is the same fixture.
@@ -403,6 +409,8 @@ def grade_a_copy(
             # A judge is skipped after a required failure, unless its answer is what is asked.
             all_checks=not judges.isdisjoint(known.checks),
             copied_from=suite.root_dir / known.trial_folder if known.trial_folder else None,
+            task=task,
+            judge_skip_note=judge_skip_note,
         )
     return grade
 

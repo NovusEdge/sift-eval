@@ -25,7 +25,7 @@ import { Link, proposalPath, trialPath } from "@/lib/route"
 import { cn } from "@/lib/utils"
 import { useOverviewBatch } from "@/shell/useOverviewBatch"
 
-import { flips } from "./rounds"
+import { flips, knownAnswers } from "./rounds"
 
 const AT_FIRST = 5
 
@@ -124,7 +124,7 @@ export function RoundsView({
       )}
       {!list && !failure && <p className="text-muted">Loading</p>}
       {rounds.length > 0 && (
-        <ul className="border-t border-line">
+        <ul className="@container border-t border-line">
           {shown.map((round, at) => (
             <RoundRow
               key={round.number}
@@ -166,6 +166,7 @@ function RoundRow({
   onAsk: (wanted: Pick<RoundsAsk, "round" | "judge">) => void
 }) {
   const ungraded = round.trials.filter((trial) => !trial.verdict).length
+  const known = knownAnswers(round.known_runs)
   const moved = older && flips(round, older)
   const unasked = round.judge_calls
   const asks = round.judges
@@ -174,7 +175,7 @@ function RoundRow({
     )
     .join(", ")
   return (
-    <li className="grid grid-cols-[8.5rem_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b border-line py-3">
+    <li className="grid grid-cols-[8.5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-2 border-b border-line py-3 @2xl:grid-cols-[8.5rem_minmax(0,1fr)_minmax(0,1fr)]">
       <time dateTime={round.made_at} className="font-mono text-xs text-muted">
         {formatDayTime(round.made_at)}
       </time>
@@ -200,7 +201,7 @@ function RoundRow({
           <Tag title={round.approximate_why.join("; ")}>approximate</Tag>
         )}
       </div>
-      <div className="flex flex-wrap items-center justify-end gap-3 font-mono text-xs">
+      <div className="col-start-2 flex flex-wrap items-center gap-3 font-mono text-xs @2xl:col-start-3 @2xl:justify-end">
         {round.trials.length === 0 && (
           <span className="text-muted">No trials</span>
         )}
@@ -221,12 +222,15 @@ function RoundRow({
             {moved.isPartial && <span className="text-muted">partial</span>}
           </>
         )}
-        {ungraded > 0 && (
+        <KnownCount {...known} />
+        {(ungraded > 0 || known.ungraded > 0) && (
           <>
             <span className="text-muted">
-              {ungraded === round.trials.length
-                ? "Not graded"
-                : `${ungraded} not graded`}
+              {ungraded === 0
+                ? `${known.ungraded} known ${known.ungraded === 1 ? "run" : "runs"} not graded`
+                : ungraded === round.trials.length
+                  ? "Not graded"
+                  : `${ungraded} not graded`}
             </span>
             <IconAction
               label="Grade this round"
@@ -278,6 +282,47 @@ function IconAction({
         {children}
       </SymbolButton>
     </HoverText>
+  )
+}
+
+/** How many known runs this version answers right, which opens the ones it gets wrong. */
+function KnownCount({
+  answered,
+  wrong,
+  waiting,
+}: ReturnType<typeof knownAnswers>) {
+  const count = `Known runs ${answered - wrong.length}/${answered}`
+  return (
+    <>
+      {wrong.length > 0 ? (
+        <Popover>
+          <PopoverTrigger className="cursor-pointer rounded-sm text-fail underline underline-offset-4 outline-ring focus-visible:outline-2">
+            {count}
+          </PopoverTrigger>
+          <PopoverContent align="end" className="max-h-80 overflow-y-auto">
+            <ul className="flex flex-col gap-2 font-mono text-xs">
+              {wrong.map((run) => (
+                <li key={`${run.task}/${run.name}`} className="wrap-anywhere">
+                  {run.task} / {run.name}
+                  {run.wrong!.map((line) => (
+                    <p key={line} className="text-muted">
+                      {line}
+                    </p>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </PopoverContent>
+        </Popover>
+      ) : (
+        answered > 0 && <span className="text-muted">{count}</span>
+      )}
+      {waiting > 0 && (
+        <span className="text-muted">
+          {waiting} known {waiting === 1 ? "run" : "runs"} not known yet
+        </span>
+      )}
+    </>
   )
 }
 

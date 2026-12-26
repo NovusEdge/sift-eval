@@ -1,7 +1,9 @@
 """Grading saved trials under the stored versions of a grader, beside their current grades.
 
 A round is what the grader was after one change: for each task, the version in force then.
-Its grade of a trial is in `grades/.rounds/<grader>/<version>/` in the trial folder.
+Its grade of a trial is in `grades/.rounds/<grader>/<version>/` in the trial folder. Its grade
+of a known run is in `.sift/known-grades/<grader>/<version>/<known_run_hash>/` in the eval
+folder, since `known/` is committed with the eval.
 """
 
 from __future__ import annotations
@@ -21,7 +23,15 @@ from pydantic import BaseModel, ConfigDict
 
 from sift_eval.checkers.decision_model import missing_variables
 from sift_eval.cross_os import remove_folder
+from sift_eval.eval_hashes import known_run_hash
 from sift_eval.grader import _JUDGE_CHECK_TYPES, grade_trial
+from sift_eval.known_runs import (
+    KnownRun,
+    grade_a_copy,
+    known_run_files,
+    parse_known_run,
+    wrong_answers,
+)
 from sift_eval.models import (
     GradeRecord,
     GraderSpec,
@@ -33,6 +43,7 @@ from sift_eval.models import (
 from sift_eval.regrading import JudgeCheck, _judge
 from sift_eval.store import (
     _exec_command,
+    _load_toml,
     _parse_grader,
     atomic_write_json,
     compute_grader_hash,
@@ -59,6 +70,20 @@ class RoundTrial(BaseModel):
     """Null until the trial is graded under this round's version."""
 
 
+class RoundKnownRun(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task: str
+    name: str
+    expected_verdict: str | None
+    expected_checks: dict[str, str]
+    verdict: str | None
+    """Null until the run is graded under this round's version."""
+    wrong: list[str] | None
+    """Empty when the version gives the known answers. Null while that is not known: not
+    graded, or an answer still depends on a judge that was not asked."""
+
+
 class Round(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -72,12 +97,13 @@ class Round(BaseModel):
     approximate: bool
     approximate_why: list[str]
     judge_checks_not_run: list[str]
-    """Judge checks without an answer in a grade of this round."""
+    """Judge checks without an answer in a trial's grade of this round."""
     judges: list[JudgeCheck]
     """What each of those checks asks, under this round's grader."""
     judge_calls: int
-    """The calls that asking them would take."""
+    """The calls that asking them would take, for trials and known runs."""
     trials: list[RoundTrial]
+    known_runs: list[RoundKnownRun]
 
 
 class RoundList(BaseModel):
@@ -323,6 +349,25 @@ def _scratch(suite: SuiteSpec) -> Iterator[Path]:
         remove_folder(folder, ignore_errors=True)
 
 
+def _known_runs(suite: SuiteSpec, grader_name: str) -> list[tuple[KnownRun, str]]:
+    """The confirmed known runs that say something about the grader, each with its hash."""
+    found = []
+    for path in known_run_files(suite.root_dir):
+        try:
+            known = parse_known_run(_load_toml(path), path)
+        except (OSError, ValueError):
+            # The eval's list of known runs and `sift validate` report it.
+            continue
+        digest = known_run_hash(known.folder)
+        if digest and not known.suggested and known.grader in (None, grader_name):
+            found.append((known, digest))
+    return found
+
+
+def _known_grade_dir(suite: SuiteSpec, grader_name: str, version: str, digest: str) -> Path:
+    return suite.root_dir / ".sift" / "known-grades" / grader_name / version / digest
+
+
 def require_judge_keys(suite: SuiteSpec, grader_name: str | None) -> None:
     """Without its key a judge ends in an error, after the other checks ran for nothing."""
     name = _grader_name(suite, grader_name)
@@ -346,8 +391,8 @@ def grade_rounds(
     round_number: int | None = None,
     should_stop: Callable[[], bool] = lambda: False,
 ) -> RoundsGraded:
-    """Grade the trials of one batch under the newest rounds that lack a grade of them,
-    or under the one numbered `round_number`.
+    """Grade the trials of one batch and the known runs under the newest rounds that lack
+    a grade of them, or under the one numbered `round_number`.
 
     Judge checks cost a model call each, so they are asked only with `judge`.
     """
@@ -357,6 +402,7 @@ def grade_rounds(
     # So that what the eval is now is a round, and an older eval gets its rebuilt ones.
     store_versions(suite, list(suite.tasks.values()), "hand edit")
     _, trials = _batch_trials(suite, batch)
+    known_runs = _known_runs(suite, name)
     rounds = _rounds(suite, name)
     if round_number is None:
         selected = rounds if all_rounds else rounds[-SHOWN_ROUNDS:]
@@ -368,29 +414,101 @@ def grade_rounds(
     judge_calls: dict[Path, int] = {}
     with _scratch(suite) as scratch:
         restored: dict[str, tuple[GraderSpec, Path | None]] = {}
+
+        def restore(manifest: dict[str, Any]) -> tuple[GraderSpec, Path | None]:
+            version = manifest["version"]
+            if version not in restored:
+                restored[version] = _restore(suite, manifest, scratch / version)
+            return restored[version]
+
+        def is_done(grade_dir: Path) -> bool:
+            if grade_dir in judge_calls:
+                return True
+            saved = _read_round_grade(grade_dir)
+            if saved is None:
+                return False
+            lacking = _unanswered_judges(saved[0])
+            if judge and lacking:
+                return False
+            judge_calls[grade_dir] = len(lacking)
+            return True
+
         for one_round in reversed(selected):
             for run_dir, run in trials:
                 manifest = one_round.versions.get(run.task)
                 if should_stop() or manifest is None:
                     continue
-                version = manifest["version"]
-                grade_dir = _grade_dir(run_dir, name, version)
-                if grade_dir in judge_calls:
+                grade_dir = _grade_dir(run_dir, name, manifest["version"])
+                if is_done(grade_dir):
                     continue
-                saved = _read_round_grade(grade_dir)
-                if saved is not None:
-                    lacking = _unanswered_judges(saved[0])
-                    if not (judge and lacking):
-                        judge_calls[grade_dir] = len(lacking)
-                        continue
-                if version not in restored:
-                    restored[version] = _restore(suite, manifest, scratch / version)
-                grader, overlay = restored[version]
+                grader, overlay = restore(manifest)
                 judge_calls[grade_dir] = _grade_under(
                     suite, grader, overlay, manifest, run_dir, run, grade_dir, judge
                 )
                 graded += 1
+            for known, digest in known_runs:
+                manifest = one_round.versions.get(known.task)
+                if should_stop() or manifest is None:
+                    continue
+                grade_dir = _known_grade_dir(suite, name, manifest["version"], digest)
+                if (grade_dir / "error.json").is_file() or is_done(grade_dir):
+                    continue
+                grader, overlay = restore(manifest)
+                judge_calls[grade_dir] = _grade_known_under(
+                    suite, grader, overlay, manifest, known, grade_dir, judge
+                )
+                graded += 1
     return RoundsGraded(graded=graded, judge_calls=sum(judge_calls.values()))
+
+
+def _incomplete(grader: GraderSpec, task: TaskSpec, manifest: dict[str, Any]) -> list[str]:
+    if compute_grader_hash(grader, task=task, version="any")[0] == manifest["version"]:
+        return []
+    return ["the files sift kept do not make up the whole of this version"]
+
+
+def _grade_known_under(
+    suite: SuiteSpec,
+    grader: GraderSpec,
+    overlay: Path | None,
+    manifest: dict[str, Any],
+    known: KnownRun,
+    grade_dir: Path,
+    judge: bool,
+) -> int:
+    """As `_grade_under`, for a known run. Only the grade is kept, not the check logs."""
+    try:
+        run = RunRecord.from_dict(load_json(known.folder / "run.json"))
+        task = _task_of(suite, run, grader, manifest, overlay)
+        grade = grade_a_copy(
+            suite, grader, known, task=task, judge_skip_note=None if judge else NOT_ASKED
+        )
+    except (ValueError, KeyError) as exc:
+        # From what its files hold, which its hash covers: an edited run is tried again.
+        said = f"could not be graded: {type(exc).__name__}: {exc}"
+        atomic_write_json(grade_dir / "error.json", {"error": said})
+        return 0
+    caveats = _caveats(_stored_grader(suite, manifest), manifest)
+    caveats += _incomplete(grader, task, manifest)
+    extras = {"approximate": bool(caveats), "approximate_why": caveats}
+    atomic_write_json(grade_dir / "grade.json", {**grade.to_dict(), **extras})
+    return len(_unanswered_judges(grade))
+
+
+def _known_wrong(known: KnownRun, grade: GradeRecord) -> list[str] | None:
+    """The wrong answers of a grade, or None while an unasked judge could still change one."""
+    unasked = {check.name for check in grade.checks if check.notes == NOT_ASKED}
+    wrong = wrong_answers(known, grade)
+    for name in unasked:
+        wrong.pop(name, None)
+    # A judge can turn a pass into a fail and nothing back: a fail or an error is settled.
+    is_open = bool(unasked) and grade.verdict in ("pass", "uncertain")
+    if is_open and known.verdict == "fail":
+        wrong.pop(None, None)
+    if wrong:
+        return list(wrong.values())
+    waits = not unasked.isdisjoint(known.checks) or (is_open and known.verdict is not None)
+    return None if waits else []
 
 
 def _grade_under(
@@ -405,14 +523,11 @@ def _grade_under(
 ) -> int:
     """Write the trial's grade under one version and return the judge calls it lacks."""
     task = _task_of(suite, run, grader, manifest, overlay)
-    caveats = _caveats(_stored_grader(suite, manifest), manifest)
     grade = _current_grade(run_dir, grader, task)
     reused = grade is not None and not (judge and _unanswered_judges(grade))
-    if (
-        not reused
-        and compute_grader_hash(grader, task=task, version="any")[0] != manifest["version"]
-    ):
-        caveats.append("the files sift kept do not make up the whole of this version")
+    caveats = _caveats(_stored_grader(suite, manifest), manifest)
+    if not reused:
+        caveats += _incomplete(grader, task, manifest)
     extras = {"approximate": bool(caveats), "approximate_why": caveats}
     if reused:
         assert grade is not None
@@ -433,18 +548,36 @@ def _grade_under(
     return len(_unanswered_judges(grade))
 
 
+def _add_judges(
+    judges: dict[tuple[str, str, str, str | None], JudgeCheck],
+    suite: SuiteSpec,
+    manifest: dict[str, Any],
+    unanswered: list[str],
+) -> None:
+    if not unanswered:
+        return
+    for check in _stored_grader(suite, manifest).checks:
+        if check.name in unanswered:
+            asks = _judge(check)
+            judges[(asks.check, asks.provider, asks.model, asks.endpoint)] = asks
+
+
 def list_rounds(
     suite: SuiteSpec, *, grader_name: str | None = None, batch: str | None = None
 ) -> RoundList:
-    """Every stored round of the grader with the batch's verdicts in it. Writes nothing."""
+    """Every stored round of the grader with the verdicts of the batch and the known runs
+    in it. Writes nothing."""
     name = _grader_name(suite, grader_name)
     batch, trials = _batch_trials(suite, batch)
+    known_runs = _known_runs(suite, name)
     shown = []
     for one_round in reversed(_rounds(suite, name)):
         caveats: dict[str, None] = {}
         not_run: list[str] = []
         judges: dict[tuple[str, str, str, str | None], JudgeCheck] = {}
+        judge_calls = 0
         verdicts = []
+        known_answers = []
         for run_dir, run in trials:
             manifest = one_round.versions.get(run.task)
             if manifest is None:
@@ -456,18 +589,42 @@ def list_rounds(
                 caveats.update(dict.fromkeys(saved[1]))
                 unanswered = _unanswered_judges(saved[0])
                 not_run += unanswered
-                if unanswered:
-                    for check in _stored_grader(suite, manifest).checks:
-                        if check.name in unanswered:
-                            asks = _judge(check)
-                            key = (asks.check, asks.provider, asks.model, asks.endpoint)
-                            judges[key] = asks
+                judge_calls += len(unanswered)
+                _add_judges(judges, suite, manifest, unanswered)
             verdicts.append(
                 RoundTrial(
                     task=run.task,
                     config_slug=run.config_slug,
                     trial_id=run.trial_id,
                     verdict=None if saved is None else saved[0].verdict,
+                )
+            )
+        for known, digest in known_runs:
+            manifest = one_round.versions.get(known.task)
+            if manifest is None:
+                continue
+            grade_dir = _known_grade_dir(suite, name, manifest["version"], digest)
+            saved = _read_round_grade(grade_dir)
+            verdict = wrong = None
+            if saved is not None:
+                grade, why = saved
+                caveats.update(dict.fromkeys(why))
+                unanswered = _unanswered_judges(grade)
+                judge_calls += len(unanswered)
+                _add_judges(judges, suite, manifest, unanswered)
+                verdict, wrong = grade.verdict, _known_wrong(known, grade)
+            else:
+                caveats.update(dict.fromkeys(_caveats(_stored_grader(suite, manifest), manifest)))
+                if (grade_dir / "error.json").is_file():
+                    wrong = [load_json(grade_dir / "error.json")["error"]]
+            known_answers.append(
+                RoundKnownRun(
+                    task=known.task,
+                    name=known.name,
+                    expected_verdict=known.verdict,
+                    expected_checks=dict(known.checks),
+                    verdict=verdict,
+                    wrong=wrong,
                 )
             )
         shown.append(
@@ -480,9 +637,10 @@ def list_rounds(
                 approximate=bool(caveats),
                 approximate_why=list(caveats),
                 judge_checks_not_run=sorted(set(not_run)),
-                judge_calls=len(not_run),
+                judge_calls=judge_calls,
                 judges=list(judges.values()),
                 trials=verdicts,
+                known_runs=known_answers,
             )
         )
     return RoundList(grader=name, batch_id=batch, rounds=shown)

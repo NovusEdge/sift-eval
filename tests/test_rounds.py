@@ -4,12 +4,14 @@ import json
 import shutil
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 from small_eval import GRADER, accept_change, make_eval, save_trial
 from test_serve import _request, _running_server
 
 from sift_eval.grader import grade_suite
+from sift_eval.known_runs import add_known_run
 from sift_eval.rounds import RoundList, grade_rounds, list_rounds
 from sift_eval.store import load_suite
 from sift_eval.versions import store_versions
@@ -165,3 +167,65 @@ def test_the_route_grades_and_lists_the_versions(root: Path) -> None:
     assert [one.why for one in listed.rounds] == ["t", "first version"]
     accepted, by_hand = (one.proposal_id for one in listed.rounds)
     assert accepted and by_hand is None
+
+
+def _known(root: Path, name: str, **expected: Any) -> Path:
+    trial = root / "runs" / "orders" / "t1" / "default" / TRIAL
+    return add_known_run(load_suite(root), name, trial, why="w", **expected)
+
+
+def _wrong(listed: RoundList) -> list[list[list[str] | None]]:
+    return [[known.wrong for known in one.known_runs] for one in listed.rounds]
+
+
+def _files(folder: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(folder).as_posix(): path.read_bytes()
+        for path in folder.rglob("*")
+        if path.is_file() and path.suffix != ".lock"
+    }
+
+
+def test_each_version_answers_the_known_runs_until_one_is_edited(root: Path) -> None:
+    save_trial(root, TRIAL)
+    known = _known(root, "good", verdict="pass")
+    accept_change(root, STRICTER)
+    committed = _files(root / "known")
+    stored = _files(root)
+
+    assert _wrong(list_rounds(load_suite(root))) == [[None], [None]]
+    assert _files(root) == stored
+
+    grade_rounds(load_suite(root))
+
+    # Newest first: the stricter version gets it wrong.
+    assert _wrong(list_rounds(load_suite(root))) == [[["graded fail, and pass is right"]], [[]]]
+    assert _files(root / "known") == committed
+
+    toml = known / "known.toml"
+    toml.write_text(toml.read_text("utf-8").replace('"pass"', '"fail"'), "utf-8")
+    assert _wrong(list_rounds(load_suite(root))) == [[None], [None]]
+    assert grade_rounds(load_suite(root)).graded == 2
+    assert _wrong(list_rounds(load_suite(root))) == [[[]], [["graded pass, and fail is right"]]]
+
+
+def test_a_known_answer_that_needs_an_unasked_judge_is_not_wrong(tmp_path: Path) -> None:
+    root = make_eval(tmp_path / "orders", grader=JUDGED)
+    save_trial(root, TRIAL)
+    # The judge could still fail it, so a pass without the judge says nothing yet.
+    _known(root, "a-bad", verdict="fail")
+    _known(root, "b-judged", checks={"judge": "pass"})
+    # No judge turns a failed check back, so this one is settled.
+    _known(root, "c-wrong", checks={"says_ok": "fail"})
+
+    graded = grade_rounds(load_suite(root))
+
+    (only,) = list_rounds(load_suite(root)).rounds
+    assert [known.wrong for known in only.known_runs] == [
+        None,
+        None,
+        ["check 'says_ok' answers pass, and fail is right"],
+    ]
+    assert graded.judge_calls == only.judge_calls == 4
+    # A trial's flips are not partial for want of a known run's judge.
+    assert only.judge_checks_not_run == ["judge"]
