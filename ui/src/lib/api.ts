@@ -2,6 +2,7 @@
 // api.generated.ts after a change to src/sift_eval/api_models.py.
 import type { components } from "./api.generated"
 import { evalIn } from "./route"
+import type { CanvasDoc } from "../screens/eval/canvas/canvasDoc"
 
 type Schemas = components["schemas"]
 
@@ -443,6 +444,44 @@ export async function renameBatch(
   })
 }
 
+const canvasRoute = (evalName: string) =>
+  `/api/evals/${encodeURIComponent(evalName)}/canvas`
+
+/** The eval's `canvas.sift`, with the tag the next save has to name. */
+export async function fetchCanvas(
+  evalName: string
+): Promise<{ doc: unknown; tag: string }> {
+  if (usesFixtures()) {
+    return { doc: { version: 1, cards: [], links: [] }, tag: "fixture" }
+  }
+  const response = await reach(canvasRoute(evalName))
+  if (!response.ok) throw await errorFrom(response)
+  return {
+    doc: await response.json(),
+    tag: response.headers.get("ETag") ?? "",
+  }
+}
+
+/** A conflict means the file changed since `tag` was read. */
+export async function saveCanvas(
+  evalName: string,
+  doc: CanvasDoc,
+  tag: string
+): Promise<{ tag: string } | { conflict: true }> {
+  if (usesFixtures()) throw new Error("Sample data is read only")
+  const body = JSON.stringify(doc)
+  const response = await reach(canvasRoute(evalName), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", "If-Match": tag },
+    body,
+    // Lets a save outlive a closing page. Browsers refuse it above 64 KiB.
+    keepalive: new Blob([body]).size < 64 * 1024,
+  })
+  if (response.status === 412) return { conflict: true }
+  if (!response.ok) throw await errorFrom(response)
+  return { tag: response.headers.get("ETag") ?? "" }
+}
+
 /** True when `fixtures=1` in the address replaces the server's answers with sample data. */
 export function usesFixtures(): boolean {
   return new URLSearchParams(location.search).get("fixtures") === "1"
@@ -476,11 +515,16 @@ function postJson<T>(url: string, body: unknown): Promise<T> {
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init).catch((cause: unknown) => {
-    throw new Error(NOT_ANSWERING, { cause })
-  })
+  const response = await reach(url, init)
   if (!response.ok) throw await errorFrom(response)
   return response.json()
+}
+
+/** `fetch`, saying how to start the server when nothing answers. */
+function reach(url: string, init?: RequestInit): Promise<Response> {
+  return fetch(url, init).catch((cause: unknown) => {
+    throw new Error(NOT_ANSWERING, { cause })
+  })
 }
 
 export async function errorFrom(response: Response): Promise<ApiError> {

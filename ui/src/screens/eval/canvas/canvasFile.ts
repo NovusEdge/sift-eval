@@ -1,0 +1,230 @@
+import { useEffect, useMemo, useRef, useState } from "react"
+
+import { ApiError, fetchCanvas, saveCanvas, usesFixtures } from "@/lib/api"
+import { useApi } from "@/lib/useApi"
+
+import { parseCanvas, type CanvasDoc } from "./canvasDoc"
+
+type Saved = { tag: string } | { conflict: true }
+
+export type CanvasSaver = {
+  /** Queue the latest document; saves at most every 500 ms, the last one wins. */
+  change(doc: CanvasDoc): void
+  /** Resolves when nothing is waiting. */
+  flush(): Promise<void>
+}
+
+export function createCanvasSaver({
+  save,
+  load,
+  tag,
+  onReloaded,
+  onError,
+  rebase,
+  base,
+  delayMs = 500,
+}: {
+  save: (doc: CanvasDoc, tag: string) => Promise<Saved>
+  load: () => Promise<{ doc: unknown; tag: string }>
+  tag: string
+  /** Called with the document to show after a conflict: the stored one with the local change reapplied. */
+  onReloaded: (doc: CanvasDoc) => void
+  onError: (error: unknown) => void
+  rebase: (stored: CanvasDoc, local: CanvasDoc, base: CanvasDoc) => CanvasDoc
+  base: CanvasDoc
+  delayMs?: number
+}): CanvasSaver {
+  let pending: CanvasDoc | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let running: Promise<void> | null = null
+
+  async function saveOnce(doc: CanvasDoc) {
+    let sent = doc
+    try {
+      let answer = await save(sent, tag)
+      if ("conflict" in answer) {
+        const loaded = await load()
+        const stored = parseCanvas(loaded.doc)
+        // A change made while waiting is newer than what was refused.
+        sent = rebase(stored, pending ?? sent, base)
+        pending = null
+        base = stored
+        tag = loaded.tag
+        onReloaded(sent)
+        answer = await save(sent, tag)
+        if ("conflict" in answer) {
+          throw new Error(
+            "The canvas changed again while saving. Your next change saves it."
+          )
+        }
+      }
+      base = sent
+      tag = answer.tag
+    } catch (error) {
+      // `sent`, not `doc`: after a reload, `doc` lacks what `base` now holds.
+      pending ??= sent
+      throw error
+    }
+  }
+
+  /** Stops at a running timer: the person is still making changes. */
+  async function drain() {
+    while (pending && !timer) {
+      const doc = pending
+      pending = null
+      try {
+        await saveOnce(doc)
+      } catch (error) {
+        onError(error)
+        return
+      }
+    }
+  }
+
+  // One save at a time: each needs the tag of the one before it.
+  function start() {
+    running ??= drain().finally(() => {
+      running = null
+    })
+    return running
+  }
+
+  function stopTimer() {
+    clearTimeout(timer)
+    timer = undefined
+  }
+
+  return {
+    change(doc) {
+      pending = doc
+      stopTimer()
+      timer = setTimeout(() => {
+        timer = undefined
+        void start()
+      }, delayMs)
+    },
+    async flush() {
+      do {
+        stopTimer()
+        await start()
+      } while (timer || running)
+    },
+  }
+}
+
+type Item = { id: string }
+
+const isSame = <T extends Item>(one: T, other: T) =>
+  (Object.keys(one) as (keyof T)[]).every((key) => one[key] === other[key])
+
+function rebaseItems<T extends Item>(stored: T[], local: T[], base: T[]): T[] {
+  const before = new Map(base.map((item) => [item.id, item]))
+  const mine = new Map(local.map((item) => [item.id, item]))
+  const storedIds = new Set(stored.map(({ id }) => id))
+  const kept = stored
+    .filter(({ id }) => mine.has(id) || !before.has(id))
+    .map((item) => {
+      const old = before.get(item.id)
+      const current = mine.get(item.id)
+      return old && current && !isSame(current, old) ? current : item
+    })
+  const added = local.filter(({ id }) => !before.has(id) && !storedIds.has(id))
+  return [...kept, ...added]
+}
+
+/** `stored` with what changed from `base` to `local` done to it. */
+export function rebaseCanvas(
+  stored: CanvasDoc,
+  local: CanvasDoc,
+  base: CanvasDoc
+): CanvasDoc {
+  return parseCanvas({
+    version: 1,
+    cards: rebaseItems(stored.cards, local.cards, base.cards),
+    links: rebaseItems(stored.links, local.links, base.links),
+  })
+}
+
+type Session = { evalName: string; doc: CanvasDoc; saver: CanvasSaver }
+
+type Held = {
+  evalName: string
+  doc: CanvasDoc
+  error: unknown
+  isRefused: boolean
+}
+
+export function useCanvasFile(evalName: string) {
+  // No `refetchOnFocus`: after the first load the saver owns the document.
+  const { data, error: loadError } = useApi(
+    () => fetchCanvas(evalName),
+    [evalName]
+  )
+  const loaded = useMemo(() => data && parseCanvas(data.doc), [data])
+  const [held, setHeld] = useState<Held | null>(null)
+  const sessionRef = useRef<Session | null>(null)
+  if (held && held.evalName !== evalName) setHeld(null)
+
+  useEffect(() => {
+    const flush = () => void sessionRef.current?.saver.flush()
+    window.addEventListener("pagehide", flush)
+    return () => {
+      window.removeEventListener("pagehide", flush)
+      flush()
+      sessionRef.current = null
+    }
+  }, [evalName])
+
+  function openSaver(base: CanvasDoc, tag: string): CanvasSaver {
+    // A save that ends after the screen moved on must not touch the new one.
+    const isShown = () => sessionRef.current?.saver === saver
+    const update = (change: Partial<Held>) =>
+      setHeld((previous) => previous && { ...previous, ...change })
+    const saver: CanvasSaver = createCanvasSaver({
+      save: (next, ifMatch) => saveCanvas(evalName, next, ifMatch),
+      load: () => fetchCanvas(evalName),
+      tag,
+      base,
+      rebase: rebaseCanvas,
+      onReloaded: (doc) => {
+        if (!isShown()) return
+        sessionRef.current = { evalName, saver, doc }
+        update({ doc })
+      },
+      onError: (error) => {
+        if (!isShown()) return
+        const isRefused = error instanceof ApiError && error.status === 403
+        update(isRefused ? { error, isRefused } : { error })
+      },
+    })
+    return saver
+  }
+
+  function change(next: CanvasDoc | ((doc: CanvasDoc) => CanvasDoc)) {
+    const session =
+      sessionRef.current?.evalName === evalName ? sessionRef.current : null
+    // The ref, not `held`: two changes can come before the next render.
+    const current = session?.doc ?? loaded
+    if (!data || !current) return
+    const doc = typeof next === "function" ? next(current) : next
+    if (doc === current) return
+    const saver = session?.saver ?? openSaver(current, data.tag)
+    sessionRef.current = { evalName, saver, doc }
+    setHeld((previous) => ({
+      evalName,
+      doc,
+      error: null,
+      isRefused: previous?.isRefused ?? false,
+    }))
+    // Sample data takes changes in memory only.
+    if (!usesFixtures()) saver.change(doc)
+  }
+
+  const shown = held?.evalName === evalName ? held : null
+  return {
+    doc: shown?.doc ?? loaded,
+    error: shown?.error ?? loadError,
+    change,
+    isReadOnly: usesFixtures() || (shown?.isRefused ?? false),
+  }
+}
