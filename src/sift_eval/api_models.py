@@ -109,6 +109,14 @@ _TEXT = {"type": "string"}
 _NAMES = {"type": "array", "items": _TEXT}
 _MATCH = {"type": "string", "enum": ["exact", "pattern"]}
 
+ROUNDS_BODY = _object(
+    [],
+    grader={"type": "string", "description": "Default: the eval's default grader"},
+    batch={"type": "string", "description": "Default: the newest"},
+    judge={"type": "boolean", "description": "Ask judge checks, a model call each"},
+    all={"type": "boolean", "description": "Grade every round, not only the newest five"},
+    round={"type": "integer", "description": "Grade only the round with this number"},
+)
 BATCH_NAME_BODY = _object(
     ["name"], name={"type": ["string", "null"], "description": "Null or empty clears it"}
 )

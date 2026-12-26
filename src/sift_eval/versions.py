@@ -4,15 +4,20 @@ A version is what one grader grades a task with, named by the grader hash with
 `version="any"`, as `hash_eval` puts it in a batch record. Under `.sift/versions/` in the eval
 folder, `blobs/<sha256>` holds each distinct content once and `<version>.json` says which
 contents the version's paths had. A version never changes after it is written.
+
+`log.jsonl` there says which version came into force when: a line for each change of a grader
+and the tasks it changed for. A text taken back to an earlier one is a line, not a version.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import tomllib
-from collections.abc import Iterable, Mapping, Sequence
-from datetime import timedelta
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from sift_eval.models import GraderSpec, SuiteSpec, TaskSpec
 from sift_eval.store import (
@@ -20,9 +25,11 @@ from sift_eval.store import (
     _parse_grader,
     atomic_write_bytes,
     atomic_write_json,
+    atomic_write_text,
     compute_grader_hash,
+    file_lock,
+    load_json,
     parse_time,
-    utc_now_iso,
 )
 
 
@@ -30,32 +37,123 @@ def versions_dir(suite: SuiteSpec) -> Path:
     return suite.root_dir / ".sift" / "versions"
 
 
-def store_versions(suite: SuiteSpec, tasks: Sequence[TaskSpec], why: str) -> None:
-    """Keep the version that each grader of the eval has now for each of `tasks`.
+def read_log(suite: SuiteSpec) -> list[dict[str, Any]]:
+    """The changes, oldest first: {made_at, why, grader, tasks, version, rebuilt}."""
+    try:
+        text = (versions_dir(suite) / "log.jsonl").read_text("utf-8")
+    except FileNotFoundError:
+        return []
+    return [json.loads(line) for line in text.splitlines()]
 
-    A version that is stored already is left as it is, with the `why` it was first given.
+
+class _Log:
+    def __init__(self, suite: SuiteSpec) -> None:
+        self._path = versions_dir(suite) / "log.jsonl"
+        self._entries = read_log(suite)
+        self._saved = len(self._entries)
+        # By grader and task, the version of its last line.
+        self._in_force = {
+            (entry["grader"], task): entry["version"]
+            for entry in self._entries
+            for task in entry["tasks"]
+        }
+
+    def add(
+        self,
+        grader: str,
+        versions: Mapping[str, str],
+        *,
+        why: str,
+        made_at: str,
+        rebuilt: bool,
+        in_use: frozenset[str] = frozenset(),
+    ) -> None:
+        """A line for each version in `versions`, by task, that was not in force."""
+        changed: dict[str, list[str]] = {}
+        for task, version in versions.items():
+            if self._in_force.get((grader, task)) != version:
+                self._in_force[grader, task] = version
+                changed.setdefault(version, []).append(task)
+        self._entries += [
+            {
+                "made_at": made_at,
+                "why": why,
+                "grader": grader,
+                "tasks": tasks,
+                "version": version,
+                "rebuilt": rebuilt and version not in in_use,
+            }
+            for version, tasks in changed.items()
+        ]
+
+    def save(self) -> None:
+        # Whole, so that a reader, who takes no lock, sees no half of a line.
+        if len(self._entries) > self._saved:
+            lines = "".join(f"{json.dumps(entry, sort_keys=True)}\n" for entry in self._entries)
+            atomic_write_text(self._path, lines)
+
+
+def store_versions(suite: SuiteSpec, tasks: Sequence[TaskSpec], why: str) -> None:
+    """Keep the version that each grader of the eval has now for each of `tasks`, and log it
+    where it is not the one that was in force.
+
     The first call for an eval also brings back older versions from its accepted proposals.
     """
-    # Before the current ones: a proposal knows who made a version, and when.
-    if not versions_dir(suite).is_dir():
-        rebuild_from_proposals(suite)
-    made_at = utc_now_iso()
-    for grader in suite.graders.values():
-        if grader.source_path is None:
+    sift_dir = suite.root_dir / ".sift"
+    sift_dir.mkdir(exist_ok=True)
+    # Two batches can start at once, and each rewrites the log.
+    with file_lock(sift_dir / "versions.lock"):
+        log = _Log(suite)
+        # Before the current ones: a proposal knows who made a version, and when.
+        if not (versions_dir(suite) / "log.jsonl").is_file():
+            manifests = list(versions_dir(suite).glob("*.json"))
+            if manifests:
+                _log_the_manifests(suite, log, manifests)
+            else:
+                _rebuild_from_proposals(suite, log)
+        # To the microsecond, which tells apart the two changes an acceptance can log.
+        made_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        for grader in suite.graders.values():
+            if grader.source_path is None:
+                continue
+            versions = _store(
+                suite,
+                grader.source_path,
+                grader.source_path.read_bytes(),
+                tasks,
+                label={"made_at": made_at, "why": why, "rebuilt": False},
+            )
+            log.add(grader.name, versions, why=why, made_at=made_at, rebuilt=False)
+        log.save()
+
+
+def _log_the_manifests(suite: SuiteSpec, log: _Log, paths: Sequence[Path]) -> None:
+    """For a store from before there was a log: a line for each version, oldest first. One
+    whose scripts, hidden tests or task changed since cannot be completed, and is left out."""
+    manifests = [{**load_json(path), "version": path.stem} for path in paths]
+    for manifest in sorted(manifests, key=lambda saved: parse_time(saved["made_at"])):
+        grader = suite.graders.get(manifest["grader"])
+        if grader is None or grader.source_path is None:
             continue
-        _store(
+        inside = suite.root_dir in grader.source_path.parents
+        path = grader.source_path.relative_to(suite.root_dir) if inside else grader.source_path
+        sha = manifest["files"].get(path.as_posix())
+        if sha is None:
+            continue
+        label = {key: manifest[key] for key in ("made_at", "why", "rebuilt")}
+        versions = _store(
             suite,
             grader.source_path,
-            grader.source_path.read_bytes(),
-            tasks,
-            why=why,
-            made_at=made_at,
-            rebuilt=False,
+            (versions_dir(suite) / "blobs" / sha).read_bytes(),
+            list(suite.tasks.values()),
+            label=label,
+            only=manifest["version"],
         )
+        log.add(grader.name, versions, **label)
 
 
-def rebuild_from_proposals(suite: SuiteSpec) -> None:
-    """Keep the grader files that accepted proposals replaced and made.
+def _rebuild_from_proposals(suite: SuiteSpec, log: _Log) -> None:
+    """Keep the grader files that accepted proposals replaced and made, in that order.
 
     Each grader's first proposal gives the "first version", and each proposal the version it
     made. A replaced text that no proposal made was edited by hand. Only the TOML is that
@@ -66,7 +164,7 @@ def rebuild_from_proposals(suite: SuiteSpec) -> None:
     from sift_eval.proposals import list_proposals
 
     graders = {
-        grader.source_path.relative_to(suite.root_dir).as_posix(): grader.source_path
+        grader.source_path.relative_to(suite.root_dir).as_posix(): grader
         for grader in suite.graders.values()
         if grader.source_path is not None and suite.root_dir in grader.source_path.parents
     }
@@ -93,26 +191,29 @@ def rebuild_from_proposals(suite: SuiteSpec) -> None:
         for change in latest.files:
             if change.path not in graders or change.base_text is None:
                 continue
+            grader = graders[change.path]
             if change.path in seen:
                 replaced_why, replaced_at = "hand edit", latest.created_at
             else:
-                # Times are whole seconds, and this one has to sort before the proposal's.
-                before_accepted = parse_time(accepted_at) - timedelta(seconds=1)
-                replaced_why = "first version"
-                replaced_at = min(proposal.created_at, f"{before_accepted:%Y-%m-%dT%H:%M:%SZ}")
+                replaced_why, replaced_at = "first version", proposal.created_at
                 seen.add(change.path)
             made = (
                 (change.base_text, replaced_why, replaced_at),
                 (change.new_text, latest.sentence or latest.title or latest.reason, accepted_at),
             )
-            # A text that is stored already keeps its first label, so a replaced text that
-            # an earlier proposal made is not called a hand edit.
             for text, why, made_at in made:
-                _store(
+                versions = _store(
                     suite,
-                    graders[change.path],
+                    grader.source_path,
                     text.encode("utf-8"),
                     tasks,
+                    label={"made_at": made_at, "why": why, "rebuilt": True},
+                    in_use=in_use,
+                )
+                # A replaced text is mostly the one the last proposal made: no new line.
+                log.add(
+                    grader.name,
+                    versions,
                     why=why,
                     made_at=made_at,
                     rebuilt=True,
@@ -124,24 +225,34 @@ def _store(
     suite: SuiteSpec,
     grader_path: Path,
     grader_text: bytes,
-    tasks: Iterable[TaskSpec],
+    tasks: Sequence[TaskSpec],
     *,
-    why: str,
-    made_at: str,
-    rebuilt: bool,
+    label: Mapping[str, Any],
     in_use: frozenset[str] = frozenset(),
-) -> None:
+    only: str | None = None,
+) -> dict[str, str]:
+    """Keep the version of this grader text for each task, or with `only` that one version,
+    and return the versions by task."""
     # Parsed from the bytes that are kept, so the hash is theirs even if the file changes.
     try:
         grader = _parse_grader(tomllib.loads(grader_text.decode("utf-8")), grader_path)
     except (ValueError, TypeError, AttributeError):
         # A grader that a proposal repaired can have been one that does not load.
-        return
+        return {}
+    versions = {}
     for task in tasks:
         version, inputs = compute_grader_hash(grader, task=task, version="any")
-        manifest = versions_dir(suite) / f"{version}.json"
-        if manifest.is_file():
+        if only is not None and version != only:
             continue
+        versions[task.name] = version
+        manifest = versions_dir(suite) / f"{version}.json"
+        kept = {**label, "rebuilt": label["rebuilt"] and version not in in_use}
+        if manifest.is_file():
+            saved = load_json(manifest)
+            if "grader_sha" in saved:
+                continue
+            # Written by a sift that kept too little to grade with. Its label stays.
+            kept = {key: saved[key] for key in kept}
         contents = {grader_path: grader_text, **_files_read(grader, task)}
         # The blobs first: a manifest that is there names only blobs that are there.
         atomic_write_json(
@@ -149,13 +260,16 @@ def _store(
             {
                 "files": _store_blobs(suite, contents),
                 "grader": grader.name,
+                # What each blob of `files` is, so that the version can be put together.
+                "grader_sha": hashlib.sha256(grader_text).hexdigest(),
+                "scripts": inputs["exec_scripts"],
+                "overlay": inputs["overlay_files"],
                 # Not a file, but in the hash: an exec check is given the whole task.
                 "task": inputs.get("task", {}),
-                "made_at": made_at,
-                "why": why,
-                "rebuilt": rebuilt and version not in in_use,
+                **kept,
             },
         )
+    return versions
 
 
 def _files_read(grader: GraderSpec, task: TaskSpec) -> dict[Path, bytes]:

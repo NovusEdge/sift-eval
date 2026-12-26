@@ -6,7 +6,7 @@ import secrets
 import stat
 from collections import Counter, deque
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +34,7 @@ from sift_eval.models import (
 )
 from sift_eval.proc import as_they_end, run_process, worker_pool
 from sift_eval.store import (
+    atomic_write_json,
     compute_grader_hash,
     discover_runs,
     read_grade,
@@ -592,8 +593,14 @@ def grade_run(
     suite_dir: Path | None = None,
     copied_from: Path | None = None,
     lost_sandbox: str | None = None,
+    grade_dir: Path | None = None,
+    judge_skip_note: str | None = None,
+    grade_extras: Mapping[str, Any] | None = None,
 ) -> tuple[GradeRecord, str]:
-    """Grade one trial and write grade.json.
+    """Grade one trial and write grade.json, with `grade_extras` as further keys of it.
+
+    With `grade_dir`, below the trial's grades folder, the grade goes there and the current
+    one stays. With `judge_skip_note` no judge is asked, and its result says so.
 
     With `lost_sandbox`, a check whose command belongs in the sandbox does not run and ends
     as an error with that text.
@@ -629,6 +636,9 @@ def grade_run(
             suite_dir=suite_dir,
             copied_from=copied_from,
             lost_sandbox=lost_sandbox,
+            grade_dir=grade_dir,
+            judge_skip_note=judge_skip_note,
+            grade_extras=grade_extras,
         )
 
 
@@ -647,11 +657,14 @@ def _grade_locked_trial(
     suite_dir: Path | None,
     copied_from: Path | None,
     lost_sandbox: str | None,
+    grade_dir: Path | None,
+    judge_skip_note: str | None,
+    grade_extras: Mapping[str, Any] | None,
 ) -> tuple[GradeRecord, str]:
     needs_the_lost_sandbox = _checks_for_the_sandbox(grader) if lost_sandbox else []
     grades_root = run_dir / "grades"
     grades_root.mkdir(parents=True, exist_ok=True)
-    grade_dir = grades_root / grader.name
+    grade_dir = grade_dir or grades_root / grader.name
     staging_dir = grades_root / f".{grader.name}.staging-{secrets.token_hex(4)}"
     # Its own random name: one made from the staging folder's would be known to a command.
     final_dir = grades_root / f".{grader.name}.final-{secrets.token_hex(4)}"
@@ -681,6 +694,11 @@ def _grade_locked_trial(
             for chk in grader.checks:
                 if required_failed and chk.type in _JUDGE_CHECK_TYPES and not all_checks:
                     record(chk, skipped_judge_result(chk))
+                    continue
+                if judge_skip_note and chk.type in _JUDGE_CHECK_TYPES:
+                    record(chk, replace(skipped_judge_result(chk), notes=judge_skip_note))
+                    # No answer, so the verdict is of the other checks.
+                    results[-1].counted = False
                     continue
 
                 ws_for_check: Path | None = None
@@ -810,8 +828,11 @@ def _grade_locked_trial(
         # review of a person named "grade".
         final_dir.mkdir()
         _move_what_checks_wrote(staging_dir, final_dir)
-        write_grade_to_dir(final_dir, grader, grade)
-        _swap_staged_grade_dir(grades_root, grader.name, final_dir, grade_dir)
+        grade_path = write_grade_to_dir(final_dir, grader, grade)
+        if grade_extras:
+            atomic_write_json(grade_path, {**grade.to_dict(), **grade_extras})
+        grade_dir.parent.mkdir(parents=True, exist_ok=True)
+        _swap_staged_grade_dir(grades_root, grade_dir.name, final_dir, grade_dir)
         return grade, "graded"
     finally:
         for leftover in (staging_dir, final_dir):
@@ -833,16 +854,23 @@ def grade_trial(
     stale_only: bool = False,
     all_checks: bool = False,
     copied_from: Path | None = None,
+    task: TaskSpec | None = None,
+    grade_dir: Path | None = None,
+    judge_skip_note: str | None = None,
+    grade_extras: Mapping[str, Any] | None = None,
 ) -> tuple[GradeRecord, str]:
     """Grade one trial with what its eval says now about its task and config.
 
-    `copied_from` is where the trial is kept, when `run_dir` is a copy of it.
+    `copied_from` is where the trial is kept, when `run_dir` is a copy of it. A `task` given
+    is graded with in place of today's.
     """
     cfg = suite.configs.get(run.config)
     return grade_run(
         run_dir,
         run,
-        suite.tasks.get(run.task) or TaskSpec.from_snapshot(run.task, run.task_snapshot),
+        task
+        or suite.tasks.get(run.task)
+        or TaskSpec.from_snapshot(run.task, run.task_snapshot),
         grader,
         sandbox=cfg.sandbox if cfg is not None else None,
         passthrough_env=cfg.passthrough_env if cfg is not None else (),
@@ -853,6 +881,9 @@ def grade_trial(
         suite_dir=suite.root_dir,
         copied_from=copied_from,
         lost_sandbox=_lost_sandbox(suite, run),
+        grade_dir=grade_dir,
+        judge_skip_note=judge_skip_note,
+        grade_extras=grade_extras,
     )
 
 

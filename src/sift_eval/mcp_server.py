@@ -11,11 +11,10 @@ import asyncio
 import difflib
 import hashlib
 import json
-import threading
 import time
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
@@ -57,7 +56,7 @@ from sift_eval.proposals import (
     Resolves,
     ThreadEntry,
 )
-from sift_eval.regrading import VerdictChange, regrade_progress, regrade_trials
+from sift_eval.regrading import Background, VerdictChange, regrade_progress, regrade_trials
 from sift_eval.running_servers import served_now
 from sift_eval.saved_trials import (
     find_trial_dir,
@@ -639,41 +638,6 @@ def _short_config_report(report: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-class _Background:
-    """Regrades and tries, one at a time, until the server stops."""
-
-    def __init__(self) -> None:
-        self._pool = ThreadPoolExecutor(1, thread_name_prefix="grading")
-        # By what it works on: the proposal it is for, what stops it, and its end.
-        self._latest: dict[tuple[object, ...], tuple[str, threading.Event, Future[int]]] = {}
-
-    def ensure_running(
-        self,
-        key: tuple[object, ...],
-        proposal_id: str,
-        work: Callable[[Callable[[], bool]], int],
-    ) -> Future[int]:
-        """Start `work`, which gets a function that says when to stop, unless it is running.
-
-        Work with the same `key` for another proposal is stopped.
-        """
-        if key in self._latest:
-            latest_id, stop, latest = self._latest[key]
-            if latest_id == proposal_id and not latest.done():
-                return latest
-            stop.set()
-        stop = threading.Event()
-        running = self._pool.submit(work, stop.is_set)
-        self._latest[key] = (proposal_id, stop, running)
-        return running
-
-    def stop(self) -> None:
-        """Ends after the trial that is being graded. The next call takes up the rest."""
-        for _, stop, _ in self._latest.values():
-            stop.set()
-        self._pool.shutdown(wait=False, cancel_futures=True)
-
-
 def _require_judge_keys(suite: SuiteSpec, grader: GraderSpec, instead: str) -> None:
     """Without its key a judge ends in an error, which would be saved like an answer.
     Clients can start a server with only a few variables."""
@@ -720,7 +684,7 @@ def create_mcp_server(
     follow()
     if started:
         wait_secs = 0.0
-    background = _Background()
+    background = Background()
     figures_cache: TrialFiguresCache = {}
 
     async def keep_fresh() -> None:

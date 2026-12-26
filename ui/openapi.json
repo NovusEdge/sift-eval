@@ -3757,6 +3757,155 @@
         "title": "Review",
         "type": "object"
       },
+      "Round": {
+        "additionalProperties": false,
+        "properties": {
+          "approximate": {
+            "title": "Approximate",
+            "type": "boolean"
+          },
+          "approximate_why": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Approximate Why",
+            "type": "array"
+          },
+          "judge_calls": {
+            "title": "Judge Calls",
+            "type": "integer"
+          },
+          "judge_checks_not_run": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Judge Checks Not Run",
+            "type": "array"
+          },
+          "made_at": {
+            "title": "Made At",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "rebuilt": {
+            "title": "Rebuilt",
+            "type": "boolean"
+          },
+          "trials": {
+            "items": {
+              "$ref": "#/components/schemas/RoundTrial"
+            },
+            "title": "Trials",
+            "type": "array"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "made_at",
+          "why",
+          "rebuilt",
+          "approximate",
+          "approximate_why",
+          "judge_checks_not_run",
+          "judge_calls",
+          "trials"
+        ],
+        "title": "Round",
+        "type": "object"
+      },
+      "RoundList": {
+        "additionalProperties": false,
+        "properties": {
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "grader": {
+            "title": "Grader",
+            "type": "string"
+          },
+          "rounds": {
+            "items": {
+              "$ref": "#/components/schemas/Round"
+            },
+            "title": "Rounds",
+            "type": "array"
+          },
+          "running": {
+            "default": false,
+            "title": "Running",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "grader",
+          "batch_id",
+          "rounds"
+        ],
+        "title": "RoundList",
+        "type": "object"
+      },
+      "RoundTrial": {
+        "additionalProperties": false,
+        "properties": {
+          "config_slug": {
+            "title": "Config Slug",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trial_id": {
+            "title": "Trial Id",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "task",
+          "config_slug",
+          "trial_id",
+          "verdict"
+        ],
+        "title": "RoundTrial",
+        "type": "object"
+      },
       "RunAgent": {
         "properties": {
           "loaded": {
@@ -7464,6 +7613,134 @@
           }
         },
         "summary": "Post Request Withdraw"
+      }
+    },
+    "/api/evals/{eval_name}/rounds": {
+      "get": {
+        "operationId": "get_rounds",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoundList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Get Rounds"
+      },
+      "post": {
+        "description": "Starts grading. The same GET then shows how far it is.",
+        "operationId": "post_rounds",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eval_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "all": {
+                    "description": "Grade every round, not only the newest five",
+                    "type": "boolean"
+                  },
+                  "batch": {
+                    "description": "Default: the newest",
+                    "type": "string"
+                  },
+                  "grader": {
+                    "description": "Default: the eval's default grader",
+                    "type": "string"
+                  },
+                  "judge": {
+                    "description": "Ask judge checks, a model call each",
+                    "type": "boolean"
+                  },
+                  "round": {
+                    "description": "Grade only the round with this number",
+                    "type": "integer"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoundList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Post Rounds"
       }
     },
     "/api/evals/{eval_name}/settings": {
