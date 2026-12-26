@@ -1280,6 +1280,7 @@ export interface components {
       description: string
       /** Graders */
       graders: components["schemas"]["GraderDefinition"][]
+      intent: components["schemas"]["Intent"]
       /** Name */
       name: string
       /** Tasks */
@@ -1592,6 +1593,19 @@ export interface components {
       task: string
       /** Trial Id */
       trial_id: string
+    }
+    /**
+     * Intent
+     * @description intent.md in parts. Both are empty without the file.
+     */
+    Intent: {
+      /**
+       * Shared
+       * @description The text for every task
+       */
+      shared: string
+      /** Tasks */
+      tasks: components["schemas"]["TaskIntent"][]
     }
     /** JudgeCheck */
     JudgeCheck: {
@@ -2655,6 +2669,16 @@ export interface components {
       prompt: string
       /** Tags */
       tags: string[]
+    }
+    /** TaskIntent */
+    TaskIntent: {
+      /**
+       * Task
+       * @description The `##` heading, which can name no task of the eval
+       */
+      task: string
+      /** Text */
+      text: string
     }
     /** TaskReport */
     TaskReport: {

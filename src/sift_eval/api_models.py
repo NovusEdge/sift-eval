@@ -291,6 +291,18 @@ class GraderDefinition(_Answer):
     outcomes: list[OutcomeDefinition]
 
 
+class TaskIntent(_Answer):
+    task: str = Field(description="The `##` heading, which can name no task of the eval")
+    text: str
+
+
+class Intent(_Answer):
+    """intent.md in parts. Both are empty without the file."""
+
+    shared: str = Field(description="The text for every task")
+    tasks: list[TaskIntent]
+
+
 class EvalDefinition(_Answer):
     name: str
     description: str
@@ -299,6 +311,7 @@ class EvalDefinition(_Answer):
     configs: list[str]
     tasks: list[TaskDefinition]
     graders: list[GraderDefinition]
+    intent: Intent
 
 
 # The report

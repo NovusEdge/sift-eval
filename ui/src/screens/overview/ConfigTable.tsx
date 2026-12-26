@@ -373,7 +373,7 @@ function NameCells({
                 title={figures.config}
                 onClick={(event) => onOpen(event.currentTarget.closest("tr")!)}
                 className={cn(
-                  "max-w-36 cursor-pointer truncate rounded-sm text-left text-xs outline-ring focus-visible:outline-2 focus-visible:outline-offset-2 @min-[1160px]:max-w-56 @min-[1160px]:text-sm",
+                  "max-w-28 cursor-pointer truncate rounded-sm text-left text-xs outline-ring focus-visible:outline-2 focus-visible:outline-offset-2 @min-[660px]:max-w-36 @min-[1160px]:max-w-56 @min-[1160px]:text-sm",
                   isFaint && "text-muted"
                 )}
               >
@@ -390,7 +390,7 @@ function NameCells({
             </span>
             <AgentText
               agent={first}
-              className="max-w-36 flex-row gap-1.5 text-muted @min-[880px]:hidden"
+              className="max-w-28 flex-row gap-1.5 text-muted @min-[660px]:max-w-36 @min-[880px]:hidden"
             />
           </span>
         </span>
@@ -476,7 +476,7 @@ function RatedRow({ isLead, ...props }: RowProps & { isLead: boolean }) {
                 <TrustMark {...warning} label="pass rate" />
                 {tooFew ? (
                   // The mark's popover gives the reason; the sentence wrapped to three lines.
-                  <span className="whitespace-nowrap">
+                  <span className="inline-block w-14 leading-3.5 @min-[660px]:w-auto @min-[660px]:whitespace-nowrap">
                     only {tooFew.count}{" "}
                     {tooFew.count === 1 ? "trial" : "trials"}
                   </span>
@@ -595,7 +595,8 @@ function RateBar({
       title={label}
       aria-label={label}
       className={cn(
-        "relative block w-14",
+        // Gives way first: the figure and its range are in text in the cells beside it.
+        "relative hidden w-14 @min-[660px]:block",
         "@min-[1040px]:w-24",
         "@min-[1160px]:w-32"
       )}

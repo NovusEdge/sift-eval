@@ -1,0 +1,1 @@
+- Observations shows what the eval's `intent.md` says a good result is, with the notes for each task folded under it.

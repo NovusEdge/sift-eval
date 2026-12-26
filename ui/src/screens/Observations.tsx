@@ -6,6 +6,7 @@ import { useOverviewBatch } from "@/shell/useOverviewBatch"
 
 import { BlindSpots } from "./eval/BlindSpots"
 import { FailuresBody, FailuresSkeleton } from "./Failures"
+import { IntentCard } from "./observations/IntentCard"
 import { RoundsCard } from "./observations/RoundsCard"
 import { OverviewScreen } from "./Overview"
 
@@ -13,6 +14,7 @@ export function Observations() {
   return (
     <OverviewScreen
       title="Observations"
+      before={<IntentCard />}
       afterSkeleton={<FailuresSkeleton />}
       after={({ trials, ofEveryConfig, summary, summaryError }) => (
         <>

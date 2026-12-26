@@ -34,17 +34,26 @@ def tasks_with_intent(tasks: Mapping[str, TaskSpec], text: str) -> dict[str, Tas
 
 def intent_for_task(text: str, task: str) -> str:
     """The text for every task, before the first `##` heading, and that under the task's name."""
+    shared, sections = intent_sections(text)
+    return "\n\n".join(filter(None, (shared, sections.get(task, ""))))
+
+
+def intent_sections(text: str) -> tuple[str, dict[str, str]]:
+    """The shared text, and each `##` section's by name, in the order of first appearance.
+
+    A name used twice has both texts. A heading with nothing under it has no entry.
+    """
     lines = text.splitlines()
-    sections = [(line_no, name) for line_no, marks, name in markdown_headings(text)[0] if marks == "##"]
-    starts = [line_no for line_no, _ in sections]
-    ends = [line_no - 1 for line_no in [*starts, len(lines) + 1]]
-    parts = [lines[: ends[0]]]
-    parts += [
-        lines[start:end]
-        for (start, name), end in zip(sections, ends[1:], strict=True)
-        if name == task
+    headings = [
+        (line_no, name) for line_no, marks, name in markdown_headings(text)[0] if marks == "##"
     ]
-    return "\n\n".join(filter(None, ("\n".join(part).strip() for part in parts)))
+    ends = [line_no - 1 for line_no, _ in headings] + [len(lines)]
+    shared = "\n".join(lines[: ends[0]]).strip()
+    parts: dict[str, list[str]] = {}
+    for (start, name), end in zip(headings, ends[1:], strict=True):
+        if body := "\n".join(lines[start:end]).strip():
+            parts.setdefault(name, []).append(body)
+    return shared, {name: "\n\n".join(bodies) for name, bodies in parts.items()}
 
 
 def markdown_headings(text: str) -> tuple[list[tuple[int, str, str]], int | None]:
