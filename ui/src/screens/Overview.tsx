@@ -58,10 +58,12 @@ export type ShownFigures = {
 /** Overview, or its cards at the top of a screen that goes on under them. */
 export function OverviewScreen({
   title,
+  before,
   after,
   afterSkeleton,
 }: {
   title: string
+  before?: ReactNode
   after?: (shown: ShownFigures) => ReactNode
   afterSkeleton?: ReactNode
 }) {
@@ -123,6 +125,7 @@ export function OverviewScreen({
       {data && shown && (
         // `shrink-0`: the screen is a flex column that scrolls.
         <div className={cn(SCREEN, "shrink-0")}>
+          {before}
           <OverviewContent
             summary={data[0]}
             shownSummary={shownSummary.data}

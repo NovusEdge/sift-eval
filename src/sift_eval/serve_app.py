@@ -36,6 +36,7 @@ from sift_eval.eval_folders import (
     eval_list_entry,
     find_eval_folders,
 )
+from sift_eval.intent import intent_sections, read_intent
 from sift_eval.known_routes import known_router
 from sift_eval.live_routes import live_router
 from sift_eval.metrics import build_report
@@ -445,7 +446,13 @@ def put_canvas(request: Request, body: _CanvasBody) -> Response:
 
 @eval_router.get("/definition", response_model=models.EvalDefinition)
 def get_definition(request: Request) -> Response:
-    return _json_reply(eval_definition(_load_eval(request)))
+    suite = _load_eval(request)
+    shared, sections = intent_sections(read_intent(suite.root_dir))
+    intent = {
+        "shared": shared,
+        "tasks": [{"task": task, "text": text} for task, text in sections.items()],
+    }
+    return _json_reply({**eval_definition(suite), "intent": intent})
 
 
 @eval_router.get("/summary", response_model=models.Summary)

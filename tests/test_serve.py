@@ -579,8 +579,12 @@ def test_definition_lists_tasks_and_each_graders_checks_in_run_order(tmp_path: P
     )
 
     with _running_server(sdir) as addr:
+        _, without_intent = _get_json(addr, "/api/evals/demo_suite/definition")
+        (sdir / "intent.md").write_text("Good.\n\n## t2\nFast too.\n", encoding="utf-8")
         _, definition = _get_json(addr, "/api/evals/demo_suite/definition")
 
+    assert without_intent["intent"] == {"shared": "", "tasks": []}
+    assert definition["intent"] == {"shared": "Good.", "tasks": [{"task": "t2", "text": "Fast too."}]}
     tasks = {task["name"]: task for task in definition["tasks"]}
     assert (tasks["t2"]["prompt"], tasks["t2"]["tags"]) == ("p2", ["slow"])
     assert (tasks["t1"]["has_hidden_tests"], tasks["t2"]["has_hidden_tests"]) == (False, True)

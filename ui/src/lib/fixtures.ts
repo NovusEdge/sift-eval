@@ -353,6 +353,7 @@ export function fixtureDefinition(evalName: string): EvalDefinition | null {
     default_config: "default",
     default_grader: GRADER,
     configs: CONFIGS.map((config) => config.name),
+    intent: { shared: "", tasks: [] },
     tasks: TASKS.map(({ name, prompt, tags, hasHiddenTests }) => ({
       name,
       prompt,

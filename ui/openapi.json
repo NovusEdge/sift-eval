@@ -1600,6 +1600,9 @@
             "title": "Graders",
             "type": "array"
           },
+          "intent": {
+            "$ref": "#/components/schemas/Intent"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -1619,7 +1622,8 @@
           "default_grader",
           "configs",
           "tasks",
-          "graders"
+          "graders",
+          "intent"
         ],
         "title": "EvalDefinition",
         "type": "object"
@@ -2428,6 +2432,30 @@
           "started_at"
         ],
         "title": "InFlightTrial",
+        "type": "object"
+      },
+      "Intent": {
+        "additionalProperties": false,
+        "description": "intent.md in parts. Both are empty without the file.",
+        "properties": {
+          "shared": {
+            "description": "The text for every task",
+            "title": "Shared",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskIntent"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "shared",
+          "tasks"
+        ],
+        "title": "Intent",
         "type": "object"
       },
       "JudgeCheck": {
@@ -5011,6 +5039,26 @@
           "has_hidden_tests"
         ],
         "title": "TaskDefinition",
+        "type": "object"
+      },
+      "TaskIntent": {
+        "additionalProperties": false,
+        "properties": {
+          "task": {
+            "description": "The `##` heading, which can name no task of the eval",
+            "title": "Task",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "text"
+        ],
+        "title": "TaskIntent",
         "type": "object"
       },
       "TaskReport": {

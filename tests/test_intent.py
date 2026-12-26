@@ -9,7 +9,7 @@ from test_decision_model import _start_stub_server
 
 from sift_eval.cli import main
 from sift_eval.grader import grade_suite
-from sift_eval.intent import intent_for_task
+from sift_eval.intent import intent_for_task, intent_sections
 from sift_eval.metrics import current_grader_hash
 from sift_eval.runner import run_suite
 from sift_eval.store import load_suite
@@ -75,6 +75,16 @@ def test_a_task_gets_the_shared_text_and_its_own_section() -> None:
     assert intent_for_task(INTENT, "t3") == "# Intent\n\nNo new dependency."
     assert intent_for_task("## t1\n\na\n\n## t1\n\nb\n", "t1") == "a\n\nb"
     assert intent_for_task("## t1\n\na\n", "t2") == ""
+
+
+def test_the_parts_shown_on_screen_split_as_a_judge_reads_them() -> None:
+    shared, sections = intent_sections(INTENT + "\n## t3\n\n## t1\n\nNever twice.\n")
+
+    assert shared == "# Intent\n\nNo new dependency."
+    # Empty sections are left out, and a name used twice keeps both texts in one place.
+    assert list(sections) == ["t1", "Notes", "t2"]
+    assert sections["t1"].startswith("The cause is fixed.")
+    assert sections["t1"].endswith("```\n\nNever twice.")
 
 
 def test_a_judge_is_shown_the_intent_first_and_whole(root: Path) -> None:
