@@ -3786,6 +3786,10 @@
             "title": "Made At",
             "type": "string"
           },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
           "rebuilt": {
             "title": "Rebuilt",
             "type": "boolean"
@@ -3803,6 +3807,7 @@
           }
         },
         "required": [
+          "number",
           "made_at",
           "why",
           "rebuilt",
@@ -7690,6 +7695,10 @@
                   "judge": {
                     "description": "Ask judge checks, a model call each",
                     "type": "boolean"
+                  },
+                  "round": {
+                    "description": "Grade only the round with this number",
+                    "type": "integer"
                   }
                 },
                 "required": [],

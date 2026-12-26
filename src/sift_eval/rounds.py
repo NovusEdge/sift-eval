@@ -13,6 +13,7 @@ import tomllib
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 
@@ -36,11 +37,10 @@ from sift_eval.store import (
     compute_grader_hash,
     discover_runs,
     load_json,
-    parse_time,
     read_grade,
     trial_grades_lock,
 )
-from sift_eval.versions import store_versions, versions_dir
+from sift_eval.versions import read_log, store_versions, versions_dir
 
 # What the card shows without being asked for older ones.
 SHOWN_ROUNDS = 5
@@ -61,6 +61,8 @@ class RoundTrial(BaseModel):
 class Round(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    number: int
+    """From 0, the oldest, and kept for good. What grades this round alone."""
     made_at: str
     why: str
     rebuilt: bool
@@ -96,6 +98,8 @@ class RoundsGraded(BaseModel):
 
 @dataclass(frozen=True)
 class _Round:
+    number: int
+    """From 0, the oldest. The log only grows, so a round keeps its number."""
     made_at: str
     why: str
     rebuilt: bool
@@ -112,31 +116,31 @@ def _grader_name(suite: SuiteSpec, grader_name: str | None) -> str:
 
 def _rounds(suite: SuiteSpec, grader_name: str) -> list[_Round]:
     """Oldest first. A change that only adds a task is no round of its own."""
-    changes: dict[tuple[Any, str], list[dict[str, Any]]] = {}
-    for path in versions_dir(suite).glob("*.json"):
-        manifest = {**load_json(path), "version": path.stem}
-        # An earlier sift kept no `tasks`, and too little else to grade with.
-        if manifest["grader"] == grader_name and "tasks" in manifest:
-            key = (parse_time(manifest["made_at"]), manifest["why"])
-            changes.setdefault(key, []).append(manifest)
+    manifests: dict[str, dict[str, Any]] = {}
+    changes = groupby(
+        (entry for entry in read_log(suite) if entry["grader"] == grader_name),
+        key=lambda entry: (entry["made_at"], entry["why"]),
+    )
     rounds: list[_Round] = []
     in_force: dict[str, dict[str, Any]] = {}
-    for _, manifests in sorted(changes.items(), key=lambda change: change[0]):
-        replaced = False
-        for manifest in manifests:
-            for task in manifest["tasks"]:
+    for (made_at, why), lines in changes:
+        replaced = rebuilt = False
+        for line in lines:
+            version = line["version"]
+            if version not in manifests:
+                saved = load_json(versions_dir(suite) / f"{version}.json")
+                manifests[version] = {**saved, "version": version}
+            for task in line["tasks"]:
                 replaced = replaced or task in in_force
-                in_force[task] = manifest
+                in_force[task] = manifests[version]
+            rebuilt = rebuilt or line["rebuilt"]
         if replaced or not rounds:
-            rounds.append(
-                _Round(
-                    manifests[0]["made_at"],
-                    manifests[0]["why"],
-                    any(manifest["rebuilt"] for manifest in manifests),
-                    dict(in_force),
-                )
-            )
+            rounds.append(_Round(len(rounds), made_at, why, rebuilt, dict(in_force)))
     return rounds
+
+
+def round_count(suite: SuiteSpec, grader_name: str) -> int:
+    return len(_rounds(suite, grader_name))
 
 
 def _batch_trials(
@@ -328,9 +332,11 @@ def grade_rounds(
     batch: str | None = None,
     judge: bool = False,
     all_rounds: bool = False,
+    round_number: int | None = None,
     should_stop: Callable[[], bool] = lambda: False,
 ) -> RoundsGraded:
-    """Grade the trials of one batch under the newest rounds that lack a grade of them.
+    """Grade the trials of one batch under the newest rounds that lack a grade of them,
+    or under the one numbered `round_number`.
 
     Judge checks cost a model call each, so they are asked only with `judge`.
     """
@@ -341,7 +347,12 @@ def grade_rounds(
     store_versions(suite, list(suite.tasks.values()), "hand edit")
     _, trials = _batch_trials(suite, batch)
     rounds = _rounds(suite, name)
-    selected = rounds if all_rounds else rounds[-SHOWN_ROUNDS:]
+    if round_number is None:
+        selected = rounds if all_rounds else rounds[-SHOWN_ROUNDS:]
+    elif 0 <= round_number < len(rounds):
+        selected = [rounds[round_number]]
+    else:
+        raise UnknownNameError(f"Grader {name!r} has no round {round_number}")
     graded = 0
     judge_calls: dict[Path, int] = {}
     with _scratch(suite) as scratch:
@@ -442,6 +453,7 @@ def list_rounds(
             )
         shown.append(
             Round(
+                number=one_round.number,
                 made_at=one_round.made_at,
                 why=one_round.why,
                 rebuilt=one_round.rebuilt,

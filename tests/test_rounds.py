@@ -110,13 +110,29 @@ def test_a_version_an_earlier_sift_stored_can_still_be_graded(root: Path) -> Non
     store_versions(suite, list(suite.tasks.values()), "hand edit")
     (path,) = (root / ".sift" / "versions").glob("*.json")
     saved = json.loads(path.read_text("utf-8"))
-    for newer in ("tasks", "grader_sha", "scripts", "overlay"):
+    for newer in ("grader_sha", "scripts", "overlay"):
         del saved[newer]
     path.write_text(json.dumps(saved), "utf-8")
+    (path.parent / "log.jsonl").unlink()
 
     grade_rounds(load_suite(root))
 
     assert _verdicts(list_rounds(load_suite(root))) == [["pass"]]
+
+
+def test_going_back_to_a_version_is_a_round_with_its_verdicts(root: Path) -> None:
+    save_trial(root, TRIAL)
+    accept_change(root, STRICTER)
+    accept_change(root, GRADER, title="back")
+
+    # The first round alone.
+    assert grade_rounds(load_suite(root), round_number=0).graded == 1
+    # The newest is the same version, so it has the grade already.
+    assert _verdicts(list_rounds(load_suite(root))) == [["pass"], [None], ["pass"]]
+    assert grade_rounds(load_suite(root)).graded == 1
+    listed = list_rounds(load_suite(root))
+    assert _verdicts(listed) == [["pass"], ["fail"], ["pass"]]
+    assert [one.number for one in listed.rounds] == [2, 1, 0]
 
 
 def test_the_route_grades_and_lists_the_versions(root: Path) -> None:
@@ -125,15 +141,22 @@ def test_the_route_grades_and_lists_the_versions(root: Path) -> None:
     address = "/api/evals/orders/rounds"
 
     with _running_server(root) as addr:
-        status, _, _ = _request(addr, address, method="POST", body={})
-        assert status == 200
-        deadline = time.monotonic() + 30
-        while True:
-            status, _, body = _request(addr, address)
-            listed = RoundList.model_validate(json.loads(body))
-            if not listed.running or time.monotonic() > deadline:
-                break
-            time.sleep(0.05)
+
+        def graded(body: dict[str, object]) -> RoundList:
+            status, _, _ = _request(addr, address, method="POST", body=body)
+            assert status == 200
+            deadline = time.monotonic() + 30
+            while True:
+                _, _, reply = _request(addr, address)
+                listed = RoundList.model_validate(json.loads(reply))
+                if not listed.running or time.monotonic() > deadline:
+                    return listed
+                time.sleep(0.05)
+
+        # The accept made the log, so round 0 can be asked for at once.
+        assert _verdicts(graded({"round": 0})) == [[None], ["pass"]]
+        assert _request(addr, address, method="POST", body={"round": 2})[0] == 400
+        listed = graded({})
 
     assert listed.error is None
     assert _verdicts(listed) == [["fail"], ["pass"]]

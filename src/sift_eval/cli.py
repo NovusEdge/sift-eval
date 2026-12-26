@@ -383,9 +383,12 @@ def _cmd_rounds(args: argparse.Namespace) -> int:
         batch=args.batch,
         judge=args.judge,
         all_rounds=args.all,
+        round_number=args.round,
     )
     listed = list_rounds(suite, grader_name=args.grader, batch=args.batch)
-    if not args.all:
+    if args.round is not None:
+        listed.rounds = [one for one in listed.rounds if one.number == args.round]
+    elif not args.all:
         listed.rounds = listed.rounds[:SHOWN_ROUNDS]
     if args.json:
         _print_json({**done.model_dump(), **listed.model_dump(exclude={"running", "error"})})
@@ -393,7 +396,7 @@ def _cmd_rounds(args: argparse.Namespace) -> int:
     for one in listed.rounds:
         verdicts = Counter(trial.verdict or "not graded" for trial in one.trials)
         counts = ", ".join(f"{verdict} {count}" for verdict, count in sorted(verdicts.items()))
-        _print_encodable(f"{one.made_at}  {one.why}: {counts or 'no trials'}\n")
+        _print_encodable(f"{one.number}  {one.made_at}  {one.why}:{counts or 'no trials'}\n")
         for reason in one.approximate_why:
             _print_encodable(f"  approximate, {reason}\n")
     print(f"graded={done.graded}")
@@ -1335,6 +1338,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--all",
         action="store_true",
         help=f"Every stored version, not only the newest {SHOWN_ROUNDS}",
+    )
+    p_rounds.add_argument(
+        "--round",
+        type=int,
+        default=None,
+        help="Only the round with this number, however old it is",
     )
     p_rounds.add_argument("--runs-dir", default=None, help=runs_dir_help)
     p_rounds.add_argument(

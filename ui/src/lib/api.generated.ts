@@ -2155,6 +2155,8 @@ export interface components {
       judge_checks_not_run: string[]
       /** Made At */
       made_at: string
+      /** Number */
+      number: number
       /** Rebuilt */
       rebuilt: boolean
       /** Trials */
@@ -4185,6 +4187,8 @@ export interface operations {
           grader?: string
           /** @description Ask judge checks, a model call each */
           judge?: boolean
+          /** @description Grade only the round with this number */
+          round?: number
         }
       }
     }
