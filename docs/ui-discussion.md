@@ -359,6 +359,17 @@ First drawings, 2026-12-26, on the Doop page "Open: sketching an eval": the shop
 - One button sends every rough card as one request. The agent may reshape the sketch where sift cannot run it as drawn: in the drawing it merges a new check into the existing `guard`, and turns "only when tests fail" into a judge that runs on every trial and counts for nothing, saying why on the card.
 - A proposed card links to its proposal, where it is accepted as any proposal is.
 
+A second pass, drawn below the first as frames named "Fable · ", at the user's request. It changes:
+
+- The agent's answer leaves every card where the person put it, with their words and title kept word for word.
+- Cards are grouped by the proposal that answers them, and each group's footer carries what sift checked by machine (the do-nothing run fails, the reference patch passes, known runs hold, how many saved verdicts change) with open and accept.
+- Every place the agent did something other than what was drawn is amber: the card says what changed and why, the link label says it, and the drawn branch stays as a struck dotted ghost beside the real link. A link sift cannot run turns amber before sending.
+- The checks are one card in the order sift runs them, all six, so a new check or judge shows where it lands.
+- Sketching is a mode of the Canvas view, not a third view, and the prompt bar sends the sketch as a chip with the person's own sentence.
+- More states: reshaped, sent back, rejected, not done, words changed after acceptance; a Dataset card that becomes nine tasks and names the rows it left out and why.
+
+Open: whether accept belongs on the canvas or only on the proposal page.
+
 ## Left out
 
 - Reviewing single trials by hand.
