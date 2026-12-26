@@ -19,7 +19,8 @@ class PickedTrial(TrialName):
 class Pick(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["trials", "finding", "check", "task", "config", "lines", "text"]
+    kind: Literal["trials", "finding", "check", "task", "config", "lines", "text", "canvas"]
+    """The text of a `canvas` pick is the person's own words."""
     title: str = Field(max_length=500)
     """What the person sees, with `detail`, where the pick is shown again."""
     detail: str = Field(default="", max_length=500)

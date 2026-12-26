@@ -1858,7 +1858,14 @@ export interface components {
        * @enum {string}
        */
       kind:
-        "trials" | "finding" | "check" | "task" | "config" | "lines" | "text"
+        | "trials"
+        | "finding"
+        | "check"
+        | "task"
+        | "config"
+        | "lines"
+        | "text"
+        | "canvas"
       /** Last Line */
       last_line?: number | null
       /** Name */

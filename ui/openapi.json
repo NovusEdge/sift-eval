@@ -3058,7 +3058,8 @@
               "task",
               "config",
               "lines",
-              "text"
+              "text",
+              "canvas"
             ],
             "title": "Kind",
             "type": "string"

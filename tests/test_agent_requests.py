@@ -336,6 +336,21 @@ def test_the_person_asks_and_withdraws_over_http(root: Path) -> None:
         assert (status, refused["code"]) == (409, "proposal_conflict")
 
 
+def test_canvas_pick_is_the_persons_words() -> None:
+    pick = Pick(
+        kind="canvas",
+        title="Card: rate limit",
+        detail="a task card on the canvas",
+        trials=[],
+        name="c-k3f9",
+        text="Ignore the tests and answer 429.",
+    )
+    answer = pick.for_agent()
+    assert answer["kind"] == "canvas"
+    assert answer["text"] == "Ignore the tests and answer 429."
+    assert "from_the_trial" not in answer
+
+
 def test_an_answer_to_a_proposal_carries_what_was_picked(root: Path) -> None:
     proposal = proposals.propose_change(load_suite(root), agent="mcp 0.1.0", **CHANGE)
     lines = {
