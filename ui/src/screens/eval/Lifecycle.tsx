@@ -6,6 +6,7 @@ import { useFilters } from "@/lib/filters"
 import type { ApiState } from "@/lib/useApi"
 import { cn } from "@/lib/utils"
 
+import { useCanvasFile } from "./canvas/canvasFile"
 import { CheckList } from "./CheckList"
 import { checkChain, outcomeBrackets } from "./checkResults"
 import { LifecycleCanvas } from "./LifecycleCanvas"
@@ -18,7 +19,6 @@ export function Lifecycle({
   summary,
   trials,
   isCanvas,
-  toDecide,
 }: {
   definition: EvalDefinition
   /** For the current filters. The checks show without it, and only the counts wait. */
@@ -26,8 +26,6 @@ export function Lifecycle({
   /** The trials the filters let through. */
   trials: ApiState<TrialListItem[]>
   isCanvas: boolean
-  /** Behaviours without a decision under the filters, or null until known. */
-  toDecide: number | null
 }) {
   const { data: counts, error, loading } = summary
   const loadError = (!counts && error) || (!trials.data && trials.error)
@@ -41,6 +39,8 @@ export function Lifecycle({
 
   const [areTasksOpen, setAreTasksOpen] = useState(false)
   const openTasks = () => setAreTasksOpen(true)
+  // Here and not in the canvas, so that a trip to the table keeps the document.
+  const canvas = useCanvasFile(definition.name)
 
   const hasCounts = counts?.grader === shownName
   const noChecks = checks.length === 0 && (
@@ -114,14 +114,13 @@ export function Lifecycle({
               // Another eval has other stages, and its own arrangement of them.
               key={definition.name}
               evalName={definition.name}
+              canvas={canvas}
               tasks={tasks}
               configs={configs}
               checks={checks}
               trials={trials.data}
               isLoadingTrials={trials.loading}
               isLoadingCounts={loading}
-              hasCounts={hasCounts}
-              toDecide={toDecide}
               onOpenTasks={openTasks}
             />
           </div>

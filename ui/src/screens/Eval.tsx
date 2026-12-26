@@ -31,10 +31,7 @@ export function Eval({ view }: { view: EvalView }) {
       {view === "blind-spots" ? (
         <BlindSpots {...undecided} />
       ) : (
-        <LifecycleView
-          isCanvas={view === "eval-canvas"}
-          toDecide={undecided.toDecide}
-        />
+        <LifecycleView isCanvas={view === "eval-canvas"} />
       )}
     </ScreenFrame>
   )
@@ -56,22 +53,10 @@ function CanvasSwitch({ view }: { view: "eval" | "eval-canvas" }) {
   )
 }
 
-function LifecycleView({
-  isCanvas,
-  toDecide,
-}: {
-  isCanvas: boolean
-  toDecide: number | null
-}) {
+function LifecycleView({ isCanvas }: { isCanvas: boolean }) {
   const { summary } = useEvalData()
   if (summary.data) {
-    return (
-      <NamedEval
-        evalName={summary.data.suite}
-        isCanvas={isCanvas}
-        toDecide={toDecide}
-      />
-    )
+    return <NamedEval evalName={summary.data.suite} isCanvas={isCanvas} />
   }
   return (
     <ScreenBody
@@ -85,11 +70,9 @@ function LifecycleView({
 function NamedEval({
   evalName,
   isCanvas,
-  toDecide,
 }: {
   evalName: string
   isCanvas: boolean
-  toDecide: number | null
 }) {
   const definition = useApi(() => fetchDefinition(evalName), [evalName], {
     refetchOnFocus: true,
@@ -115,7 +98,6 @@ function NamedEval({
           summary={counts}
           trials={trials}
           isCanvas={isCanvas}
-          toDecide={toDecide}
         />
       )}
     </ScreenBody>

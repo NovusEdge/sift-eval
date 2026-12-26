@@ -53,7 +53,8 @@ export function CanvasCard({
           </span>
         )}
       </div>
-      <h3 className="text-base wrap-anywhere text-text">{title}</h3>
+      {/* Not a heading: each node has its own name, and a canvas of headings is noise. */}
+      {title && <p className="text-base wrap-anywhere text-text">{title}</p>}
       {text && <ClampedText text={text} />}
       {children}
       {facts && <p className="font-mono text-xs text-muted">{facts}</p>}
