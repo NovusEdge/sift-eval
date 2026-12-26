@@ -1,20 +1,18 @@
 import { Handle, type Node, type NodeProps, Position } from "@xyflow/react"
-import { ChevronRight } from "lucide-react"
 
 import type { TaskDefinition, TrialListItem } from "@/lib/api"
 
 import { type ChainCheck, runCounts } from "../checkResults"
 import { handleId, type Side } from "../stageSides"
 import { CanvasCard } from "./CanvasCard"
+import { badgeOf } from "./cardKinds"
 import type { SketchNode } from "./sketchNodes"
 import { checkLine, configsLine, tasksLine, verdictLine } from "./stageLines"
+import { StickyCard } from "./StickyCard"
 
 /** `trials` is null until the trials have loaded, and stays so if they fail to. */
 type TrialsData = { trials: TrialListItem[] | null; isLoading: boolean }
-type TasksNode = Node<
-  TrialsData & { tasks: TaskDefinition[]; onOpen: () => void },
-  "tasks"
->
+type TasksNode = Node<TrialsData & { tasks: TaskDefinition[] }, "tasks">
 type ConfigsNode = Node<TrialsData & { configs: string[] }, "configs">
 type RunNode = Node<TrialsData, "run">
 export type CheckNode = Node<
@@ -33,6 +31,7 @@ export const NODE_TYPES = {
   check: CheckStage,
   verdict: VerdictStage,
   sketch: SketchStage,
+  sticky: StickyStage,
 }
 
 /** The names an input lists before it counts the rest, which keeps its height known. */
@@ -96,33 +95,21 @@ function Names({ names }: { names: string[] }) {
 const resultOf = (text: string | null) => (text ? { text } : null)
 
 function TasksStage({
-  data: { tasks, trials, isLoading, onOpen },
+  data: { tasks, trials, isLoading },
   selected,
   isConnectable,
 }: NodeProps<TasksNode>) {
   return (
     <>
-      <div className="relative">
-        <CanvasCard
-          kind="task"
-          title={`${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`}
-          result={resultOf(tasksLine(tasks, trials))}
-          isLoading={isLoading}
-          isSelected={selected}
-        >
-          <Names names={tasks.map(({ name }) => name)} />
-          <span className="flex items-center gap-1 text-xs text-muted">
-            Prompts and tags <ChevronRight aria-hidden className="size-3" />
-          </span>
-        </CanvasCard>
-        {/* Over the whole card, which holds text and a list and so cannot be a button. */}
-        <button
-          type="button"
-          aria-label={`Open the ${tasks.length} tasks`}
-          onClick={onOpen}
-          className="absolute inset-0 cursor-pointer rounded-xl outline-ring hover:bg-text/5 focus-visible:outline-2"
-        />
-      </div>
+      <CanvasCard
+        kind="task"
+        title={`${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`}
+        result={resultOf(tasksLine(tasks, trials))}
+        isLoading={isLoading}
+        isSelected={selected}
+      >
+        <Names names={tasks.map(({ name }) => name)} />
+      </CanvasCard>
       <SideHandles isConnectable={isConnectable} />
     </>
   )
@@ -234,23 +221,28 @@ function SketchStage({
   data: { card, isSelected },
   isConnectable,
 }: NodeProps<SketchNode>) {
-  const isNote = card.kind === "instruction"
   return (
     <div className="group">
       <CanvasCard
         kind={card.kind}
         title={card.title}
         text={card.text}
-        badge={
-          isNote
-            ? undefined
-            : card.kind === "branch"
-              ? "Agent reshapes"
-              : "Yours"
-        }
-        isRough={!isNote}
+        badge={badgeOf(card.kind)}
+        isRough
         isSelected={isSelected}
       />
+      <SideHandles isConnectable={isConnectable} isShown />
+    </div>
+  )
+}
+
+function StickyStage({
+  data: { card, isSelected },
+  isConnectable,
+}: NodeProps<SketchNode>) {
+  return (
+    <div className="group">
+      <StickyCard title={card.title} text={card.text} isSelected={isSelected} />
       <SideHandles isConnectable={isConnectable} isShown />
     </div>
   )

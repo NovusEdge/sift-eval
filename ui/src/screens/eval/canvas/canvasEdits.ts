@@ -12,6 +12,7 @@ import {
   updateCard,
   updateLink,
 } from "./canvasDoc"
+import { KIND_OF } from "./cardKinds"
 import type { WheelContext } from "./wheels"
 
 /** The key that adds a card of a kind. */
@@ -106,6 +107,29 @@ const STAGE_TITLES: Record<string, string> = {
 
 export const stageTitle = (stageId: string) =>
   STAGE_TITLES[stageId] ?? stageId.replace(/^check /, "")
+
+/** What a card or stage is called where another one names it. */
+export function thingName(doc: CanvasDoc, id: string): string {
+  if (!isCardId(id)) return stageTitle(id)
+  const card = doc.cards.find((one) => one.id === id)
+  if (!card) return id
+  return card.title || card.text || KIND_OF[card.kind].label
+}
+
+export function linksOf(doc: CanvasDoc, id: string) {
+  const named = (linkId: string, end: string) => ({
+    linkId,
+    name: thingName(doc, end),
+  })
+  return {
+    linksIn: doc.links
+      .filter((link) => link.to === id)
+      .map((link) => named(link.id, link.from)),
+    linksOut: doc.links
+      .filter((link) => link.from === id)
+      .map((link) => named(link.id, link.to)),
+  }
+}
 
 /** The selected cards and stages: no links, and no card that has been removed. */
 export function selectedNodes(

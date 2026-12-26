@@ -26,6 +26,7 @@ import {
   updateLink,
 } from "./canvas/canvasDoc"
 import type { useCanvasFile } from "./canvas/canvasFile"
+import { CardDialog } from "./canvas/CardDialog"
 import { CanvasTools, FIT_VIEW, type Tool } from "./canvas/CanvasTools"
 import { LabelInput } from "./canvas/LabelInput"
 import {
@@ -35,6 +36,7 @@ import {
   type SketchNode,
   sketchNodes,
 } from "./canvas/sketchNodes"
+import { stageInfo } from "./canvas/stageInfo"
 import { type CheckNode, NODE_TYPES, type StageNode } from "./canvas/stageNodes"
 import { useCanvasActions } from "./canvas/useCanvasActions"
 import {
@@ -63,7 +65,7 @@ const NODE_CLASS = "rounded-xl outline-ring focus-visible:outline-2"
 
 const ARIA_LABELS = {
   "node.a11yDescription.default":
-    "Press Enter or Space to select, then use the arrow keys to move. Delete removes a card you added.",
+    "Press Enter or Space to select, then Enter to open or the arrow keys to move. Delete removes a card you added.",
 }
 
 /**
@@ -149,10 +151,15 @@ function Canvas({
   const box = useRef<HTMLDivElement>(null)
   const { screenToFlowPosition: screenToFlow } = useReactFlow()
 
-  // Only the tasks have something to open so far.
-  function open(id: string) {
-    if (id === "tasks") onOpenTasks()
-  }
+  /** The card or stage the dialog shows. */
+  const [openId, setOpenId] = useState<string | null>(null)
+  const openStage =
+    openId !== null && !isCardId(openId)
+      ? stageInfo(openId, { tasks, configs, checks, trials, hasCounts })
+      : null
+  // A card can go while its dialog is open, such as when a reload after a conflict drops it.
+  const isDialogOpen =
+    openStage !== null || Boolean(doc?.cards.some(({ id }) => id === openId))
 
   const actions = useCanvasActions({
     evalName,
@@ -160,7 +167,7 @@ function Canvas({
     change: canvas.change,
     selected,
     select: (ids) => setSelected(new Set(ids)),
-    onOpen: open,
+    onOpen: setOpenId,
     screenToFlow,
   })
   const { connecting, labelling } = actions
@@ -178,7 +185,7 @@ function Canvas({
     canEdit,
     selected,
     onTool: pickTool,
-    onOpen: open,
+    onOpen: setOpenId,
     onWheel: wheel.open,
     screenToFlow,
   })
@@ -193,7 +200,7 @@ function Canvas({
         type: "tasks",
         ariaLabel: `Tasks, ${tasks.length}`,
         position: at(0, -INPUT_OFFSET),
-        data: { ...trialsData, tasks, onOpen: onOpenTasks },
+        data: { ...trialsData, tasks },
       },
       {
         id: "configs",
@@ -238,7 +245,6 @@ function Canvas({
     isLoadingTrials,
     isLoadingCounts,
     hasCounts,
-    onOpenTasks,
     moved,
   ])
 
@@ -366,6 +372,8 @@ function Canvas({
     ]
     const links = doc
       ? sketchEdges({ ...doc, links: drawableLinks(doc, stageIds) })
+          // A note may still be pinned to a stage the eval no longer has.
+          .filter(({ target }) => isCardId(target) || stageIds.has(target))
       : []
 
     return [
@@ -378,7 +386,7 @@ function Canvas({
       ...links.map((edge) => ({
         ...edge,
         ...facing(edge.source, edge.target),
-        deletable: canEdit,
+        deletable: edge.deletable ?? canEdit,
         selected: selected.has(edge.id),
         // The inline stroke hides React Flow's own colour for a selected line.
         style: {
@@ -404,7 +412,7 @@ function Canvas({
         ref={box}
         className="min-h-0 flex-1 outline-none"
         {...keys}
-        // Before a node's own click, so that the tasks card does not open its drawer.
+        // Before a node's own click, which would select it over the link's first end.
         onClickCapture={(event) => {
           if (!isConnecting) return
           const node = (event.target as Element).closest(".react-flow__node")
@@ -432,6 +440,12 @@ function Canvas({
             panOnDrag={tool === "select" ? MIDDLE_BUTTON : true}
             selectionKeyCode={tool === "move" ? null : "Shift"}
             nodesDraggable={tool !== "move"}
+            onNodeDoubleClick={(event, node) => {
+              const onButton = (event.target as Element).closest("button")
+              if (!isConnecting && !onButton) setOpenId(node.id)
+            }}
+            // A double-click opens; zoom has its buttons, the wheel and a pinch.
+            zoomOnDoubleClick={false}
             onNodesChange={followChanges}
             onEdgesChange={(changes: EdgeChangeset) =>
               followSelection(changes.getByType("select"))
@@ -445,8 +459,11 @@ function Canvas({
             onConnect={({ source, target }) =>
               canvas.change((before) => addLink(before, source, target))
             }
-            // The key is heard on the whole document, so a press in the drawer would reach here.
-            deleteKeyCode={canEdit && !isTasksOpen ? DELETE_KEYS : null}
+            // The key is heard on the whole document, so a press in the drawer or the dialog
+            // would reach here.
+            deleteKeyCode={
+              canEdit && !isTasksOpen && !isDialogOpen ? DELETE_KEYS : null
+            }
             onNodesDelete={(gone) =>
               canvas.change((before) =>
                 removeCards(
@@ -514,6 +531,27 @@ function Canvas({
             )
           }
           onClose={() => actions.setLabelling(null)}
+        />
+      )}
+      {openId !== null && (
+        <CardDialog
+          key={openId}
+          open={isDialogOpen}
+          onOpenChange={(isOpen) => !isOpen && setOpenId(null)}
+          target={isCardId(openId) ? { cardId: openId } : { stageId: openId }}
+          doc={doc ?? null}
+          change={canvas.change}
+          stage={openStage}
+          onAsk={() => {
+            actions.ask(openId)
+            setOpenId(null)
+          }}
+          onOpenTasks={() => {
+            setOpenId(null)
+            onOpenTasks()
+          }}
+          isReadOnly={canvas.isReadOnly}
+          saveError={canvas.error}
         />
       )}
     </div>

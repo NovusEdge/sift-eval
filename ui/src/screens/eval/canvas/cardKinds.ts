@@ -17,6 +17,14 @@ import {
 
 import type { CardKind } from "./canvasDoc"
 
+/** A rough card's badge; a sticky has none. */
+export const badgeOf = (kind: CardKind) =>
+  kind === "instruction"
+    ? undefined
+    : kind === "branch"
+      ? "Agent reshapes"
+      : "Yours"
+
 export const KIND_OF: Record<
   CardKind | "run" | "verdict",
   { label: string; icon: LucideIcon }

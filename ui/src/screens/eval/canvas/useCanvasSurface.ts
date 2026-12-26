@@ -166,8 +166,11 @@ export function useCanvasKeys({
     )
     if (onControl || selected.size !== 1) return
     const [id] = selected
-    if (!doc?.links.some((link) => link.id === id)) onOpen(id)
-    else if (canEdit) actions.startLabel(id)
+    if (!doc?.links.some((link) => link.id === id)) {
+      // Or the same press acts on what the dialog focuses.
+      event.preventDefault()
+      onOpen(id)
+    } else if (canEdit) actions.startLabel(id)
   }
 
   function onKeyDown(event: KeyboardEvent) {

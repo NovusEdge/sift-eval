@@ -275,6 +275,7 @@ export function useCanvasActions({
   return {
     contextAt,
     run,
+    ask,
     addPickToBar,
     add,
     addLinked,

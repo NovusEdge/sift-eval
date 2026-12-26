@@ -4,6 +4,7 @@ import type { CanvasDoc, SketchCard } from "./canvasDoc"
 import {
   copyCards,
   linkContext,
+  linksOf,
   nodeContext,
   pasteCards,
   pinnedPlace,
@@ -35,6 +36,18 @@ const doc: CanvasDoc = {
     { id: "l-stage", from: "tasks", to: "run", label: "" },
   ],
 }
+
+it("lists a card's links by the name of their other end", () => {
+  const fromCheck = { id: "l-check", from: "check guard", to: "c-a", label: "" }
+  const linked = { ...doc, links: [...doc.links, fromCheck] }
+  expect(linksOf(linked, "c-a")).toEqual({
+    linksIn: [{ linkId: "l-check", name: "guard" }],
+    linksOut: [
+      { linkId: "l-in", name: "c-note" },
+      { linkId: "l-out", name: "c-b" },
+    ],
+  })
+})
 
 describe("copy and paste", () => {
   const clip = copyCards(doc, ["c-a", "c-note", "tasks"])
