@@ -162,6 +162,6 @@ def test_the_route_grades_and_lists_the_versions(root: Path) -> None:
 
     assert listed.error is None
     assert _verdicts(listed) == [["fail"], ["pass"]]
-    assert [one.why for one in listed.rounds] == ["t", "hand edit"]
+    assert [one.why for one in listed.rounds] == ["t", "first version"]
     accepted, by_hand = (one.proposal_id for one in listed.rounds)
     assert accepted and by_hand is None
