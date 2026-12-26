@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { EMPTY_CANVAS, type CanvasDoc, type SketchCard } from "./canvasDoc"
-import { createCanvasSaver, rebaseCanvas } from "./canvasFile"
+import { createCanvasSaver, rebaseCanvas, unsavedCanvas } from "./canvasFile"
 
 const card = (id: string, title = id): SketchCard => ({
   id,
@@ -73,6 +73,22 @@ describe("rebaseCanvas", () => {
       links: [{ id: "l-1", from: "c-1", to: "c-2", label: "" }],
     }
     expect(rebaseCanvas(doc(card("c-1")), local, base).links).toEqual([])
+  })
+})
+
+describe("unsavedCanvas", () => {
+  afterEach(() => unsavedCanvas.dismiss())
+
+  it("holds a failed save until a later one of that eval succeeds", () => {
+    const listener = vi.fn()
+    const unsubscribe = unsavedCanvas.subscribe(listener)
+    unsavedCanvas.failed("a", new Error("gone"))
+    unsavedCanvas.saved("b")
+    expect(unsavedCanvas.get()).toEqual({ evalName: "a", message: "gone" })
+    unsavedCanvas.saved("a")
+    expect(unsavedCanvas.get()).toBeNull()
+    expect(listener).toHaveBeenCalledTimes(2)
+    unsubscribe()
   })
 })
 

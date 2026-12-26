@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 
 import { ApiError, fetchCanvas, saveCanvas, usesFixtures } from "@/lib/api"
 import { useApi } from "@/lib/useApi"
@@ -145,6 +151,35 @@ export function rebaseCanvas(
   })
 }
 
+type Unsaved = { evalName: string; message: string }
+
+function createUnsavedStore() {
+  let unsaved: Unsaved | null = null
+  const listeners = new Set<() => void>()
+  function set(next: Unsaved | null) {
+    unsaved = next
+    listeners.forEach((listener) => listener())
+  }
+  return {
+    get: () => unsaved,
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
+    failed(evalName: string, error: unknown) {
+      const message = error instanceof Error ? error.message : String(error)
+      set({ evalName, message })
+    },
+    saved(evalName: string) {
+      if (unsaved?.evalName === evalName) set(null)
+    },
+    dismiss: () => set(null),
+  }
+}
+
+/** Outside the hook: the app remounts a screen on an eval switch, so its state is gone. */
+export const unsavedCanvas = createUnsavedStore()
+
 type Session = { evalName: string; doc: CanvasDoc; saver: CanvasSaver }
 
 type Held = {
@@ -162,13 +197,11 @@ export function useCanvasFile(evalName: string) {
   )
   const loaded = useMemo(() => data && parseCanvas(data.doc), [data])
   const [held, setHeld] = useState<Held | null>(null)
-  // Not reset with the eval: it reports the one that was left.
-  const [unsaved, setUnsaved] = useState<{
-    evalName: string
-    message: string
-  } | null>(null)
+  const unsaved = useSyncExternalStore(
+    unsavedCanvas.subscribe,
+    unsavedCanvas.get
+  )
   const sessionRef = useRef<Session | null>(null)
-  if (held && held.evalName !== evalName) setHeld(null)
 
   useEffect(() => {
     const flush = () => void sessionRef.current?.saver.flush()
@@ -186,7 +219,11 @@ export function useCanvasFile(evalName: string) {
     const update = (change: Partial<Held>) =>
       setHeld((previous) => previous && { ...previous, ...change })
     const saver: CanvasSaver = createCanvasSaver({
-      save: (next, ifMatch) => saveCanvas(evalName, next, ifMatch),
+      save: async (next, ifMatch) => {
+        const answer = await saveCanvas(evalName, next, ifMatch)
+        if (!("conflict" in answer)) unsavedCanvas.saved(evalName)
+        return answer
+      },
       load: () => fetchCanvas(evalName),
       tag,
       base,
@@ -198,10 +235,9 @@ export function useCanvasFile(evalName: string) {
       },
       onError: (error) => {
         if (!isShown()) {
-          // Nothing retries this saver. After an unmount only the log is left.
+          // Nothing retries this saver.
           console.error(`Changes to ${evalName} were not saved`, error)
-          const message = error instanceof Error ? error.message : String(error)
-          setUnsaved({ evalName, message })
+          unsavedCanvas.failed(evalName, error)
           return
         }
         const isRefused = error instanceof ApiError && error.status === 403
@@ -239,5 +275,6 @@ export function useCanvasFile(evalName: string) {
     isReadOnly: usesFixtures() || (shown?.isRefused ?? false),
     /** The last eval left whose final save failed. */
     unsaved,
+    dismissUnsaved: unsavedCanvas.dismiss,
   }
 }
