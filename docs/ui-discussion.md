@@ -370,6 +370,14 @@ A second pass, drawn below the first as frames named "Fable · ", at the user's 
 
 Open: whether accept belongs on the canvas or only on the proposal page.
 
+A third pass, at the user's request ("a bit more intuitive, with a tool rail as well on the side ... symbols like draw-io ... a multi-use "+" kinda button on the top instead of the "sketching" bullshit ... edit existing evals ... too text heavy rn"). The first two passes are on the Archive page. It changes:
+
+- No sketch mode: the eval's canvas can always be edited, and the file is `canvas.sift`. A "+" at the top adds a step, data, an instruction or an intent line, starts from a template, or makes tasks from a csv or jsonl file.
+- A tool rail at the left (select, pan, connect, instruction, the shapes) beside the existing zoom rail.
+- A shape per kind, draw.io style: a rounded box for a task, a parallelogram for configs, hexagons for checks in a numbered lane in run order, a diamond for a branch, a cylinder for a dataset, a pill for the verdict, a sticky for an instruction. A shape holds a short name; detail is in a side panel on select.
+- Instructions are stickies on the canvas, pinned to a shape or to empty space; the prompt bar sends the canvas with them.
+- The agent's answer numbers each shape by the proposal that answers it, marks with an amber dot where it differs from the drawing, keeps a branch sift cannot run as a struck ghost, and lists the proposals with their proof in a side panel. The agent can ask back on an instruction.
+
 ## Left out
 
 - Reviewing single trials by hand.
