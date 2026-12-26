@@ -2153,10 +2153,14 @@ export interface components {
       judge_calls: number
       /** Judge Checks Not Run */
       judge_checks_not_run: string[]
+      /** Judges */
+      judges: components["schemas"]["JudgeCheck"][]
       /** Made At */
       made_at: string
       /** Number */
       number: number
+      /** Proposal Id */
+      proposal_id: string | null
       /** Rebuilt */
       rebuilt: boolean
       /** Trials */

@@ -30,6 +30,7 @@ from sift_eval.models import (
     TaskSpec,
     UnknownNameError,
 )
+from sift_eval.regrading import JudgeCheck, _judge
 from sift_eval.store import (
     _exec_command,
     _parse_grader,
@@ -65,11 +66,15 @@ class Round(BaseModel):
     """From 0, the oldest, and kept for good. What grades this round alone."""
     made_at: str
     why: str
+    proposal_id: str | None
+    """The accepted proposal that made the change; null for one made by hand."""
     rebuilt: bool
     approximate: bool
     approximate_why: list[str]
     judge_checks_not_run: list[str]
     """Judge checks without an answer in a grade of this round."""
+    judges: list[JudgeCheck]
+    """What each of those checks asks, under this round's grader."""
     judge_calls: int
     """The calls that asking them would take."""
     trials: list[RoundTrial]
@@ -102,6 +107,7 @@ class _Round:
     """From 0, the oldest. The log only grows, so a round keeps its number."""
     made_at: str
     why: str
+    proposal_id: str | None
     rebuilt: bool
     versions: dict[str, dict[str, Any]]
     """By task, the manifest in force, with its version hash under "version"."""
@@ -125,7 +131,10 @@ def _rounds(suite: SuiteSpec, grader_name: str) -> list[_Round]:
     in_force: dict[str, dict[str, Any]] = {}
     for (made_at, why), lines in changes:
         replaced = rebuilt = False
+        proposal_id = None
         for line in lines:
+            # A line from before sift kept it has none.
+            proposal_id = proposal_id or line.get("proposal_id")
             version = line["version"]
             if version not in manifests:
                 saved = load_json(versions_dir(suite) / f"{version}.json")
@@ -135,7 +144,9 @@ def _rounds(suite: SuiteSpec, grader_name: str) -> list[_Round]:
                 in_force[task] = manifests[version]
             rebuilt = rebuilt or line["rebuilt"]
         if replaced or not rounds:
-            rounds.append(_Round(len(rounds), made_at, why, rebuilt, dict(in_force)))
+            rounds.append(
+                _Round(len(rounds), made_at, why, proposal_id, rebuilt, dict(in_force))
+            )
     return rounds
 
 
@@ -432,6 +443,7 @@ def list_rounds(
     for one_round in reversed(_rounds(suite, name)):
         caveats: dict[str, None] = {}
         not_run: list[str] = []
+        judges: dict[tuple[str, str, str, str | None], JudgeCheck] = {}
         verdicts = []
         for run_dir, run in trials:
             manifest = one_round.versions.get(run.task)
@@ -442,7 +454,14 @@ def list_rounds(
                 caveats.update(dict.fromkeys(_caveats(_stored_grader(suite, manifest), manifest)))
             else:
                 caveats.update(dict.fromkeys(saved[1]))
-                not_run += _unanswered_judges(saved[0])
+                unanswered = _unanswered_judges(saved[0])
+                not_run += unanswered
+                if unanswered:
+                    for check in _stored_grader(suite, manifest).checks:
+                        if check.name in unanswered:
+                            asks = _judge(check)
+                            key = (asks.check, asks.provider, asks.model, asks.endpoint)
+                            judges[key] = asks
             verdicts.append(
                 RoundTrial(
                     task=run.task,
@@ -456,11 +475,13 @@ def list_rounds(
                 number=one_round.number,
                 made_at=one_round.made_at,
                 why=one_round.why,
+                proposal_id=one_round.proposal_id,
                 rebuilt=one_round.rebuilt,
                 approximate=bool(caveats),
                 approximate_why=list(caveats),
                 judge_checks_not_run=sorted(set(not_run)),
                 judge_calls=len(not_run),
+                judges=list(judges.values()),
                 trials=verdicts,
             )
         )
