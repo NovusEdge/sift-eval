@@ -50,6 +50,17 @@ A `dir` from `run --json` is the argument `inspect` takes:
 sift run evals -n 3 -g --json | jq -r '.trials[] | select(.status != "ok") | .dir'
 ```
 
+## What `sift serve` prints
+
+On a terminal, `sift serve` shows a panel with the address as a link and one row for each eval: its name, folder, tasks, configs and the pass rate of its newest finished batch. Below the panel, a footer follows the server until Ctrl-C:
+
+- the connected agents;
+- the open requests and the proposals you have not answered;
+- a running batch and its progress;
+- the last 8 events, such as an agent that connected or a proposal that arrived.
+
+A dumb terminal (`TERM=dumb`) gets the panel without the footer. When the output is piped or redirected, or rich is not installed, `sift serve` prints plain lines only: `sift serve listening on <url>` and any warning.
+
 ## Remembered folders
 
 `sift serve` and `sift mcp` also serve every folder you told sift to remember, so the evals of several projects open together without naming them each time. The "New eval" form of the web UI adds to the same list.

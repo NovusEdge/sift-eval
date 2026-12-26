@@ -4,12 +4,14 @@ import html
 import importlib.resources
 import ipaddress
 import socket
+import sys
 import urllib.parse
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
 from sift_eval.eval_folders import served_folders
+from sift_eval.pretty import console_for
 from sift_eval.remembered_folders import same_folder
 from sift_eval.store import load_suite, parse_time
 
@@ -165,6 +167,7 @@ class _SiftServer:
             trial_figures_cache={},
             starter=Starter(lambda: state.served_paths) if self.accepts_writes else None,
         )
+        self.state = state
         self._starter = state.starter
         self._state = state
         self._server = uvicorn.Server(
@@ -258,26 +261,45 @@ def serve_paths(
         remembered=remembered,
     )
     bound_host, bound_port = server.server_address[:2]
-    print(f"sift serve listening on http://{bound_host}:{bound_port}/", flush=True)
+    url = f"http://{bound_host}:{bound_port}/"
+    warnings = []
     if not server.accepts_writes:
-        print(
+        warnings.append(
             f"Bound to {bound_host}, not a loopback address: reviews, decisions and UI settings "
             "cannot be saved. "
-            "Pass --allow-remote-writes to accept writes from anyone who can reach the port.",
-            flush=True,
+            "Pass --allow-remote-writes to accept writes from anyone who can reach the port."
         )
+    notes = []
     if server.single_eval_dir is None and not (_packaged_ui_dir() / "index.html").is_file():
-        print(
+        notes.append(
             "Serving a folder of evals: they are listed at /api/evals. "
-            "The built-in page needs one eval: sift serve <eval>",
-            flush=True,
+            "The built-in page needs one eval: sift serve <eval>"
         )
+    console = console_for(sys.stdout)
+    footer = None
+    if console is None:
+        for line in (f"sift serve listening on {url}", *warnings, *notes):
+            print(line, flush=True)
+    else:
+        # Imported here: it needs rich, which a plain run may not have.
+        from sift_eval.serve_terminal import Footer, eval_rows, start_panel
+
+        console.print(start_panel(url, eval_rows(server.state), warnings, notes))
+        # A dumb terminal cannot move the cursor, so each frame would be printed anew.
+        if not console.is_dumb_terminal:
+            footer = Footer(console, server.state)
     try:
+        if footer is not None:
+            footer.start()
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if footer is not None:
+            footer.stop()
         server.server_close()
+        if console is not None:
+            console.print("sift serve stopped")
     return 0
 
 

@@ -90,7 +90,8 @@ def _started(state: ServeState) -> models.StartedAgentState | None:
     return models.StartedAgentState(program=agent.program, model=agent.model, turns=turns)
 
 
-def _look(state: ServeState, *, with_trials: bool = True) -> dict[_Kind, Any]:
+def look(state: ServeState, *, with_trials: bool = True) -> dict[_Kind, Any]:
+    """What there is to see, by kind. A kind that differs from an earlier look changed."""
     eval_dirs = _eval_dirs(state.served_paths)
     locations = _runs_locations(eval_dirs)
     seen: dict[_Kind, Any] = {
@@ -119,13 +120,14 @@ def list_agents(request: Request) -> Response:
 async def stream_events(request: Request) -> AsyncIterator[models.Change]:
     """Says what kind of thing changed. A page reads it again from its own route."""
     state = _state(request)
-    seen = await asyncio.to_thread(_look, state)
+    seen = await asyncio.to_thread(look, state)
     # A page that reads everything on this event misses nothing: what changes from here
     # on differs from `seen`. It also comes again after a lost connection.
     yield models.Change(changed=list(seen))
-    for look in itertools.count(1):
+    for count in itertools.count(1):
         await asyncio.sleep(_LOOK_EVERY_SECS)
-        now = await asyncio.to_thread(_look, state, with_trials=look % _LOOKS_PER_TRIALS_LOOK == 0)
+        with_trials = count % _LOOKS_PER_TRIALS_LOOK == 0
+        now = await asyncio.to_thread(look, state, with_trials=with_trials)
         changed = [kind for kind in now if now[kind] != seen[kind]]
         seen |= now
         if changed:
