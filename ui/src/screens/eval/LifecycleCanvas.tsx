@@ -18,7 +18,7 @@ import type { TaskDefinition, TrialListItem } from "@/lib/api"
 import { useStoredText } from "@/lib/settings"
 
 import { addLink, isCardId, moveCards, updateLink } from "./canvas/canvasDoc"
-import { presentSelection } from "./canvas/canvasEdits"
+import { freePlace, presentSelection } from "./canvas/canvasEdits"
 import type { useCanvasFile } from "./canvas/canvasFile"
 import { CardDialog } from "./canvas/CardDialog"
 import { CanvasTools, FIT_VIEW, type Tool } from "./canvas/CanvasTools"
@@ -474,7 +474,12 @@ function Canvas({
                   if (!box.current) return
                   const centre = centreOf({ currentTarget: box.current })
                   const { x, y } = screenToFlow(centre)
-                  actions.add(kind, { x: x - STAGE_WIDTH / 2, y })
+                  const size = {
+                    width: STAGE_WIDTH,
+                    height: UNMEASURED_HEIGHT,
+                  }
+                  const want = { x: x - STAGE_WIDTH / 2, y }
+                  actions.add(kind, freePlace(want, size, nodes.map(boxOf)))
                 }}
                 onAskCanvas={
                   doc
@@ -573,7 +578,7 @@ const checkId = ({ name }: { name: string }) => `check ${name}`
 const failedOf = (results: CheckResults | null) =>
   results ? `, ${results.failed} failed of ${results.ran}` : ""
 
-const NO_BOX = { x: 0, y: 0, left: 0, right: 0, top: 0 }
+const NO_BOX = { x: 0, y: 0, left: 0, right: 0, top: 0, bottom: 0 }
 
 /**
  * Where a node is, with `x` and `y` its middle. Its position's x is its left edge and the y
@@ -588,5 +593,6 @@ function boxOf({ position, measured }: LifecycleNode) {
     left: position.x,
     right: position.x + width,
     top: position.y - height / 2,
+    bottom: position.y + height / 2,
   }
 }

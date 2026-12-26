@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { CanvasDoc, SketchCard } from "./canvasDoc"
 import {
   copyCards,
+  freePlace,
   linkContext,
   linksOf,
   nodeContext,
@@ -101,6 +102,21 @@ describe("tidyCards", () => {
 
   it("leaves the document alone with no cards to move", () => {
     expect(tidyCards(doc, ["tasks"])).toBe(doc)
+  })
+})
+
+it("moves a new card past everything stacked where it was to go", () => {
+  const size = { width: 100, height: 40 }
+  const stage = { left: 0, right: 100, top: -50, bottom: 50 }
+  const below = { left: 0, right: 100, top: 90, bottom: 150 }
+  const aside = { left: 500, right: 600, top: -500, bottom: 500 }
+  expect(freePlace({ x: 0, y: 10 }, size, [stage, below, aside])).toEqual({
+    x: 0,
+    y: -94,
+  })
+  expect(freePlace({ x: 300, y: 10 }, size, [stage, below, aside])).toEqual({
+    x: 300,
+    y: 10,
   })
 })
 

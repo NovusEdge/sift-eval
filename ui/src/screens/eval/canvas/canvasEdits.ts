@@ -70,6 +70,39 @@ export const topLeft = (cards: readonly { x: number; y: number }[]) => ({
   y: Math.min(...cards.map(({ y }) => y)),
 })
 
+const FREE_GAP = 24
+
+type Box = { left: number; right: number; top: number; bottom: number }
+
+/**
+ * The place nearest `want`, straight up or down, where a card covers none of `taken`.
+ * As on the canvas, x is the card's left edge and y its middle.
+ */
+export function freePlace(
+  want: { x: number; y: number },
+  size: { width: number; height: number },
+  taken: readonly Box[]
+): { x: number; y: number } {
+  const inColumn = taken.filter(
+    (box) =>
+      want.x < box.right + FREE_GAP && want.x + size.width + FREE_GAP > box.left
+  )
+  const reach = size.height / 2 + FREE_GAP
+  // Each step jumps past a box in the way, so it ends once it is past them all.
+  function search(direction: 1 | -1) {
+    let y = want.y
+    for (;;) {
+      const hit = inColumn.find(
+        (box) => y - reach < box.bottom && y + reach > box.top
+      )
+      if (!hit) return y
+      y = direction === 1 ? hit.bottom + reach : hit.top - reach
+    }
+  }
+  const [down, up] = [search(1), search(-1)]
+  return { x: want.x, y: down - want.y <= want.y - up ? down : up }
+}
+
 const TIDY_ROWS = 2
 const TIDY_STEP = 264
 
