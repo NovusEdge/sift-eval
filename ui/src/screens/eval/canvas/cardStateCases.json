@@ -1,0 +1,296 @@
+{
+  "cases": [
+    {
+      "name": "no-proposal",
+      "card": "c-a",
+      "proposals": [],
+      "closings": [],
+      "expect": { "state": "rough", "proposal": null }
+    },
+    {
+      "name": "open",
+      "card": "c-a",
+      "proposals": [
+        {
+          "id": "20261226T100000Z-aaaaaa",
+          "state": "open",
+          "revised_at": "2026-12-26T10:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": null
+        }
+      ],
+      "closings": [],
+      "expect": { "state": "proposed", "proposal": "20261226T100000Z-aaaaaa" }
+    },
+    {
+      "name": "sent-back",
+      "card": "c-a",
+      "proposals": [
+        {
+          "id": "20261226T100000Z-aaaaaa",
+          "state": "sent_back",
+          "revised_at": "2026-12-26T10:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": "Too strict\nand slow"
+        }
+      ],
+      "closings": [],
+      "expect": { "state": "sent_back", "proposal": "20261226T100000Z-aaaaaa" }
+    },
+    {
+      "name": "rejected",
+      "card": "c-a",
+      "proposals": [
+        {
+          "id": "20261226T100000Z-aaaaaa",
+          "state": "rejected",
+          "revised_at": "2026-12-26T10:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": "Not this"
+        }
+      ],
+      "closings": [],
+      "expect": { "state": "rejected", "proposal": "20261226T100000Z-aaaaaa" }
+    },
+    {
+      "name": "not-done",
+      "card": "c-a",
+      "proposals": [],
+      "closings": [
+        {
+          "at": "2026-12-26T10:00:00Z",
+          "cards": ["c-a"],
+          "reason": "Needs a config"
+        }
+      ],
+      "expect": { "state": "not_done", "proposal": null }
+    },
+    {
+      "name": "folded",
+      "card": "c-a",
+      "proposals": [
+        {
+          "id": "20261226T100000Z-aaaaaa",
+          "state": "accepted",
+          "revised_at": "2026-12-26T10:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": null
+        }
+      ],
+      "closings": [],
+      "expect": { "state": "folded", "proposal": "20261226T100000Z-aaaaaa" }
+    },
+    {
+      "name": "dropped-in-latest-revision",
+      "card": "c-a",
+      "proposals": [
+        {
+          "id": "20261226T100000Z-aaaaaa",
+          "state": "open",
+          "revised_at": "2026-12-26T11:00:00Z",
+          "cards": ["c-b"],
+          "answer_text": null
+        }
+      ],
+      "closings": [],
+      "expect": { "state": "rough", "proposal": null }
+    },
+    {
+      "name": "accepted-then-open",
+      "card": "c-a",
+      "proposals": [
+        {
+          "id": "20261226T100000Z-aaaaaa",
+          "state": "accepted",
+          "revised_at": "2026-12-26T10:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": null
+        },
+        {
+          "id": "20261226T110000Z-bbbbbb",
+          "state": "open",
+          "revised_at": "2026-12-26T11:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": null
+        }
+      ],
+      "closings": [],
+      "expect": { "state": "proposed", "proposal": "20261226T110000Z-bbbbbb" }
+    },
+    {
+      "name": "open-revised-before-accepted",
+      "card": "c-a",
+      "proposals": [
+        {
+          "id": "20261226T100000Z-aaaaaa",
+          "state": "open",
+          "revised_at": "2026-12-26T10:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": null
+        },
+        {
+          "id": "20261226T110000Z-bbbbbb",
+          "state": "accepted",
+          "revised_at": "2026-12-26T11:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": null
+        }
+      ],
+      "closings": [],
+      "expect": { "state": "folded", "proposal": "20261226T110000Z-bbbbbb" }
+    },
+    {
+      "name": "later-id-wins-a-tie",
+      "card": "c-a",
+      "proposals": [
+        {
+          "id": "20261226T100000Z-aaaaaa",
+          "state": "open",
+          "revised_at": "2026-12-26T12:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": null
+        },
+        {
+          "id": "20261226T110000Z-bbbbbb",
+          "state": "rejected",
+          "revised_at": "2026-12-26T12:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": "Not this"
+        },
+        {
+          "id": "20261226T103000Z-cccccc",
+          "state": "accepted",
+          "revised_at": "2026-12-26T12:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": null
+        }
+      ],
+      "closings": [],
+      "expect": { "state": "rejected", "proposal": "20261226T110000Z-bbbbbb" }
+    },
+    {
+      "name": "withdrawn-is-ignored",
+      "card": "c-a",
+      "proposals": [
+        {
+          "id": "20261226T100000Z-aaaaaa",
+          "state": "accepted",
+          "revised_at": "2026-12-26T10:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": null
+        },
+        {
+          "id": "20261226T110000Z-bbbbbb",
+          "state": "withdrawn",
+          "revised_at": "2026-12-26T11:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": null
+        }
+      ],
+      "closings": [],
+      "expect": { "state": "folded", "proposal": "20261226T100000Z-aaaaaa" }
+    },
+    {
+      "name": "closing-names-other-card",
+      "card": "c-a",
+      "proposals": [
+        {
+          "id": "20261226T100000Z-aaaaaa",
+          "state": "open",
+          "revised_at": "2026-12-26T10:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": null
+        }
+      ],
+      "closings": [
+        {
+          "at": "2026-12-26T10:05:00Z",
+          "cards": ["c-b"],
+          "reason": "Needs a config"
+        }
+      ],
+      "expect": { "state": "proposed", "proposal": "20261226T100000Z-aaaaaa" }
+    },
+    {
+      "name": "proposed-after-not-done",
+      "card": "c-a",
+      "proposals": [
+        {
+          "id": "20261226T110000Z-bbbbbb",
+          "state": "open",
+          "revised_at": "2026-12-26T11:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": null
+        }
+      ],
+      "closings": [
+        {
+          "at": "2026-12-26T10:00:00Z",
+          "cards": ["c-a"],
+          "reason": "Needs a config"
+        }
+      ],
+      "expect": { "state": "proposed", "proposal": "20261226T110000Z-bbbbbb" }
+    },
+    {
+      "name": "closing-wins-a-tie",
+      "card": "c-a",
+      "proposals": [
+        {
+          "id": "20261226T100000Z-aaaaaa",
+          "state": "rejected",
+          "revised_at": "2026-12-26T10:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": null
+        }
+      ],
+      "closings": [
+        {
+          "at": "2026-12-26T10:00:00Z",
+          "cards": ["c-a"],
+          "reason": "Asked again, no tool"
+        }
+      ],
+      "expect": { "state": "not_done", "proposal": null }
+    },
+    {
+      "name": "brought-back-in-the-same-second",
+      "card": "c-a",
+      "proposals": [
+        {
+          "id": "20261226T100000Z-aaaaaa",
+          "state": "accepted",
+          "revised_at": "2026-12-26T10:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": null
+        }
+      ],
+      "closings": [],
+      "brought_back": { "c-a": "2026-12-26T10:00:00.400Z" },
+      "expect": { "state": "rough", "proposal": null }
+    },
+    {
+      "name": "proposed-after-brought-back",
+      "card": "c-a",
+      "proposals": [
+        {
+          "id": "20261226T100000Z-aaaaaa",
+          "state": "accepted",
+          "revised_at": "2026-12-26T10:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": null
+        },
+        {
+          "id": "20261226T120000Z-cccccc",
+          "state": "open",
+          "revised_at": "2026-12-26T12:00:00Z",
+          "cards": ["c-a"],
+          "answer_text": null
+        }
+      ],
+      "closings": [],
+      "brought_back": { "c-a": "2026-12-26T11:00:00.250Z" },
+      "expect": { "state": "proposed", "proposal": "20261226T120000Z-cccccc" }
+    }
+  ]
+}

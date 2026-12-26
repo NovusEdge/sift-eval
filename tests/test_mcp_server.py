@@ -102,7 +102,8 @@ def test_read_eval_returns_the_canvas(root: Path) -> None:
     async def work(call: Call) -> None:
         assert (await call("read_eval"))[0]["canvas"] is None
         (root / "canvas.sift").write_text(json.dumps(document), encoding="utf-8")
-        assert (await call("read_eval"))[0]["canvas"] == document
+        rough = {**document["cards"][0], "state": "rough", "proposal": None}
+        assert (await call("read_eval"))[0]["canvas"] == {**document, "cards": [rough]}
 
     _with_agent(root, work)
 

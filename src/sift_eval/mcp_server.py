@@ -29,7 +29,8 @@ from pydantic import Field
 from sift_eval import __version__, agent_requests, connect, proposals
 from sift_eval.agent_activity import REFRESH_SECS, ActivityFile, ToolCall
 from sift_eval.agent_requests import STUCK_AFTER, AgentRequest
-from sift_eval.canvas_file import read_canvas
+from sift_eval.canvas_file import CANVAS_FILE_NAME, canvas_problem, read_canvas
+from sift_eval.card_states import card_state, closings_of, namings_of
 from sift_eval.check_answers import Example, look_at, shown_examples
 from sift_eval.check_tryout import try_rest
 from sift_eval.check_types import CHECK_TYPES, COMMON_SETTINGS
@@ -760,7 +761,9 @@ def create_mcp_server(
         the intent with intent_sha256. canvas is the person's sketch from canvas.sift (cards
         with their words, links between cards and stages), or null; a card id starts with c-,
         and a link end without that prefix names a stage: tasks, configs, run, verdict or
-        check <name>.
+        check <name>. Each card has its `state` (rough, proposed, sent_back, rejected,
+        not_done, folded) and the `proposal` that gave it, so you can tell which cards are
+        done. canvas_error says why canvas is null when canvas.sift is there but broken.
         """
         suite = the_eval(eval_name)
         shown = eval_definition(suite)
@@ -777,8 +780,18 @@ def create_mcp_server(
         shown["intent_sha256"] = (
             None if raw_intent is None else proposals.grader_sha256(raw_intent)
         )
-        shown["canvas"] = read_canvas(suite.root_dir)
         saved, unreadable = proposals.list_proposals(suite)
+        canvas = read_canvas(suite.root_dir)
+        if canvas is not None:
+            namings = namings_of(saved)
+            closings = closings_of(agent_requests.list_requests(suite)[0])
+            for one in canvas["cards"]:
+                state = card_state(one["id"], namings, closings)
+                one["state"], one["proposal"] = state.state, state.proposal
+        shown["canvas"] = canvas
+        # A missing canvas is no error: most evals have none.
+        is_there = (suite.root_dir / CANVAS_FILE_NAME).exists()
+        shown["canvas_error"] = canvas_problem(suite.root_dir) if is_there else None
         shown["proposals"] = [
             {
                 "proposal_id": proposal.id,
