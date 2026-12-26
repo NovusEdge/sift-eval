@@ -70,6 +70,7 @@ describe("canvas picks", () => {
   it("the whole canvas is one pick that points at read_eval", () => {
     const doc = { cards: [{ kind: "task", title: "", text: "" }], links: [] }
     expect(wholeCanvasPick(doc).detail).toContain("read_eval")
+    expect(wholeCanvasPick(doc).title).toBe("canvas 1 card")
   })
 
   it("a stage pick names the stage", () => {

@@ -230,8 +230,8 @@ export const wholeCanvasPick = (doc: {
 }): PagePick => ({
   kind: "canvas",
   name: "canvas.sift",
-  title: `canvas ${doc.cards.length} cards`,
-  detail: `${doc.cards.length} cards and ${doc.links.length} links; the full sketch is in read_eval`,
+  title: `canvas ${counted(doc.cards.length, "card")}`,
+  detail: `${counted(doc.cards.length, "card")} and ${counted(doc.links.length, "link")}; the full sketch is in read_eval`,
   trials: [],
 })
 
