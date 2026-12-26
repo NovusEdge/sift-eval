@@ -11,6 +11,7 @@ import { type Finding, findFindings, findingsNote } from "@/lib/data/findings"
 import { useFilters } from "@/lib/filters"
 import { navigate, trialPath, useSearch } from "@/lib/route"
 import { cn } from "@/lib/utils"
+import { useOverviewBatch } from "@/shell/useOverviewBatch"
 
 import {
   detailBeside,
@@ -120,10 +121,15 @@ function FindingRow({ finding }: { finding: Finding }) {
   const search = useSearch()
   const counts = findingCounts(finding.trials)
   const detail = detailBeside(finding.detail, counts.said)
+  const { withShownBatch } = useOverviewBatch()
 
   function openFirst() {
     const { task, config_slug, trial_id } = notPassed[0]
-    navigate(trialPath(task, config_slug, trial_id), { finding: id })
+    // The batch goes along, or the trial's previous and next walk every batch.
+    navigate(trialPath(task, config_slug, trial_id), {
+      finding: id,
+      filters: withShownBatch({}),
+    })
   }
 
   return (

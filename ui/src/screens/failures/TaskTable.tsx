@@ -37,12 +37,14 @@ import {
   plannedText,
   withPlannedConfigs,
 } from "@/lib/data/plannedCells"
+import type { Filters } from "@/lib/filterQuery"
 import { useFilters } from "@/lib/filters"
 import { navigate, trialPath, useSearch } from "@/lib/route"
 import { cn } from "@/lib/utils"
 import { useEvalData } from "@/shell/evalData"
 import { PRESENCE_BOX } from "@/shell/presence"
 import { useRuns } from "@/shell/runs"
+import { useOverviewBatch } from "@/shell/useOverviewBatch"
 
 import {
   columnLayout,
@@ -72,6 +74,8 @@ type Mark = { id: string; column: number }
  */
 export function TaskTable({ trials }: { trials: TrialListItem[] }) {
   const search = useSearch()
+  // The batch goes along to a trial, or the trial's previous and next walk every batch.
+  const trialFilters = useOverviewBatch().withShownBatch({})
   const planned = usePlannedCells(trials)
   const { rows } = useMemo(
     () => failuresGrid(trials, [...planned.values()]),
@@ -246,6 +250,7 @@ export function TaskTable({ trials }: { trials: TrialListItem[] }) {
                           cell={cell}
                           planned={plannedOf(row.task, cell)}
                           tabIndex={hasFocus ? cells.tabIndexOf(id) : -1}
+                          trialFilters={trialFilters}
                         />
                       </TableCell>
                     )
@@ -447,11 +452,13 @@ function Cell({
   cell,
   planned,
   tabIndex,
+  trialFilters,
 }: {
   task: string
   cell: GridCell
   planned: PlannedCell | undefined
   tabIndex: number
+  trialFilters: Filters
 }) {
   const { config, trials, passed } = cell
   const still = plannedText(planned)
@@ -484,7 +491,11 @@ function Cell({
       tabIndex={tabIndex}
       title={meaning}
       aria-label={`${task}, ${config}: ${meaning}`}
-      onClick={() => navigate(trialPath(task, config, toOpen.trial_id))}
+      onClick={() =>
+        navigate(trialPath(task, config, toOpen.trial_id), {
+          filters: trialFilters,
+        })
+      }
       className={cn(
         // Under the figure: beside it, in a 36px column, it reads as the next cell's.
         "inline-flex cursor-pointer flex-col items-center rounded-sm px-0.5 py-px outline-ring hover:bg-raised focus-visible:outline-2",
