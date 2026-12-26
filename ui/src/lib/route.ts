@@ -10,9 +10,11 @@ import { type Filters, writeFilters } from "./filterQuery"
 import { currentPlace } from "./returnPlace"
 
 const SCREEN_BY_PATH = {
-  "/": "overview",
+  // Overview and Failures became halves of Observations; their addresses, in saved links and
+  // in links between cards, open it.
+  "/": "observations",
   "/observations": "observations",
-  "/failures": "failures",
+  "/failures": "observations",
   "/eval": "eval",
   "/eval/canvas": "eval-canvas",
   "/eval/blind-spots": "blind-spots",

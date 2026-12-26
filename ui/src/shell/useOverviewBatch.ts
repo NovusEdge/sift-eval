@@ -9,12 +9,11 @@ import { useEvalData } from "./evalData"
 import { useRunningIds } from "./runs"
 
 /**
- * On Overview, and on Observations which shows its cards, an address with no batch means the
- * newest one.
+ * On Observations, which shows Overview's cards, an address with no batch means the newest one.
  */
 export function useShowsNewestBatch(): boolean {
   const { screen } = useRoute()
-  return screen === "overview" || screen === "observations"
+  return screen === "observations"
 }
 
 /** What Overview shows of the batches. */

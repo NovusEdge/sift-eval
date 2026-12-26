@@ -34,10 +34,8 @@ import {
   useUndecidedReport,
 } from "@/screens/eval/blindSpots/useUndecidedReport"
 import { Experiments } from "@/screens/Experiments"
-import { Failures } from "@/screens/Failures"
 import { Home } from "@/screens/Home"
 import { Observations } from "@/screens/Observations"
-import { Overview } from "@/screens/Overview"
 import { ProposalScreen } from "@/screens/proposals/ProposalScreen"
 import { Proposals } from "@/screens/proposals/Proposals"
 import { RequestScreen } from "@/screens/proposals/RequestScreen"
@@ -198,12 +196,8 @@ function UnknownEval({ evalName }: { evalName: string }) {
 
 function Screen({ route, search }: { route: Route; search: string }) {
   switch (route.screen) {
-    case "overview":
-      return <Overview />
     case "observations":
       return <Observations />
-    case "failures":
-      return <Failures />
     case "trial":
       return (
         <TrialScreen

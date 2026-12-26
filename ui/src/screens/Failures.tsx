@@ -1,56 +1,11 @@
 import type { ReactNode } from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
-import { fetchSummary, type Summary, type TrialListItem } from "@/lib/api"
-import { startTimeRange } from "@/lib/data/dateRange"
-import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
-import { useFilters } from "@/lib/filters"
-import { combineAnswers, useApi } from "@/lib/useApi"
-import { useEvalData } from "@/shell/evalData"
-import { ScreenFrame } from "@/shell/ScreenFrame"
+import type { Summary, TrialListItem } from "@/lib/api"
 
 import { ByCheckTile, ConsistencyTile } from "./failures/FailureTiles"
 import { FindingsTile } from "./failures/FindingsTile"
 import { TaskTable } from "./failures/TaskTable"
-import { useShownTrials } from "./failures/useShownTrials"
-
-export function Failures() {
-  const { filters } = useFilters()
-  const { experiment, batch, agent, from, to } = filters
-  const serverFilters = {
-    experiment,
-    batch,
-    agent,
-    ...startTimeRange(from, to),
-  }
-  const summary = useApi(() => fetchSummary(serverFilters), [serverFilters], {
-    refetchOnFocus: true,
-  })
-  const shownTrials = useShownTrials()
-  const { data, error, loading } = combineAnswers(
-    shownTrials,
-    summary,
-    useEvalData().trials
-  )
-
-  return (
-    <ScreenFrame
-      title="Failures"
-      loading={loading && <FailuresSkeleton />}
-      error={error}
-      data={data}
-      empty={data && noTrialsMessage(data[2], data[0])}
-    >
-      {data && (
-        <FailuresBody
-          trials={data[0]}
-          summary={data[1]}
-          ofEveryConfig={shownTrials.ofEveryConfig ?? data[0]}
-        />
-      )}
-    </ScreenFrame>
-  )
-}
 
 export function FailuresBody({
   trials,

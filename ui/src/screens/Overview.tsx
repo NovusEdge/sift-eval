@@ -55,10 +55,6 @@ export type ShownFigures = {
   summaryError: Error | null
 }
 
-export function Overview() {
-  return <OverviewScreen title="Overview" />
-}
-
 /** Overview, or its cards at the top of a screen that goes on under them. */
 export function OverviewScreen({
   title,
