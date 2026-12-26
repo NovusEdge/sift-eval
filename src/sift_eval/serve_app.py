@@ -347,20 +347,28 @@ def list_evals(request: Request) -> Response:
 def post_eval(request: Request, body: _Body) -> Response:
     state = _state(request)
     data = _json_object(request, body)
-    name, template, folder, agent = (
-        data.get(key) for key in ("name", "template", "folder", "agent")
+    name, template, folder, agent, workspace, test_command = (
+        data.get(key)
+        for key in ("name", "template", "folder", "agent", "workspace", "test_command")
     )
-    if not all(isinstance(value, str) for value in (name, template, folder)) or not isinstance(
-        agent, str | None
+    if not all(isinstance(value, str) for value in (name, template, folder)) or not all(
+        isinstance(value, str | None) for value in (agent, workspace, test_command)
     ):
         raise _ApiError(
             400,
             "invalid_request",
-            "Expected 'name', 'template' and 'folder', and optionally 'agent'",
+            "Expected 'name', 'template' and 'folder', and optionally 'agent', 'workspace' "
+            "and 'test_command'",
         )
     try:
         created = create_eval(
-            state.served_paths, folder=folder, name=name, template=template, agent=agent
+            state.served_paths,
+            folder=folder,
+            name=name,
+            template=template,
+            agent=agent,
+            workspace=workspace,
+            test_command=test_command,
         )
     except NewEvalError as exc:
         raise _ApiError(exc.status, exc.code, str(exc)) from exc

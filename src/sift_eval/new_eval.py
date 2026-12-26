@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -11,9 +12,13 @@ from pathlib import Path
 
 from sift_eval.agent_runners import AGENTS
 from sift_eval.eval_folders import creatable_folders, find_eval_folders
+from sift_eval.new_tasks import _source_and_ref
 from sift_eval.store import _validate_name
+from sift_eval.validate import _is_a_tree_in
 
-TEMPLATES = ("coding-agent", "python-agent")
+TEMPLATES = ("coding-agent", "python-agent", "blank")
+# Anything else is read as a folder, so git's other transports (ext::) never reach git.
+_URL = re.compile(r"(?:https?|ssh|git|file)://\S+|[\w.-]+@[\w.-]+:\S+")
 # Well under the 255 bytes a file system gives one name, and what a sidebar can show.
 MAX_NAME_LENGTH = 64
 # Windows opens a device for these, with any extension, so no folder can be named so.
@@ -57,8 +62,48 @@ def _is_taken(served_paths: Sequence[Path], folder: Path, name: str) -> bool:
     return any(child.name.casefold() == wanted for child in folder.iterdir())
 
 
+def split_repository(raw: str) -> tuple[str, str | None, bool]:
+    """The repository's source, its ref or None, and whether the source is a git URL."""
+    if _URL.fullmatch(raw):
+        at = raw.rfind("@")
+        # An `@` before the path is the user's name.
+        if at > max(raw.rfind("/"), raw.rfind(":")):
+            return raw[:at], raw[at + 1 :], True
+        return raw, None, True
+    return (*_source_and_ref(os.path.expanduser(raw)), False)
+
+
+def _refused(message: str) -> NewEvalError:
+    return NewEvalError(400, "invalid_workspace", message)
+
+
+def _checked_ref(repo: Path, ref: str | None) -> None:
+    # git would read a leading dash as an option.
+    if ref is not None and (ref.startswith("-") or not _is_a_tree_in(repo, ref)):
+        raise _refused(f"{ref!r} is no ref in {repo}")
+
+
+def _checked_folder(source: str, ref: str | None) -> str:
+    """The eval.toml text for a local repository."""
+    folder = Path(source)
+    if not folder.is_absolute():
+        raise _refused("Give the folder as an absolute path, or one starting with ~")
+    if not folder.is_dir():
+        raise _refused(f"{folder} is not a folder")
+    _checked_ref(folder, ref)
+    resolved = str(folder.resolve())
+    return resolved if ref is None else f"{resolved}@{ref}"
+
+
 def create_eval(
-    served_paths: Sequence[Path], *, folder: str, name: str, template: str, agent: str | None
+    served_paths: Sequence[Path],
+    *,
+    folder: str,
+    name: str,
+    template: str,
+    agent: str | None,
+    workspace: str | None = None,
+    test_command: str | None = None,
 ) -> Path:
     """Make the eval and return its folder. `folder` must be one `creatable_folders` gives,
     as it gives it: the request names no other path."""
@@ -71,10 +116,33 @@ def create_eval(
     if template not in TEMPLATES:
         raise NewEvalError(400, "invalid_request", f"'template' is one of: {', '.join(TEMPLATES)}")
     if agent is not None:
-        if template != "coding-agent":
-            raise NewEvalError(400, "agent_not_allowed", "An agent needs the coding-agent template")
+        if template not in ("coding-agent", "blank"):
+            raise NewEvalError(
+                400, "agent_not_allowed", "An agent needs the coding-agent or blank template"
+            )
         if agent not in AGENTS:
             raise NewEvalError(400, "invalid_request", f"'agent' is one of: {', '.join(AGENTS)}")
+    written_workspace = None
+    if template == "blank":
+        if agent is None:
+            raise NewEvalError(400, "agent_required", "A blank eval needs an agent")
+        test_command = (test_command or "").strip()
+        if not test_command:
+            raise NewEvalError(
+                400,
+                "test_command_required",
+                "A blank eval needs the command that runs the repository's tests",
+            )
+        if not workspace:
+            raise _refused("A blank eval needs a repository: a folder or a git URL")
+        source, ref, is_url = split_repository(workspace)
+        if is_url:
+            raise _refused("A git URL is not taken yet")
+        written_workspace = _checked_folder(source, ref)
+    elif workspace is not None or test_command is not None:
+        raise NewEvalError(
+            400, "blank_only", "'workspace' and 'test_command' need the blank template"
+        )
     problem = _name_problem(name)
     if problem is not None:
         raise NewEvalError(400, "invalid_name", problem)
@@ -95,6 +163,8 @@ def create_eval(
                     [agent] if agent else [],
                     eval_name=name,
                     say=lambda line: None,
+                    workspace=written_workspace,
+                    test_command=test_command,
                 )
                 # Asked again: POSIX would rename over an empty folder made meanwhile.
                 if os.path.lexists(target):

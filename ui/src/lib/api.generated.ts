@@ -3177,7 +3177,7 @@ export interface operations {
       content: {
         "application/json": {
           /**
-           * @description With the coding-agent template only
+           * @description With the coding-agent template, and required with blank
            * @enum {string}
            */
           agent?: "claude" | "codex" | "pi" | "opencode"
@@ -3185,7 +3185,11 @@ export interface operations {
           folder: string
           name: string
           /** @enum {string} */
-          template: "coding-agent" | "python-agent"
+          template: "coding-agent" | "python-agent" | "blank"
+          /** @description With blank only: the command that runs the repository's tests, such as pytest. It becomes the grader's first check */
+          test_command?: string
+          /** @description With blank only: an absolute folder, or a git URL, with an optional @ref */
+          workspace?: string
         }
       }
     }

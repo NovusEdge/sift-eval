@@ -175,7 +175,7 @@ def validate_suite(suite_dir: Path) -> list[Problem]:
         found.unknown_keys(meta, _EVAL_KEYS, eval_toml)
         found.parsed(eval_toml, meta, lambda raw, _path: store._suite_name(raw, root))
 
-    _check_task_files(root, eval_toml, found)
+    _check_task_files(root, eval_toml, meta, found)
 
     config_files: dict[str, Path] = {}
     for path in sorted((root / "configs").glob("*.toml")):
@@ -211,7 +211,9 @@ def validate_suite(suite_dir: Path) -> list[Problem]:
     return sorted(found.problems, key=lambda problem: problem.severity != ERROR)
 
 
-def _check_task_files(root: Path, eval_toml: Path, found: _Findings) -> None:
+def _check_task_files(
+    root: Path, eval_toml: Path, meta: dict[str, Any] | None, found: _Findings
+) -> None:
     reported_before = len(found.problems)
     task_files: dict[str, Path] = {}
     any_task = False
@@ -233,7 +235,14 @@ def _check_task_files(root: Path, eval_toml: Path, found: _Findings) -> None:
             _check_task_key_spelling(task, raw, path, found)
     # A tasks folder or file that could not be read has said why there is no task.
     if not any_task and len(found.problems) == reported_before:
-        found.add(ERROR, eval_toml, "the eval has no task, so there is nothing to run")
+        if meta and meta.get("workspace"):
+            found.add(
+                WARNING,
+                eval_toml,
+                "the eval has no task yet: an agent proposes the first on its workspace",
+            )
+        else:
+            found.add(ERROR, eval_toml, "the eval has no task, so there is nothing to run")
 
 
 def _task_tables(

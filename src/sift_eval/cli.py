@@ -19,10 +19,11 @@ from typing import Any
 from sift_eval import __version__, connect, install, pretty, started_agent
 from sift_eval.agent_runners import AGENTS, add_runner, runner_paths
 from sift_eval.batches import batch_name
+from sift_eval.canvas_file import CANVAS_FILE_NAME, EMPTY_CANVAS
 from sift_eval.eval_folders import GUIDE_FILE, find_eval_folders, served_folders
 from sift_eval.grader import _JUDGE_CHECK_TYPES, grade_suite
 from sift_eval.intent import INTENT_FILE
-from sift_eval.known_runs import ANSWERS, add_known_patch, add_known_run
+from sift_eval.known_runs import ANSWERS, add_known_patch, add_known_run, toml_string
 from sift_eval.metrics import (
     COMPARE_MODES,
     UNTRACKED,
@@ -67,7 +68,11 @@ from sift_eval.verdict import describe
 _STARTS_COMMANDS = {"run", "grade", "rounds", "selfcheck"}
 
 _EVAL_NAME_SLOT = "<eval-name>"
-_DEFAULT_EVAL_NAMES = {"coding-agent": "my-coding-eval", "python-agent": "my-agent-eval"}
+_DEFAULT_EVAL_NAMES = {
+    "coding-agent": "my-coding-eval",
+    "python-agent": "my-agent-eval",
+    "blank": "my-blank-eval",
+}
 
 _CODING_TEMPLATE: dict[str, str] = {
     "eval.toml": (
@@ -171,6 +176,23 @@ _PYTHON_TEMPLATE: dict[str, str] = {
     ),
 }
 
+_BLANK_TEMPLATE: dict[str, str] = {
+    "eval.toml": (
+        f'name = "{_EVAL_NAME_SLOT}"\n'
+        'description = "Started blank: sketch it on the canvas"\n'
+        'default_grader = "default"\n'
+        'runs_dir = "runs"\n'
+    ),
+    CANVAS_FILE_NAME: json.dumps(EMPTY_CANVAS) + "\n",
+}
+
+
+def _starter_grader(test_command: str) -> str:
+    return (
+        'name = "default"\n\n[[checks]]\nname = "tests"\ntype = "command"\n'
+        f"cmd = {toml_string(test_command)}\n"
+    )
+
 
 _GUIDE_WRITTEN_BY = "<!-- Written by sift "
 
@@ -210,14 +232,29 @@ def init_eval(
     force: bool = False,
     eval_name: str | None = None,
     say: Callable[[str], object] = print,
+    workspace: str | None = None,
+    test_command: str | None = None,
 ) -> None:
     """Write a new eval into `target_dir`: what `sift init` and the server's new eval make.
 
     `say` gets one line for each file, written or left.
     """
-    if agents and template != "coding-agent":
+    if agents and template not in ("coding-agent", "blank"):
         raise ValueError("--agent needs the coding-agent template")
-    files = _PYTHON_TEMPLATE if template == "python-agent" else _CODING_TEMPLATE
+    templates = {"python-agent": _PYTHON_TEMPLATE, "blank": _BLANK_TEMPLATE}
+    files = templates.get(template, _CODING_TEMPLATE)
+    if template == "blank":
+        if not (agents and workspace and test_command):
+            raise ValueError("A blank eval needs an agent, a workspace and a test command")
+        settings = (
+            f"default_config = {toml_string(agents[0])}\n"
+            f"workspace = {toml_string(workspace)}\n"
+        )
+        files = {
+            **files,
+            "eval.toml": files["eval.toml"] + settings,
+            "graders/default.toml": _starter_grader(test_command),
+        }
     # Named after its folder, so that two evals scaffolded side by side differ: `sift
     # serve` cannot address two evals that share a name.
     if eval_name is None:

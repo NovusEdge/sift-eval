@@ -6203,7 +6203,7 @@
               "schema": {
                 "properties": {
                   "agent": {
-                    "description": "With the coding-agent template only",
+                    "description": "With the coding-agent template, and required with blank",
                     "enum": [
                       "claude",
                       "codex",
@@ -6222,8 +6222,17 @@
                   "template": {
                     "enum": [
                       "coding-agent",
-                      "python-agent"
+                      "python-agent",
+                      "blank"
                     ],
+                    "type": "string"
+                  },
+                  "test_command": {
+                    "description": "With blank only: the command that runs the repository's tests, such as pytest. It becomes the grader's first check",
+                    "type": "string"
+                  },
+                  "workspace": {
+                    "description": "With blank only: an absolute folder, or a git URL, with an optional @ref",
                     "type": "string"
                   }
                 },

@@ -7,9 +7,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from small_eval import make_eval
+from test_blank_eval import make_repo
 from test_serve import _get_json, _make_eval, _request, _running_server
 
 from sift_eval.cli import main
+from sift_eval.new_eval import split_repository
+from sift_eval.store import load_suite
 
 # The files the UI's folder shows as papers, checked here against what is written.
 INIT_FILES = Path(__file__).parents[1] / "ui" / "src" / "lib" / "data" / "initFiles.json"
@@ -164,6 +168,9 @@ def test_a_body_that_asks_for_something_else_is_refused(served: Path):
             ({"template": "../x"}, "invalid_request"),
             ({"name": 7}, "invalid_request"),
             ({"folder": None}, "invalid_request"),
+            ({"workspace": str(served)}, "blank_only"),
+            ({"test_command": "pytest"}, "blank_only"),
+            ({"workspace": ["x"]}, "invalid_request"),
         ):
             status, body = _post(addr, _wanted(folder, "orders") | changed)
             assert (status, body["code"]) == (400, code), changed
@@ -187,3 +194,86 @@ def test_a_new_eval_is_held_to_the_rules_for_writes(served: Path):
     assert not (served / "orders").exists()
     with _running_server(served, host="0.0.0.0", allow_remote_writes=True) as addr:
         assert _post(addr, wanted)[0] == 200
+
+
+@pytest.mark.parametrize(
+    "raw, wanted",
+    [
+        ("https://github.com/o/r.git", ("https://github.com/o/r.git", None, True)),
+        ("https://github.com/o/r.git@v1.2", ("https://github.com/o/r.git", "v1.2", True)),
+        ("https://user@host/o/r", ("https://user@host/o/r", None, True)),
+        ("git@github.com:o/r.git", ("git@github.com:o/r.git", None, True)),
+        ("git@github.com:o/r.git@main", ("git@github.com:o/r.git", "main", True)),
+        ("ssh://git@host:22/o/r.git@abc123", ("ssh://git@host:22/o/r.git", "abc123", True)),
+        ("ext::sh -c touch% /tmp/x", ("ext::sh -c touch% /tmp/x", None, False)),
+        ("/nowhere/app@v1", ("/nowhere/app", "v1", False)),
+    ],
+)
+def test_a_repository_splits_into_source_and_ref(raw: str, wanted: tuple[str, str | None, bool]):
+    assert split_repository(raw) == wanted
+
+
+def blank(served: Path, name: str, **fields: str) -> dict[str, str]:
+    fields = {"agent": "codex", "test_command": "pytest -q", **fields}
+    return _wanted(served.resolve(), name, template="blank", **fields)
+
+
+def test_a_blank_eval_writes_its_files_and_passes_validate(tmp_path: Path, served: Path):
+    repo = make_repo(tmp_path / "app")
+    command = 'pytest -k "not slow"'
+    wanted = blank(served, "blank-one", workspace=f"{repo}@HEAD", test_command=command)
+
+    with _running_server(served) as addr:
+        status, entry = _post(addr, wanted)
+        assert (status, entry["name"], entry["error"]) == (200, "blank-one", None)
+
+    folder = served / "blank-one"
+    written = [p for p in _everything_in(folder) if (folder / p).is_file()]
+    shown = json.loads(INIT_FILES.read_text(encoding="utf-8"))["blank"]
+    assert written == sorted(name.replace("{agent}", "codex") for name in shown)
+    suite = load_suite(folder)
+    assert suite.workspace == f"{repo.resolve()}@HEAD"
+    assert suite.tasks == {}
+    [check] = suite.graders["default"].checks
+    # The quotes in the command would break a TOML string written without escaping.
+    assert (check.name, check.type, check.config["cmd"]) == ("tests", "command", command)
+    assert list(suite.configs) == ["codex"] and suite.default_config == "codex"
+    canvas = json.loads((folder / "canvas.sift").read_text(encoding="utf-8"))
+    assert canvas == {"version": 1, "cards": [], "links": []}
+    assert main(["validate", str(folder)]) == 0
+
+
+def test_an_eval_with_no_task_and_no_workspace_still_fails_validate(tmp_path: Path):
+    root = make_eval(tmp_path / "empty")
+    for task_file in (root / "tasks").iterdir():
+        task_file.unlink()
+    assert main(["validate", str(root)]) != 0
+
+
+@pytest.mark.parametrize(
+    "fields, code",
+    [
+        ({"workspace": None}, "invalid_workspace"),
+        ({"workspace": "relative/path"}, "invalid_workspace"),
+        ({"workspace": "{missing}"}, "invalid_workspace"),
+        ({"workspace": "{repo}@no-such-ref"}, "invalid_workspace"),
+        ({"workspace": "{repo}@--upload-pack=x"}, "invalid_workspace"),
+        ({"workspace": "{repo}", "agent": None}, "agent_required"),
+        ({"workspace": "{repo}", "test_command": "   "}, "test_command_required"),
+        ({"workspace": "{repo}", "test_command": None}, "test_command_required"),
+    ],
+)
+def test_a_blank_eval_missing_what_it_needs_is_refused(
+    tmp_path: Path, served: Path, fields: dict[str, str | None], code: str
+):
+    repo = make_repo(tmp_path / "app")
+    wanted = blank(served, "blank-two")
+    for key, value in fields.items():
+        if value is None:
+            wanted.pop(key, None)
+        else:
+            wanted[key] = value.format(repo=repo, missing=tmp_path / "nowhere")
+    with _running_server(served) as addr:
+        status, body = _post(addr, wanted)
+    assert (status, body["code"]) == (400, code)
+    assert not (served / "blank-two").exists()

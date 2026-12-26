@@ -17,5 +17,13 @@
     "configs/default.toml",
     "graders/default.toml",
     "tasks/cases.jsonl"
+  ],
+  "blank": [
+    "eval.toml",
+    "AGENTS.md",
+    "canvas.sift",
+    "runners/run-{agent}.py",
+    "configs/{agent}.toml",
+    "graders/default.toml"
   ]
 }
