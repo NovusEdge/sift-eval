@@ -1,0 +1,1 @@
+- A connected agent sees the evals of a running `sift serve`, such as one named only on its command line, and the web UI shows that agent as connected. Before, the agent had only the remembered folders and the evals of the folder it was started in. See [docs/cli.md](docs/cli.md#connecting-an-agent).

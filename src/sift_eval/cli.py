@@ -870,16 +870,22 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
         ) from exc
     # Read once: a folder remembered later is served when the client next starts the server.
     paths, remembered = _served_with_remembered(args)
-    return serve_mcp([*paths, *remembered], started=args.started)
+    return serve_mcp(
+        [*paths, *remembered],
+        started=args.started,
+        with_running_servers=not args.no_remembered,
+    )
 
 
 def _cmd_wait(args: argparse.Namespace) -> int:
     # Imported here, as in _cmd_mcp: only an install with sift's dependencies has them.
     from sift_eval import agent_wait
+    from sift_eval.running_servers import served_now
 
     paths, remembered = _served_with_remembered(args)
+    running = [] if args.no_remembered else served_now()
     try:
-        names = agent_wait.wait(served_folders([*paths, *remembered]), args.session)
+        names = agent_wait.wait(served_folders([*paths, *remembered, *running]), args.session)
     except agent_wait.SessionGoneError as exc:
         print(f"sift wait: {exc}", file=sys.stderr)
         return 1
@@ -917,7 +923,8 @@ def _cmd_connect(args: argparse.Namespace) -> int:
     if not remembered:
         print(
             "No folder of evals is remembered yet, so an agent finds only the evals of the "
-            "folder it is started in. Run `sift folders add PATH`, or this command in that folder"
+            "folder it is started in and of a running `sift serve`. To keep a folder, run "
+            "`sift folders add PATH`, or this command in that folder"
         )
     return 1 if any(problems.values()) else 0
 
@@ -1668,7 +1675,7 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="*",
         metavar="path",
         help="An eval, or a folder whose children are evals. Default: the current folder. "
-        "Remembered folders (sift folders) are served too.",
+        "Remembered folders (sift folders) and those of a running sift serve are served too.",
     )
     p_mcp.add_argument(
         "--no-remembered",

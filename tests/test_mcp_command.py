@@ -11,6 +11,7 @@ import pytest
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
 from small_eval import GRADER, accept_change, make_eval, save_trial
+from test_serve import _request, _running_server
 
 from sift_eval.grader import grade_suite
 from sift_eval.mcp_server import create_mcp_server
@@ -106,3 +107,22 @@ def test_the_warning_and_the_clients_know_what_each_tool_is(tmp_path: Path) -> N
         "reply_to_proposal",
         "try_on_examples",
     }
+
+
+def test_an_agent_and_a_server_started_later_on_an_eval_find_each_other(tmp_path: Path) -> None:
+    root = make_eval(tmp_path / "orders")
+    elsewhere = tmp_path / "project"
+    elsewhere.mkdir()
+
+    async def work() -> None:
+        program, *arguments = _command()
+        transport = StdioTransport(program, arguments, env=dict(os.environ), cwd=str(elsewhere))
+        async with asyncio.timeout(40), Client(transport) as client:
+            # The server starts after the agent has connected, as with a registered client.
+            with _running_server(root) as address:
+                result = await client.call_tool("list_evals", {})
+                assert "orders" in result.content[0].text
+                _, _, body = await asyncio.to_thread(_request, address, "/api/agents")
+                assert len(json.loads(body)["agents"]) == 1
+
+    asyncio.run(work())

@@ -12,6 +12,7 @@ import difflib
 import hashlib
 import json
 import threading
+import time
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -57,6 +58,7 @@ from sift_eval.proposals import (
     ThreadEntry,
 )
 from sift_eval.regrading import VerdictChange, regrade_progress, regrade_trials
+from sift_eval.running_servers import served_now
 from sift_eval.saved_trials import (
     find_trial_dir,
     list_trials,
@@ -111,6 +113,7 @@ A message that starts with "From the person" can come with any result. Read it b
 _PART_CHARS = 20_000
 _MOST_CHANGES_SHOWN = 30
 _POLL_SECS = 0.5
+_FOLLOW_SECS = 2.0
 # Which arguments of a call the person is shown. The rest are long, or not about anything.
 _NAMED_IN_ACTIVITY = (
     "eval_name",
@@ -414,11 +417,15 @@ def _left_out(times: int, held: Sequence[str], taken_back: Sequence[str]) -> str
 class _Watch(Middleware):
     """Records what the agent does, and hands it what the person said since its last call."""
 
-    def __init__(self, paths: Sequence[Path], activity: ActivityFile) -> None:
+    def __init__(
+        self, paths: Sequence[Path], activity: ActivityFile, follow: Callable[[], None]
+    ) -> None:
         self.paths = paths
         self.activity = activity
+        self.follow = follow
 
     async def on_message(self, context: MiddlewareContext, call_next: Any) -> Any:
+        await asyncio.to_thread(self.follow)
         session = context.fastmcp_context.session if context.fastmcp_context else None
         # Not there yet while a client says who it is.
         parameters = getattr(session, "client_params", None)
@@ -670,24 +677,48 @@ def _require_judge_keys(suite: SuiteSpec, grader: GraderSpec, instead: str) -> N
 
 
 def create_mcp_server(
-    paths: Sequence[Path], *, wait_secs: float = 45.0, started: bool = False
+    paths: Sequence[Path],
+    *,
+    wait_secs: float = 45.0,
+    started: bool = False,
+    also_serve: Callable[[], Sequence[Path]] | None = None,
 ) -> FastMCP:
     """A server for the evals under `paths`, each an eval or a folder of evals.
 
     `wait_secs` is how long a call may wait. Codex stops one after 60 seconds. `started`
     says that sift started the agent for one turn: it is told to end, and no call waits.
+    `also_serve` gives folders to serve beside `paths`, and is asked again as time goes on.
     """
+    own_paths = list(paths)
+    # One list, changed in place: every tool reads the folders served at the time of its call.
+    paths = list(own_paths)
     activity = ActivityFile(paths)
-    when_idle = _STARTED_IDLE if started else _when_idle(activity.id, paths)
+    when_idle = _STARTED_IDLE if started else _when_idle(activity.id, own_paths)
+
+    def follow() -> None:
+        if also_serve is None:
+            return
+        now = list(dict.fromkeys([*own_paths, *also_serve()]))
+        if now != paths:
+            paths[:] = now
+            activity.serves(paths)
+
+    follow()
     if started:
         wait_secs = 0.0
     background = _Background()
     figures_cache: TrialFiguresCache = {}
 
     async def keep_fresh() -> None:
+        refreshed_at = time.monotonic()
         while True:
-            await asyncio.sleep(REFRESH_SECS)
-            await asyncio.to_thread(activity.refresh)
+            # Often, because a page that was just opened says that no agent is connected
+            # until this session has noticed its server.
+            await asyncio.sleep(_FOLLOW_SECS)
+            await asyncio.to_thread(follow)
+            if time.monotonic() - refreshed_at >= REFRESH_SECS:
+                refreshed_at = time.monotonic()
+                await asyncio.to_thread(activity.refresh)
 
     @asynccontextmanager
     async def lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
@@ -703,7 +734,7 @@ def create_mcp_server(
     # would send them away.
     fastmcp.settings.telemetry_mode = "off"
     mcp = FastMCP("sift", version=__version__, instructions=_INSTRUCTIONS, lifespan=lifespan)
-    mcp.add_middleware(_Watch(paths, activity))
+    mcp.add_middleware(_Watch(paths, activity, follow))
 
     def tool(name: str | None = None, *, reads: bool = False, replaces: bool = False) -> Any:
         """Without these hints Codex takes a tool for one that can do damage, and asks
@@ -1320,12 +1351,16 @@ def _trial_around(folder: Path) -> Path | None:
     return None
 
 
-def serve_mcp(paths: Sequence[Path], *, started: bool = False) -> int:
+def serve_mcp(
+    paths: Sequence[Path], *, started: bool = False, with_running_servers: bool = False
+) -> int:
     # An agent under test loads the person's MCP servers, or those that the repository it
     # works on names, and would find the graders and hidden tests here. A client starts
     # its servers in the folder the agent works in.
     trial = _trial_around(Path.cwd().resolve())
     if trial is not None:
         raise ValueError(f"sift mcp does not start inside a trial: {trial}")
-    create_mcp_server(served_folders(paths), started=started).run(show_banner=False)
+    also_serve = served_now if with_running_servers else None
+    server = create_mcp_server(served_folders(paths), started=started, also_serve=also_serve)
+    server.run(show_banner=False)
     return 0
