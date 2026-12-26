@@ -1,0 +1,2 @@
+- The sidebar of an eval lists two screens, Eval and Observations. Observations shows the cards of Overview, then the findings, the tasks by config and the blind spots. The addresses of Overview and Failures open Observations; the other screens that left the sidebar still open at their addresses.
+- Tasks by config draws each config as three rings, never, sometimes and always, with one dot per task.

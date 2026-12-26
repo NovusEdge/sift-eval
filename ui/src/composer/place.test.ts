@@ -4,15 +4,15 @@ import { placeOf, placeText } from "./place"
 
 describe("placeOf", () => {
   it("names the screen and the filters set on it", () => {
-    expect(placeOf("/failures?config=codex-low&task=patch-item")).toEqual({
-      screen: "Failures",
+    expect(placeOf("/observations?config=codex-low&task=patch-item")).toEqual({
+      screen: "Observations",
       filters: ["config codex-low", "task patch-item"],
     })
   })
 
   it("leaves out what is no filter, and the filters of a screen without a filter bar", () => {
     expect(placeOf("/?fixtures=1&batch=all")).toEqual({
-      screen: "Overview",
+      screen: "Observations",
       filters: [],
     })
     expect(placeOf("/eval/proposals?config=codex-low")?.filters).toEqual([])

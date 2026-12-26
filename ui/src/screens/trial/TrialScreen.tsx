@@ -184,6 +184,7 @@ function StepButton({
 
 const SCREEN_NAMES: Partial<Record<string, string>> = {
   overview: "Overview",
+  observations: "Observations",
   failures: "Failures",
   eval: "Eval",
   "blind-spots": "Blind spots",
@@ -193,7 +194,7 @@ const SCREEN_NAMES: Partial<Record<string, string>> = {
   settings: "Settings",
 }
 
-/** Back to the screen the trial was opened from; to Failures when none is known. */
+/** Back to the screen the trial was opened from; to Observations when none is known. */
 function WayBack() {
   const from = openedFrom()
   const screen =
@@ -203,9 +204,12 @@ function WayBack() {
     ]
   if (!screen) {
     return (
-      <Link to="/failures" className={buttonVariants({ variant: "secondary" })}>
+      <Link
+        to="/observations"
+        className={buttonVariants({ variant: "secondary" })}
+      >
         <ArrowLeft aria-hidden />
-        Failures
+        Observations
       </Link>
     )
   }

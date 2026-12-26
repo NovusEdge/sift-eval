@@ -4,7 +4,6 @@ import { AgentAvatar } from "@/components/sift/AgentAvatar"
 import { changeInPoints } from "@/components/sift/changeInPoints"
 import type { ChartSeries } from "@/components/sift/charts/PassRateLine"
 import { MIN_SPOKES } from "@/components/sift/charts/radarData"
-import { TaskRadar } from "@/components/sift/charts/TaskRadar"
 import {
   formatDayTime,
   formatPercent,
@@ -38,6 +37,7 @@ import { useOverviewBatch } from "@/shell/useOverviewBatch"
 
 import { tasksByShare } from "./configRows"
 import { type ConfigFigures, lastBatchSentence } from "./figures"
+import { TaskRings } from "./TaskRings"
 import { passShares } from "./taskShares"
 
 /** The screens that honour the config filter and show the filters they are under. */
@@ -204,7 +204,7 @@ function PassRateByBatch({
   )
 }
 
-/** The config's own radar over every task under the filters, a ring on those it did not run. */
+/** The config's own chart over every task under the filters, those it did not run included. */
 function ByTask({
   config,
   trials,
@@ -220,7 +220,7 @@ function ByTask({
   return (
     <Section title="By task" span="half">
       <div className="h-80">
-        <OwnRadar
+        <OwnRings
           series={series.find((entry) => entry.config === config)}
           config={config}
           trials={trials}
@@ -231,7 +231,7 @@ function ByTask({
   )
 }
 
-function OwnRadar({
+function OwnRings({
   config,
   series,
   trials,
@@ -246,14 +246,16 @@ function OwnRadar({
   if (tasks.length < MIN_SPOKES) {
     return (
       <NothingToDraw>
-        A radar needs at least {MIN_SPOKES} graded tasks
+        A task chart needs at least {MIN_SPOKES} graded tasks
       </NothingToDraw>
     )
   }
   return (
-    <TaskRadar
+    <TaskRings
+      hasRingLabels
       spokes={spokesOf(config)}
-      series={[{ config, color: series?.color ?? "silver" }]}
+      label={config}
+      color={series?.color === "accent" ? "accent" : "text"}
       onTaskOpen={onTaskOpen}
     />
   )

@@ -8,12 +8,20 @@ import { useRoute, useSearch } from "@/lib/route"
 import { useEvalData } from "./evalData"
 import { useRunningIds } from "./runs"
 
+/**
+ * On Observations, which shows Overview's cards, an address with no batch means the newest one.
+ */
+export function useShowsNewestBatch(): boolean {
+  const { screen } = useRoute()
+  return screen === "observations"
+}
+
 /** What Overview shows of the batches. */
 export function useOverviewBatch() {
   const { trials } = useEvalData()
   const { filters } = useFilters()
   const asksForAll = asksForAllBatches(useSearch())
-  const isOverview = useRoute().screen === "overview"
+  const isOverview = useShowsNewestBatch()
   const running = useRunningIds()
   const shown = useMemo(
     () => shownBatch(trials.data ?? [], filters, asksForAll, running),
@@ -26,5 +34,5 @@ export function useOverviewBatch() {
   const withShownBatch = (changes: Filters): Filters =>
     isOverview && shown.isNewest ? { batch: shown.batch, ...changes } : changes
 
-  return { ...shown, asksForAll, isOverview, withShownBatch }
+  return { ...shown, asksForAll, withShownBatch }
 }

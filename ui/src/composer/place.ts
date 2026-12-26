@@ -13,9 +13,8 @@ type Screen = Exclude<Route["screen"], "trial" | "not-found">
 
 // An address keeps its filters on a screen that has no filter bar, where they change nothing.
 const SCREENS: Record<Screen, { name: string; hasFilters: boolean }> = {
-  overview: { name: "Overview", hasFilters: true },
+  observations: { name: "Observations", hasFilters: true },
   dashboards: { name: "Dashboards", hasFilters: true },
-  failures: { name: "Failures", hasFilters: true },
   eval: { name: "Checks & tasks", hasFilters: true },
   "eval-canvas": { name: "Checks & tasks", hasFilters: true },
   "blind-spots": { name: "Blind spots", hasFilters: true },

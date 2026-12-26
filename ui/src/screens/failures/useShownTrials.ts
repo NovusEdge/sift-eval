@@ -11,10 +11,12 @@ type ShownTrials = ApiState<TrialListItem[]> & {
 }
 
 /** The trials the filters let through. A trial's previous and next walk this list. */
-export function useShownTrials(): ShownTrials {
+export function useShownTrials({ ofEveryBatch = false } = {}): ShownTrials {
   const { filters } = useFilters()
   const { from, to, config, ...namedFilters } = filters
   const serverFilters = { ...namedFilters, ...startTimeRange(from, to) }
+  // For a screen that applies the batch itself: the newest one is in no filter.
+  if (ofEveryBatch) delete serverFilters.batch
   const answer = useApi(() => fetchTrials(serverFilters), [serverFilters], {
     refetchOnFocus: true,
   })
