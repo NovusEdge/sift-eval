@@ -81,7 +81,20 @@ def from_pydantic_result(result: Any) -> TargetOutput:
         u = usage_fn()
         in_tok = int(getattr(u, "input_tokens", getattr(u, "request_tokens", 0)) or 0)
         out_tok = int(getattr(u, "output_tokens", getattr(u, "response_tokens", 0)) or 0)
+        # pydantic_ai splits prompt tokens into cache read and cache write; without
+        # these the cached part is billed at the full input rate (#153).
+        read_tok = int(getattr(u, "cache_read_tokens", 0) or 0)
+        write_tok = int(getattr(u, "cache_write_tokens", 0) or 0)
         usage_dict = {"input_tokens": in_tok, "output_tokens": out_tok}
-        rec.usage(input_tokens=in_tok, output_tokens=out_tok)
+        if read_tok:
+            usage_dict["cache_read_tokens"] = read_tok
+        if write_tok:
+            usage_dict["cache_write_tokens"] = write_tok
+        rec.usage(
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            cache_read_tokens=read_tok,
+            cache_write_tokens=write_tok,
+        )
 
     return TargetOutput(output=output_text, trace=rec.events, usage=usage_dict)

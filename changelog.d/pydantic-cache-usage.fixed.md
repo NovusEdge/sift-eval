@@ -1,0 +1,1 @@
+- Cached prompt tokens of a pydantic_ai target are billed at a config's `cached_input` price instead of the full input rate.
