@@ -49,7 +49,7 @@ export function AnswerBar({
   const { agents } = useOpenEval()
   const recipient = recipientOf(agents, draft.to, agentId)
   const hasText = draft.text.trim() !== ""
-  // Picks alone are the start of an answer too, and Ctrl+Enter must not accept on them.
+  // Picks alone are the start of an answer too, and Enter must not accept on them.
   const isEmpty = isBlank(draft)
   const shown = offeredAnswers(state, { isEmpty })
   const main = shown[shown.length - 1]
@@ -85,7 +85,9 @@ export function AnswerBar({
               ? "Comment"
               : LOOKS[answer].label
           }
-          shortcut={answer === main ? "Ctrl+Enter" : undefined}
+          shortcut={
+            answer !== main ? undefined : isEmpty ? "Ctrl+Enter" : "Enter"
+          }
           whyOff={whyOff(answer)}
           isMain={answer === main}
           onClick={() => onAnswer(answer)}

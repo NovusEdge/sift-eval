@@ -182,7 +182,7 @@ function OfEval({ evalName }: { evalName: string }) {
               <ComposerIcon
                 icon={SendIcon}
                 label="Send"
-                shortcut="Ctrl+Enter"
+                shortcut="Enter"
                 whyOff={whyOff}
                 isMain
                 onClick={() => send()}
