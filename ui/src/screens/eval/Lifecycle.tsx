@@ -122,7 +122,6 @@ export function Lifecycle({
               isLoadingTrials={trials.loading}
               isLoadingCounts={loading}
               hasCounts={hasCounts}
-              isTasksOpen={areTasksOpen}
               onOpenTasks={openTasks}
             />
           </div>

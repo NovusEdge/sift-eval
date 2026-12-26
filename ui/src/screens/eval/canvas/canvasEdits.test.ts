@@ -7,8 +7,7 @@ import {
   linksOf,
   nodeContext,
   pasteCards,
-  pinnedPlace,
-  stageTitle,
+  presentSelection,
   tidyCards,
 } from "./canvasEdits"
 
@@ -105,13 +104,14 @@ describe("tidyCards", () => {
   })
 })
 
-it("a pinned note sits 40px right of and above the thing", () => {
-  expect(pinnedPlace({ x: 232, y: 100 })).toEqual({ x: 272, y: 60 })
-})
-
-it("names a stage", () => {
-  expect(stageTitle("check guard")).toBe("guard")
-  expect(stageTitle("run")).toBe("Agent run")
+// A deleted id left in the selection stops Enter and names a gone link as a stage.
+it("forgets a selected card or link once it is gone, and keeps stages", () => {
+  const selected = new Set(["c-a", "c-gone", "l-in", "l-gone", "tasks"])
+  expect([...presentSelection(doc, selected, ["tasks", "run"])]).toEqual([
+    "c-a",
+    "l-in",
+    "tasks",
+  ])
 })
 
 describe("what is under the pointer", () => {

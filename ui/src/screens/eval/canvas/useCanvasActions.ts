@@ -208,6 +208,12 @@ export function useCanvasActions({
     setLabelling({ id: linkId, x, y: box.y + box.height / 2 })
   }
 
+  /** Stages and the eval's own lines are not in the document, so they stay. */
+  function removeSelected() {
+    const ids = [...selected]
+    change((before) => removeLinks(removeCards(before, ids), ids))
+  }
+
   function remove(context: WheelContext, ids: string[]) {
     if (context.on === "link") {
       change((before) => removeLinks(before, [context.linkId]))
@@ -282,6 +288,7 @@ export function useCanvasActions({
     copy,
     paste,
     duplicate,
+    removeSelected,
     connect,
     connecting,
     setConnecting,

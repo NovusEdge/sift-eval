@@ -17,14 +17,8 @@ import { wholeCanvasPick } from "@/composer/picks"
 import type { TaskDefinition, TrialListItem } from "@/lib/api"
 import { useStoredText } from "@/lib/settings"
 
-import {
-  addLink,
-  isCardId,
-  moveCards,
-  removeCards,
-  removeLinks,
-  updateLink,
-} from "./canvas/canvasDoc"
+import { addLink, isCardId, moveCards, updateLink } from "./canvas/canvasDoc"
+import { presentSelection } from "./canvas/canvasEdits"
 import type { useCanvasFile } from "./canvas/canvasFile"
 import { CardDialog } from "./canvas/CardDialog"
 import { CanvasTools, FIT_VIEW, type Tool } from "./canvas/CanvasTools"
@@ -112,7 +106,6 @@ function Canvas({
   isLoadingTrials,
   isLoadingCounts,
   hasCounts,
-  isTasksOpen,
   onOpenTasks,
 }: {
   evalName: string
@@ -126,7 +119,6 @@ function Canvas({
   isLoadingCounts: boolean
   /** The summary is there and is about the grader shown. */
   hasCounts: boolean
-  isTasksOpen: boolean
   onOpenTasks: () => void
 }) {
   const store = movedStagesStore(evalName)
@@ -139,19 +131,27 @@ function Canvas({
     setMoved(store.read())
   }
   const [measured, setMeasured] = useState<Record<string, Node["measured"]>>({})
-  const [selected, setSelected] = useState<ReadonlySet<string>>(
-    new Set<string>()
-  )
+  const [picked, setSelected] = useState<ReadonlySet<string>>(new Set<string>())
   const hasMoved = Object.keys(moved).length > 0
   const [isFull, setIsFull] = useState(false)
   const { doc } = canvas
+  const selected = useMemo(
+    () =>
+      presentSelection(doc ?? null, picked, [
+        "tasks",
+        "configs",
+        "run",
+        "verdict",
+        ...checks.map(checkId),
+      ]),
+    [doc, picked, checks]
+  )
   const canEdit = Boolean(doc) && !canvas.isReadOnly
   const [pickedTool, setTool] = useState<Tool>("select")
   const tool = canEdit || pickedTool !== "connect" ? pickedTool : "select"
   const box = useRef<HTMLDivElement>(null)
   const { screenToFlowPosition: screenToFlow } = useReactFlow()
 
-  /** The card or stage the dialog shows. */
   const [openId, setOpenId] = useState<string | null>(null)
   const openStage =
     openId !== null && !isCardId(openId)
@@ -251,12 +251,11 @@ function Canvas({
   const nodes = useMemo<LifecycleNode[]>(() => {
     const cards = doc ? sketchNodes(doc, selected) : []
     return [
-      ...stageNodes.map((stage) => ({ ...stage, deletable: false })),
+      ...stageNodes,
       ...cards.map((card) => ({
         ...card,
         // A node that cannot be dragged lets a drag over it pan the canvas.
         draggable: canEdit && tool !== "move",
-        deletable: canEdit,
       })),
     ].map((node) => ({
       ...node,
@@ -381,12 +380,10 @@ function Canvas({
         ...edge,
         focusable: false,
         selectable: false,
-        deletable: false,
       })),
       ...links.map((edge) => ({
         ...edge,
         ...facing(edge.source, edge.target),
-        deletable: edge.deletable ?? canEdit,
         selected: selected.has(edge.id),
         // The inline stroke hides React Flow's own colour for a selected line.
         style: {
@@ -395,7 +392,7 @@ function Canvas({
         },
       })),
     ]
-  }, [checks, nodes, doc, selected, canEdit])
+  }, [checks, nodes, doc, selected])
 
   return (
     // Full screen is a fixed box and not the browser's own: the tasks drawer and the page's
@@ -459,27 +456,8 @@ function Canvas({
             onConnect={({ source, target }) =>
               canvas.change((before) => addLink(before, source, target))
             }
-            // The key is heard on the whole document, so a press in the drawer or the dialog
-            // would reach here.
-            deleteKeyCode={
-              canEdit && !isTasksOpen && !isDialogOpen ? DELETE_KEYS : null
-            }
-            onNodesDelete={(gone) =>
-              canvas.change((before) =>
-                removeCards(
-                  before,
-                  gone.map(({ id }) => id)
-                )
-              )
-            }
-            onEdgesDelete={(gone) =>
-              canvas.change((before) =>
-                removeLinks(
-                  before,
-                  gone.map(({ id }) => id)
-                )
-              )
-            }
+            // `useCanvasKeys` deletes, and only for keys pressed inside the canvas.
+            deleteKeyCode={null}
             ariaLabelConfig={ARIA_LABELS}
             // Its default, Space, is cancelled for the whole window, drawer included.
             panActivationKeyCode={null}
@@ -559,7 +537,6 @@ function Canvas({
 }
 
 // Outside the component: React Flow listens again for each new array.
-const DELETE_KEYS = ["Delete", "Backspace"]
 const MIDDLE_BUTTON = [1]
 
 /** Inside the canvas's box, so that full screen does not cover a failed save. */

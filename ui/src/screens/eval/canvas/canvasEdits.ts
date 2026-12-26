@@ -131,6 +131,22 @@ export function linksOf(doc: CanvasDoc, id: string) {
   }
 }
 
+/**
+ * The selected ids that are still there. A controlled React Flow reports no deselect for an
+ * element that leaves its props, and a reload after a conflict can drop one too.
+ */
+export function presentSelection(
+  doc: CanvasDoc | null,
+  selected: ReadonlySet<string>,
+  stageIds: readonly string[]
+): ReadonlySet<string> {
+  const present = new Set([
+    ...stageIds,
+    ...(doc ? [...doc.cards, ...doc.links].map(({ id }) => id) : []),
+  ])
+  return new Set([...selected].filter((id) => present.has(id)))
+}
+
 /** The selected cards and stages: no links, and no card that has been removed. */
 export function selectedNodes(
   doc: CanvasDoc | null,

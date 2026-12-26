@@ -192,6 +192,11 @@ export function useCanvasKeys({
       onEnter(event)
       return
     }
+    // Here and not React Flow's `deleteKeyCode`, which hears the whole document.
+    if (key === "delete" || key === "backspace") {
+      if (canEdit) actions.removeSelected()
+      return
+    }
     const tool = TOOL_KEYS[key]
     if (tool) {
       if (canEdit || tool !== "connect") onTool(tool)
