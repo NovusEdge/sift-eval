@@ -353,19 +353,71 @@ def test_a_url_that_gives_no_eval_leaves_nothing(
     assert sorted(child.name for child in served.iterdir()) == ["shop"]
 
 
-def test_the_clone_follows_the_persons_git_config(
+def test_the_clone_follows_the_persons_git_config_and_keeps_no_token(
     tmp_path: Path, served: Path, monkeypatch: pytest.MonkeyPatch
+):
+    work = make_repo(tmp_path / "app")
+    git(work, "branch", "other")
+    git(work, "checkout", "-q", "-b", "main-line")
+    config = tmp_path / "gitconfig"
+    url = "https://someone:s3cret@example.invalid/app.git"
+    config.write_text(
+        f'[url "{work.as_uri()}"]\n\tinsteadOf = {url}\n'
+        # Would leave no `origin` for the branch and the URL to be found under.
+        "[clone]\n\tdefaultRemoteName = upstream\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+
+    with _running_server(served) as addr:
+        status, body = _post(addr, blank(served, "rewritten", workspace=f"{url}@other"))
+
+    assert status == 200, body
+    repo = served / "rewritten" / "repo"
+    assert (repo / "app.py").is_file()
+    kept = [path for path in (repo / ".git").rglob("*") if path.is_file()]
+    assert not [path for path in kept if b"s3cret" in path.read_bytes()]
+    remote = subprocess.run(
+        ["git", "config", "remote.origin.url"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    assert remote == "https://example.invalid/app.git"
+
+
+@pytest.mark.parametrize(
+    "url", ["ssh://git@example.invalid/app.git", "git@example.invalid:app.git"]
+)
+def test_the_clone_keeps_the_ssh_user_a_later_fetch_logs_in_as(
+    tmp_path: Path, served: Path, monkeypatch: pytest.MonkeyPatch, url: str
 ):
     make_repo(tmp_path / "app")
     config = tmp_path / "gitconfig"
-    url = "https://example.invalid/app.git"
     config.write_text(
         f'[url "{(tmp_path / "app").as_uri()}"]\n\tinsteadOf = {url}\n', encoding="utf-8"
     )
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
 
     with _running_server(served) as addr:
-        status, body = _post(addr, blank(served, "rewritten", workspace=url))
+        status, body = _post(addr, blank(served, "over-ssh", workspace=url))
 
     assert status == 200, body
-    assert (served / "rewritten" / "repo" / "app.py").is_file()
+    stored = (served / "over-ssh" / "repo" / ".git" / "config").read_text(encoding="utf-8")
+    assert f"url = {url}\n" in stored
+
+
+def test_a_taken_name_is_refused_before_the_clone(tmp_path: Path, served: Path):
+    wanted = blank(served, "shop", workspace=(tmp_path / "no-repo").as_uri())
+    with _running_server(served) as addr:
+        status, body = _post(addr, wanted)
+    # The URL does not clone, so a clone that ran first would answer clone_failed.
+    assert (status, body["code"]) == (409, "eval_exists")
+
+
+def test_a_server_without_git_says_so(
+    tmp_path: Path, served: Path, monkeypatch: pytest.MonkeyPatch
+):
+    wanted = blank(served, "no-git", workspace=(tmp_path / "app").as_uri())
+    with _running_server(served) as addr:
+        monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+        status, body = _post(addr, wanted)
+    assert (status, body["code"]) == (400, "clone_failed"), body
+    assert "git is not installed" in body["error"]

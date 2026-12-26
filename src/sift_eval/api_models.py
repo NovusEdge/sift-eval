@@ -189,7 +189,7 @@ NEW_EVAL_BODY = _object(
     folder={**_TEXT, "description": "One of `new_eval_folders`, as the list gives it"},
     workspace={
         **_TEXT,
-        "description": "With blank only: an absolute folder, or a git URL, with an optional @ref",
+        "description": "With blank only: a folder (absolute or starting with ~) or a git URL, with an optional @ref",
     },
     test_command={
         **_TEXT,

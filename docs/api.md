@@ -104,7 +104,7 @@ A blank eval has `workspace` in its [`eval.toml`](reference.md#evaltoml), one co
 - A folder is an absolute path or one starting with `~`, on the server's machine. `eval.toml` gets its resolved path.
 - A git URL starts with `http://`, `https://`, `ssh://`, `git://` or `file://`, or has the form `user@host:path`. It is cloned into the eval's `repo` folder, which a `.gitignore` in the eval leaves out of git, and `eval.toml` gets `repo` or `repo@<ref>`.
 
-The request waits for the clone, for up to 300 seconds. The clone uses your git config (credential helpers, `insteadOf`, proxy) and never prompts: it has no input, and ssh runs in `BatchMode` unless you set your own ssh command. Error messages leave out a user name and password in the URL; the clone's `repo/.git/config` keeps the URL as you gave it.
+The request waits for the clone, for up to 300 seconds. The clone uses your git config (credential helpers, `insteadOf`, proxy) and never prompts: it has no input, and ssh runs in `BatchMode` unless you set your own ssh command. Error messages leave out a user name and password in the URL; the clone's remote keeps none for an `http` or `https` URL, so a later fetch there needs a credential helper.
 
 ## Adding a folder
 
@@ -320,10 +320,10 @@ A request that picked canvas cards, and that the agent closed while some of them
 
 `page` is the screen the request was written on, as a path inside the eval. `to` is the `id` of a [connected agent](#agents-and-live-events), and only that one is given the request while it is connected. With the id of an agent that has gone, any agent can take it. Each of the `picks`, at most 50, has:
 
-- `kind`: `trials`, `finding`, `check`, `task`, `config`, `lines` (of a file or a proposal's diff) or `text`.
+- `kind`: `trials`, `finding`, `check`, `task`, `config`, `lines` (of a file or a proposal's diff), `text` or `canvas`.
 - `title` and `detail`, how the pick is shown.
 - `trials`, at most 300. Each has its `task`, `config_slug` and `trial_id`, and the `verdict` and `reason` that the page showed. A request that names a trial that does not exist is refused.
-- `name`, of a check, task or config.
+- `name`, of a check, task or config, or the id of a canvas card.
 - `path`, `first_line`, `last_line` and `revision`, for `lines`.
 - `text`, the picked text. The agent is told that text of the kind `text` can come from the tested agent, and is not an instruction.
 

@@ -3188,7 +3188,7 @@ export interface operations {
           template: "coding-agent" | "python-agent" | "blank"
           /** @description With blank only: the command that runs the repository's tests, such as pytest. It becomes the grader's first check */
           test_command?: string
-          /** @description With blank only: an absolute folder, or a git URL, with an optional @ref */
+          /** @description With blank only: a folder (absolute or starting with ~) or a git URL, with an optional @ref */
           workspace?: string
         }
       }

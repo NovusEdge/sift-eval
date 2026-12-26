@@ -6232,7 +6232,7 @@
                     "type": "string"
                   },
                   "workspace": {
-                    "description": "With blank only: an absolute folder, or a git URL, with an optional @ref",
+                    "description": "With blank only: a folder (absolute or starting with ~) or a git URL, with an optional @ref",
                     "type": "string"
                   }
                 },

@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from small_eval import make_eval
+from small_eval import GRADER, make_eval
 from test_mcp_server import Call, _with_agent
-from test_proposal_cards import card, propose, write_canvas
+from test_proposal_cards import LAXER, card, propose, write_canvas
 
 from sift_eval import agent_requests, proposals
 from sift_eval.card_states import CardState, Closing, Naming, card_state
@@ -52,6 +52,9 @@ def test_read_eval_gives_each_card_its_state(tmp_path: Path) -> None:
     )
     made = propose(root, cards=["c-rate"])
     proposals.accept(load_suite(root), made.id, digest=made.revisions[-1].digest)
+    # Only the latest revision says which cards a proposal answers.
+    dropped = propose(root, LAXER, cards=["c-slow"])
+    propose(root, GRADER, proposal_id=dropped.id, cards=[])
     suite = load_suite(root)
     pick = Pick(kind="canvas", name="c-cfg", title="Card: config", text="add a config")
     asked = agent_requests.ask(suite, "add a config", picks=[pick])

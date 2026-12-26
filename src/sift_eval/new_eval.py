@@ -137,9 +137,11 @@ def _clone(url: str, ref: str | None, target: Path) -> str:
     shown = _without_userinfo(url)
     # autocrlf off, as in a trial's own repository, or Windows would check out CRLF here.
     options = ["-c", "protocol.ext.allow=never", "-c", "core.autocrlf=false"]
+    # The clone's remote must be `origin`, which the person's config could rename.
+    clone = ["clone", "--quiet", "--origin", "origin", "--", url, str(target)]
     try:
         done = subprocess.run(
-            ["git", *options, "clone", "--quiet", "--", url, str(target)],
+            ["git", *options, *clone],
             cwd=target.parent,
             env=_clone_env(target.parent),
             stdin=subprocess.DEVNULL,
@@ -149,10 +151,18 @@ def _clone(url: str, ref: str | None, target: Path) -> str:
     except subprocess.TimeoutExpired as exc:
         message = f"git clone took over {_CLONE_SECS:.0f} seconds"
         raise NewEvalError(400, "clone_failed", message) from exc
+    except FileNotFoundError as exc:
+        message = "git is not installed, or not on PATH"
+        raise NewEvalError(400, "clone_failed", message) from exc
     if done.returncode != 0:
         said = done.stderr.decode("utf-8", "replace").strip()
         message = _without_userinfo(f"git clone {url} failed: {said}")
         raise NewEvalError(400, "clone_failed", message)
+    # A token in an http URL would stay in the clone's config. An ssh URL's user name is
+    # no secret, and a later fetch logs in as it.
+    bare = re.sub(r"^(https?://)[^/\s]*@", r"\1", url)
+    if bare != url:
+        _git(["remote", "set-url", "origin", bare], cwd=target)
     if ref is None:
         return _CLONE_FOLDER
     if not ref.startswith("-") and not _is_a_tree_in(target, ref):
@@ -228,6 +238,9 @@ def create_eval(
     try:
         # Before the lock: a clone takes minutes, and other new evals must not wait for it.
         if url is not None:
+            # Asked here too, so a taken name does not cost a clone first.
+            if _is_taken(served_paths, parent, name):
+                raise exists
             clone_home = Path(tempfile.mkdtemp(prefix=".sift-new-", dir=parent))
             written_workspace = _clone(url, ref, clone_home / _CLONE_FOLDER)
         with _CREATING:
