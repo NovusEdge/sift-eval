@@ -16,6 +16,7 @@ import { InputGroup, InputGroupTextarea } from "@/components/ui/input-group"
 import { cn } from "@/lib/utils"
 
 import { type Draft, isBlank } from "./drafts"
+import { submitsOn } from "./enterKey"
 import { PageMenu } from "./PageMenu"
 import type { Target } from "./pickable"
 import { PickChips } from "./PickChips"
@@ -83,7 +84,7 @@ export function Composer({
   isDone?: boolean
   /** The person starts to write. */
   onFocus?: () => void
-  /** Ctrl+Enter, or Cmd+Enter on a Mac: what the main button does. */
+  /** Enter with text written, or Ctrl+Enter (Cmd+Enter on a Mac): what the main button does. */
   onSubmit: () => void
   /** The message is on its way, and a change to it now would not go with it. */
   isSending: boolean
@@ -121,7 +122,7 @@ export function Composer({
   })
 
   function onKeyDown(event: KeyboardEvent) {
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    if (submitsOn(event.nativeEvent, text.trim() !== "")) {
       event.preventDefault()
       onSubmit()
     } else if (event.key === "Escape") {
@@ -237,7 +238,7 @@ export function ComposerIcon({
   shortcut?: string
   /** Why it does nothing now. Empty where that is plain, as with nothing written yet. */
   whyOff?: string | null
-  /** The one that Ctrl+Enter presses. */
+  /** The one that Enter and Ctrl+Enter press. */
   isMain?: boolean
   /** For a switch: whether it is on. */
   isPressed?: boolean

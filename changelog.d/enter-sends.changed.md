@@ -1,0 +1,1 @@
+- In the web UI's prompt bar, Enter sends what is written and Shift+Enter starts a new line. Enter on an empty bar does nothing, so it never accepts a proposal; Ctrl+Enter (Cmd+Enter on a Mac) still presses the main button.
