@@ -113,6 +113,11 @@ class ActivityFile:
     def _path(self) -> Path:
         return activity_folder() / f"{self._activity.id}.json"
 
+    def serves(self, paths: Sequence[Path]) -> None:
+        with self._lock:
+            self._activity.paths = [str(path) for path in paths]
+        self.refresh()
+
     def connected(self, client: str, version: str) -> None:
         if (self._activity.client, self._activity.client_version) == (client, version):
             return

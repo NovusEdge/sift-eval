@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from sift_eval import agent_requests, proposals
-from sift_eval.agent_activity import connected_agents
+from sift_eval.agent_activity import AgentActivity, connected_agents
 from sift_eval.eval_folders import evals_with_folder
 from sift_eval.models import SuiteSpec
 
@@ -50,19 +50,22 @@ def evals_with_something(paths: Sequence[Path], session_id: str | None) -> list[
     ]
 
 
-def _is_connected(session_id: str) -> bool:
+def _connected(session_id: str) -> AgentActivity | None:
     # Asked as nobody: a look in the session's own name would keep its file fresh, and a
     # session that has ended would then never look gone.
-    return any(agent.id == session_id for agent in connected_agents())
+    return next((agent for agent in connected_agents() if agent.id == session_id), None)
 
 
 def wait(paths: Sequence[Path], session_id: str | None) -> list[str]:
     """Block until one of the evals holds something for the session, and give their names."""
     gone_since: float | None = None
     while True:
-        if session_id is None or _is_connected(session_id):
+        session = None if session_id is None else _connected(session_id)
+        if session_id is None or session is not None:
             gone_since = None
-            found = evals_with_something(paths, session_id)
+            # And what the session has come to serve since the command named `paths`.
+            served = [*paths, *(Path(path) for path in session.paths)] if session else paths
+            found = evals_with_something(served, session_id)
             if found:
                 return found
         else:

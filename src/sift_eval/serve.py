@@ -166,6 +166,7 @@ class _SiftServer:
             starter=Starter(lambda: state.served_paths) if self.accepts_writes else None,
         )
         self._starter = state.starter
+        self._state = state
         self._server = uvicorn.Server(
             uvicorn.Config(
                 build_app(state),
@@ -190,7 +191,11 @@ class _SiftServer:
     def serve_forever(self) -> None:
         if self._starter is not None:
             self._starter.start()
-        self._server.run(sockets=[self.socket])
+        # Imported here, as in __init__: it needs platformdirs.
+        from sift_eval.running_servers import announced
+
+        with announced(lambda: self._state.served_paths):
+            self._server.run(sockets=[self.socket])
 
     def shutdown(self) -> None:
         """Ask `serve_forever`, running in another thread, to return."""
