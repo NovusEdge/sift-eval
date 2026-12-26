@@ -240,7 +240,7 @@ def init_eval(
     `say` gets one line for each file, written or left.
     """
     if agents and template not in ("coding-agent", "blank"):
-        raise ValueError("--agent needs the coding-agent template")
+        raise ValueError("--agent needs the coding-agent or blank template")
     templates = {"python-agent": _PYTHON_TEMPLATE, "blank": _BLANK_TEMPLATE}
     files = templates.get(template, _CODING_TEMPLATE)
     if template == "blank":

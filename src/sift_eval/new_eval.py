@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
+import subprocess
 import tempfile
 import threading
 from collections.abc import Sequence
 from pathlib import Path
 
 from sift_eval.agent_runners import AGENTS
+from sift_eval.cross_os import command_words, remove_folder
 from sift_eval.eval_folders import creatable_folders, find_eval_folders
 from sift_eval.new_tasks import _source_and_ref
 from sift_eval.store import _validate_name
 from sift_eval.validate import _is_a_tree_in
+from sift_eval.workspace import _git
 
 TEMPLATES = ("coding-agent", "python-agent", "blank")
 # Anything else is read as a folder, so git's other transports (ext::) never reach git.
@@ -27,6 +29,9 @@ _DEVICE_NAMES = frozenset(
 )
 # One request at a time looks for the name and then takes it.
 _CREATING = threading.Lock()
+_CLONE_SECS = 300.0
+# Where a git URL is cloned, inside the eval.
+_CLONE_FOLDER = "repo"
 
 
 class NewEvalError(ValueError):
@@ -65,9 +70,10 @@ def _is_taken(served_paths: Sequence[Path], folder: Path, name: str) -> bool:
 def split_repository(raw: str) -> tuple[str, str | None, bool]:
     """The repository's source, its ref or None, and whether the source is a git URL."""
     if _URL.fullmatch(raw):
+        # An `@` before the path is the user's name, and a ref may hold "/".
+        path_at = raw.find("/", raw.index("://") + 3) if "://" in raw else raw.index(":")
         at = raw.rfind("@")
-        # An `@` before the path is the user's name.
-        if at > max(raw.rfind("/"), raw.rfind(":")):
+        if 0 <= path_at < at:
             return raw[:at], raw[at + 1 :], True
         return raw, None, True
     return (*_source_and_ref(os.path.expanduser(raw)), False)
@@ -77,10 +83,10 @@ def _refused(message: str) -> NewEvalError:
     return NewEvalError(400, "invalid_workspace", message)
 
 
-def _checked_ref(repo: Path, ref: str | None) -> None:
+def _checked_ref(repo: Path, ref: str | None, shown: str | None = None) -> None:
     # git would read a leading dash as an option.
     if ref is not None and (ref.startswith("-") or not _is_a_tree_in(repo, ref)):
-        raise _refused(f"{ref!r} is no ref in {repo}")
+        raise _refused(f"{ref!r} is no ref in {shown or repo}")
 
 
 def _checked_folder(source: str, ref: str | None) -> str:
@@ -93,6 +99,30 @@ def _checked_folder(source: str, ref: str | None) -> str:
     _checked_ref(folder, ref)
     resolved = str(folder.resolve())
     return resolved if ref is None else f"{resolved}@{ref}"
+
+
+def _clone(url: str, ref: str | None, target: Path) -> str:
+    """Clone into `target` and give the eval.toml text. sift's workspaces are local folders."""
+    try:
+        done = _git(
+            ["-c", "protocol.ext.allow=never", "clone", "--quiet", "--", url, str(target)],
+            cwd=target.parent,
+            check=False,
+            timeout_secs=_CLONE_SECS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        message = f"git clone took over {_CLONE_SECS:.0f} seconds"
+        raise NewEvalError(400, "clone_failed", message) from exc
+    if done.returncode != 0:
+        said = done.stderr.decode("utf-8", "replace").strip()
+        raise NewEvalError(400, "clone_failed", f"git clone {url} failed: {said}")
+    if ref is None:
+        return _CLONE_FOLDER
+    if not ref.startswith("-") and not _is_a_tree_in(target, ref):
+        # A clone has a local branch for the default one only. A trial reads the ref by name.
+        _git(["branch", "--quiet", ref, f"refs/remotes/origin/{ref}"], cwd=target, check=False)
+    _checked_ref(target, ref, shown=url)
+    return f"{_CLONE_FOLDER}@{ref}"
 
 
 def create_eval(
@@ -122,7 +152,7 @@ def create_eval(
             )
         if agent not in AGENTS:
             raise NewEvalError(400, "invalid_request", f"'agent' is one of: {', '.join(AGENTS)}")
-    written_workspace = None
+    written_workspace = url = ref = None
     if template == "blank":
         if agent is None:
             raise NewEvalError(400, "agent_required", "A blank eval needs an agent")
@@ -133,12 +163,19 @@ def create_eval(
                 "test_command_required",
                 "A blank eval needs the command that runs the repository's tests",
             )
+        try:
+            command_words(test_command)
+        except ValueError as exc:
+            raise NewEvalError(
+                400, "test_command_required", f"The test command does not parse: {exc}"
+            ) from exc
         if not workspace:
             raise _refused("A blank eval needs a repository: a folder or a git URL")
         source, ref, is_url = split_repository(workspace)
         if is_url:
-            raise _refused("A git URL is not taken yet")
-        written_workspace = _checked_folder(source, ref)
+            url = source
+        else:
+            written_workspace = _checked_folder(source, ref)
     elif workspace is not None or test_command is not None:
         raise NewEvalError(
             400, "blank_only", "'workspace' and 'test_command' need the blank template"
@@ -150,7 +187,12 @@ def create_eval(
     parent = offered[folder]
     target = parent / name
     exists = NewEvalError(409, "eval_exists", f"{name!r} is already used")
+    clone_home = None
     try:
+        # Before the lock: a clone takes minutes, and other new evals must not wait for it.
+        if url is not None:
+            clone_home = Path(tempfile.mkdtemp(prefix=".sift-new-", dir=parent))
+            written_workspace = _clone(url, ref, clone_home / _CLONE_FOLDER)
         with _CREATING:
             if _is_taken(served_paths, parent, name):
                 raise exists
@@ -166,14 +208,24 @@ def create_eval(
                     workspace=written_workspace,
                     test_command=test_command,
                 )
+                if clone_home is not None:
+                    os.rename(clone_home / _CLONE_FOLDER, staging / name / _CLONE_FOLDER)
+                    # An eval kept in git would otherwise take in the whole clone.
+                    (staging / name / ".gitignore").write_text(
+                        f"/{_CLONE_FOLDER}/\n", encoding="utf-8"
+                    )
                 # Asked again: POSIX would rename over an empty folder made meanwhile.
                 if os.path.lexists(target):
                     raise exists
                 os.rename(staging / name, target)
             finally:
-                shutil.rmtree(staging, ignore_errors=True)
+                # Git's objects are read-only, which rmtree leaves on Windows.
+                remove_folder(staging, ignore_errors=True)
     except OSError as exc:
         # The exception's own text names the temporary folder, which the person never asked for.
         reason = exc.strerror or str(exc)
         raise NewEvalError(500, "create_failed", f"Cannot write in {folder}: {reason}") from exc
+    finally:
+        if clone_home is not None:
+            remove_folder(clone_home, ignore_errors=True)
     return target

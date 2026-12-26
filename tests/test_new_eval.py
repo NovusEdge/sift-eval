@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 from small_eval import make_eval
-from test_blank_eval import make_repo
+from test_blank_eval import PYTHON, git, make_repo, propose_mul
 from test_serve import _get_json, _make_eval, _request, _running_server
 
 from sift_eval.cli import main
 from sift_eval.new_eval import split_repository
 from sift_eval.store import load_suite
+from sift_eval.workspace import provision_workspace
 
 # The files the UI's folder shows as papers, checked here against what is written.
 INIT_FILES = Path(__file__).parents[1] / "ui" / "src" / "lib" / "data" / "initFiles.json"
@@ -205,6 +207,12 @@ def test_a_new_eval_is_held_to_the_rules_for_writes(served: Path):
         ("git@github.com:o/r.git", ("git@github.com:o/r.git", None, True)),
         ("git@github.com:o/r.git@main", ("git@github.com:o/r.git", "main", True)),
         ("ssh://git@host:22/o/r.git@abc123", ("ssh://git@host:22/o/r.git", "abc123", True)),
+        (
+            "https://user@host/o/r.git@feature/x",
+            ("https://user@host/o/r.git", "feature/x", True),
+        ),
+        ("git@github.com:o/r.git@feature/x", ("git@github.com:o/r.git", "feature/x", True)),
+        ("https://host", ("https://host", None, True)),
         ("ext::sh -c touch% /tmp/x", ("ext::sh -c touch% /tmp/x", None, False)),
         ("/nowhere/app@v1", ("/nowhere/app", "v1", False)),
     ],
@@ -261,6 +269,7 @@ def test_an_eval_with_no_task_and_no_workspace_still_fails_validate(tmp_path: Pa
         ({"workspace": "{repo}", "agent": None}, "agent_required"),
         ({"workspace": "{repo}", "test_command": "   "}, "test_command_required"),
         ({"workspace": "{repo}", "test_command": None}, "test_command_required"),
+        ({"workspace": "{repo}", "test_command": 'pytest -k "slow'}, "test_command_required"),
     ],
 )
 def test_a_blank_eval_missing_what_it_needs_is_refused(
@@ -277,3 +286,62 @@ def test_a_blank_eval_missing_what_it_needs_is_refused(
         status, body = _post(addr, wanted)
     assert (status, body["code"]) == (400, code)
     assert not (served / "blank-two").exists()
+
+
+def test_a_git_url_with_a_ref_is_cloned_and_its_tasks_can_be_proposed(
+    tmp_path: Path, served: Path
+):
+    work = make_repo(tmp_path / "work")
+    git(work, "checkout", "-q", "-b", "feature/x")
+    (work / "only_on_the_branch.py").write_text("", encoding="utf-8")
+    git(work, "add", ".")
+    git(work, "commit", "-q", "-m", "branch")
+    git(work, "checkout", "-q", "-")
+    # A clone has no local branch but the remote's default one.
+    git(tmp_path, "clone", "-q", "--bare", str(work), "app.git")
+    git(served, "init", "-q")
+    url = f"{(tmp_path / 'app.git').as_uri()}@feature/x"
+    # The starter check runs the hidden test a proposed task brings.
+    wanted = blank(served, "cloned", workspace=url, test_command=f"{PYTHON} hidden_mul.py")
+
+    with _running_server(served) as addr:
+        status, _ = _post(addr, wanted)
+
+    assert status == 200
+    folder = served / "cloned"
+    workspace = load_suite(folder).workspace
+    assert workspace == f"{(folder / 'repo').resolve()}@feature/x"
+    # Relative, so the eval still loads after its folder moves.
+    assert 'workspace = "repo@feature/x"' in (folder / "eval.toml").read_text(encoding="utf-8")
+    assert main(["validate", str(folder)]) == 0
+    trial = provision_workspace(workspace)
+    try:
+        assert (trial.path / "only_on_the_branch.py").is_file()
+    finally:
+        trial.remove()
+    untracked = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=all"],
+        cwd=served,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert "cloned/eval.toml" in untracked and "cloned/repo/" not in untracked
+    for written in ("../repo", "../repo@feature/x"):
+        assert propose_mul(folder, written).revisions[-1].new_task is not None
+    assert sorted(child.name for child in served.iterdir()) == [".git", "cloned", "shop"]
+
+
+@pytest.mark.parametrize(
+    "repository, ref, code",
+    [("no-repo", "", "clone_failed"), ("app", "@no-such-ref", "invalid_workspace")],
+)
+def test_a_url_that_gives_no_eval_leaves_nothing(
+    tmp_path: Path, served: Path, repository: str, ref: str, code: str
+):
+    make_repo(tmp_path / "app")
+    url = f"{(tmp_path / repository).as_uri()}{ref}"
+    with _running_server(served) as addr:
+        status, body = _post(addr, blank(served, "nope", workspace=url))
+    assert (status, body["code"]) == (400, code)
+    assert sorted(child.name for child in served.iterdir()) == ["shop"]
