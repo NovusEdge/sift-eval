@@ -1,0 +1,1 @@
+- On a terminal, `sift serve` shows a start panel with the served evals and a live footer with the connected agents, what waits for you, a running batch and recent events. Piped output is unchanged. See [docs/cli.md](docs/cli.md#what-sift-serve-prints).
