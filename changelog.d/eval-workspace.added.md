@@ -1,1 +1,0 @@
-- `eval.toml` can name a `workspace`, so an agent can propose the first task of an eval that has none. See [docs/reference.md](docs/reference.md#evaltoml).

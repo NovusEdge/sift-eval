@@ -179,12 +179,13 @@ On Windows, uv cannot replace a sift that is running. `sift update` downloads an
 | error | A `diff_guard` check with `extra_patterns`, `allow_patterns` or `text_paths` and no `anti_cheat`, since these are read only with `anti_cheat = true`. `anti_cheat = false` switches them off without an error |
 | error | A `decision_model` check whose `state_fields` name something no judge is shown, or name `intent` when `intent.md` has no text for a task |
 | error | A key of the wrong type, such as a string where a list belongs, or a `trace_parser` sift does not have |
-| error | An eval with no task |
+| error | An eval with no task and no `workspace` in `eval.toml` |
 | error | Two tasks, configs or graders with one name |
 | error | `default_config` or `default_grader` that names nothing |
 | error | A task's workspace folder, workspace ref or overlay folder that is not there |
 | error | A config's runner or sandbox, or an `exec` check's script, that is given as a path and is not there, not a file or not executable. A bare program name is looked up when it runs and is not checked |
 | error | A `known.toml` that does not load, has no `run.json` beside it, or names a task, grader or check the eval does not have |
+| warning | An eval with no task yet that names a `workspace`: an agent can propose the first |
 | warning | A task with no workspace under a check of the default grader that needs one |
 | warning | A task key that looks like a misspelt `overlay`, `workspace`, `immutable_paths` or `prompt` |
 | warning | A decision that names a check or task the eval does not have |
@@ -329,15 +330,15 @@ claude mcp add sift -- sift mcp --no-remembered /path/to/evals
 | Tool | Does |
 |---|---|
 | `list_evals` | The evals served, with their pass rates |
-| `read_eval` | Tasks, configs, intent, proposals, and each grader's checks and file text |
+| `read_eval` | Tasks, configs, intent, proposals, each grader's checks and file text, the eval's `workspace`, and the [canvas](api.md#canvas) with each card's `state` |
 | `read_report` | Rates, counts, failed checks and tasks passed per config, or one config in full. Where grades are stale, `stale_note` says how many, that the figures show checks as those grades have them, and which of the checks the grader no longer has |
 | `list_trials` | Saved trials by task, config, verdict, status or batch, newest first, in pages. Each has `stale`, for a grade made before the grader or the task changed, and `checks_not_passed`, every counted check that did not pass, where `reason` names one |
 | `read_trial` | One trial's record and check results. The prompt its agent was given, the diff, trace, output and check logs come in parts. The prompt is the one saved with the trial, which the eval's task can differ from by now |
 | `list_unchecked` | Behaviours no check or decision covers. With a behaviour named, the trials that show it |
 | `list_check_types` | What each check type looks at, its settings, and whether a proposal with one comes with a preview |
 | `read_requests` | The user's [requests](reference.md#requests) that nobody has answered. `yours` is false for one that another connected agent holds or was chosen for, which this agent cannot answer. With `wait`, returns when a new one comes for this agent. With one for this agent, `earlier` holds the last six requests that were answered and their answers, so that a request that goes on from one can be understood by an agent that was not there for it. With none for this agent, `when_idle` gives the [`sift wait` command](#an-agent-that-has-nothing-to-do) that ends when the user writes |
-| `close_request` | Ends a request that needs no change, with a reason for the user |
-| `propose_change` | A new [proposal](reference.md#proposals), or a new revision of one. It needs a short `title` and a `reason`. With `request_id`, it answers a request. It can carry the user's `sentence` and up to 10 `examples`: trials with the answer each should get. With `new_intent`, it also changes `intent.md`, and the user accepts or rejects both files together. A revision names the user's comments it deals with under `resolves`, each with a line on how. The reply says which examples the check gets wrong, how many trials of each task it fails, and the verdicts that would change |
+| `close_request` | Ends a request that needs no change, with a reason for the user. After proposals that answer only some of its canvas cards, it marks the rest as not done |
+| `propose_change` | A new [proposal](reference.md#proposals), or a new revision of one. It needs a short `title` and a `reason`. With `cards`, as the other two propose tools take it, it names the canvas cards it answers. With `request_id`, it answers a request. It can carry the user's `sentence` and up to 10 `examples`: trials with the answer each should get. With `new_intent`, it also changes `intent.md`, and the user accepts or rejects both files together. A revision names the user's comments it deals with under `resolves`, each with a line on how. The reply says which examples the check gets wrong, how many trials of each task it fails, and the verdicts that would change |
 | `read_hidden_tests` | The files in a task's `overlay`, each with its text and the `sha256` that a change of it names |
 | `propose_hidden_tests` | A proposal to add or change [hidden tests](reference.md#proposed-hidden-tests) of one task. It takes `files`, and otherwise what `propose_change` takes. The user has to allow a try before they can accept it |
 | `propose_task` | A proposal of a [new task](reference.md#proposed-tasks): `name`, `prompt`, `workspace`, `reference_patch`, optional hidden tests under `files` and a `grader`. The user has to allow a try, and can accept it only when doing nothing fails the task and the patch passes it |
