@@ -57,6 +57,41 @@ describe("parseCanvas", () => {
   })
 })
 
+describe("what the server would refuse", () => {
+  const note = card("c-2", { kind: "instruction", pinned_to: "c-1" })
+  const doc = { version: 1 as const, cards: [card("c-1"), note], links: [] }
+
+  it("is not added or edited in", () => {
+    expect(addCard(doc, card("c-1"), "c-1").doc).toBe(doc)
+    expect(addLink(doc, "c-1", "")).toBe(doc)
+    expect(addLink(doc, "c-gone", "run")).toBe(doc)
+    expect(
+      updateCard(doc, "c-2", { kind: "task" }).cards[1].pinned_to
+    ).toBeNull()
+    expect(updateCard(doc, "c-2", { pinned_to: "c-gone" })).toBe(doc)
+  })
+  it("is dropped when parsed", () => {
+    const parsed = parseCanvas({
+      version: 1,
+      cards: [
+        card("c-1", { pinned_to: "run" }),
+        card("c-2", { kind: "instruction", pinned_to: "c-gone" }),
+        card("c-3", { kind: "instruction", pinned_to: "run" }),
+      ],
+      links: [
+        { id: "l-1", from: "c-1", to: "", label: "" },
+        { id: "", from: "c-1", to: "run", label: "" },
+      ],
+    })
+    expect(parsed.cards.map((each) => each.pinned_to)).toEqual([
+      null,
+      null,
+      "run",
+    ])
+    expect(parsed.links).toEqual([])
+  })
+})
+
 describe("editing", () => {
   it("adds, moves and changes a card", () => {
     const { doc, id } = addCard(

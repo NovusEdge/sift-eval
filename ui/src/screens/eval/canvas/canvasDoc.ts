@@ -43,6 +43,24 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {}
 }
 
+/** The server refuses a link end or a pin that fails this. */
+function namesAThing(end: string, cardIds: ReadonlySet<string>): boolean {
+  return end !== "" && (!isCardId(end) || cardIds.has(end))
+}
+
+/** The card with a pin the server takes: only an instruction has one. */
+function withFittingPin(
+  card: SketchCard,
+  cardIds: ReadonlySet<string>
+): SketchCard {
+  const pin = card.pinned_to
+  const fits =
+    pin === null || (card.kind === "instruction" && namesAThing(pin, cardIds))
+  return fits ? card : { ...card, pinned_to: null }
+}
+
+const idsOf = (cards: SketchCard[]) => new Set(cards.map(({ id }) => id))
+
 function parseCard(value: unknown): SketchCard | null {
   const { id, kind, title, text, x, y, pinned_to } = asRecord(value)
   if (typeof id !== "string" || !isCardId(id)) return null
@@ -67,8 +85,9 @@ function parseLink(
   const { id, from, to, label } = asRecord(value)
   if (typeof id !== "string" || typeof label !== "string") return null
   if (typeof from !== "string" || typeof to !== "string") return null
-  const dangles = [from, to].some((end) => isCardId(end) && !cardIds.has(end))
-  return dangles ? null : { id, from, to, label }
+  const isKept =
+    id !== "" && namesAThing(from, cardIds) && namesAThing(to, cardIds)
+  return isKept ? { id, from, to, label } : null
 }
 
 /** Drops each card or link it cannot read; a repeated id keeps the first. */
@@ -90,7 +109,7 @@ export function parseCanvas(data: unknown): CanvasDoc {
   }
   return {
     version: 1,
-    cards: [...keptCards.values()],
+    cards: [...keptCards.values()].map((card) => withFittingPin(card, cardIds)),
     links: [...keptLinks.values()],
   }
 }
@@ -130,7 +149,10 @@ export function addCard(
   card: Omit<SketchCard, "id">,
   id: string = newCardId()
 ): { doc: CanvasDoc; id: string } {
-  return { doc: withCards(doc, [...doc.cards, { ...card, id }]), id }
+  const cardIds = idsOf(doc.cards)
+  if (cardIds.has(id)) return { doc, id }
+  const added = withFittingPin({ ...card, id }, cardIds.add(id))
+  return { doc: withCards(doc, [...doc.cards, added]), id }
 }
 
 export function updateCard(
@@ -138,9 +160,15 @@ export function updateCard(
   id: string,
   change: Partial<Omit<SketchCard, "id">>
 ): CanvasDoc {
-  const cards = mapChanged(doc.cards, (card) =>
-    card.id === id ? changed(card, change) : card
-  )
+  const cardIds = idsOf(doc.cards)
+  const cards = mapChanged(doc.cards, (card) => {
+    if (card.id !== id) return card
+    const next = { ...card, ...change }
+    if (next.pinned_to !== null && !namesAThing(next.pinned_to, cardIds)) {
+      next.pinned_to = card.pinned_to
+    }
+    return changed(card, withFittingPin(next, cardIds))
+  })
   return withCards(doc, cards)
 }
 
@@ -171,7 +199,7 @@ export function removeCards(doc: CanvasDoc, ids: readonly string[]): CanvasDoc {
   }
 }
 
-/** Ignores a self-link and a second link in the same direction. */
+/** Ignores a self-link, a repeat in the same direction and an end that names nothing. */
 export function addLink(
   doc: CanvasDoc,
   from: string,
@@ -179,7 +207,9 @@ export function addLink(
   id: string = newLinkId()
 ): CanvasDoc {
   const exists = doc.links.some((link) => link.from === from && link.to === to)
-  if (from === to || exists) return doc
+  const cardIds = idsOf(doc.cards)
+  const namesBoth = namesAThing(from, cardIds) && namesAThing(to, cardIds)
+  if (!namesBoth || from === to || exists) return doc
   return withLinks(doc, [...doc.links, { id, from, to, label: "" }])
 }
 
