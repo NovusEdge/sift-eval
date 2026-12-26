@@ -11,6 +11,10 @@ It follows the loop in [north-star.md](north-star.md): what changes from round t
 | Eval | The editable canvas, opened first; Table stays as a switch | The Eval screen and the canvas design |
 | Observations | How good the agent is, where it fails, what no check reads | Overview's cards, Failures' findings and By task table, Blind spots (not drawn yet) |
 
+Observations also gets a Rounds card, between Overview's cards and the findings. A round is one version of the eval, named by the eval hash each batch already records. The card regrades the same saved trials under each version and lists, per round, the change that made it, how many verdicts turned pass to fail and fail to pass, and whether the known runs held. A proposal not yet accepted shows as the next round, dashed. Rounds takes the place of the Experiments screen, whose comparison is between agents.
+
+Agents stays out of the nav as well. Its config dialog, with the radar and the copy-id button, opens from a config's cell on Observations.
+
 Threads stay reachable from the prompt bar, as now. Settings moves to the icon row at the foot of the sidebar.
 
 Drawn on the Doop page "Open: sift narrowed to the canvas", with the `CoreSidebar` component.
