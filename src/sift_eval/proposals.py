@@ -1230,11 +1230,11 @@ def reject(
     return proposal
 
 
-def _keep_versions(suite: SuiteSpec, why: str) -> None:
+def _keep_versions(suite: SuiteSpec, why: str, proposal_id: str | None = None) -> None:
     """Store the eval's versions as they are on disk now. A failure stops no answer."""
     try:
         now = load_suite(suite.root_dir, runs_dir_override=suite.runs_dir)
-        store_versions(now, list(now.tasks.values()), why)
+        store_versions(now, list(now.tasks.values()), why, proposal_id=proposal_id)
     except (OSError, ValueError) as exc:
         print(f"Warning: the eval's files could not be kept: {exc}", file=sys.stderr)
 
@@ -1282,7 +1282,7 @@ def accept(
         proposal.acceptance = None
         _record_answer(proposal, "accepted", "accepted", text, picks=picks)
     latest = proposal.revisions[-1]
-    _keep_versions(suite, latest.sentence or latest.title or latest.reason)
+    _keep_versions(suite, latest.sentence or latest.title or latest.reason, proposal.id)
     if not keep:
         return proposal
     subject = proposal.revisions[-1].new_task

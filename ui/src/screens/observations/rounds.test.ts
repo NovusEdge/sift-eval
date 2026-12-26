@@ -9,6 +9,8 @@ function round(verdicts: (string | null)[], unasked: string[] = []): Round {
     number: 0,
     made_at: "2026-12-26T10:00:00Z",
     why: "t",
+    proposal_id: null,
+    judges: [],
     rebuilt: false,
     approximate: false,
     approximate_why: [],

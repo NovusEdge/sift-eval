@@ -90,6 +90,7 @@ def test_judge_checks_wait_for_judge(tmp_path: Path) -> None:
     # The verdict is that of the checks that were asked.
     assert [trial.verdict for trial in only.trials] == ["pass"]
     assert only.judge_checks_not_run == ["judge"]
+    assert [(judge.check, judge.model) for judge in only.judges] == [("judge", "m")]
 
 
 def test_a_rebuilt_version_says_it_is_approximate(root: Path) -> None:
@@ -102,6 +103,7 @@ def test_a_rebuilt_version_says_it_is_approximate(root: Path) -> None:
     newest, first = list_rounds(load_suite(root)).rounds
     assert first.rebuilt and first.approximate
     assert not newest.approximate
+    assert newest.proposal_id and first.proposal_id is None
 
 
 def test_a_version_an_earlier_sift_stored_can_still_be_graded(root: Path) -> None:
@@ -161,3 +163,5 @@ def test_the_route_grades_and_lists_the_versions(root: Path) -> None:
     assert listed.error is None
     assert _verdicts(listed) == [["fail"], ["pass"]]
     assert [one.why for one in listed.rounds] == ["t", "hand edit"]
+    accepted, by_hand = (one.proposal_id for one in listed.rounds)
+    assert accepted and by_hand is None

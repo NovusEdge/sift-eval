@@ -13,8 +13,6 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import {
-  fetchProposal,
-  fetchProposals,
   fetchRounds,
   type Round,
   type RoundList,
@@ -24,7 +22,6 @@ import {
 } from "@/lib/api"
 import { useLiveApi } from "@/lib/live"
 import { Link, proposalPath, trialPath } from "@/lib/route"
-import { useApi } from "@/lib/useApi"
 import { cn } from "@/lib/utils"
 import { useOverviewBatch } from "@/shell/useOverviewBatch"
 
@@ -43,7 +40,6 @@ export function RoundsCard({ grader }: { grader: string | undefined }) {
   const [askError, setAskError] = useState<Error | null>(null)
   const [isAsking, setIsAsking] = useState(false)
   useAskAgainWhileGrading(data, error, refetch)
-  const proposalIds = useProposalIds(data)
 
   async function ask(wanted: Pick<RoundsAsk, "round" | "judge">) {
     setIsAsking(true)
@@ -62,7 +58,6 @@ export function RoundsCard({ grader }: { grader: string | undefined }) {
       list={data}
       error={askError ?? error}
       isAsking={isAsking}
-      proposalIds={proposalIds}
       onAsk={ask}
     />
   )
@@ -85,41 +80,16 @@ function useAskAgainWhileGrading(
   }, [list, error])
 }
 
-/**
- * The proposal behind each round's `why`. The route names none, so this repeats how sift
- * picks the text: the sentence, else the title, else the reason.
- */
-function useProposalIds(list: RoundList | null): Map<string, string> {
-  const whys = [...new Set(list?.rounds.map((round) => round.why))].filter(
-    (why) => why !== "hand edit" && why !== "first version"
-  )
-  const { data } = useApi(async () => {
-    if (whys.length === 0) return null
-    const { proposals } = await fetchProposals()
-    const accepted = proposals.filter(({ state }) => state === "accepted")
-    const details = await Promise.all(
-      accepted.map(({ id }) => fetchProposal(id))
-    )
-    return details.map(({ id, revisions }) => {
-      const { sentence, title, reason } = revisions.at(-1)!
-      return [sentence || title || reason, id] as const
-    })
-  }, [whys])
-  return new Map(data)
-}
-
 export function RoundsView({
   list,
   error,
   isAsking,
-  proposalIds,
   onAsk,
 }: {
   /** Null while it loads or after it failed. */
   list: RoundList | null
   error: Error | null
   isAsking: boolean
-  proposalIds: Map<string, string>
   onAsk: (wanted: Pick<RoundsAsk, "round" | "judge">) => void
 }) {
   const [showsAll, setShowsAll] = useState(false)
@@ -162,7 +132,6 @@ export function RoundsView({
               // The list has every round, so the last one shown still has its neighbour.
               older={rounds[at + 1]}
               batch={list!.batch_id}
-              proposalId={proposalIds.get(round.why)}
               isBusy={isAsking || isGrading}
               onAsk={onAsk}
             />
@@ -187,20 +156,23 @@ function RoundRow({
   round,
   older,
   batch,
-  proposalId,
   isBusy,
   onAsk,
 }: {
   round: Round
   older: Round | undefined
   batch: string | null
-  proposalId: string | undefined
   isBusy: boolean
   onAsk: (wanted: Pick<RoundsAsk, "round" | "judge">) => void
 }) {
   const ungraded = round.trials.filter((trial) => !trial.verdict).length
   const moved = older && flips(round, older)
   const unasked = round.judge_calls
+  const asks = round.judges
+    .map(({ check, provider, model }) =>
+      `${check} (${provider} ${model})`.replace("( ", "(")
+    )
+    .join(", ")
   return (
     <li className="grid grid-cols-[8.5rem_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b border-line py-3">
       <time dateTime={round.made_at} className="font-mono text-xs text-muted">
@@ -208,9 +180,9 @@ function RoundRow({
       </time>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="min-w-0 wrap-anywhere">
-          {proposalId ? (
+          {round.proposal_id ? (
             <Link
-              to={proposalPath(proposalId)}
+              to={proposalPath(round.proposal_id)}
               className="text-accent underline"
             >
               {round.why}
@@ -271,7 +243,7 @@ function RoundRow({
               {unasked} judge {unasked === 1 ? "check" : "checks"} not asked
             </span>
             <IconAction
-              label={`Ask ${round.judge_checks_not_run.join(", ")}: ${unasked} model ${unasked === 1 ? "call" : "calls"}`}
+              label={`Ask ${asks}: ${unasked} model ${unasked === 1 ? "call" : "calls"}`}
               disabled={isBusy}
               onClick={() => onAsk({ round: round.number, judge: true })}
             >

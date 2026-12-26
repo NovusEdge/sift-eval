@@ -7,13 +7,7 @@ import { RoundsView } from "./RoundsCard"
 
 const render = (list: RoundList) =>
   renderToStaticMarkup(
-    <RoundsView
-      list={list}
-      error={null}
-      isAsking={false}
-      proposalIds={new Map()}
-      onAsk={() => {}}
-    />
+    <RoundsView list={list} error={null} isAsking={false} onAsk={() => {}} />
   )
 
 const empty: RoundList = {
