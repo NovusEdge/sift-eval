@@ -1,0 +1,1 @@
+- sift keeps the files of each version of an eval's graders, their check scripts and hidden tests in `.sift/versions/` in the eval folder, when a batch starts and when a proposal is accepted.
