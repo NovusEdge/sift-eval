@@ -51,7 +51,9 @@ describe("matchRoute", () => {
     expect(matchRoute("/failures")).toEqual({ screen: "observations" })
   })
 
-  it("keeps the eval's canvas in the address, for a reload", () => {
+  it("keeps the eval's table and old canvas links apart from the canvas", () => {
+    expect(matchRoute("/eval")).toEqual({ screen: "eval" })
+    expect(matchRoute("/eval/table")).toEqual({ screen: "eval-table" })
     expect(matchRoute("/eval/canvas")).toEqual({ screen: "eval-canvas" })
   })
 

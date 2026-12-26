@@ -187,6 +187,8 @@ const SCREEN_NAMES: Partial<Record<string, string>> = {
   observations: "Observations",
   failures: "Failures",
   eval: "Eval",
+  "eval-table": "Eval",
+  "eval-canvas": "Eval",
   "blind-spots": "Blind spots",
   agents: "Agents",
   experiments: "Experiments",

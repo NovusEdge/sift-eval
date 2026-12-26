@@ -15,8 +15,9 @@ type Screen = Exclude<Route["screen"], "trial" | "not-found">
 const SCREENS: Record<Screen, { name: string; hasFilters: boolean }> = {
   observations: { name: "Observations", hasFilters: true },
   dashboards: { name: "Dashboards", hasFilters: true },
-  eval: { name: "Checks & tasks", hasFilters: true },
-  "eval-canvas": { name: "Checks & tasks", hasFilters: true },
+  eval: { name: "Eval", hasFilters: true },
+  "eval-table": { name: "Checks & tasks", hasFilters: true },
+  "eval-canvas": { name: "Eval", hasFilters: true },
   "blind-spots": { name: "Blind spots", hasFilters: true },
   experiments: { name: "Experiments", hasFilters: true },
   proposals: { name: "Threads", hasFilters: false },
