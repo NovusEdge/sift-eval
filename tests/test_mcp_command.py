@@ -120,6 +120,8 @@ def test_an_agent_and_a_server_started_later_on_an_eval_find_each_other(tmp_path
         async with asyncio.timeout(40), Client(transport) as client:
             # The server starts after the agent has connected, as with a registered client.
             with _running_server(root) as address:
+                # An answer means the server has recorded what it serves.
+                await asyncio.to_thread(_request, address, "/api/agents")
                 result = await client.call_tool("list_evals", {})
                 assert "orders" in result.content[0].text
                 _, _, body = await asyncio.to_thread(_request, address, "/api/agents")
