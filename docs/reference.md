@@ -237,17 +237,17 @@ sift known add shop good --trial shop/runs/shop/fix-free-item/haiku/20261224T142
 
 ## Proposals
 
-A proposal is a change to a grader that an agent wrote and you answer. It can also change [`intent.md`](#intentmd), so that a new check and the line it enforces are accepted or rejected together. Or it is a change to the [hidden tests of one task](#proposed-hidden-tests). Each is one file, `proposals/<id>.json`. An agent writes them through [`sift mcp`](cli.md#connecting-an-agent). You answer them on the Threads screen of `sift serve`, or through its [routes](api.md#proposals).
+A proposal is a change to a grader that an agent wrote and you answer. It can also change [`intent.md`](#intentmd), so that a new check and the line it enforces are accepted or rejected together. Or it is a change to the [hidden tests of one task](#proposed-hidden-tests), or a [new task](#proposed-tasks). Each is one file, `proposals/<id>.json`. An agent writes them through [`sift mcp`](cli.md#connecting-an-agent). You answer them on the Threads screen of `sift serve`, or through its [routes](api.md#proposals).
 
 | Key | Meaning |
 |---|---|
 | `schema_version` | `1`. A file with another version, or with a key sift does not know, is reported and not changed |
 | `id`, `created_at`, `agent` | The id starts with the time. `agent` is the name and version the agent's program gave |
 | `state` | `open`, `sent_back`, `accepted`, `rejected` or `withdrawn` |
-| `revisions` | What the agent sent, oldest first. Each has a `title` of at most 80 characters, a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change. It can have the user's `sentence`, the `examples` the agent named, the `dropped_examples` that only earlier revisions named, and the `evidence`: what each new or changed check answers on saved trials ([fields](api.md#proposals)). `known` says what the change does to each [known run](#known-runs). A proposal written before sift had these five, or the title, still loads. `hidden_tests` is there when the files are hidden tests: their `task`, the `grader` that runs them, and whether the task `has_known_good`, a confirmed known run that has to pass. A new file has no old text |
+| `revisions` | What the agent sent, oldest first. Each has a `title` of at most 80 characters, a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change. It can have the user's `sentence`, the `examples` the agent named, the `dropped_examples` that only earlier revisions named, and the `evidence`: what each new or changed check answers on saved trials ([fields](api.md#proposals)). `known` says what the change does to each [known run](#known-runs). A proposal written before sift had these five, or the title, still loads. `hidden_tests` is there when the files are hidden tests: their `task`, the `grader` that runs them, and whether the task `has_known_good`, a confirmed known run that has to pass. `new_task` is there when the files add a task: its name under `task`, the `grader` and the reference `patch`. A new file has no old text |
 | `thread` | The comments and answers of both sides, and the [request](#requests) that a revision answers. Each has the time an agent was given it, and the `picks` that came with it. A comment that was dealt with has `resolved`: when, by whom, in which revision and how |
 | `acceptance` | Set only while an acceptance replaces files: when it started and the comment given with it. When sift stopped before it had written them all, those it wrote get their old text back the next time the proposal is read |
-| `tryout` | The last permission to try a revision: the revision's `digest`, `allowed_at`, the `answers` of the checks so far, under `known` what it found on known runs, and under `nothing_done` what proposed hidden tests say of a trial in which nothing was done |
+| `tryout` | The last permission to try a revision: the revision's `digest`, `allowed_at`, the `answers` of the checks so far, under `known` what it found on known runs, under `nothing_done` what proposed hidden tests or a new task say of a trial in which nothing was done, and under `reference` what the grader says of a new task's reference patch |
 | `kept_examples` | After an acceptance that kept the examples as [known runs](#known-runs): the names of those `kept`, and why others were `not_kept` |
 | `verdicts_before` | After an acceptance, the verdicts from before the saved trials were graded again |
 
@@ -274,6 +274,27 @@ The try first grades a trial in which the agent did nothing, with only the propo
 A test with a mistake in it also fails that trial. Only a run that has to pass tells the two apart, so the try then grades the examples and the task's [known runs](#known-runs). One that breaks a confirmed known run is shown in red and takes a second confirmation. For a task without a known run that has to pass, the page says that this was not checked.
 
 An agent can change only an overlay that lies inside the eval folder and that a single task uses. It cannot delete a file. Accepting makes the task's saved grades stale.
+
+### Proposed tasks
+
+An agent can propose a new task. The proposal holds:
+
+- the file `tasks/<name>.toml`, with `name`, `prompt`, `workspace` and, when there are hidden tests, `overlay`. No task and no file may have the name already.
+- optionally hidden tests, up to 20 new files in `hidden/<name>/`. That folder has to be empty or absent, and no other task may use it.
+- a reference patch, a diff against the task's workspace that does the task.
+
+`workspace` has to be a folder that a task of the eval already uses, with or without `@ref`. An agent cannot add a repository to the eval. The task is checked as `sift validate` checks one.
+
+Nothing runs until you allow a try. The try grades two trials with the proposal's grader, without the checks that read an agent's steps:
+
+| Trial | It has to | Otherwise |
+|---|---|---|
+| The agent did nothing | fail | A task that passes without work measures nothing |
+| The reference patch was applied | pass | The grader cannot pass a solution of the task |
+
+The proposal can be accepted only when both are so. An answer that is not known blocks it too, and is shown with its reason.
+
+Accepting writes all the files or none. With the box in the accept dialog ticked, which it is at first, the reference patch also becomes the [known run](#known-runs) `<name>/reference`, which has to pass. Accepting makes no saved grade stale. The new task has no trials until the next `sift run`.
 
 ## Requests
 

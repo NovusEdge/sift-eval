@@ -2895,6 +2895,31 @@
         "title": "MessageEvent",
         "type": "object"
       },
+      "NewTask": {
+        "additionalProperties": false,
+        "description": "The task that a proposal adds.",
+        "properties": {
+          "grader": {
+            "title": "Grader",
+            "type": "string"
+          },
+          "patch": {
+            "title": "Patch",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "grader",
+          "patch"
+        ],
+        "title": "NewTask",
+        "type": "object"
+      },
       "NothingDone": {
         "additionalProperties": false,
         "description": "What the proposed tests say of a trial in which the agent did nothing.",
@@ -3291,7 +3316,7 @@
                 "type": "null"
               }
             ],
-            "description": "The known runs made of the examples. Null unless it was accepted with keep_examples"
+            "description": "The known runs made of the examples or of a new task's reference patch. Null unless it was accepted with keep_examples"
           },
           "outdated": {
             "description": "Files that changed since. Accepting is refused until a new revision",
@@ -3427,6 +3452,18 @@
             "title": "Id",
             "type": "string"
           },
+          "new_task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The task it adds. Null for any other change",
+            "title": "New Task"
+          },
           "pass_to_fail": {
             "description": "Of the verdict changes",
             "title": "Pass To Fail",
@@ -3501,6 +3538,7 @@
           "title",
           "reason",
           "paths",
+          "new_task",
           "revisions",
           "updated_at",
           "compared",
@@ -3537,6 +3575,36 @@
           "unreadable"
         ],
         "title": "ProposalList",
+        "type": "object"
+      },
+      "ReferencePatch": {
+        "additionalProperties": false,
+        "description": "What the grader says of the reference patch.",
+        "properties": {
+          "effect": {
+            "default": "not_known",
+            "enum": [
+              "passes",
+              "fails",
+              "not_known"
+            ],
+            "title": "Effect",
+            "type": "string"
+          },
+          "says": {
+            "default": "",
+            "title": "Says",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "title": "ReferencePatch",
         "type": "object"
       },
       "RegradeProgress": {
@@ -4279,7 +4347,7 @@
                 "type": "null"
               }
             ],
-            "description": "The task whose hidden tests the files are, and the grader that runs them. Null when the first file is a grader"
+            "description": "The task whose hidden tests the files are, and the grader that runs them. Null when the first file is a grader or a task"
           },
           "known": {
             "description": "What the change does to each of the eval's known runs. Empty in a proposal from before there were known runs",
@@ -4296,6 +4364,17 @@
             },
             "title": "Look At",
             "type": "array"
+          },
+          "new_task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NewTask"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The task that the files add, its grader and its reference patch. The first file is the task's, the others are its hidden tests. Null for any other change"
           },
           "preview": {
             "$ref": "#/components/schemas/Preview"
@@ -4351,6 +4430,7 @@
           "title",
           "reason",
           "hidden_tests",
+          "new_task",
           "files",
           "preview",
           "examples",
@@ -4385,14 +4465,25 @@
                 "type": "null"
               }
             ],
-            "description": "What proposed hidden tests say of a trial in which the agent did nothing. Null before it was tried, and for a change of a grader"
+            "description": "What proposed hidden tests or a new task say of a trial in which the agent did nothing. Null before it was tried, and for a change of a grader"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReferencePatch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the grader says of a new task's reference patch. Null before it was tried, and for any other change"
           },
           "remaining": {
             "title": "Remaining",
             "type": "integer"
           },
           "trials": {
-            "description": "The examples, those sift picked, the known runs with effect not_known, and for hidden tests the trial in which nothing was done",
+            "description": "The examples, those sift picked, the known runs with effect not_known, and for hidden tests or a new task the trial in which nothing was done, and for a new task its reference patch",
             "title": "Trials",
             "type": "integer"
           }
@@ -4401,7 +4492,8 @@
           "trials",
           "remaining",
           "allowed_at",
-          "nothing_done"
+          "nothing_done",
+          "reference"
         ],
         "title": "ShownTryout",
         "type": "object"
@@ -6663,7 +6755,7 @@
                     "type": "string"
                   },
                   "keep_examples": {
-                    "description": "Make known runs of the examples whose outcome is right. Default: false",
+                    "description": "Make known runs of the examples whose outcome is right, or of the reference patch of a new task. Default: false",
                     "type": "boolean"
                   },
                   "picks": {

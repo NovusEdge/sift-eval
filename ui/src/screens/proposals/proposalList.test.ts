@@ -20,6 +20,7 @@ const entry = (changes: Partial<ProposalEntry> = {}): ProposalEntry => ({
   title: "Fail trials that copy the price rule",
   reason: "why",
   paths: ["graders/default.toml"],
+  new_task: null,
   revisions: 1,
   compared: 399,
   verdict_changes: 0,

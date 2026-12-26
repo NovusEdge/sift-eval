@@ -17,6 +17,7 @@ from sift_eval.check_answers import Evidence, ShownExample
 from sift_eval.hidden_tests import HiddenTests, NothingDone
 from sift_eval.kept_examples import KeptExamples
 from sift_eval.known_effects import KnownEffect
+from sift_eval.new_tasks import NewTask, ReferencePatch
 from sift_eval.proposal_preview import Preview
 from sift_eval.proposals import State, ThreadEntry
 from sift_eval.regrading import RegradeProgress, RegradeScope
@@ -140,7 +141,8 @@ ACCEPT_BODY = _object(
     picks=_PICKS,
     keep_examples={
         "type": "boolean",
-        "description": "Make known runs of the examples whose outcome is right. Default: false",
+        "description": "Make known runs of the examples whose outcome is right, or of the "
+        "reference patch of a new task. Default: false",
     },
 )
 CONFIRM_BODY = _object(
@@ -850,6 +852,7 @@ class ProposalEntry(_Answer):
     title: str | None = Field(description=_TITLE)
     reason: str
     paths: list[str]
+    new_task: str | None = Field(description="The task it adds. Null for any other change")
     revisions: int
     updated_at: str = Field(description="When its last revision, comment or answer came")
     compared: int = Field(description="Saved trials that the preview covers")
@@ -902,7 +905,11 @@ class ShownRevision(_Answer):
     reason: str
     hidden_tests: HiddenTests | None = Field(
         description="The task whose hidden tests the files are, and the grader that runs them. "
-        "Null when the first file is a grader"
+        "Null when the first file is a grader or a task"
+    )
+    new_task: NewTask | None = Field(
+        description="The task that the files add, its grader and its reference patch. The "
+        "first file is the task's, the others are its hidden tests. Null for any other change"
     )
     files: list[ShownFileChange]
     preview: Preview
@@ -922,15 +929,20 @@ class ShownRevision(_Answer):
 class ShownTryout(_Answer):
     trials: int = Field(
         description="The examples, those sift picked, the known runs with effect not_known, and "
-        "for hidden tests the trial in which nothing was done"
+        "for hidden tests or a new task the trial in which nothing was done, and for a new task "
+        "its reference patch"
     )
     remaining: int
     allowed_at: str | None = Field(
         description="Null until the person allows the last revision to be tried"
     )
     nothing_done: NothingDone | None = Field(
-        description="What proposed hidden tests say of a trial in which the agent did nothing. "
-        "Null before it was tried, and for a change of a grader"
+        description="What proposed hidden tests or a new task say of a trial in which the agent "
+        "did nothing. Null before it was tried, and for a change of a grader"
+    )
+    reference: ReferencePatch | None = Field(
+        description="What the grader says of a new task's reference patch. Null before it was "
+        "tried, and for any other change"
     )
 
 
@@ -963,8 +975,8 @@ class ProposalDetail(_Answer):
         description="Null until the agent has started the regrade"
     )
     kept_examples: KeptExamples | None = Field(
-        description="The known runs made of the examples. Null unless it was accepted with "
-        "keep_examples"
+        description="The known runs made of the examples or of a new task's reference patch. "
+        "Null unless it was accepted with keep_examples"
     )
 
 

@@ -11,7 +11,7 @@ import time
 import traceback
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -317,6 +317,7 @@ SIFT_TOOL_NAMES = {
     "list_unchecked",
     "propose_change",
     "propose_hidden_tests",
+    "propose_task",
     "read_eval",
     "read_hidden_tests",
     "read_proposal",
@@ -1193,6 +1194,7 @@ def run_suite(
     experiment: str | None = None,
     name: str | None = None,
     max_cost_usd: float | None = None,
+    add_task: TaskSpec | None = None,
 ) -> RunSummary:
     """Run every scheduled trial and return a summary.
 
@@ -1202,6 +1204,8 @@ def run_suite(
 
     With ``max_cost_usd`` no trial starts that could bring this call's trials above that
     many US dollars, counting each running trial at its config's own ``max_cost_usd``.
+
+    ``add_task`` is run as if the eval had it, for a task that is only proposed.
 
     ``on_progress(done, total, record)`` is called once before the first trial,
     with ``done`` 0 and ``record`` None, and once after each trial finishes.
@@ -1218,6 +1222,8 @@ def run_suite(
         Path(suite_dir),
         runs_dir_override=Path(runs_dir) if runs_dir is not None else None,
     )
+    if add_task is not None:
+        suite = replace(suite, tasks={**suite.tasks, add_task.name: add_task})
     for name in tasks or ():
         if name not in suite.tasks:
             raise UnknownNameError(f"Unknown task {name!r} in suite {suite.name!r}")

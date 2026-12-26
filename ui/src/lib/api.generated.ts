@@ -1766,6 +1766,18 @@ export interface components {
       type: "message"
     }
     /**
+     * NewTask
+     * @description The task that a proposal adds.
+     */
+    NewTask: {
+      /** Grader */
+      grader: string
+      /** Patch */
+      patch: string
+      /** Task */
+      task: string
+    }
+    /**
      * NothingDone
      * @description What the proposed tests say of a trial in which the agent did nothing.
      */
@@ -1933,7 +1945,7 @@ export interface components {
       grader: string | null
       /** Id */
       id: string
-      /** @description The known runs made of the examples. Null unless it was accepted with keep_examples */
+      /** @description The known runs made of the examples or of a new task's reference patch. Null unless it was accepted with keep_examples */
       kept_examples: components["schemas"]["KeptExamples"] | null
       /**
        * Outdated
@@ -1985,6 +1997,11 @@ export interface components {
       /** Id */
       id: string
       /**
+       * New Task
+       * @description The task it adds. Null for any other change
+       */
+      new_task: string | null
+      /**
        * Pass To Fail
        * @description Of the verdict changes
        */
@@ -2030,6 +2047,25 @@ export interface components {
        * @description What is wrong with each file that holds none
        */
       unreadable: string[]
+    }
+    /**
+     * ReferencePatch
+     * @description What the grader says of the reference patch.
+     */
+    ReferencePatch: {
+      /**
+       * Effect
+       * @default not_known
+       * @enum {string}
+       */
+      effect: "passes" | "fails" | "not_known"
+      /**
+       * Says
+       * @default
+       */
+      says: string
+      /** Task */
+      task: string
     }
     /** RegradeProgress */
     RegradeProgress: {
@@ -2298,7 +2334,7 @@ export interface components {
       examples: components["schemas"]["ShownExample"][]
       /** Files */
       files: components["schemas"]["ShownFileChange"][]
-      /** @description The task whose hidden tests the files are, and the grader that runs them. Null when the first file is a grader */
+      /** @description The task whose hidden tests the files are, and the grader that runs them. Null when the first file is a grader or a task */
       hidden_tests: components["schemas"]["HiddenTests"] | null
       /**
        * Known
@@ -2310,6 +2346,8 @@ export interface components {
        * @description What in the examples and counts points to a wrong check, a line each
        */
       look_at: string[]
+      /** @description The task that the files add, its grader and its reference patch. The first file is the task's, the others are its hidden tests. Null for any other change */
+      new_task: components["schemas"]["NewTask"] | null
       preview: components["schemas"]["Preview"]
       /** Reason */
       reason: string
@@ -2336,13 +2374,15 @@ export interface components {
        * @description Null until the person allows the last revision to be tried
        */
       allowed_at: string | null
-      /** @description What proposed hidden tests say of a trial in which the agent did nothing. Null before it was tried, and for a change of a grader */
+      /** @description What proposed hidden tests or a new task say of a trial in which the agent did nothing. Null before it was tried, and for a change of a grader */
       nothing_done: components["schemas"]["NothingDone"] | null
+      /** @description What the grader says of a new task's reference patch. Null before it was tried, and for any other change */
+      reference: components["schemas"]["ReferencePatch"] | null
       /** Remaining */
       remaining: number
       /**
        * Trials
-       * @description The examples, those sift picked, the known runs with effect not_known, and for hidden tests the trial in which nothing was done
+       * @description The examples, those sift picked, the known runs with effect not_known, and for hidden tests or a new task the trial in which nothing was done, and for a new task its reference patch
        */
       trials: number
     }
@@ -3563,7 +3603,7 @@ export interface operations {
         "application/json": {
           /** @description That of the revision the person read */
           digest: string
-          /** @description Make known runs of the examples whose outcome is right. Default: false */
+          /** @description Make known runs of the examples whose outcome is right, or of the reference patch of a new task. Default: false */
           keep_examples?: boolean
           picks?: components["schemas"]["Pick"][]
           text?: string

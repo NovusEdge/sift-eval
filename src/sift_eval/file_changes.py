@@ -53,8 +53,9 @@ def tasks_with_overlay_in(suite: SuiteSpec) -> list[TaskSpec]:
 
 
 def path_to_change(suite: SuiteSpec, change: FileChange) -> Path:
-    """The file to change. Only intent.md, one that a grader was loaded from and one in a
-    task's overlay, so a path in a proposal's file cannot name anything else."""
+    """The file to change. Only intent.md, one that a grader was loaded from, one in a
+    task's overlay, and a new one in tasks/ or hidden/, so a path in a proposal's file cannot
+    name anything else."""
     if change.path == INTENT_FILE:
         return suite.root_dir / INTENT_FILE
     for grader in suite.graders.values():
@@ -65,6 +66,12 @@ def path_to_change(suite: SuiteSpec, change: FileChange) -> Path:
         # Resolved, so that neither ".." nor a link in the overlay leads out of it.
         if task.overlay in path.parents:
             return path
+    # A new task is not in `suite` until it is accepted, and its files are all new ones.
+    if change.base_text is None and (
+        (path.parent == suite.root_dir / "tasks" and path.suffix == ".toml")
+        or suite.root_dir / "hidden" in path.parents
+    ):
+        return path
     raise ProposalConflictError(
         f"{change.path} is not a grader of this eval, and not in a task's overlay"
     )

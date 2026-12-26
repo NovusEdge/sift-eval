@@ -195,6 +195,7 @@ def test_a_person_allows_a_try_and_sees_its_answers_on_that_revision(root: Path)
         "remaining": 1,
         "allowed_at": None,
         "nothing_done": None,
+        "reference": None,
     }
         status, allowed = _post(addr, f"{one}/try", {**read, "text": "Go on"})
         _matches(models.ProposalDetail, allowed)

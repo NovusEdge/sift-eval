@@ -28,6 +28,7 @@ import { KeptExamples } from "./effect/KeptExamples"
 import { KnownRuns } from "./effect/KnownRuns"
 import { ProposalDiff } from "./effect/ProposalDiff"
 import { ProposalEffect } from "./effect/ProposalEffect"
+import { ReferencePatch } from "./effect/ReferencePatch"
 import { Notice } from "./effect/Notice"
 import { awaitsAgent, openComments } from "./page"
 import { isClosed } from "./proposalList"
@@ -193,13 +194,19 @@ export function ProposalColumns({
       <div className="flex min-w-0 flex-col gap-8">
         {state === "accepted" ? (
           <>
-            <Regrade
-              proposal={proposal}
-              revision={revision}
-              agent={agent}
-              command={command}
+            {/* A new task has no saved trial to grade again. */}
+            {!revision.new_task && (
+              <Regrade
+                proposal={proposal}
+                revision={revision}
+                agent={agent}
+                command={command}
+              />
+            )}
+            <KeptExamples
+              kept={proposal.kept_examples}
+              isReference={revision.new_task !== null}
             />
-            <KeptExamples kept={proposal.kept_examples} />
           </>
         ) : (
           <Effect
@@ -218,6 +225,9 @@ export function ProposalColumns({
           files={revision.files}
           revision={proposal.revisions.indexOf(revision) + 1}
         />
+        {revision.new_task && (
+          <ReferencePatch patch={revision.new_task.patch} />
+        )}
       </div>
 
       <AcceptDialog
@@ -280,7 +290,7 @@ function Effect({
     <>
       {state === "open" && tryout?.allowed_at && tryout.remaining > 0 && (
         <WorkProgress
-          title="Trying the check"
+          title={revision.new_task ? "Trying the task" : "Trying the check"}
           done={tryout.trials - tryout.remaining}
           total={tryout.trials}
           note={`${agent ? `${agent} runs it` : "Your agent runs it when it is connected"}. No saved grade changes.`}
@@ -288,7 +298,7 @@ function Effect({
       )}
       <HiddenTests revision={revision} tryout={tryout} />
       <KnownRuns revision={revision} />
-      {!isUnknownUntilTried && (
+      {!isUnknownUntilTried && !revision.new_task && (
         <ProposalEffect revision={revision} grader={grader} />
       )}
       {isWaitingToTry && (

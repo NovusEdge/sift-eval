@@ -103,6 +103,7 @@ def test_the_warning_and_the_clients_know_what_each_tool_is(tmp_path: Path) -> N
         "close_request",
         "propose_change",
         "propose_hidden_tests",
+        "propose_task",
         "regrade",
         "reply_to_proposal",
         "try_on_examples",

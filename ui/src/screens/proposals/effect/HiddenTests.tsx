@@ -2,9 +2,15 @@ import type { Proposal, ProposalRevision } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 import { Section, Verdict } from "./parts"
-import { noKnownGoodRow, nothingDoneRow, type TestRow } from "./testRows"
+import {
+  newTaskRows,
+  noKnownGoodRow,
+  nothingDoneRow,
+  type TestRow,
+} from "./testRows"
 
-/** Whether proposed hidden tests measure anything, from runs whose answer is plain. */
+/** Whether proposed hidden tests or a new task measure anything, from runs whose answer is
+ * plain. */
 export function HiddenTests({
   revision,
   tryout,
@@ -13,15 +19,24 @@ export function HiddenTests({
   /** Null for a revision that is not the last, whose try is gone. */
   tryout: Proposal["tryout"]
 }) {
-  if (!revision.hidden_tests) return null
-  const rows = [
-    nothingDoneRow(tryout?.nothing_done ?? null),
-    noKnownGoodRow(revision),
-  ].filter((row): row is TestRow => row !== null)
+  const { hidden_tests: subject, new_task: added } = revision
+  if (!subject && !added) return null
+  const rows = added
+    ? newTaskRows(tryout)
+    : [
+        nothingDoneRow(tryout?.nothing_done ?? null),
+        noKnownGoodRow(revision),
+      ].filter((row): row is TestRow => row !== null)
   return (
     <Section
-      title={`Hidden tests of ${revision.hidden_tests.task}`}
-      detail="Put in the workspace only when a trial is graded"
+      title={
+        added ? `New task ${added.task}` : `Hidden tests of ${subject?.task}`
+      }
+      detail={
+        added
+          ? `Graded by the grader ${added.grader}`
+          : "Put in the workspace only when a trial is graded"
+      }
     >
       <dl className="divide-y divide-line rounded-xl border border-line">
         {rows.map(({ label, verdict, tone, text }) => (
