@@ -132,3 +132,14 @@ def read_canvas(root_dir: Path) -> dict[str, Any] | None:
         return check_canvas(json.loads((root_dir / CANVAS_FILE_NAME).read_text(encoding="utf-8")))
     except (OSError, ValueError, RecursionError):
         return None
+
+
+def canvas_problem(root_dir: Path) -> str | None:
+    """Why the eval's canvas cannot be read, or None when it can."""
+    try:
+        check_canvas(json.loads((root_dir / CANVAS_FILE_NAME).read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        return f"{CANVAS_FILE_NAME} is missing"
+    except (OSError, ValueError, RecursionError) as exc:
+        return f"{CANVAS_FILE_NAME} is broken: {exc}"
+    return None

@@ -177,6 +177,14 @@ ResolvedComments = Annotated[
 Since = Annotated[
     str | None, Field(description="Only trials started at or after this ISO 8601 time.")
 ]
+CardIds = Annotated[
+    list[str] | None,
+    Field(
+        description="The ids of the canvas cards (c-...) this answers, from read_eval. One "
+        "proposal may answer several cards, and one card may need several proposals. A "
+        "revision without it keeps the cards of the one before; [] names none."
+    ),
+]
 
 
 def _answer(value: Any) -> str:
@@ -242,6 +250,7 @@ def _shown_proposal(suite: SuiteSpec, proposal: Proposal, session_id: str) -> di
         "sentence": latest.sentence,
         "title": latest.title,
         "reason": latest.reason,
+        "cards": [card.model_dump() for card in latest.cards],
         "examples": [
             # A check's notes can quote the agent that was tested.
             {**example.model_dump(exclude={"notes"}), "from_the_trial": example.notes}
@@ -1030,6 +1039,7 @@ def create_mcp_server(
                 "that is null, because the eval has no intent.md yet."
             ),
         ] = None,
+        cards: CardIds = None,
     ) -> str:
         """Propose a change to a grader, and to the intent it enforces. Nothing is changed until
         a person accepts it.
@@ -1055,6 +1065,7 @@ def create_mcp_server(
             resolves=resolves,
             new_intent=new_intent,
             base_intent_sha256=base_intent_sha256,
+            cards=cards,
         )
 
     def proposed(
@@ -1123,6 +1134,7 @@ def create_mcp_server(
         proposal_id: ToRevise = None,
         request_id: AnswersRequest = None,
         resolves: ResolvedComments = [],  # noqa: B006
+        cards: CardIds = None,
     ) -> str:
         """Propose hidden tests for a task: files that are put in the workspace when a trial is
         graded. Nothing is changed until a person accepts them.
@@ -1145,6 +1157,7 @@ def create_mcp_server(
             examples=examples,
             proposal_id=proposal_id,
             resolves=resolves,
+            cards=cards,
         )
 
     @tool()
@@ -1186,6 +1199,7 @@ def create_mcp_server(
         proposal_id: ToRevise = None,
         request_id: AnswersRequest = None,
         resolves: ResolvedComments = [],  # noqa: B006
+        cards: CardIds = None,
     ) -> str:
         """Propose a new task for the eval. Nothing is changed until a person accepts it.
 
@@ -1209,6 +1223,7 @@ def create_mcp_server(
             sentence=sentence,
             proposal_id=proposal_id,
             resolves=resolves,
+            cards=cards,
         )
 
     @tool(reads=True)
