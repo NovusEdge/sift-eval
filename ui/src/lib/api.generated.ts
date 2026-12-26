@@ -417,6 +417,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  "/api/evals/{eval_name}/rounds": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Rounds */
+    get: operations["get_rounds"]
+    put?: never
+    /**
+     * Post Rounds
+     * @description Starts grading. The same GET then shows how far it is.
+     */
+    post: operations["post_rounds"]
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   "/api/evals/{eval_name}/settings": {
     parameters: {
       query?: never
@@ -2146,6 +2167,58 @@ export interface components {
        * @enum {string}
        */
       verdict: "pass" | "fail" | "uncertain"
+    }
+    /** Round */
+    Round: {
+      /** Approximate */
+      approximate: boolean
+      /** Approximate Why */
+      approximate_why: string[]
+      /** Judge Calls */
+      judge_calls: number
+      /** Judge Checks Not Run */
+      judge_checks_not_run: string[]
+      /** Judges */
+      judges: components["schemas"]["JudgeCheck"][]
+      /** Made At */
+      made_at: string
+      /** Number */
+      number: number
+      /** Proposal Id */
+      proposal_id: string | null
+      /** Rebuilt */
+      rebuilt: boolean
+      /** Trials */
+      trials: components["schemas"]["RoundTrial"][]
+      /** Why */
+      why: string
+    }
+    /** RoundList */
+    RoundList: {
+      /** Batch Id */
+      batch_id: string | null
+      /** Error */
+      error?: string | null
+      /** Grader */
+      grader: string
+      /** Rounds */
+      rounds: components["schemas"]["Round"][]
+      /**
+       * Running
+       * @default false
+       */
+      running: boolean
+    }
+    /** RoundTrial */
+    RoundTrial: {
+      /** Config Slug */
+      config_slug: string
+      /** Task */
+      task: string
+      /** Trial Id */
+      trial_id: string
+      /** Verdict */
+      verdict: string | null
     }
     /** RunAgent */
     RunAgent: {
@@ -4155,6 +4228,101 @@ export interface operations {
         }
         content: {
           "application/json": components["schemas"]["AgentRequest"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  get_rounds: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["RoundList"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  post_rounds: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description Grade every round, not only the newest five */
+          all?: boolean
+          /** @description Default: the newest */
+          batch?: string
+          /** @description Default: the eval's default grader */
+          grader?: string
+          /** @description Ask judge checks, a model call each */
+          judge?: boolean
+          /** @description Grade only the round with this number */
+          round?: number
+        }
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["RoundList"]
         }
       }
       /** @description Client Error */

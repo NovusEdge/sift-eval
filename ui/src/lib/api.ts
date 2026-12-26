@@ -273,6 +273,31 @@ export async function fetchEvidence(
   return requestJson<BehaviourEvidence>(evalRoute(`undecided/evidence${query}`))
 }
 
+export type RoundList = Schemas["RoundList"]
+export type Round = Schemas["Round"]
+export type RoundTrial = Schemas["RoundTrial"]
+/** Which grader's rounds, and of which batch: the newest when none is named. */
+type RoundsOf = { grader?: string; batch?: string }
+export type RoundsAsk = RoundsOf & { round?: number; judge?: boolean }
+
+export async function fetchRounds(of: RoundsOf): Promise<RoundList> {
+  if (usesFixtures()) {
+    return {
+      grader: of.grader ?? "",
+      batch_id: null,
+      rounds: [],
+      running: false,
+      error: null,
+    }
+  }
+  return requestJson<RoundList>(evalRoute(`rounds${queryString(of)}`))
+}
+
+/** Starts grading, and answers with the rounds as they are then. */
+export function startRounds(wanted: RoundsAsk): Promise<RoundList> {
+  return postJson<RoundList>(evalRoute("rounds"), wanted)
+}
+
 export async function fetchDecisions(): Promise<DecisionList> {
   if (usesFixtures()) {
     const { fixtureDecisions } = await import("./undecidedFixtures")

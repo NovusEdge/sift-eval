@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 import time
 from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
@@ -83,6 +84,7 @@ from sift_eval.store import (
     utc_now_iso,
 )
 from sift_eval.validate import ERROR, grader_from_text, intent_problems
+from sift_eval.versions import store_versions
 
 grader_sha256 = file_sha256
 
@@ -1228,6 +1230,15 @@ def reject(
     return proposal
 
 
+def _keep_versions(suite: SuiteSpec, why: str, proposal_id: str | None = None) -> None:
+    """Store the eval's versions as they are on disk now. A failure stops no answer."""
+    try:
+        now = load_suite(suite.root_dir, runs_dir_override=suite.runs_dir)
+        store_versions(now, list(now.tasks.values()), why, proposal_id=proposal_id)
+    except (OSError, ValueError) as exc:
+        print(f"Warning: the eval's files could not be kept: {exc}", file=sys.stderr)
+
+
 def accept(
     suite: SuiteSpec,
     proposal_id: str,
@@ -1241,6 +1252,8 @@ def accept(
     reference patch of a new task."""
     text = _checked_text(text, "comment", required=False)
     picks = _checked_picks(suite, picks)
+    # The version that is about to be replaced, which no batch may have run.
+    _keep_versions(suite, "hand edit")
     with _changing(suite, proposal_id) as proposal:
         _require_state(proposal, "open")
         _require_as_read(proposal, digest)
@@ -1268,6 +1281,8 @@ def accept(
             raise
         proposal.acceptance = None
         _record_answer(proposal, "accepted", "accepted", text, picks=picks)
+    latest = proposal.revisions[-1]
+    _keep_versions(suite, latest.sentence or latest.title or latest.reason, proposal.id)
     if not keep:
         return proposal
     subject = proposal.revisions[-1].new_task
