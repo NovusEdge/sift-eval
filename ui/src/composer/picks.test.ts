@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { TrialListItem } from "@/lib/api"
 
 import {
+  canvasCardPick,
   type Chosen,
   countPick,
   joinLines,
@@ -16,6 +17,7 @@ import {
   trialGroupPick,
   trialKey,
   trialsPick,
+  wholeCanvasPick,
 } from "./picks"
 
 const trial = (
@@ -47,6 +49,29 @@ const chosen = (changes: Partial<Chosen> = {}): Chosen => ({
 })
 
 const known = new Set(three.map(trialKey))
+
+describe("canvas picks", () => {
+  it("a canvas card goes to the agent as the person's words", () => {
+    const pick = canvasCardPick({
+      id: "c-1",
+      kind: "task",
+      title: "rate limit",
+      text: "429 after 10",
+    })
+    expect(pick).toMatchObject({
+      kind: "canvas",
+      name: "c-1",
+      title: "Card: rate limit",
+      text: "rate limit\n\n429 after 10",
+    })
+  })
+
+  it("the whole canvas is one pick that points at read_eval", () => {
+    const doc = { cards: [{ kind: "task", title: "", text: "" }], links: [] }
+    expect(wholeCanvasPick(doc).detail).toContain("read_eval")
+    expect(wholeCanvasPick(doc).title).toBe("canvas 1 card")
+  })
+})
 
 describe("trialsPick", () => {
   it("names the cell and carries each trial with its verdict and reason", () => {

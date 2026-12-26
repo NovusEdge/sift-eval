@@ -127,4 +127,12 @@ def test_every_route_answers_what_its_model_describes(tmp_path: Path) -> None:
             body={},
             headers={"If-Match": _request(addr, f"{base}/settings")[1]["ETag"]},
         )
+        _checked(
+            addr,
+            f"{base}/canvas",
+            models.Saved,
+            method="PUT",
+            body={"version": 1, "cards": [], "links": []},
+            headers={"If-Match": _request(addr, f"{base}/canvas")[1]["ETag"]},
+        )
         _checked(addr, "/api/nope", models.ErrorAnswer)

@@ -82,6 +82,31 @@ def root(tmp_path: Path) -> Path:
     return root
 
 
+def test_read_eval_returns_the_canvas(root: Path) -> None:
+    document = {
+        "version": 1,
+        "cards": [
+            {
+                "id": "c-1",
+                "kind": "task",
+                "title": "rate limit",
+                "text": "429 after 10",
+                "x": 0,
+                "y": 0,
+                "pinned_to": None,
+            }
+        ],
+        "links": [],
+    }
+
+    async def work(call: Call) -> None:
+        assert (await call("read_eval"))[0]["canvas"] is None
+        (root / "canvas.sift").write_text(json.dumps(document), encoding="utf-8")
+        assert (await call("read_eval"))[0]["canvas"] == document
+
+    _with_agent(root, work)
+
+
 def test_an_agent_proposes_is_answered_revises_and_regrades(root: Path) -> None:
     async def work(call: Call) -> None:
         shown, _ = await call("read_eval")

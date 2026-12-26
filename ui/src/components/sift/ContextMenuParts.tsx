@@ -7,13 +7,22 @@ import { cn } from "@/lib/utils"
 export function MenuPopup({
   anchor,
   align,
+  side,
   ...props
 }: ComponentProps<typeof ContextMenu.Popup> &
-  /** Both only for a menu that no `ContextMenu.Trigger` opens. */
-  Pick<ComponentProps<typeof ContextMenu.Positioner>, "anchor" | "align">) {
+  /** All only for a menu that no `ContextMenu.Trigger` opens. */
+  Pick<
+    ComponentProps<typeof ContextMenu.Positioner>,
+    "anchor" | "align" | "side"
+  >) {
   return (
     <ContextMenu.Portal>
-      <ContextMenu.Positioner anchor={anchor} align={align} className="z-50">
+      <ContextMenu.Positioner
+        anchor={anchor}
+        align={align}
+        side={side}
+        className="z-50"
+      >
         <ContextMenu.Popup
           className="flex max-h-(--available-height) min-w-52 flex-col overflow-y-auto rounded-xl border border-line bg-raised p-1.5 text-sm text-text shadow-lg shadow-black/30 outline-none"
           {...props}

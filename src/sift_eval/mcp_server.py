@@ -29,6 +29,7 @@ from pydantic import Field
 from sift_eval import __version__, agent_requests, connect, proposals
 from sift_eval.agent_activity import REFRESH_SECS, ActivityFile, ToolCall
 from sift_eval.agent_requests import STUCK_AFTER, AgentRequest
+from sift_eval.canvas_file import read_canvas
 from sift_eval.check_answers import Example, look_at, shown_examples
 from sift_eval.check_tryout import try_rest
 from sift_eval.check_types import CHECK_TYPES, COMMON_SETTINGS
@@ -83,7 +84,7 @@ list_unchecked what agents did that no check looks at.
 2. With list_trials and read_trial, find trials that break the sentence and trials that keep \
 it. A check runs on every task, so look at tasks the sentence is not about too.
 3. list_check_types says what a check can look at. read_eval gives a grader's text and its \
-sha256.
+sha256, and under canvas the person's sketch of the eval, when there is one.
 4. propose_change takes the whole new text, the sentence in the person's words, and examples: \
 at least one trial the check has to fail and one it has to pass. With request_id it answers a \
 request. The trials picked there are good examples. When intent.md does not say what the check \
@@ -747,7 +748,10 @@ def create_mcp_server(
         """An eval's tasks, configs, intent and graders, and its proposals so far.
 
         Each grader comes with its file's text and the sha256 that propose_change needs, and
-        the intent with intent_sha256.
+        the intent with intent_sha256. canvas is the person's sketch from canvas.sift (cards
+        with their words, links between cards and stages), or null; a card id starts with c-,
+        and a link end without that prefix names a stage: tasks, configs, run, verdict or
+        check <name>.
         """
         suite = the_eval(eval_name)
         shown = eval_definition(suite)
@@ -764,6 +768,7 @@ def create_mcp_server(
         shown["intent_sha256"] = (
             None if raw_intent is None else proposals.grader_sha256(raw_intent)
         )
+        shown["canvas"] = read_canvas(suite.root_dir)
         saved, unreadable = proposals.list_proposals(suite)
         shown["proposals"] = [
             {

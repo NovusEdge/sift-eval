@@ -137,6 +137,7 @@ function EvalApp({ evalName, evals }: { evalName: string; evals: Evals }) {
   const undecided = useUndecidedReport(
     evalName,
     route.screen === "eval" ||
+      route.screen === "eval-table" ||
       route.screen === "eval-canvas" ||
       route.screen === "blind-spots"
   )
@@ -208,6 +209,7 @@ function Screen({ route, search }: { route: Route; search: string }) {
         />
       )
     case "eval":
+    case "eval-table":
     case "eval-canvas":
     case "blind-spots":
       return <Eval view={route.screen} />

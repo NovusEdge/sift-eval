@@ -121,6 +121,20 @@ BATCH_NAME_BODY = _object(
     ["name"], name={"type": ["string", "null"], "description": "Null or empty clears it"}
 )
 DOCUMENT_BODY = _body({"type": "object", "additionalProperties": True})
+# The properties are listed because `additionalProperties: false` without them allows none.
+# `canvas_file.check_canvas` holds what each card and link must be.
+CANVAS_BODY = _body(
+    {
+        "type": "object",
+        "required": ["version", "cards", "links"],
+        "additionalProperties": False,
+        "properties": {
+            "version": {"type": "integer"},
+            "cards": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
+            "links": {"type": "array", "items": {"type": "object", "additionalProperties": True}},
+        },
+    }
+)
 REVIEW_BODY = _object(
     ["reviewer", "verdict"],
     reviewer=_TEXT,

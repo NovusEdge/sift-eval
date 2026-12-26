@@ -199,13 +199,27 @@ async def _read_body(request: Request) -> bytes:
 _Body = Annotated[bytes, Depends(_read_body)]
 
 
-def _json_object(request: Request, body: bytes) -> dict[str, Any]:
+_MAX_CANVAS_BYTES = 512 * 1024
+
+
+async def _read_canvas_body(request: Request) -> bytes:
+    if 0 <= _content_length(request) <= _MAX_CANVAS_BYTES:
+        return await request.body()
+    return b""
+
+
+_CanvasBody = Annotated[bytes, Depends(_read_canvas_body)]
+
+
+def _json_object(
+    request: Request, body: bytes, *, max_bytes: int = _MAX_BODY_BYTES
+) -> dict[str, Any]:
     """The request's body as a JSON object. Raises _ApiError for any other body."""
     content_length = _content_length(request)
     if content_length < 0:
         raise _ApiError(400, "invalid_request", "Missing or invalid Content-Length header")
-    if content_length > _MAX_BODY_BYTES:
-        raise _ApiError(413, "body_too_large", "Request body exceeds 64KB limit")
+    if content_length > max_bytes:
+        raise _ApiError(413, "body_too_large", f"Request body exceeds {max_bytes // 1024}KB limit")
     try:
         data = json.loads(body.decode("utf-8"))
     # ValueError also covers a number with more digits than Python will convert.

@@ -73,6 +73,24 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  "/api/evals/{eval_name}/canvas": {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Canvas */
+    get: operations["get_canvas"]
+    /** Put Canvas */
+    put: operations["put_canvas"]
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   "/api/evals/{eval_name}/decisions": {
     parameters: {
       query?: never
@@ -1861,7 +1879,14 @@ export interface components {
        * @enum {string}
        */
       kind:
-        "trials" | "finding" | "check" | "task" | "config" | "lines" | "text"
+        | "trials"
+        | "finding"
+        | "check"
+        | "task"
+        | "config"
+        | "lines"
+        | "text"
+        | "canvas"
       /** Last Line */
       last_line?: number | null
       /** Name */
@@ -3194,6 +3219,100 @@ export interface operations {
         }
         content: {
           "application/json": components["schemas"]["BatchName"]
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  get_canvas: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": {
+            [key: string]: unknown
+          }
+        }
+      }
+      /** @description Client Error */
+      "4XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+      /** @description Server Error */
+      "5XX": {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["ErrorAnswer"]
+        }
+      }
+    }
+  }
+  put_canvas: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        eval_name: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        "application/json": {
+          cards: {
+            [key: string]: unknown
+          }[]
+          links: {
+            [key: string]: unknown
+          }[]
+          version: number
+        }
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          "application/json": components["schemas"]["Saved"]
         }
       }
       /** @description Client Error */

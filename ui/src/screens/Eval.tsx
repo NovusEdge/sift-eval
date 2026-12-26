@@ -1,5 +1,5 @@
 import { Skeleton } from "@/components/fabricui/skeleton"
-import { buttonVariants } from "@/components/ui/button"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import {
   type EvalDefinition,
   fetchDefinition,
@@ -8,9 +8,8 @@ import {
 } from "@/lib/api"
 import { startTimeRange } from "@/lib/data/dateRange"
 import { useFilters } from "@/lib/filters"
-import { Link } from "@/lib/route"
+import { navigate } from "@/lib/route"
 import { type ApiState, useApi } from "@/lib/useApi"
-import { cn } from "@/lib/utils"
 import { useEvalData } from "@/shell/evalData"
 import { ScreenBody, ScreenFrame } from "@/shell/ScreenFrame"
 
@@ -19,59 +18,46 @@ import { useUndecided } from "./eval/blindSpots/useUndecidedReport"
 import { Lifecycle } from "./eval/Lifecycle"
 import { useShownTrials } from "./failures/useShownTrials"
 
-type EvalView = "eval" | "eval-canvas" | "blind-spots"
+type EvalView = "eval" | "eval-table" | "eval-canvas" | "blind-spots"
 
 export function Eval({ view }: { view: EvalView }) {
   const undecided = useUndecided()
+  const isCanvas = view !== "eval-table"
   return (
     <ScreenFrame
-      title={view === "blind-spots" ? "Blind spots" : "Checks & tasks"}
-      actions={view !== "blind-spots" && <CanvasSwitch view={view} />}
+      title={view === "blind-spots" ? "Blind spots" : "Eval"}
+      actions={view !== "blind-spots" && <ViewToggle isCanvas={isCanvas} />}
     >
       {view === "blind-spots" ? (
         <BlindSpots {...undecided} />
       ) : (
-        <LifecycleView
-          isCanvas={view === "eval-canvas"}
-          toDecide={undecided.toDecide}
-        />
+        <LifecycleView isCanvas={isCanvas} />
       )}
     </ScreenFrame>
   )
 }
 
-function CanvasSwitch({ view }: { view: "eval" | "eval-canvas" }) {
-  const isCanvas = view === "eval-canvas"
+function ViewToggle({ isCanvas }: { isCanvas: boolean }) {
   return (
-    <Link
-      to={isCanvas ? "/eval" : "/eval/canvas"}
-      // The variant's own border cannot be seen on the light surface.
-      className={cn(
-        buttonVariants({ variant: "outline", size: "sm" }),
-        "border-line"
-      )}
+    <ToggleGroup
+      aria-label="View"
+      variant="outline"
+      size="sm"
+      spacing={0}
+      value={[isCanvas ? "/eval" : "/eval/table"]}
+      // Pressing the current option again gives an empty list.
+      onValueChange={([path]) => path && navigate(path)}
     >
-      {isCanvas ? "Back to table" : "Open in canvas"}
-    </Link>
+      <ToggleGroupItem value="/eval">Canvas</ToggleGroupItem>
+      <ToggleGroupItem value="/eval/table">Table</ToggleGroupItem>
+    </ToggleGroup>
   )
 }
 
-function LifecycleView({
-  isCanvas,
-  toDecide,
-}: {
-  isCanvas: boolean
-  toDecide: number | null
-}) {
+function LifecycleView({ isCanvas }: { isCanvas: boolean }) {
   const { summary } = useEvalData()
   if (summary.data) {
-    return (
-      <NamedEval
-        evalName={summary.data.suite}
-        isCanvas={isCanvas}
-        toDecide={toDecide}
-      />
-    )
+    return <NamedEval evalName={summary.data.suite} isCanvas={isCanvas} />
   }
   return (
     <ScreenBody
@@ -85,11 +71,9 @@ function LifecycleView({
 function NamedEval({
   evalName,
   isCanvas,
-  toDecide,
 }: {
   evalName: string
   isCanvas: boolean
-  toDecide: number | null
 }) {
   const definition = useApi(() => fetchDefinition(evalName), [evalName], {
     refetchOnFocus: true,
@@ -115,7 +99,6 @@ function NamedEval({
           summary={counts}
           trials={trials}
           isCanvas={isCanvas}
-          toDecide={toDecide}
         />
       )}
     </ScreenBody>

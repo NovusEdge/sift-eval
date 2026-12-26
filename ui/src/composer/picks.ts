@@ -201,6 +201,40 @@ export const promptPick = (task: string, prompt: string): PagePick => ({
   text: prompt.slice(0, MOST_TEXT),
 })
 
+export const canvasCardPick = (card: {
+  id: string
+  kind: string
+  title: string
+  text: string
+}): PagePick => ({
+  kind: "canvas",
+  name: card.id,
+  title: `Card: ${shorten(card.title || card.kind, TITLE_QUOTE)}`,
+  detail: `a ${card.kind} card on the canvas`,
+  trials: [],
+  text: `${card.title}\n\n${card.text}`.slice(0, MOST_TEXT),
+})
+
+export const canvasStagePick = (stageId: string, title: string): PagePick => ({
+  kind: "canvas",
+  name: stageId,
+  title: `Stage: ${title}`,
+  detail: "a stage of the eval on the canvas",
+  trials: [],
+})
+
+/** The sketch is not copied into the message: the agent reads it with `read_eval`. */
+export const wholeCanvasPick = (doc: {
+  cards: readonly { kind: string; title: string; text: string }[]
+  links: readonly unknown[]
+}): PagePick => ({
+  kind: "canvas",
+  name: "canvas.sift",
+  title: `canvas ${counted(doc.cards.length, "card")}`,
+  detail: `${counted(doc.cards.length, "card")} and ${counted(doc.links.length, "link")}; the full sketch is in read_eval`,
+  trials: [],
+})
+
 /** For what sift has no data for: the words themselves, and the screen they are on. */
 export const textPick = (text: string, screen: string): PagePick => ({
   kind: "text",

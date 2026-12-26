@@ -16,6 +16,8 @@ const SCREEN_BY_PATH = {
   "/observations": "observations",
   "/failures": "observations",
   "/eval": "eval",
+  "/eval/table": "eval-table",
+  // Saved links: `/eval` shows the canvas now.
   "/eval/canvas": "eval-canvas",
   "/eval/blind-spots": "blind-spots",
   "/eval/proposals": "proposals",

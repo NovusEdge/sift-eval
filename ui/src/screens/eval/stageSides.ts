@@ -7,6 +7,10 @@ const OPPOSITE: Record<Side, Side> = {
   left: "right",
 }
 
+/** The id of a canvas node's connection point on one of its sides. */
+export const handleId = (type: "source" | "target", side: Side) =>
+  `${type} ${side}`
+
 /**
  * The sides a line leaves one stage by and arrives at the next by, for a target whose middle
  * is `dx` across and `dy` down from the source's: the two sides that face each other.
