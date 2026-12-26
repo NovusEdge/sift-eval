@@ -40,6 +40,7 @@ export function tasksLine(
   const [worst] = tasksByPassRate(tasks, trials)
   if (!worst || worst.rate.graded === 0) return null
   const { passed, graded } = worst.rate
+  if (passed === graded) return "all graded tasks pass"
   return `worst: ${worst.task.name}, ${passed} of ${graded} pass`
 }
 

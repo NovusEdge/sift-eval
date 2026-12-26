@@ -76,6 +76,12 @@ describe("tasksLine", () => {
       "worst: hard, 0 of 1 pass"
     )
   })
+  it("names no worst task when every graded one passes", () => {
+    const trials = [testTrial({ task: "easy", verdict: "pass" })]
+    expect(tasksLine([task("easy"), task("untried")], trials)).toBe(
+      "all graded tasks pass"
+    )
+  })
   it("says nothing when no task was graded", () => {
     const trials = [testTrial({ task: "easy", verdict: "error" })]
     expect(tasksLine([task("easy")], trials)).toBeNull()
