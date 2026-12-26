@@ -101,7 +101,8 @@ def _as_written_in_tasks(suite: SuiteSpec, folder: str) -> str:
         return folder
 
 
-def _require_known_workspace(suite: SuiteSpec, workspace: str, path: Path) -> None:
+def _require_known_workspace(suite: SuiteSpec, workspace: str, path: Path) -> str:
+    """The workspace as the new task's file holds it. Refuses one the eval does not use."""
     source, ref = _source_and_ref(_resolve_workspace_ref(workspace, path))
     declared = [suite.workspace, *(task.workspace for task in suite.tasks.values())]
     known = {_source_and_ref(folder)[0] for folder in declared if folder is not None}
@@ -116,6 +117,9 @@ def _require_known_workspace(suite: SuiteSpec, workspace: str, path: Path) -> No
     # git would read it as an option.
     if ref is not None and ref.startswith("-"):
         raise ProposalRefusedError(f"{ref!r} is not a git ref")
+    # read_eval shows the resolved path, which would tie the task file to this machine.
+    written = _as_written_in_tasks(suite, source)
+    return written if ref is None else f"{written}@{ref}"
 
 
 def _parsed(text: str, path: Path) -> TaskSpec:
@@ -154,7 +158,7 @@ def changes_of_new_task(
         raise ProposalRefusedError(taken)
 
     path = suite.root_dir / "tasks" / f"{name}.toml"
-    _require_known_workspace(suite, workspace, path)
+    workspace = _require_known_workspace(suite, workspace, path)
     text = _task_toml(name, prompt, workspace, has_hidden_tests=bool(files))
     try:
         text.encode("utf-8")

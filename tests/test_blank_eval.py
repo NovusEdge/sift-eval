@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -99,4 +100,5 @@ def test_read_eval_shows_a_workspace_that_propose_task_takes(tmp_path: Path) -> 
     make_repo(tmp_path / "repo")
     root = make_blank(tmp_path / "blank", "../repo@HEAD")
     shown = eval_definition(load_suite(root))["workspace"]
-    assert propose_mul(root, shown).revisions[-1].new_task is not None
+    task_file = propose_mul(root, shown).revisions[-1].files[0].new_text
+    assert tomllib.loads(task_file)["workspace"] == "../../repo@HEAD"
