@@ -31,3 +31,4 @@ The eval's description, its configs and `runners/demo-agent.py` all say the data
 
 - Grades carry the hash of the sift that wrote them. After upgrading sift, generate the folder again, or every grade reads as stale.
 - The tasks name no workspace, so `sift validate` warns, and a regrade or `sift rounds --judge` ends in errors. Read it; do not grade it.
+- In `sift serve`, do not accept the open proposal or press a grade button: grading writes error grades into the demo, because it has no workspaces.

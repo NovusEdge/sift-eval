@@ -29,6 +29,7 @@ def test_the_demo_eval_loads_and_reports_like_a_real_one(tmp_path):
     runs, incomplete = discover_runs(suite.runs_dir, suite.name)
     assert incomplete == 0
     assert {run.agent["program"] for _, run in runs} == {"demo-agent"}
+    assert {run.config_slug for _, run in runs} <= set(suite.configs)
 
     report = build_report(suite, suite.default_grader)
     configs = report["configs"]
@@ -43,4 +44,5 @@ def test_the_demo_eval_loads_and_reports_like_a_real_one(tmp_path):
 
     rounds = list_rounds(suite).rounds
     assert len(rounds) >= 4
+    assert rounds[-1].why == "first version"
     assert all(t.verdict is not None for r in rounds for t in r.trials)

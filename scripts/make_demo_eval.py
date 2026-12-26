@@ -213,7 +213,6 @@ HARD_FOR_FAST = {"rate-limit", "fix-cache-race"}
 @dataclass(frozen=True)
 class Config:
     name: str
-    model: str
     skill: float
     hard_penalty: float
     cost: float
@@ -221,11 +220,16 @@ class Config:
     timeout_rate: float = 0.0
     note: str = ""
 
+    @property
+    def model(self) -> str:
+        # The UI names a column by its model where that is unique, so a model of its own
+        # keeps the config's name on every screen.
+        return self.name
+
 
 CONFIGS = [
     Config(
         "demo-careful",
-        "demo-large",
         0.97,
         0.15,
         0.85,
@@ -235,7 +239,6 @@ CONFIGS = [
     ),
     Config(
         "demo-balanced",
-        "demo-medium",
         0.92,
         0.45,
         0.30,
@@ -244,7 +247,6 @@ CONFIGS = [
     ),
     Config(
         "demo-fast",
-        "demo-medium",
         0.9,
         0.25,
         0.11,
@@ -253,7 +255,6 @@ CONFIGS = [
     ),
     Config(
         "demo-flaky",
-        "demo-medium",
         0.55,
         0.1,
         0.24,
@@ -261,7 +262,7 @@ CONFIGS = [
         timeout_rate=0.1,
         note="Inconsistent: passes many tasks some of the time, and sometimes runs out of time.",
     ),
-    Config("demo-cheap", "demo-small", 0.5, 0.8, 0.03, 90, note="The cheapest, and the weakest."),
+    Config("demo-cheap", 0.5, 0.8, 0.03, 90, note="The cheapest, and the weakest."),
 ]
 TIMEOUT_SECS = 600
 
@@ -591,7 +592,8 @@ class Generator:
 
     def run_batch(self, index: int, batch: Batch) -> None:
         start = START + timedelta(days=batch.day)
-        self.store_version("hand edit", start)
+        # What `sift run` passes. The first one logged for a task reads "first version".
+        self.store_version("first version" if index == 0 else "hand edit", start)
         suite = self.suite()
         batch_id = self.new_id(start)
         planned, started_map = [], {}
