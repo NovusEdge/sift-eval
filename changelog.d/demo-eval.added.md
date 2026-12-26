@@ -1,0 +1,1 @@
+- `scripts/make_demo_eval.py` writes a synthetic eval, with trials, proposals, rounds and reviews, for demos. It calls no model. See [docs/demo.md](docs/demo.md).
