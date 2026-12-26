@@ -131,6 +131,7 @@ describe("what is under the pointer", () => {
 
   it("keeps the eval's own lines from being edited", () => {
     expect(linkContext(doc, "l-in")).toMatchObject({ isEvalOrder: false })
+    expect(linkContext(doc, "l-stage")).toMatchObject({ isEvalOrder: false })
     expect(linkContext(doc, "tasks run")).toMatchObject({ isEvalOrder: true })
   })
 })

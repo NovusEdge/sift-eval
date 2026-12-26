@@ -36,6 +36,10 @@ export const FIT_VIEW = {
   maxZoom: 1,
 } as const
 
+/** An open drawer, dialog or menu, which takes Escape before the canvas does. */
+export const ON_TOP =
+  '[role="dialog"]:not([data-closed]), [role="menu"]:not([data-closed])'
+
 /** Disabled, but still under the pointer, so that its tooltip says why. */
 const DISABLED_WITH_REASON = "aria-disabled:pointer-events-auto"
 
@@ -98,11 +102,9 @@ export function CanvasTools({
   }, [isFull, areStagesMeasured, fit])
 
   const onEscape = useEffectEvent((event: KeyboardEvent) => {
-    // A drawer, dialog or menu on top takes its own Escape first. Not `defaultPrevented`: a
-    // tool's tooltip prevents it too, and the canvas would then need a second Escape.
-    const isOnTop = document.querySelector(
-      '[role="dialog"]:not([data-closed]), [role="menu"]:not([data-closed])'
-    )
+    // Not `defaultPrevented`: a tool's tooltip prevents it too, and the canvas would then
+    // need a second Escape.
+    const isOnTop = document.querySelector(ON_TOP)
     if (event.key === "Escape" && !isOnTop && !isBusy) onChange(false)
   })
   useEffect(() => {

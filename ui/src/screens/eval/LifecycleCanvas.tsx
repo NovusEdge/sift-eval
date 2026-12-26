@@ -94,8 +94,9 @@ export function LifecycleCanvas(props: ComponentProps<typeof Canvas>) {
 
 /**
  * What a trial goes through, left to right: the tasks and configs it is drawn from, the
- * agent's run, the grader's checks in run order, and the verdict. Scroll to zoom, drag a
- * stage to move it, and pan with the Move tool. Where the stages are put is kept per eval;
+ * agent's run, the grader's checks in run order, and the verdict. Drag a stage to move it.
+ * With Select, scroll to pan; with the other tools, drag to pan and scroll to zoom. Where
+ * the stages are put is kept per eval;
  * how they are connected is the eval's, and cannot be changed here. The cards and links a
  * person adds are kept in the eval's canvas file, and may end on a stage.
  */
@@ -424,7 +425,9 @@ function Canvas({
             fitViewOptions={FIT_VIEW}
             minZoom={0.3}
             maxZoom={1.5}
-            // Select drags a box over empty canvas, so only the middle button pans there.
+            // Select drags a box over empty canvas, so it pans by scrolling, which a trackpad
+            // can do, or by the middle button. A pinch or Ctrl+scroll still zooms.
+            panOnScroll={tool === "select"}
             selectionOnDrag={tool === "select"}
             panOnDrag={tool === "select" ? MIDDLE_BUTTON : true}
             selectionKeyCode={tool === "move" ? null : "Shift"}

@@ -44,7 +44,7 @@ export type WheelContext =
   /** `isFixed`: the run and verdict stages. */
   | { on: "stage"; stageId: string; isFixed: boolean }
   | { on: "sticky"; cardId: string }
-  /** `isEvalOrder`: both ends are real stages. */
+  /** `isEvalOrder`: a line the canvas draws for the eval, which is not in the document. */
   | { on: "link"; linkId: string; isEvalOrder: boolean }
   | { on: "selection"; ids: string[] }
 

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { drafts } from "@/composer/drafts"
 import { canvasCardPick, canvasStagePick, toggled } from "@/composer/picks"
@@ -28,6 +28,7 @@ import {
   tidyCards,
   topLeft,
 } from "./canvasEdits"
+import { ON_TOP } from "./CanvasTools"
 import type { WheelAction, WheelContext } from "./wheels"
 
 type Point = { x: number; y: number }
@@ -74,6 +75,19 @@ export function useCanvasActions({
 }) {
   const [connecting, setConnecting] = useState<Connecting | null>(null)
   const [labelling, setLabelling] = useState<Labelling | null>(null)
+
+  // On the window: focus is often outside the canvas after the wheel closes.
+  useEffect(() => {
+    if (!connecting) return
+    function onEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || document.querySelector(ON_TOP)) return
+      // A tick later, so that full screen still sees a link pending and stays.
+      setTimeout(() => setConnecting(null))
+    }
+    // Capture, because an open tooltip stops the event before it bubbles to the window.
+    window.addEventListener("keydown", onEscape, true)
+    return () => window.removeEventListener("keydown", onEscape, true)
+  }, [connecting])
 
   /** Null where the browser's own menu belongs. */
   function contextAt(target: EventTarget | null): WheelContext | null {
@@ -182,8 +196,6 @@ export function useCanvasActions({
     if (isPin) {
       change((before) => updateCard(before, from, { pinned_to: id }))
     } else {
-      // Between two stages it would be read as the eval's own, which cannot be removed.
-      if (!isCardId(from) && !isCardId(id)) return
       change((before) => addLink(before, from, id))
     }
     setConnecting(null)

@@ -145,7 +145,6 @@ export function linkContext(
   doc: CanvasDoc | null,
   linkId: string
 ): WheelContext {
-  const link = doc?.links.find(({ id }) => id === linkId)
-  const isEvalOrder = !link || (!isCardId(link.from) && !isCardId(link.to))
+  const isEvalOrder = !doc?.links.some(({ id }) => id === linkId)
   return { on: "link", linkId, isEvalOrder }
 }

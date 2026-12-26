@@ -176,10 +176,6 @@ export function useCanvasKeys({
     if (!isOwnEvent(event)) return
     if (target.closest("input, textarea, [contenteditable]")) return
     const key = event.key.toLowerCase()
-    if (key === "escape") {
-      actions.setConnecting(null)
-      return
-    }
     if (key === "contextmenu" || (event.shiftKey && key === "f10")) {
       openWheelOnSelection(event)
       return
@@ -215,6 +211,8 @@ export function useCanvasKeys({
       pointer.current = { x: event.clientX, y: event.clientY }
     },
     onPointerDownCapture: (event: PointerEvent<HTMLElement>) => {
+      // Focus taken during a press in the wheel or a menu would break its click.
+      if (!isOwnEvent(event)) return
       if (!event.currentTarget.contains(document.activeElement)) {
         event.currentTarget.focus({ preventScroll: true })
       }
