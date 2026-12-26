@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import json
 import shutil
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any
 import pytest
 from small_eval import GRADER, accept_change, make_eval
 
+from sift_eval import proposals
 from sift_eval.eval_hashes import hash_eval
 from sift_eval.runner import run_suite
 from sift_eval.store import load_suite
@@ -74,19 +76,34 @@ def test_a_version_is_stored_once_and_a_changed_script_makes_another(tmp_path: P
     assert len(list((root / ".sift" / "versions" / "blobs").iterdir())) == 4
 
 
-def test_an_older_version_is_rebuilt_from_the_proposal_that_replaced_it(root: Path) -> None:
-    accept_change(root, STRICTER)
+@pytest.mark.parametrize("edited_between", [False, True])
+def test_rebuilt_versions_are_labelled_with_what_made_them(
+    root: Path, monkeypatch: pytest.MonkeyPatch, edited_between: bool
+) -> None:
+    # Proposals are timed to the second, and these are all made within one.
+    clock = (f"2026-12-01T00:00:{second:02}Z" for second in itertools.count())
+    monkeypatch.setattr(proposals, "utc_now_iso", lambda: next(clock))
+    by_hand = GRADER.replace('"ok"', '"fine"')
+    after_b = GRADER.replace('"ok"', '"shipped"')
+    accept_change(root, STRICTER, title="A")
+    if edited_between:
+        (root / "graders" / "default.toml").write_text(by_hand, "utf-8", newline="\n")
+    accept_change(root, after_b, title="B")
     shutil.rmtree(root / ".sift")
 
     _store(root)
 
-    by_text = {
-        _content(root, version, "graders/default.toml"): version
-        for version in _versions(root).values()
-    }
-    assert by_text[GRADER]["rebuilt"] is True
-    assert by_text[GRADER]["why"] == "t"
-    assert by_text[STRICTER]["rebuilt"] is False
+    rounds = [
+        (_content(root, version, "graders/default.toml"), version["why"], version["rebuilt"])
+        for version in sorted(_versions(root).values(), key=lambda version: version["made_at"])
+    ]
+    hand_edit = [(by_hand, "hand edit", True)] if edited_between else []
+    assert rounds == [
+        (GRADER, "first version", True),
+        (STRICTER, "A", True),
+        *hand_edit,
+        (after_b, "B", False),
+    ]
 
 
 def test_accepting_stores_the_replaced_version_and_the_new_one(root: Path) -> None:

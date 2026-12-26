@@ -11,9 +11,9 @@ from __future__ import annotations
 import hashlib
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
+from datetime import timedelta
 from pathlib import Path
 
-from sift_eval.intent import INTENT_FILE
 from sift_eval.models import GraderSpec, SuiteSpec, TaskSpec
 from sift_eval.store import (
     _exec_command,
@@ -21,6 +21,7 @@ from sift_eval.store import (
     atomic_write_bytes,
     atomic_write_json,
     compute_grader_hash,
+    parse_time,
     utc_now_iso,
 )
 
@@ -35,7 +36,9 @@ def store_versions(suite: SuiteSpec, tasks: Sequence[TaskSpec], why: str) -> Non
     A version that is stored already is left as it is, with the `why` it was first given.
     The first call for an eval also brings back older versions from its accepted proposals.
     """
-    first_time = not versions_dir(suite).is_dir()
+    # Before the current ones: a proposal knows who made a version, and when.
+    if not versions_dir(suite).is_dir():
+        rebuild_from_proposals(suite)
     made_at = utc_now_iso()
     for grader in suite.graders.values():
         if grader.source_path is None:
@@ -49,16 +52,15 @@ def store_versions(suite: SuiteSpec, tasks: Sequence[TaskSpec], why: str) -> Non
             made_at=made_at,
             rebuilt=False,
         )
-    # After the current ones, so that a version that is in use again is not marked rebuilt.
-    if first_time:
-        rebuild_from_proposals(suite)
 
 
 def rebuild_from_proposals(suite: SuiteSpec) -> None:
-    """Keep the grader files that accepted proposals replaced.
+    """Keep the grader files that accepted proposals replaced and made.
 
-    Only the TOML is that old: the scripts and hidden tests are the ones there are now,
-    which `rebuilt` says. `made_at` is when the proposal replaced the version.
+    Each grader's first proposal gives the "first version", and each proposal the version it
+    made. A replaced text that no proposal made was edited by hand. Only the TOML is that
+    old: the scripts and hidden tests are the ones there are now, which `rebuilt` says of
+    every version but those in use.
     """
     # proposals.accept stores versions, so it imports this module.
     from sift_eval.proposals import list_proposals
@@ -68,27 +70,53 @@ def rebuild_from_proposals(suite: SuiteSpec) -> None:
         for grader in suite.graders.values()
         if grader.source_path is not None and suite.root_dir in grader.source_path.parents
     }
+    tasks = list(suite.tasks.values())
+    in_use = frozenset(
+        compute_grader_hash(grader, task=task, version="any")[0]
+        for grader in suite.graders.values()
+        for task in tasks
+    )
     proposals, _ = list_proposals(suite)
-    for proposal in reversed(proposals):
-        if proposal.state != "accepted":
-            continue
+    accepted = sorted(
+        (
+            (entry.at, proposal.id, proposal)
+            for proposal in proposals
+            if proposal.state == "accepted"
+            for entry in proposal.thread
+            if entry.event == "accepted"
+        ),
+        key=lambda item: item[:2],
+    )
+    seen: set[str] = set()
+    for accepted_at, _, proposal in accepted:
         latest = proposal.revisions[-1]
-        accepted_at = next(
-            (entry.at for entry in reversed(proposal.thread) if entry.event == "accepted"),
-            latest.created_at,
-        )
         for change in latest.files:
-            if change.path == INTENT_FILE or change.base_text is None:
+            if change.path not in graders or change.base_text is None:
                 continue
-            if change.path in graders:
+            if change.path in seen:
+                replaced_why, replaced_at = "hand edit", latest.created_at
+            else:
+                # Times are whole seconds, and this one has to sort before the proposal's.
+                before_accepted = parse_time(accepted_at) - timedelta(seconds=1)
+                replaced_why = "first version"
+                replaced_at = min(proposal.created_at, f"{before_accepted:%Y-%m-%dT%H:%M:%SZ}")
+                seen.add(change.path)
+            made = (
+                (change.base_text, replaced_why, replaced_at),
+                (change.new_text, latest.sentence or latest.title or latest.reason, accepted_at),
+            )
+            # A text that is stored already keeps its first label, so a replaced text that
+            # an earlier proposal made is not called a hand edit.
+            for text, why, made_at in made:
                 _store(
                     suite,
                     graders[change.path],
-                    change.base_text.encode("utf-8"),
-                    list(suite.tasks.values()),
-                    why=latest.sentence or latest.title or latest.reason,
-                    made_at=accepted_at,
+                    text.encode("utf-8"),
+                    tasks,
+                    why=why,
+                    made_at=made_at,
                     rebuilt=True,
+                    in_use=in_use,
                 )
 
 
@@ -101,6 +129,7 @@ def _store(
     why: str,
     made_at: str,
     rebuilt: bool,
+    in_use: frozenset[str] = frozenset(),
 ) -> None:
     # Parsed from the bytes that are kept, so the hash is theirs even if the file changes.
     try:
@@ -124,7 +153,7 @@ def _store(
                 "task": inputs.get("task", {}),
                 "made_at": made_at,
                 "why": why,
-                "rebuilt": rebuilt,
+                "rebuilt": rebuilt and version not in in_use,
             },
         )
 

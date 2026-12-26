@@ -29,7 +29,7 @@ def make_eval(folder: Path, name: str = "orders", grader: str = GRADER) -> Path:
     return folder
 
 
-def accept_change(eval_dir: Path, new_text: str) -> str:
+def accept_change(eval_dir: Path, new_text: str, title: str = "t") -> str:
     """The id of a proposal that an agent made and the person accepted."""
     suite = load_suite(eval_dir)
     now = (eval_dir / "graders" / "default.toml").read_bytes()
@@ -38,7 +38,7 @@ def accept_change(eval_dir: Path, new_text: str) -> str:
         grader="default",
         base_sha256=proposals.grader_sha256(now),
         new_text=new_text,
-        title="t",
+        title=title,
         reason="r",
         agent="codex",
     )
