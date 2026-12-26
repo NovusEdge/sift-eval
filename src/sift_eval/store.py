@@ -615,6 +615,11 @@ def load_suite(
                 raise ValueError(f"Duplicate grader name {grd.name!r} in {path}")
             graders[grd.name] = grd
 
+    workspace_raw = meta.get("workspace")
+    workspace = (
+        None if workspace_raw is None else _resolve_workspace_ref(str(workspace_raw), eval_toml)
+    )
+
     return SuiteSpec(
         name=suite_name,
         description=description,
@@ -626,6 +631,7 @@ def load_suite(
         configs=configs,
         graders=graders,
         ready=_parse_ready(meta),
+        workspace=workspace,
     )
 
 

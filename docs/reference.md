@@ -28,6 +28,7 @@ A relative path is resolved from the file that names it. Names of evals, tasks, 
 | `default_config` | string | `"default"` | The config `sift run` and `sift gate` use when none is named |
 | `default_grader` | string | `"default"` | The grader used when none is named |
 | `runs_dir` | path | `"runs"` | Where trials are saved. `--runs-dir` overrides it |
+| `workspace` | string | | A repository a task proposed by an agent may work on, as in a task's `workspace`, so an eval with no task yet can get its first one. `sift run` and the grader do not read it: each task names its own |
 | `ready` | table | | What `sift report --ready` asks of a batch: `trials` (default `30`), and `max_unknown` (default `0.1`), the largest share of them graded `uncertain` or `error`. Choose both before you run the batch. See [Telling when an eval is ready](cli.md#telling-when-an-eval-is-ready) |
 
 ```toml
@@ -244,7 +245,7 @@ A proposal is a change to a grader that an agent wrote and you answer. It can al
 | `schema_version` | `1`. A file with another version, or with a key sift does not know, is reported and not changed |
 | `id`, `created_at`, `agent` | The id starts with the time. `agent` is the name and version the agent's program gave |
 | `state` | `open`, `sent_back`, `accepted`, `rejected` or `withdrawn` |
-| `revisions` | What the agent sent, oldest first. Each has a `title` of at most 80 characters, a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change. It can have the user's `sentence`, the `examples` the agent named, the `dropped_examples` that only earlier revisions named, and the `evidence`: what each new or changed check answers on saved trials ([fields](api.md#proposals)). `known` says what the change does to each [known run](#known-runs). A proposal written before sift had these five, or the title, still loads. `hidden_tests` is there when the files are hidden tests: their `task`, the `grader` that runs them, and whether the task `has_known_good`, a confirmed known run that has to pass. `new_task` is there when the files add a task: its name under `task`, the `grader` and the reference `patch`. A new file has no old text |
+| `revisions` | What the agent sent, oldest first. Each has a `title` of at most 80 characters, a `reason`, the `files` it changes with their old and new text, and the `preview` of the verdicts it would change. It can have the user's `sentence`, the `examples` the agent named, the `dropped_examples` that only earlier revisions named, and the `evidence`: what each new or changed check answers on saved trials ([fields](api.md#proposals)). `known` says what the change does to each [known run](#known-runs). A proposal written before sift had these five, or the title, still loads. `hidden_tests` is there when the files are hidden tests: their `task`, the `grader` that runs them, and whether the task `has_known_good`, a confirmed known run that has to pass. `new_task` is there when the files add a task: its name under `task`, the `grader` and the reference `patch`. A new file has no old text. `cards` has the `id`, `title` and `text` of each [canvas](api.md#canvas) card the revision answers, as they were; a revision sent without any keeps those of the one before |
 | `thread` | The comments and answers of both sides, and the [request](#requests) that a revision answers. Each has the time an agent was given it, and the `picks` that came with it. A comment that was dealt with has `resolved`: when, by whom, in which revision and how |
 | `acceptance` | Set only while an acceptance replaces files: when it started and the comment given with it. When sift stopped before it had written them all, those it wrote get their old text back the next time the proposal is read |
 | `tryout` | The last permission to try a revision: the revision's `digest`, `allowed_at`, the `answers` of the checks so far, under `known` what it found on known runs, under `nothing_done` what proposed hidden tests or a new task say of a trial in which nothing was done, and under `reference` what the grader says of a new task's reference patch |
@@ -283,7 +284,7 @@ An agent can propose a new task. The proposal holds:
 - optionally hidden tests, up to 20 new files in `hidden/<name>/`. That folder has to be empty or absent, and no other task may use it.
 - a reference patch, a diff against the task's workspace that does the task.
 
-`workspace` has to be a folder that a task of the eval already uses, with or without `@ref`. An agent cannot add a repository to the eval. The task is checked as `sift validate` checks one.
+`workspace` has to be the folder of `workspace` in [`eval.toml`](#evaltoml) or one that a task of the eval already uses, with or without `@ref`. The task's file holds it relative to `tasks/`, also when the agent gave an absolute path. An agent cannot add a repository to the eval. The task is checked as `sift validate` checks one.
 
 Nothing runs until you allow a try. The try grades two trials with the proposal's grader, without the checks that read an agent's steps:
 
@@ -307,6 +308,8 @@ A request is what you ask an agent for before there is a proposal. Each is one f
 | `answered` | The proposal `proposal_id` answers it, as a new one or with a new revision |
 | `declined` | The agent closed it, with its `reason` |
 | `withdrawn` | You took it back |
+
+A request can pick [canvas](api.md#canvas) cards. When the agent closes it and no proposal revised since it was asked names some of them, `not_done` holds those `cards`, `at` and the agent's `reason`. The agent can also close an `answered` request this way, once, and its `state` stays `answered`.
 
 One agent holds a request at a time: the running `sift mcp` with the id `agent_id`. When that one disconnects without an answer, the next agent to call gets the request. `to` is set when you chose the agent. While that one is connected no other agent is given the request. A comment on a [proposal](#proposals) follows the same rules, and without a choice it goes to the agent that sent the last revision.
 

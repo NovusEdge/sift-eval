@@ -19,7 +19,7 @@ from sift_eval.kept_examples import KeptExamples
 from sift_eval.known_effects import KnownEffect
 from sift_eval.new_tasks import NewTask, ReferencePatch
 from sift_eval.proposal_preview import Preview
-from sift_eval.proposals import State, ThreadEntry
+from sift_eval.proposals import CardCopy, State, ThreadEntry
 from sift_eval.regrading import RegradeProgress, RegradeScope
 
 RunStatus = Literal["ok", "agent_error", "infra_error"]
@@ -180,13 +180,22 @@ REQUEST_BODY = _object(
 NEW_EVAL_BODY = _object(
     ["name", "template", "folder"],
     name=_TEXT,
-    template={"type": "string", "enum": ["coding-agent", "python-agent"]},
+    template={"type": "string", "enum": ["coding-agent", "python-agent", "blank"]},
     agent={
         "type": "string",
         "enum": ["claude", "codex", "pi", "opencode"],
-        "description": "With the coding-agent template only",
+        "description": "With the coding-agent template, and required with blank",
     },
     folder={**_TEXT, "description": "One of `new_eval_folders`, as the list gives it"},
+    workspace={
+        **_TEXT,
+        "description": "With blank only: a folder (absolute or starting with ~) or a git URL, with an optional @ref",
+    },
+    test_command={
+        **_TEXT,
+        "description": "With blank only: the command that runs the repository's tests, such "
+        "as pytest. It becomes the grader's first check",
+    },
 )
 FOLDER_BODY = _object(
     ["path"],
@@ -308,6 +317,9 @@ class EvalDefinition(_Answer):
     description: str
     default_config: str = Field(description="Can name a config the eval does not define")
     default_grader: str = Field(description="Can name a grader the eval does not define")
+    workspace: str | None = Field(
+        description="The repository eval.toml names, resolved. Null when it names none"
+    )
     configs: list[str]
     tasks: list[TaskDefinition]
     graders: list[GraderDefinition]
@@ -902,6 +914,21 @@ class ProposalEntry(_Answer):
         description="What was written with the answer that gave it its state. Null while it is "
         "open, and when nothing was written"
     )
+    cards: list[CardCopy] = Field(
+        description="The canvas cards its last revision answers, with their words as they were"
+    )
+    revised_at: str = Field(description="When its last revision came")
+    stages: list[str] = Field(
+        description="The canvas stages its last revision changes: `tasks`, or `check <name>`"
+    )
+    nothing_done: Literal["fails", "passes", "not_known"] | None = Field(
+        description="What a trial in which the agent did nothing gives under hidden tests or a "
+        "new task. Null before a try, and for a grader change"
+    )
+    reference: Literal["passes", "fails", "not_known"] | None = Field(
+        description="What a new task's reference patch gives. Null before a try, and otherwise"
+    )
+    known_broken: int = Field(description="Confirmed known runs the last revision breaks")
 
 
 class ProposalList(_Answer):
@@ -947,6 +974,9 @@ class ShownRevision(_Answer):
         "first file is the task's, the others are its hidden tests. Null for any other change"
     )
     files: list[ShownFileChange]
+    cards: list[CardCopy] = Field(
+        description="The canvas cards it answers, with their words as they were"
+    )
     preview: Preview
     examples: list[ShownExample] = Field(
         description="Trials the agent named, then those that only earlier revisions named"

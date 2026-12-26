@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from typing_extensions import Self
 
 from sift_eval.agent_activity import connected_agents, has_left
+from sift_eval.canvas_file import canvas_problem, read_canvas
 from sift_eval.check_answers import (
     MOST_EXAMPLES,
     Answer,
@@ -131,6 +132,14 @@ class AgentSession(_Saved):
     client: str
 
 
+class CardCopy(_Saved):
+    """A canvas card's words as they were when a revision named it."""
+
+    id: str
+    title: str
+    text: str
+
+
 class Revision(_Saved):
     created_at: str
     agent: str
@@ -157,6 +166,8 @@ class Revision(_Saved):
     evidence: Evidence = Evidence()
     known: list[KnownEffect] = []
     """What the change does to each of the eval's known runs."""
+    cards: list[CardCopy] = []
+    """The canvas cards this revision answers. Kept when the person edits or deletes them."""
 
     @model_validator(mode="after")
     def _files_of_one_kind(self) -> Self:
@@ -175,12 +186,13 @@ class Revision(_Saved):
     def digest(self) -> str:
         """Names all a person read before an answer. A number would not: the agent can
         edit the file, and the revision would keep its number."""
-        # `agent_id` is not something a person reads. The three are newer than saved digests,
-        # and a revision from before there were the other two has neither.
+        # `agent_id` is not something a person reads. The `newer` fields came after saved
+        # digests, so an empty one stays out.
         newer = {
             "known": self.known,
             "hidden_tests": self.hidden_tests,
             "new_task": self.new_task,
+            "cards": self.cards,
         }
         left_out = {"agent_id"} | {name for name, value in newer.items() if not value}
         read = self.model_dump_json(exclude=left_out)
@@ -924,16 +936,20 @@ def _propose(
     resolves: Sequence[Resolves] = (),
     preview_secs: float = 30.0,
     agent_id: str | None = None,
+    cards: Sequence[str] | None = None,
 ) -> Proposal:
     """Save a new proposal, or a new revision of the one with `proposal_id`.
 
-    A revision without a `sentence` keeps that of the one before it. `asked` is the request
-    that the change answers. `resolves` names comments that this revision deals with.
+    A revision without a `sentence` or without `cards` keeps those of the one before it.
+    `asked` is the request that the change answers. `resolves` names comments that this
+    revision deals with.
     """
     title = _checked_title(title)
     reason = _checked_text(reason, "reason")
     if sentence is not None:
         sentence = _checked_text(sentence, "sentence")
+    # Before the preview, so that a wrong id is refused at once.
+    copied = None if cards is None else _copied_cards(suite, cards)
     revised = None if proposal_id is None else read_proposal(suite, proposal_id)
     if revised is not None:
         # Before the preview, which can take its whole time.
@@ -954,6 +970,8 @@ def _propose(
         _entries_to_resolve(revised, resolves, agent_id)
         dropped = _dropped_examples(revised.revisions, examples, changed)
         sentence = sentence or revised.revisions[-1].sentence
+        if copied is None:
+            copied = revised.revisions[-1].cards
     # A new task changes no answer on a saved trial, and has none yet.
     preview, evidence, known = Preview(), Evidence(), []
     if change.new_task is None:
@@ -993,6 +1011,7 @@ def _propose(
         dropped_examples=dropped,
         evidence=evidence,
         known=known,
+        cards=copied or [],
     )
     requests = [asked] if asked else []
     if proposal_id is None:
@@ -1016,6 +1035,21 @@ def _propose(
         proposal.thread += requests
         proposal.state = "open"
     return proposal
+
+
+def _copied_cards(suite: SuiteSpec, ids: Sequence[str]) -> list[CardCopy]:
+    wanted = list(dict.fromkeys(ids))
+    canvas = read_canvas(suite.root_dir)
+    on_canvas = {card["id"]: card for card in canvas["cards"]} if canvas else {}
+    unknown = [card_id for card_id in wanted if card_id not in on_canvas]
+    if unknown:
+        problem = canvas_problem(suite.root_dir)
+        where = f"{problem}, so it holds" if problem else "canvas.sift holds"
+        raise ProposalRefusedError(f"{where} no card {', '.join(unknown)}")
+    return [
+        CardCopy(id=card_id, title=on_canvas[card_id]["title"], text=on_canvas[card_id]["text"])
+        for card_id in wanted
+    ]
 
 
 def _require_state(proposal: Proposal, *states: State) -> None:

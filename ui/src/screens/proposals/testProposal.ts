@@ -15,6 +15,7 @@ export const revision = (
   hidden_tests: null,
   new_task: null,
   files: [],
+  cards: [],
   preview: {
     compared: 0,
     per_task: [],

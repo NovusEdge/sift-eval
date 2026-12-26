@@ -12,6 +12,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from sift_eval import api_models as models
 from sift_eval import proposals
+from sift_eval.card_states import stages_of
 from sift_eval.check_answers import look_at, shown_examples
 from sift_eval.eval_folders import LOAD_ERRORS
 from sift_eval.intent import INTENT_FILE
@@ -145,6 +146,7 @@ def _shown_revision(
             models.ShownFileChange(path=change.path, diff=_whole_file_diff(change))
             for change in revision.files
         ],
+        cards=revision.cards,
         preview=revision.preview,
         examples=examples,
         evidence=revision.evidence.model_copy(update={"answers": answers}),
@@ -244,6 +246,8 @@ def _entry(suite: SuiteSpec, proposal: Proposal) -> models.ProposalEntry:
     answers = proposal.answers_on(latest)
     examples = shown_examples(suite, latest.examples, latest.dropped_examples, answers)
     changes = Counter((change.before, change.after) for change in latest.preview.changes)
+    known = proposal.known_on(latest)
+    tryout = proposal.tryout_of(latest)
     return models.ProposalEntry(
         id=proposal.id,
         created_at=proposal.created_at,
@@ -259,8 +263,14 @@ def _entry(suite: SuiteSpec, proposal: Proposal) -> models.ProposalEntry:
         verdict_changes=None if latest.preview.not_possible else changes.total(),
         pass_to_fail=changes["pass", "fail"],
         fail_to_pass=changes["fail", "pass"],
-        signs=len(look_at(latest.evidence, examples, answers, proposal.known_on(latest))),
+        signs=len(look_at(latest.evidence, examples, answers, known)),
         answer_text=_answer_text(proposal),
+        cards=latest.cards,
+        revised_at=latest.created_at,
+        stages=stages_of(suite.root_dir, latest),
+        nothing_done=tryout.nothing_done.effect if tryout and tryout.nothing_done else None,
+        reference=tryout.reference.effect if tryout and tryout.reference else None,
+        known_broken=sum(run.effect == "breaks" and not run.suggested for run in known),
     )
 
 

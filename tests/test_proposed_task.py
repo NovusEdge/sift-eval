@@ -9,6 +9,8 @@ from typing import Any
 import pytest
 from small_eval import make_eval
 from test_mcp_server import _with_agent
+from test_proposal_routes import _get
+from test_serve import _running_server
 
 from sift_eval import file_changes, proposals
 from sift_eval.check_tryout import try_rest
@@ -115,6 +117,14 @@ def test_a_tried_task_is_accepted_and_its_patch_kept_as_a_known_run(root: Path) 
     assert (row["verdict"], row["wrong"]) == ("pass", [])
     # The grade of the other task's trial still counts.
     assert [saved.is_current for saved in saved_grades(suite, suite.graders["default"])] == [True]
+
+
+def test_the_proposal_list_shows_what_a_tried_task_said(root: Path) -> None:
+    _try(root, _propose(root))
+    with _running_server(root) as addr:
+        [entry] = _get(addr, "/api/evals/orders/proposals")[1]["proposals"]
+    assert (entry["nothing_done"], entry["reference"]) == ("fails", "passes")
+    assert entry["stages"] == ["tasks"]
 
 
 @pytest.mark.parametrize(

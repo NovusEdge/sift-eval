@@ -76,18 +76,35 @@ An entry's `error` names a problem with that eval, and the other entries are sti
 
 ## Creating an eval
 
-`POST /api/evals` writes what [`sift init`](cli.md) writes into a new folder, and answers with the new eval's entry of the list. It is a write, so the [rules for writes](#refused-requests) apply.
+`POST /api/evals` writes a new eval into a new folder, either what [`sift init`](cli.md) writes or a blank eval, and answers with the new eval's entry of the list. It is a write, so the [rules for writes](#refused-requests) apply.
 
 ```json
 {"name": "checkout-bot", "template": "coding-agent", "agent": "claude", "folder": "/home/you/evals"}
 ```
 
 - `folder` is one of `new_eval_folders`, as the list gives it. The request can name no other path.
-- `template` is `coding-agent` or `python-agent`. `agent` is optional, one of `claude`, `codex`, `pi` and `opencode`, and only with `coding-agent`.
+- `template` is `coding-agent`, `python-agent` or `blank`. `agent` is one of `claude`, `codex`, `pi` and `opencode`: optional with `coding-agent`, required with `blank`, and refused with `python-agent`.
+- `workspace` and `test_command` are required with `blank` and refused with the other templates. See [Blank evals](#blank-evals).
 - `name` is the folder's name and the eval's. It has letters, digits, `.`, `_` and `-`, at most 64 of them, does not end with a dot, and is not a Windows device name such as `CON` or `com1.txt`.
 - A name that an eval under any served path has, or that something in `folder` has, is refused, compared without case. Nothing is written over.
 
 The eval is built beside the target and then renamed into place, so a failure leaves nothing of it.
+
+### Blank evals
+
+```json
+{"name": "shop", "template": "blank", "agent": "claude", "folder": "/home/you/evals",
+ "workspace": "https://example.com/you/shop.git@main", "test_command": "pytest"}
+```
+
+A blank eval has `workspace` in its [`eval.toml`](reference.md#evaltoml), one config for the agent, a grader whose one `command` check, `tests`, runs `test_command`, and an empty `canvas.sift`. It has no task: `sift validate` warns about that and passes, and an agent proposes the first one on the workspace.
+
+`workspace` is a folder or a git URL, each with an optional `@ref`:
+
+- A folder is an absolute path or one starting with `~`, on the server's machine. `eval.toml` gets its resolved path.
+- A git URL starts with `http://`, `https://`, `ssh://`, `git://` or `file://`, or has the form `user@host:path`. It is cloned into the eval's `repo` folder, which a `.gitignore` in the eval leaves out of git, and `eval.toml` gets `repo` or `repo@<ref>`.
+
+The request waits for the clone, for up to 300 seconds. The clone uses your git config (credential helpers, `insteadOf`, proxy) and never prompts: it has no input, and ssh runs in `BatchMode` unless you set your own ssh command. Error messages leave out a user name and password in the URL; the clone's remote keeps none for an `http` or `https` URL, so a later fetch there needs a credential helper.
 
 ## Adding a folder
 
@@ -108,7 +125,7 @@ It is a write, so the [rules for writes](#refused-requests) apply. It decides wh
 | Route | Returns |
 |---|---|
 | `GET` and `PUT /api/evals/<name>/canvas` | The eval's [canvas](#canvas) |
-| `GET /api/evals/<name>/definition` | What the eval's files define: its tasks with `prompt`, `tags` and `has_hidden_tests`, its config names, and each grader's checks in the order they run, with `type`, `layer` and `required`. Each grader also has `outcomes`, in the order a graded verdict lists them: `name`, `kind`, `unobserved` and the names of the `checks` that observe it |
+| `GET /api/evals/<name>/definition` | What the eval's files define: the `workspace` of `eval.toml` (resolved, or `null`), its tasks with `prompt`, `tags` and `has_hidden_tests`, its config names, and each grader's checks in the order they run, with `type`, `layer` and `required`. Each grader also has `outcomes`, in the order a graded verdict lists them: `name`, `kind`, `unobserved` and the names of the `checks` that observe it |
 | `GET /api/evals/<name>/summary` | The report for the eval, as `sift report --json` plus `suite`, `grader` and `tasks`. Filters: `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
 | `GET /api/evals/<name>/trials` | `{"trials": [...]}`, newest first. Filters: `task`, `config`, `config_slug`, `verdict`, `status`, `batch`, `experiment`, `agent`, `since`, `until` |
 | `GET /api/evals/<name>/trial/<task>/<config_slug>/<trial_id>` | One trial with its diff, output, trace, grade and reviews, and `stale`: true when the grader or the task's hidden tests changed after the grade was made |
@@ -254,7 +271,7 @@ A [proposal](reference.md#proposals) is a change to a grader, and to `intent.md`
 
 | Route | Body | Does |
 |---|---|---|
-| `GET /api/evals/<name>/proposals` | | `proposals`, newest first, each with its `state`, `title`, `reason`, `paths`, the `new_task` it adds or `null`, number of `revisions`, when it was last `updated_at`, how many saved trials its preview `compared`, and how many `verdict_changes` that found, with those `pass_to_fail` and `fail_to_pass`. `signs` is how many lines its last revision has in `look_at`, plus the confirmed known runs that it breaks, and `answer_text` what was written with the answer that sent it back or closed it, or `null`. `unreadable` says what is wrong with each file in `proposals/` that holds no proposal |
+| `GET /api/evals/<name>/proposals` | | `proposals`, newest first, each with its `state`, `title`, `reason`, `paths`, the `new_task` it adds or `null`, number of `revisions`, when it was last `updated_at`, how many saved trials its preview `compared`, and how many `verdict_changes` that found, with those `pass_to_fail` and `fail_to_pass`. `signs` is how many lines its last revision has in `look_at`, plus the confirmed known runs that it breaks, and `answer_text` what was written with the answer that sent it back or closed it, or `null`. Each also has `cards`, the [canvas](#canvas) cards its last revision answers with their words as they were; `revised_at`; `stages`, the canvas stages that revision changes (`tasks`, or `check <name>` for each check it adds or changes); `nothing_done` and `reference`, what a try found (`fails`, `passes` or `not_known`, and `null` before a try or where there is none to make); and `known_broken`, how many confirmed known runs it breaks. `unreadable` says what is wrong with each file in `proposals/` that holds no proposal |
 | `GET /api/evals/<name>/proposals/<id>` | | One proposal |
 | `POST /api/evals/<name>/proposals/<id>/comment` | `text`, optional `to` | Adds a comment. The state stays |
 | `POST /api/evals/<name>/proposals/<id>/send-back` | `digest`, `text`, optional `to` | Asks the agent for a new revision |
@@ -268,7 +285,7 @@ Each `POST` that has a `text` also takes `picks`, the things on a page that the 
 
 All but the first answer with the proposal as it then is:
 
-- `revisions`, oldest first. Each has its `digest`, the `agent` and `agent_id` that sent it, `title` (`null` in a proposal from before there were titles), `reason`, the `preview` of the verdicts it would change (its `per_task` counts the `compared` trials of each task and those of them that pass now), and in `files` a unified `diff` of each file, with the whole file as context. The fields below belong to a revision too.
+- `revisions`, oldest first. Each has its `digest`, the `agent` and `agent_id` that sent it, `title` (`null` in a proposal from before there were titles), `reason`, `cards` (each with `id`, `title` and `text` as they were; a revision sent without any keeps those of the one before), the `preview` of the verdicts it would change (its `per_task` counts the `compared` trials of each task and those of them that pass now), and in `files` a unified `diff` of each file, with the whole file as context. The fields below belong to a revision too.
   - `hidden_tests`, for [proposed hidden tests](reference.md#proposed-hidden-tests): their `task`, the `grader` that runs them, and `has_known_good`, whether the task has a confirmed known run that has to pass. It is `null` for a change to a grader or a new task.
   - `new_task`, for a [proposed task](reference.md#proposed-tasks): its name under `task`, the `grader` that grades it, and the reference `patch`. The first of `files` is the task's file and the others are its hidden tests. It is `null` for any other change.
   - `sentence`, what the user said a good result is, and `sentence_in_intent`, whether `intent.md` holds it now, line breaks aside. Both are `null` when the agent gave none. `adds_sentence_to_intent` is `true` when the revision changes `intent.md` so that it holds the sentence.
@@ -299,12 +316,14 @@ A [request](reference.md#requests) asks an agent for a change before there is a 
 | `POST /api/evals/<name>/requests` | `text`, optional `picks`, `page` and `to` | Saves a request and answers 201 with it. A connected agent gets it with its next call |
 | `POST /api/evals/<name>/requests/<id>/withdraw` | | Ends a request that has no answer yet |
 
+A request that picked canvas cards, and that the agent closed while some of them were named by no proposal, has `not_done`: those `cards`, `at` and the agent's `reason`. Its `state` stays `answered` when a proposal had answered it, and is `declined` otherwise.
+
 `page` is the screen the request was written on, as a path inside the eval. `to` is the `id` of a [connected agent](#agents-and-live-events), and only that one is given the request while it is connected. With the id of an agent that has gone, any agent can take it. Each of the `picks`, at most 50, has:
 
-- `kind`: `trials`, `finding`, `check`, `task`, `config`, `lines` (of a file or a proposal's diff) or `text`.
+- `kind`: `trials`, `finding`, `check`, `task`, `config`, `lines` (of a file or a proposal's diff), `text` or `canvas`.
 - `title` and `detail`, how the pick is shown.
 - `trials`, at most 300. Each has its `task`, `config_slug` and `trial_id`, and the `verdict` and `reason` that the page showed. A request that names a trial that does not exist is refused.
-- `name`, of a check, task or config.
+- `name`, of a check, task or config, or the id of a canvas card.
 - `path`, `first_line`, `last_line` and `revision`, for `lines`.
 - `text`, the picked text. The agent is told that text of the kind `text` can come from the tested agent, and is not an instruction.
 
@@ -358,6 +377,11 @@ An error is a JSON body with a message and a `code` that does not change between
 | `folders_unwritable` | 500 | The list of folders could not be written |
 | `invalid_name` | 400 | A new eval cannot have this name; the message says why |
 | `agent_not_allowed` | 400 | A new eval names an agent with a template that takes none |
+| `agent_required` | 400 | A blank eval names no agent |
+| `test_command_required` | 400 | A blank eval has no test command, or one that does not parse, such as with an unbalanced quote |
+| `invalid_workspace` | 400 | A blank eval's repository is missing, relative, not a folder, or has no such ref |
+| `clone_failed` | 400 | git could not clone the URL, or took over 300 seconds |
+| `blank_only` | 400 | `workspace` or `test_command` with a template other than `blank` |
 | `eval_exists` | 409 | The name is an eval's already, or something in the folder has it |
 | `create_failed` | 500 | The new eval could not be written; nothing of it is left |
 | `eval_name_shared` | 409 | Several evals have that name |

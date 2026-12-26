@@ -29,7 +29,8 @@ from pydantic import Field
 from sift_eval import __version__, agent_requests, connect, proposals
 from sift_eval.agent_activity import REFRESH_SECS, ActivityFile, ToolCall
 from sift_eval.agent_requests import STUCK_AFTER, AgentRequest
-from sift_eval.canvas_file import read_canvas
+from sift_eval.canvas_file import CANVAS_FILE_NAME, canvas_problem, read_canvas
+from sift_eval.card_states import card_state, closings_of, namings_of
 from sift_eval.check_answers import Example, look_at, shown_examples
 from sift_eval.check_tryout import try_rest
 from sift_eval.check_types import CHECK_TYPES, COMMON_SETTINGS
@@ -87,10 +88,15 @@ it. A check runs on every task, so look at tasks the sentence is not about too.
 sha256, and under canvas the person's sketch of the eval, when there is one.
 4. propose_change takes the whole new text, the sentence in the person's words, and examples: \
 at least one trial the check has to fail and one it has to pass. With request_id it answers a \
-request. The trials picked there are good examples. When intent.md does not say what the check \
+request. The trials picked there are good examples. When the request holds canvas cards, \
+name the cards each proposal answers in cards. One proposal may answer several cards, and one \
+card may need several proposals. When a card asks for something no tool can propose, such as \
+a config or a new check order, leave it out of every proposal and say so with close_request, \
+also after you answered the request with a proposal for its other cards. When intent.md does not say what the check \
 enforces, add it with new_intent. When what is missing is a test of what the code does in one \
 task, use propose_hidden_tests: read_hidden_tests shows what the task has. When what is missing \
-is a whole task, use propose_task. When a request needs no change, close_request says why.
+is a whole task, use propose_task. On an eval with no task, propose_task takes the workspace \
+that read_eval shows under workspace. When a request needs no change, close_request says why.
 5. Read look_at, examples and per_task in the answer. Revise with proposal_id until each \
 example is right and no task fails that should not. An example you got wrong stays: change \
 the check, not the example. known_runs has the trials with a confirmed right answer that the \
@@ -177,6 +183,14 @@ ResolvedComments = Annotated[
 Since = Annotated[
     str | None, Field(description="Only trials started at or after this ISO 8601 time.")
 ]
+CardIds = Annotated[
+    list[str] | None,
+    Field(
+        description="The ids of the canvas cards (c-...) this answers, from read_eval. One "
+        "proposal may answer several cards, and one card may need several proposals. A "
+        "revision without it keeps the cards of the one before; [] names none."
+    ),
+]
 
 
 def _answer(value: Any) -> str:
@@ -242,6 +256,7 @@ def _shown_proposal(suite: SuiteSpec, proposal: Proposal, session_id: str) -> di
         "sentence": latest.sentence,
         "title": latest.title,
         "reason": latest.reason,
+        "cards": [card.model_dump() for card in latest.cards],
         "examples": [
             # A check's notes can quote the agent that was tested.
             {**example.model_dump(exclude={"notes"}), "from_the_trial": example.notes}
@@ -751,7 +766,9 @@ def create_mcp_server(
         the intent with intent_sha256. canvas is the person's sketch from canvas.sift (cards
         with their words, links between cards and stages), or null; a card id starts with c-,
         and a link end without that prefix names a stage: tasks, configs, run, verdict or
-        check <name>.
+        check <name>. Each card has its `state` (rough, proposed, sent_back, rejected,
+        not_done, folded) and the `proposal` that gave it, so you can tell which cards are
+        done. canvas_error says why canvas is null when canvas.sift is there but broken.
         """
         suite = the_eval(eval_name)
         shown = eval_definition(suite)
@@ -768,8 +785,18 @@ def create_mcp_server(
         shown["intent_sha256"] = (
             None if raw_intent is None else proposals.grader_sha256(raw_intent)
         )
-        shown["canvas"] = read_canvas(suite.root_dir)
         saved, unreadable = proposals.list_proposals(suite)
+        canvas = read_canvas(suite.root_dir)
+        if canvas is not None:
+            namings = namings_of(saved)
+            closings = closings_of(agent_requests.list_requests(suite)[0])
+            for one in canvas["cards"]:
+                state = card_state(one["id"], namings, closings)
+                one["state"], one["proposal"] = state.state, state.proposal
+        shown["canvas"] = canvas
+        # A missing canvas is no error: most evals have none.
+        is_there = (suite.root_dir / CANVAS_FILE_NAME).exists()
+        shown["canvas_error"] = canvas_problem(suite.root_dir) if is_there else None
         shown["proposals"] = [
             {
                 "proposal_id": proposal.id,
@@ -1030,6 +1057,7 @@ def create_mcp_server(
                 "that is null, because the eval has no intent.md yet."
             ),
         ] = None,
+        cards: CardIds = None,
     ) -> str:
         """Propose a change to a grader, and to the intent it enforces. Nothing is changed until
         a person accepts it.
@@ -1055,6 +1083,7 @@ def create_mcp_server(
             resolves=resolves,
             new_intent=new_intent,
             base_intent_sha256=base_intent_sha256,
+            cards=cards,
         )
 
     def proposed(
@@ -1123,6 +1152,7 @@ def create_mcp_server(
         proposal_id: ToRevise = None,
         request_id: AnswersRequest = None,
         resolves: ResolvedComments = [],  # noqa: B006
+        cards: CardIds = None,
     ) -> str:
         """Propose hidden tests for a task: files that are put in the workspace when a trial is
         graded. Nothing is changed until a person accepts them.
@@ -1145,6 +1175,7 @@ def create_mcp_server(
             examples=examples,
             proposal_id=proposal_id,
             resolves=resolves,
+            cards=cards,
         )
 
     @tool()
@@ -1157,8 +1188,9 @@ def create_mcp_server(
         workspace: Annotated[
             str,
             Field(
-                description="The folder the agent works in: one that a task of the eval uses, "
-                "written as in a task's file, optionally with @ref. No other folder is taken."
+                description="The folder the agent works in: the eval's workspace as read_eval "
+                "shows it, or a task's workspace written as in its file, optionally with @ref. "
+                "No other folder is taken."
             ),
         ],
         reference_patch: Annotated[
@@ -1186,6 +1218,7 @@ def create_mcp_server(
         proposal_id: ToRevise = None,
         request_id: AnswersRequest = None,
         resolves: ResolvedComments = [],  # noqa: B006
+        cards: CardIds = None,
     ) -> str:
         """Propose a new task for the eval. Nothing is changed until a person accepts it.
 
@@ -1209,6 +1242,7 @@ def create_mcp_server(
             sentence=sentence,
             proposal_id=proposal_id,
             resolves=resolves,
+            cards=cards,
         )
 
     @tool(reads=True)
@@ -1308,10 +1342,18 @@ def create_mcp_server(
     def close_request(
         ctx: Context,
         request_id: Annotated[str, Field(description="As the request came with.")],
-        reason: Annotated[str, Field(description="For the person: why nothing has to change.")],
+        reason: Annotated[
+            str,
+            Field(
+                description="For the person: why nothing has to change, or why no tool can do "
+                "what the cards that no proposal names ask."
+            ),
+        ],
         eval_name: EvalName = None,
     ) -> str:
-        """Answer a request without a proposal."""
+        """Answer a request without a proposal, or after proposals that answer only some of its
+        canvas cards: those no proposal names turn not done, with your reason.
+        """
         suite = the_eval(eval_name)
         closed = agent_requests.decline(
             suite, request_id, reason, agent=_agent_name(ctx), agent_id=activity.id
@@ -1320,6 +1362,7 @@ def create_mcp_server(
             {
                 "request_id": closed.id,
                 "state": closed.state,
+                "not_done": closed.not_done.cards if closed.not_done else [],
                 "next": "Call read_requests for what else is waiting.",
             }
         )

@@ -1,6 +1,6 @@
 # Eval canvas, part 2
 
-Part 1 (PR #347) lets a person sketch on the Eval screen's canvas and send cards to the agent through the prompt bar. Part 2 closes the loop: the agent answers rough cards with proposals, each card shows where its proposal stands, the person accepts on the canvas, and an accepted card folds into the stage it became. It also lets a new eval start blank. Nothing here is built yet.
+Part 1 (PR #347) lets a person sketch on the Eval screen's canvas and send cards to the agent through the prompt bar. Part 2 closes the loop: the agent answers rough cards with proposals, each card shows where its proposal stands, the person accepts on the canvas, and an accepted card folds into the stage it became. It also lets a new eval start blank. The server side is built; the UI is not.
 
 New kinds of proposal (configs, check order, the agent reshaping the sketch) are out of scope and get their own spec.
 
@@ -85,13 +85,14 @@ The person can bring a folded card back with Show folded cards in the rail's + m
 The New eval dialog gains a third choice, Blank, beside the two templates. Blank asks for:
 
 - the repository: a folder path or a git URL, with an optional `@ref`;
-- the agent, as the coding-agent template asks.
+- the agent, as the coding-agent template asks;
+- the command that runs the repository's tests, such as `pytest`.
 
-sift writes `eval.toml` with that repository as the eval's workspace, one config for the agent, one grader with no checks, and an empty `canvas.sift`. The eval opens on its canvas.
+sift writes `eval.toml` with that repository as the eval's workspace, one config for the agent, one grader with one `command` check that runs the test command, and an empty `canvas.sift`. A git URL is cloned into the eval. The eval opens on its canvas.
 
 `eval.toml` gains an optional top-level `workspace`. `_require_known_workspace` accepts it beside the workspaces the tasks use. `sift run` and the grader do not read it: a task still names its own workspace.
 
-The New eval route takes `template: "blank"` and `workspace`. It refuses a blank eval without a workspace, and a workspace that is neither an existing folder nor a git URL.
+The New eval route takes `template: "blank"`, `agent`, `workspace` and `test_command`. It refuses a blank eval without any of them, a workspace that is neither an existing folder nor a git URL, and a test command that does not parse.
 
 ### 6. Starting from a template
 

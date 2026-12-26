@@ -179,6 +179,8 @@ def test_a_known_run_that_breaks_counts_as_a_sign_and_is_told_once(root: Path) -
     ]
     assert "known run" not in " ".join(shown["look_at"])
     assert entry["signs"] == len(shown["look_at"]) + 1
+    # The suggested run breaks too, but no person confirmed its answer.
+    assert entry["known_broken"] == 1
 
 
 def test_a_person_allows_a_try_and_sees_its_answers_on_that_revision(root: Path) -> None:

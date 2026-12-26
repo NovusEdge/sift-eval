@@ -1,0 +1,2 @@
+- An agent's proposal names the canvas cards it answers, and `read_eval` gives each card its state. `close_request` marks the cards no proposal names as not done. See [docs/api.md](docs/api.md#proposals).
+- `POST /api/evals` can start a blank eval on a folder or a git URL. The repository is the `workspace` in its [`eval.toml`](docs/reference.md#evaltoml), so an agent can propose the first task. See [docs/api.md](docs/api.md#blank-evals).

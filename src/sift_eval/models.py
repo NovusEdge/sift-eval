@@ -244,6 +244,8 @@ class SuiteSpec:
     configs: dict[str, ConfigSpec]
     graders: dict[str, GraderSpec]
     ready: ReadySpec = ReadySpec()
+    workspace: str | None = None
+    """The repository eval.toml names for the eval. Only a proposed task reads it."""
 
 
 class TraceRecorder:
