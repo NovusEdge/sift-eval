@@ -318,6 +318,8 @@ class TraceRecorder:
         model: str | None = None,
         input_tokens: int = 0,
         output_tokens: int = 0,
+        cache_read_tokens: int = 0,
+        cache_write_tokens: int = 0,
         cost_usd: float | None = None,
     ) -> None:
         event: dict[str, Any] = {
@@ -325,6 +327,12 @@ class TraceRecorder:
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,
         }
+        # Only when the program reported them: an absent count and a zero count are
+        # different things to the price table, and the cost path reads these keys.
+        if cache_read_tokens:
+            event["cache_read_tokens"] = cache_read_tokens
+        if cache_write_tokens:
+            event["cache_write_tokens"] = cache_write_tokens
         if model is not None:
             event["model"] = model
         if cost_usd is not None:

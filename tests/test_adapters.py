@@ -441,3 +441,35 @@ def test_a_tool_call_opencode_rejected_is_an_error_result():
     (result,) = [e for e in events if e["type"] == "tool_result"]
     assert result["is_error"] is True
     assert "rejected permission" in result["output"]
+
+
+def test_from_pydantic_result_carries_cache_counts():
+    """Cached prompt tokens must reach usage, or they bill at the full input rate (#153)."""
+
+    class _CachedUsage:
+        input_tokens = 120
+        output_tokens = 40
+        cache_read_tokens = 100
+        cache_write_tokens = 20
+
+    class _CachedResult(_FakePydanticResult):
+        def usage(self):
+            return _CachedUsage()
+
+    out = from_pydantic_result(_CachedResult())
+    assert out.usage == {
+        "input_tokens": 120,
+        "output_tokens": 40,
+        "cache_read_tokens": 100,
+        "cache_write_tokens": 20,
+    }
+    usage_events = [e for e in out.trace if e["type"] == "usage"]
+    assert usage_events[-1]["cache_read_tokens"] == 100
+    assert usage_events[-1]["cache_write_tokens"] == 20
+
+
+def test_from_pydantic_result_omits_cache_keys_when_reporting_none():
+    out = from_pydantic_result(_FakePydanticResult())
+    assert "cache_read_tokens" not in out.usage
+    usage_events = [e for e in out.trace if e["type"] == "usage"]
+    assert "cache_read_tokens" not in usage_events[-1]
