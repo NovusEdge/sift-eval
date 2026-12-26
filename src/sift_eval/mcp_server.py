@@ -88,10 +88,15 @@ it. A check runs on every task, so look at tasks the sentence is not about too.
 sha256, and under canvas the person's sketch of the eval, when there is one.
 4. propose_change takes the whole new text, the sentence in the person's words, and examples: \
 at least one trial the check has to fail and one it has to pass. With request_id it answers a \
-request. The trials picked there are good examples. When intent.md does not say what the check \
+request. The trials picked there are good examples. When the request holds canvas cards, \
+name the cards each proposal answers in cards. One proposal may answer several cards, and one \
+card may need several proposals. When a card asks for something no tool can propose, such as \
+a config or a new check order, leave it out of every proposal and say so with close_request, \
+also after you answered the request with a proposal for its other cards. When intent.md does not say what the check \
 enforces, add it with new_intent. When what is missing is a test of what the code does in one \
 task, use propose_hidden_tests: read_hidden_tests shows what the task has. When what is missing \
-is a whole task, use propose_task. When a request needs no change, close_request says why.
+is a whole task, use propose_task. On an eval with no task, propose_task takes the workspace \
+that read_eval shows under workspace. When a request needs no change, close_request says why.
 5. Read look_at, examples and per_task in the answer. Revise with proposal_id until each \
 example is right and no task fails that should not. An example you got wrong stays: change \
 the check, not the example. known_runs has the trials with a confirmed right answer that the \
