@@ -1,0 +1,1 @@
+- The Eval screen opens on a canvas where you add cards, instructions and links with a right-click wheel or the rail's +, and send them to the agent through the prompt bar. The sketch is saved as `canvas.sift` in the eval's folder and `read_eval` returns it; the table is at `/eval/table`.
