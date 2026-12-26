@@ -1,27 +1,24 @@
 import { ChartNoAxesCombined, Table2 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { type ReactNode, useMemo, useState } from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
 import { SegmentedControl } from "@/components/sift/TimeRangeControl"
 import { VerdictMark } from "@/components/sift/VerdictMark"
 import { Button } from "@/components/ui/button"
-import {
-  fetchSummary,
-  fetchTrials,
-  type Summary,
-  type TrialListItem,
-} from "@/lib/api"
+import { fetchSummary, type Summary, type TrialListItem } from "@/lib/api"
 import { type CardPlace, useCardLayout, useOverviewView } from "@/lib/cardViews"
 import { startTimeRange } from "@/lib/data/dateRange"
 import { isFirstRun } from "@/lib/data/newEval"
 import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
 import { useFilters } from "@/lib/filters"
 import { combineAnswers, useApi } from "@/lib/useApi"
+import { cn } from "@/lib/utils"
 import { useEvalData } from "@/shell/evalData"
 import { useRuns } from "@/shell/runs"
 import { ScreenFrame } from "@/shell/ScreenFrame"
 import { useOverviewBatch } from "@/shell/useOverviewBatch"
 
+import { useShownTrials } from "./failures/useShownTrials"
 import { CardGrid } from "./overview/CardGrid"
 import { CostTile, PassRateTile } from "./overview/ChartTiles"
 import { ChecksCard } from "./overview/ChecksCard"
@@ -48,22 +45,43 @@ const VIEWS = [
   { id: "table", label: "Table", icon: Table2 },
 ] as const
 
+/** The figures on show, for what another screen puts under the cards. */
+export type ShownFigures = {
+  trials: TrialListItem[]
+  /** As `trials`, but of every config. */
+  ofEveryConfig: TrialListItem[]
+  /** Under the filters and the shown batch; null while it loads or after it failed. */
+  summary: Summary | null
+  summaryError: Error | null
+}
+
 export function Overview() {
+  return <OverviewScreen title="Overview" />
+}
+
+/** Overview, or its cards at the top of a screen that goes on under them. */
+export function OverviewScreen({
+  title,
+  after,
+  afterSkeleton,
+}: {
+  title: string
+  after?: (shown: ShownFigures) => ReactNode
+  afterSkeleton?: ReactNode
+}) {
   // The summary only says which trials are stale or undecided, and no filter changes that.
   const { summary, trials: evalTrials, entry } = useEvalData()
   const { filters } = useFilters()
   const { batch } = useOverviewBatch()
-  const { from, to, ...namedFilters } = filters
-  const range = startTimeRange(from, to)
-  // The batch is applied here: the newest one is in no filter.
-  const serverFilters = { ...namedFilters, ...range }
-  delete serverFilters.batch
-  const trials = useApi(() => fetchTrials(serverFilters), [serverFilters], {
-    refetchOnFocus: true,
-  })
-  const { experiment, agent } = filters
+  const { experiment, agent, from, to } = filters
+  const trials = useShownTrials({ ofEveryBatch: true })
   // For the checks and findings, which the server counts.
-  const summaryFilters = { experiment, agent, batch, ...range }
+  const summaryFilters = {
+    experiment,
+    agent,
+    batch,
+    ...startTimeRange(from, to),
+  }
   const shownSummary = useApi(
     () => fetchSummary(summaryFilters),
     [summaryFilters],
@@ -71,18 +89,21 @@ export function Overview() {
   )
   const { data, error, loading } = combineAnswers(summary, evalTrials, trials)
   const [sort, setSort] = useState(DEFAULT_SORT)
-  const shown = useMemo(
-    () =>
-      batch
-        ? trials.data?.filter((trial) => trial.batch_id === batch)
-        : trials.data,
-    [trials.data, batch]
-  )
+  const shown = useMemo(() => {
+    const ofBatch = (list: TrialListItem[]) =>
+      batch ? list.filter((trial) => trial.batch_id === batch) : list
+    return trials.data && trials.ofEveryConfig
+      ? {
+          trials: ofBatch(trials.data),
+          ofEveryConfig: ofBatch(trials.ofEveryConfig),
+        }
+      : null
+  }, [trials.data, trials.ofEveryConfig, batch])
 
   // No filter could change what an eval with no trials at all shows.
   if (entry && isFirstRun(evalTrials.data)) {
     return (
-      <ScreenFrame title="Overview" showFilters={false}>
+      <ScreenFrame title={title} showFilters={false}>
         <FirstRun entry={entry} />
       </ScreenFrame>
     )
@@ -90,21 +111,36 @@ export function Overview() {
 
   return (
     <ScreenFrame
-      title="Overview"
-      loading={loading && <OverviewSkeleton />}
+      title={title}
+      loading={
+        loading && (
+          <div className={SCREEN}>
+            <OverviewSkeleton />
+            {afterSkeleton}
+          </div>
+        )
+      }
       error={error ?? shownSummary.error}
       data={data}
-      empty={data && shown && noTrialsMessage(data[1], shown)}
+      empty={data && shown && noTrialsMessage(data[1], shown.trials)}
     >
       {data && shown && (
-        <OverviewContent
-          summary={data[0]}
-          shownSummary={shownSummary.data}
-          evalTrials={data[1]}
-          trials={shown}
-          sort={sort}
-          onSort={setSort}
-        />
+        // `shrink-0`: the screen is a flex column that scrolls.
+        <div className={cn(SCREEN, "shrink-0")}>
+          <OverviewContent
+            summary={data[0]}
+            shownSummary={shownSummary.data}
+            evalTrials={data[1]}
+            trials={shown.trials}
+            sort={sort}
+            onSort={setSort}
+          />
+          {after?.({
+            ...shown,
+            summary: shownSummary.data,
+            summaryError: shownSummary.error,
+          })}
+        </div>
       )}
     </ScreenFrame>
   )

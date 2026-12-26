@@ -11,6 +11,7 @@ import { currentPlace } from "./returnPlace"
 
 const SCREEN_BY_PATH = {
   "/": "overview",
+  "/observations": "observations",
   "/failures": "failures",
   "/eval": "eval",
   "/eval/canvas": "eval-canvas",

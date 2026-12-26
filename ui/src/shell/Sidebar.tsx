@@ -1,10 +1,6 @@
 import { useContext } from "react"
 import {
-  Bot,
-  ChartNoAxesColumn,
-  FlaskConical,
-  Grid2x2X,
-  LayoutDashboard,
+  Eye,
   LayoutGrid,
   type LucideIcon,
   Moon as MoonIcon,
@@ -25,6 +21,7 @@ import {
   Link,
   matchRoute,
   type ScreenPath,
+  screenPathIn,
   usePathname,
   useRoute,
 } from "@/lib/route"
@@ -38,7 +35,6 @@ import { useIsAnyRequestLoading } from "@/lib/useApi"
 import { cn } from "@/lib/utils"
 
 import { type EvalData, EvalDataContext } from "./evalData"
-import { EvalNav } from "./EvalNav"
 import { EvalSwitcher } from "./EvalSwitcher"
 import { FadingText } from "./FadingText"
 import { Logo } from "./Logo"
@@ -55,12 +51,8 @@ type NavItem = {
 }
 
 const SCREENS: NavItem[] = [
-  { path: "/", label: "Overview", icon: ChartNoAxesColumn },
-  { path: "/dashboards", label: "Dashboards", icon: LayoutDashboard },
-  { path: "/failures", label: "Failures", icon: Grid2x2X },
   { path: "/eval", label: "Eval", icon: Workflow },
-  { path: "/agents", label: "Agents", icon: Bot },
-  { path: "/experiments", label: "Experiments", icon: FlaskConical },
+  { path: "/observations", label: "Observations", icon: Eye },
 ]
 const SETTINGS: NavItem = {
   path: "/settings",
@@ -96,9 +88,9 @@ export function Sidebar({ list }: { list?: EvalList }) {
       <div>
         {/* Clipped by its own box, so that the focus ring of a collapsed sidebar is not. */}
         <Link
-          to="/"
-          aria-label="sift: go to Overview"
-          title="Overview"
+          to="/observations"
+          aria-label="sift: go to Observations"
+          title="Observations"
           className="mb-6 flex overflow-hidden rounded-lg pl-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Logo markOnly={isCollapsed} />
@@ -107,22 +99,14 @@ export function Sidebar({ list }: { list?: EvalList }) {
           <>
             <EvalName data={data} list={list} isCollapsed={isCollapsed} />
             <nav aria-label="Screens" className={cn("mt-6", listGap)}>
-              {SCREENS.map((item) =>
-                item.path === "/eval" ? (
-                  <EvalNav
-                    key={item.path}
-                    isCollapsed={isCollapsed}
-                    className={rowHeight}
-                  />
-                ) : (
-                  <NavLink
-                    key={item.path}
-                    item={item}
-                    isCollapsed={isCollapsed}
-                    className={rowHeight}
-                  />
-                )
-              )}
+              {SCREENS.map((item) => (
+                <NavLink
+                  key={item.path}
+                  item={item}
+                  isCollapsed={isCollapsed}
+                  className={rowHeight}
+                />
+              ))}
             </nav>
           </>
         ) : (
@@ -276,9 +260,14 @@ function NavLink({
   className: string
 }) {
   const { screen } = useRoute()
-  // A trial counts as part of Failures.
-  const openScreen = screen === "trial" ? "failures" : screen
-  const isCurrent = openScreen === matchRoute(path).screen
+  const screenPath = screenPathIn(usePathname())
+  // A trial counts as part of Observations.
+  const openScreen = screen === "trial" ? "observations" : screen
+  // Every address under Eval is part of it: the canvas, blind spots and the proposals.
+  const isCurrent =
+    path === "/eval"
+      ? /^\/eval(\/|$)/.test(screenPath)
+      : openScreen === matchRoute(path).screen
 
   return (
     <Link

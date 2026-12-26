@@ -1,0 +1,1 @@
+- The sidebar of an eval lists two screens, Eval and Observations. Observations shows the cards of Overview, then the findings, the tasks by config and the blind spots. The screens that left the sidebar still open at their addresses.

@@ -2,6 +2,10 @@ import { expect, it } from "vitest"
 
 import { matchRoute, proposalPath, requestPath } from "./route"
 
+it("opens Observations at its own address", () => {
+  expect(matchRoute("/observations")).toEqual({ screen: "observations" })
+})
+
 it("tells a request's address from a proposal's", () => {
   expect(matchRoute(proposalPath("a b"))).toEqual({
     screen: "proposal",

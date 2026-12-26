@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 
 import { Skeleton } from "@/components/fabricui/skeleton"
-import { fetchSummary } from "@/lib/api"
+import { fetchSummary, type Summary, type TrialListItem } from "@/lib/api"
 import { startTimeRange } from "@/lib/data/dateRange"
 import { noTrialsMessage } from "@/lib/data/noTrialsMessage"
 import { useFilters } from "@/lib/filters"
@@ -42,20 +42,38 @@ export function Failures() {
       empty={data && noTrialsMessage(data[2], data[0])}
     >
       {data && (
-        <Layout>
-          <FindingsTile trials={data[0]} summary={data[1]} />
-          <TaskTable trials={data[0]} />
-          <SideBySide>
-            <ByCheckTile summary={data[1]} />
-            <ConsistencyTile trials={shownTrials.ofEveryConfig ?? data[0]} />
-          </SideBySide>
-        </Layout>
+        <FailuresBody
+          trials={data[0]}
+          summary={data[1]}
+          ofEveryConfig={shownTrials.ofEveryConfig ?? data[0]}
+        />
       )}
     </ScreenFrame>
   )
 }
 
-function FailuresSkeleton() {
+export function FailuresBody({
+  trials,
+  summary,
+  ofEveryConfig,
+}: {
+  trials: TrialListItem[]
+  summary: Summary
+  ofEveryConfig: TrialListItem[]
+}) {
+  return (
+    <Layout>
+      <FindingsTile trials={trials} summary={summary} />
+      <TaskTable trials={trials} />
+      <SideBySide>
+        <ByCheckTile summary={summary} />
+        <ConsistencyTile trials={ofEveryConfig} />
+      </SideBySide>
+    </Layout>
+  )
+}
+
+export function FailuresSkeleton() {
   return (
     <Layout>
       <Skeleton shape="block" height={440} />

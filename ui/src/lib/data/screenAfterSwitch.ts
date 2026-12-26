@@ -4,7 +4,7 @@ import { matchRoute, screenPathIn } from "@/lib/route"
 export function screenAfterSwitch(pathname: string): string {
   const path = screenPathIn(pathname)
   const { screen } = matchRoute(path)
-  if (screen === "trial") return "/failures"
+  if (screen === "trial") return "/observations"
   if (screen === "proposal") return "/eval/proposals"
   return screen === "not-found" ? "/" : path
 }
