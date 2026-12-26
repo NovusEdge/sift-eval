@@ -142,13 +142,22 @@ export function TaskRings({
                 />
               )
             })}
-            <polygon
-              points={dots
-                .filter(({ isRun }) => isRun)
-                .map(({ x, y }) => `${x},${y}`)
-                .join(" ")}
-              className={cn("fill-none opacity-60", COLORS[color].line)}
-            />
+            {/* Only neighbours that both ran are joined: a line over a not-run spoke cuts
+                across the centre and reads as a pass rate there. */}
+            {dots.map((dot, index) => {
+              const next = dots[(index + 1) % dots.length]
+              if (dots.length < 2 || !dot.isRun || !next.isRun) return null
+              return (
+                <line
+                  key={index}
+                  x1={dot.x}
+                  y1={dot.y}
+                  x2={next.x}
+                  y2={next.y}
+                  className={cn("opacity-60", COLORS[color].line)}
+                />
+              )
+            })}
             {hasRingLabels &&
               Object.entries(RINGS).map(([name, ring]) => {
                 // Halfway between the hardest task and the easiest, clear of their dots.
