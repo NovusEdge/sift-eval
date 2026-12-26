@@ -276,6 +276,7 @@ export async function fetchEvidence(
 export type RoundList = Schemas["RoundList"]
 export type Round = Schemas["Round"]
 export type RoundTrial = Schemas["RoundTrial"]
+export type RoundKnownRun = Schemas["RoundKnownRun"]
 /** Which grader's rounds, and of which batch: the newest when none is named. */
 type RoundsOf = { grader?: string; batch?: string }
 export type RoundsAsk = RoundsOf & { round?: number; judge?: boolean }

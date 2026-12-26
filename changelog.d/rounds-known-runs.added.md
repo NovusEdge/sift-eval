@@ -1,0 +1,1 @@
+- Each round on the Observations screen, and in `sift rounds`, says how many [known runs](docs/reference.md#known-runs) that version of the grader answers right, and which it gets wrong.

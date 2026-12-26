@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 
-import type { Round } from "@/lib/api"
+import type { Round, RoundKnownRun } from "@/lib/api"
 
-import { flips } from "./rounds"
+import { flips, knownAnswers } from "./rounds"
 
 function round(verdicts: (string | null)[], unasked: string[] = []): Round {
   return {
@@ -16,6 +16,7 @@ function round(verdicts: (string | null)[], unasked: string[] = []): Round {
     approximate_why: [],
     judge_checks_not_run: unasked,
     judge_calls: unasked.length,
+    known_runs: [],
     trials: verdicts.map((verdict, at) => ({
       task: "t1",
       config_slug: "c",
@@ -24,6 +25,32 @@ function round(verdicts: (string | null)[], unasked: string[] = []): Round {
     })),
   }
 }
+
+function known(verdict: string | null, wrong: string[] | null): RoundKnownRun {
+  return {
+    task: "t1",
+    name: "k",
+    expected_verdict: "pass",
+    expected_checks: {},
+    verdict,
+    wrong,
+  }
+}
+
+describe("knownAnswers", () => {
+  it("counts only settled answers, and keeps a waiting run apart from an ungraded one", () => {
+    const counts = knownAnswers([
+      known("pass", []),
+      known("fail", ["graded fail, and pass is right"]),
+      known("pass", null),
+      known(null, null),
+      // Could not be graded: no verdict, and still wrong.
+      known(null, ["could not be graded: ValueError"]),
+    ])
+    expect(counts).toMatchObject({ answered: 3, waiting: 1, ungraded: 1 })
+    expect(counts.wrong).toHaveLength(2)
+  })
+})
 
 describe("flips", () => {
   it("counts the trials that changed between pass and fail", () => {

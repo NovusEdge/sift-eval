@@ -397,6 +397,15 @@ def _cmd_rounds(args: argparse.Namespace) -> int:
         verdicts = Counter(trial.verdict or "not graded" for trial in one.trials)
         counts = ", ".join(f"{verdict} {count}" for verdict, count in sorted(verdicts.items()))
         _print_encodable(f"{one.number}  {one.made_at}  {one.why}:{counts or 'no trials'}\n")
+        answered = [known for known in one.known_runs if known.wrong is not None]
+        if one.known_runs:
+            right = sum(not known.wrong for known in answered)
+            unknown = len(one.known_runs) - len(answered)
+            suffix = f", {unknown} not known yet" if unknown else ""
+            print(f"  known runs right {right}/{len(answered)}{suffix}")
+        for known in answered:
+            for line in known.wrong or []:
+                _print_encodable(f"    {known.task}/{known.name}: {line}\n")
         for reason in one.approximate_why:
             _print_encodable(f"  approximate, {reason}\n")
     print(f"graded={done.graded}")

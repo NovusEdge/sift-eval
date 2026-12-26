@@ -2180,6 +2180,8 @@ export interface components {
       judge_checks_not_run: string[]
       /** Judges */
       judges: components["schemas"]["JudgeCheck"][]
+      /** Known Runs */
+      known_runs: components["schemas"]["RoundKnownRun"][]
       /** Made At */
       made_at: string
       /** Number */
@@ -2192,6 +2194,23 @@ export interface components {
       trials: components["schemas"]["RoundTrial"][]
       /** Why */
       why: string
+    }
+    /** RoundKnownRun */
+    RoundKnownRun: {
+      /** Expected Checks */
+      expected_checks: {
+        [key: string]: string
+      }
+      /** Expected Verdict */
+      expected_verdict: string | null
+      /** Name */
+      name: string
+      /** Task */
+      task: string
+      /** Verdict */
+      verdict: string | null
+      /** Wrong */
+      wrong: string[] | null
     }
     /** RoundList */
     RoundList: {

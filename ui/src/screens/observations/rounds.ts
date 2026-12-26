@@ -1,4 +1,16 @@
-import type { Round, RoundTrial } from "@/lib/api"
+import type { Round, RoundKnownRun, RoundTrial } from "@/lib/api"
+
+export function knownAnswers(runs: readonly RoundKnownRun[]) {
+  const answered = runs.filter((run) => run.wrong !== null)
+  const open = runs.filter((run) => run.wrong === null)
+  return {
+    answered: answered.length,
+    wrong: answered.filter((run) => run.wrong!.length > 0),
+    /** Graded, with an answer that depends on a judge that was not asked. */
+    waiting: open.filter((run) => run.verdict !== null).length,
+    ungraded: open.filter((run) => run.verdict === null).length,
+  }
+}
 
 export type Flips = {
   toFail: RoundTrial[]
