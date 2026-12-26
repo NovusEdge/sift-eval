@@ -33,12 +33,12 @@ Content goes by its hash, so an unchanged script is stored once. The `why` field
 
 Older evals get their first versions back from accepted proposals. Each proposal's `new_text` is the version it made, labelled with its sentence. The first proposal's `base_text` is the "first version", and a later `base_text` that no proposal made was a "hand edit". Those versions take the scripts and overlay as they are now, and the card marks them "rebuilt".
 
-A manifest also holds the grader's name and the task fields the grader hash reads (prompt, expected, intent, or the whole task for command checks). It lists no tasks, because tasks whose inputs are the same share one version hash.
+A manifest also holds the grader's name, the task fields the grader hash reads (prompt, expected, intent, or the whole task for command checks), which blob is the grader, each script and each hidden test, and the names of the tasks that have this version. Tasks whose inputs are the same share one version hash, so there can be several. A round is one change: for each task, the version in force after it.
 
 What step 2 has to deal with, found while building step 1:
 
 - It grades with the task fields stored in the manifest, not with today's task file.
-- It needs each task's version hash. A batch record has it. A rebuilt version does not, so step 2 computes it.
+- It needs each task's version hash. A batch record has it, but a version made by an acceptance or a rebuild is in none, so each manifest names its tasks.
 - The grader hash covers a script only when it is the first word of `cmd` and a file. With `cmd = "python check.py"`, or with a module a script imports, the version keeps no copy of the script, and step 2 grades with today's. The row should say so.
 - `.sift/` is not ignored by git. Whether stored versions belong in an eval's repository is undecided.
 

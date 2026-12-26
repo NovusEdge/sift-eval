@@ -10,6 +10,7 @@ import signal
 import sys
 import tempfile
 import traceback
+from collections import Counter
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from pathlib import Path
@@ -19,7 +20,7 @@ from sift_eval import __version__, connect, install, pretty, started_agent
 from sift_eval.agent_runners import AGENTS, add_runner, runner_paths
 from sift_eval.batches import batch_name
 from sift_eval.eval_folders import GUIDE_FILE, find_eval_folders, served_folders
-from sift_eval.grader import grade_suite
+from sift_eval.grader import _JUDGE_CHECK_TYPES, grade_suite
 from sift_eval.intent import INTENT_FILE
 from sift_eval.known_runs import ANSWERS, add_known_patch, add_known_run
 from sift_eval.metrics import (
@@ -36,6 +37,7 @@ from sift_eval.models import RunRecord, SuiteSpec, UnknownNameError
 from sift_eval.pairwise import compare_configs, format_pairwise_text
 from sift_eval.proc import Stopped, end_by_signal, stopped_by_signals
 from sift_eval.ready import build_ready, format_ready_text
+from sift_eval.regrading import _judge
 from sift_eval.remembered_folders import (
     checked_folder,
     forget,
@@ -44,6 +46,7 @@ from sift_eval.remembered_folders import (
     same_folder,
 )
 from sift_eval.reparse import reparse_suite
+from sift_eval.rounds import SHOWN_ROUNDS, grade_rounds, list_rounds
 from sift_eval.runner import run_suite
 from sift_eval.selfcheck import check_grader
 from sift_eval.serve import DEFAULT_PORT, serve_paths
@@ -61,7 +64,7 @@ from sift_eval.validate import ERROR, validate_suite
 from sift_eval.verdict import describe
 
 # These start agents or checks. `sift serve` and `sift mcp` handle signals themselves.
-_STARTS_COMMANDS = {"run", "grade", "selfcheck"}
+_STARTS_COMMANDS = {"run", "grade", "rounds", "selfcheck"}
 
 _EVAL_NAME_SLOT = "<eval-name>"
 _DEFAULT_EVAL_NAMES = {"coding-agent": "my-coding-eval", "python-agent": "my-agent-eval"}
@@ -368,6 +371,44 @@ def _cmd_grade(args: argparse.Namespace) -> int:
         print(
             f"Warning: {summary.stale_detected} stale grade(s) detected; pass --regrade to refresh.",
             file=sys.stderr,
+        )
+    return 0
+
+
+def _cmd_rounds(args: argparse.Namespace) -> int:
+    suite = _load_suite_arg(args)
+    done = grade_rounds(
+        suite,
+        grader_name=args.grader,
+        batch=args.batch,
+        judge=args.judge,
+        all_rounds=args.all,
+    )
+    listed = list_rounds(suite, grader_name=args.grader, batch=args.batch)
+    if not args.all:
+        listed.rounds = listed.rounds[:SHOWN_ROUNDS]
+    if args.json:
+        _print_json({**done.model_dump(), **listed.model_dump(exclude={"running", "error"})})
+        return 0
+    for one in listed.rounds:
+        verdicts = Counter(trial.verdict or "not graded" for trial in one.trials)
+        counts = ", ".join(f"{verdict} {count}" for verdict, count in sorted(verdicts.items()))
+        _print_encodable(f"{one.made_at}  {one.why}: {counts or 'no trials'}\n")
+        for reason in one.approximate_why:
+            _print_encodable(f"  approximate, {reason}\n")
+    print(f"graded={done.graded}")
+    if done.judge_calls and not args.judge:
+        checks = ", ".join(
+            f"{check.name} ({check.provider} {check.model})".strip()
+            for check in (
+                _judge(check)
+                for check in suite.graders[listed.grader].checks
+                if check.type in _JUDGE_CHECK_TYPES
+            )
+        )
+        print(
+            f"--judge would make {done.judge_calls} judge call(s)"
+            + (f": {checks}" if checks else "")
         )
     return 0
 
@@ -1276,6 +1317,30 @@ def build_parser() -> argparse.ArgumentParser:
         "--json", action="store_true", help="Print counts and each trial's verdict as JSON"
     )
     p_grade.set_defaults(func=_cmd_grade)
+
+    p_rounds = sub.add_parser(
+        "rounds", help="Grade saved runs under each stored version of a grader"
+    )
+    p_rounds.add_argument("suite", help=suite_help)
+    p_rounds.add_argument("-g", "--grader", default=None, help=grader_help)
+    p_rounds.add_argument(
+        "--batch", default=None, help="The trials of this `sift run` call. Default: the newest"
+    )
+    p_rounds.add_argument(
+        "--judge",
+        action="store_true",
+        help="Also run judge checks, a model call for each trial and version",
+    )
+    p_rounds.add_argument(
+        "--all",
+        action="store_true",
+        help=f"Every stored version, not only the newest {SHOWN_ROUNDS}",
+    )
+    p_rounds.add_argument("--runs-dir", default=None, help=runs_dir_help)
+    p_rounds.add_argument(
+        "--json", action="store_true", help="Print every round and its verdicts as JSON"
+    )
+    p_rounds.set_defaults(func=_cmd_rounds)
 
     p_rep = sub.add_parser("report", help="Summarize metrics across runs")
     p_rep.add_argument("suite", help=suite_help)

@@ -9,7 +9,7 @@ import json
 import threading
 import urllib.parse
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
@@ -25,6 +25,7 @@ from sift_eval.eval_folders import (
     load_named_eval,
 )
 from sift_eval.models import SuiteSpec
+from sift_eval.regrading import Background
 from sift_eval.remembered_folders import same_folder
 from sift_eval.serve import _DEFAULT_ERROR_CODES, _MAX_BODY_BYTES, _ApiError, _query_value
 
@@ -68,6 +69,7 @@ class ServeState:
     trial_figures_cache: TrialFiguresCache
     # None where the server takes no writes: an agent's answer is one.
     starter: Starter | None = None
+    grading: Background = field(default_factory=Background)
 
     @property
     def served_paths(self) -> tuple[Path, ...]:

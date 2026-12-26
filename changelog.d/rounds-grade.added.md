@@ -1,0 +1,1 @@
+- `sift rounds <eval>` grades a batch's saved trials under each stored version of a grader, beside the current grades, and `sift serve` has routes to start this and to read the verdicts. See [docs/cli.md](docs/cli.md).

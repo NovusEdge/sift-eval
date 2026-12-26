@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Callable, Iterator, Mapping
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -169,6 +171,44 @@ def regrade_trials(
         )
         graded += action == "graded"
     return graded
+
+
+class Background:
+    """Gradings that a server starts, one at a time, until it stops."""
+
+    def __init__(self) -> None:
+        self._pool = ThreadPoolExecutor(1, thread_name_prefix="grading")
+        # By what it works on: the name of what it is for, what stops it, and its end.
+        self._latest: dict[tuple[object, ...], tuple[str, threading.Event, Future[int]]] = {}
+
+    def ensure_running(
+        self,
+        key: tuple[object, ...],
+        name: str,
+        work: Callable[[Callable[[], bool]], int],
+    ) -> Future[int]:
+        """Start `work`, which gets a function that says when to stop, unless it is running.
+
+        Work with the same `key` under another name is stopped.
+        """
+        if key in self._latest:
+            latest_name, stop, latest = self._latest[key]
+            if latest_name == name and not latest.done():
+                return latest
+            stop.set()
+        stop = threading.Event()
+        running = self._pool.submit(work, stop.is_set)
+        self._latest[key] = (name, stop, running)
+        return running
+
+    def latest(self, key: tuple[object, ...]) -> Future[int] | None:
+        return self._latest[key][2] if key in self._latest else None
+
+    def stop(self) -> None:
+        """Ends after the trial that is being graded. The next call takes up the rest."""
+        for _, stop, _ in self._latest.values():
+            stop.set()
+        self._pool.shutdown(wait=False, cancel_futures=True)
 
 
 def regrade_progress(

@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from sift_eval.models import GraderSpec, SuiteSpec, TaskSpec
@@ -21,8 +21,8 @@ from sift_eval.store import (
     atomic_write_bytes,
     atomic_write_json,
     compute_grader_hash,
+    load_json,
     parse_time,
-    utc_now_iso,
 )
 
 
@@ -39,7 +39,8 @@ def store_versions(suite: SuiteSpec, tasks: Sequence[TaskSpec], why: str) -> Non
     # Before the current ones: a proposal knows who made a version, and when.
     if not versions_dir(suite).is_dir():
         rebuild_from_proposals(suite)
-    made_at = utc_now_iso()
+    # To the microsecond: an acceptance keeps two versions, and their order matters.
+    made_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     for grader in suite.graders.values():
         if grader.source_path is None:
             continue
@@ -140,8 +141,17 @@ def _store(
     for task in tasks:
         version, inputs = compute_grader_hash(grader, task=task, version="any")
         manifest = versions_dir(suite) / f"{version}.json"
+        label = {"made_at": made_at, "why": why, "rebuilt": rebuilt and version not in in_use}
         if manifest.is_file():
-            continue
+            saved = load_json(manifest)
+            if "tasks" in saved:
+                # Tasks with the same inputs share a version, and grading needs to know which.
+                if task.name not in saved["tasks"]:
+                    saved["tasks"].append(task.name)
+                    atomic_write_json(manifest, saved)
+                continue
+            # Written by a sift that kept too little to grade with. Its label stays.
+            label = {key: saved[key] for key in label}
         contents = {grader_path: grader_text, **_files_read(grader, task)}
         # The blobs first: a manifest that is there names only blobs that are there.
         atomic_write_json(
@@ -149,11 +159,14 @@ def _store(
             {
                 "files": _store_blobs(suite, contents),
                 "grader": grader.name,
+                "tasks": [task.name],
+                # What each blob of `files` is, so that the version can be put together.
+                "grader_sha": hashlib.sha256(grader_text).hexdigest(),
+                "scripts": inputs["exec_scripts"],
+                "overlay": inputs["overlay_files"],
                 # Not a file, but in the hash: an exec check is given the whole task.
                 "task": inputs.get("task", {}),
-                "made_at": made_at,
-                "why": why,
-                "rebuilt": rebuilt and version not in in_use,
+                **label,
             },
         )
 

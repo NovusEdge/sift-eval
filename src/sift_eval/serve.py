@@ -207,6 +207,7 @@ class _SiftServer:
     def server_close(self) -> None:
         if self._starter is not None:
             self._starter.stop()
+        self.state.grading.stop()
         self.socket.close()
 
 
