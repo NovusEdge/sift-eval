@@ -7,24 +7,13 @@ import {
   type NodeChangeset,
   Panel,
   ReactFlow,
-  useNodesInitialized,
+  ReactFlowProvider,
   useReactFlow,
 } from "@xyflow/react"
-import { Maximize2, Minimize2, Minus, Plus, Scan, Undo2 } from "lucide-react"
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
+import { type ComponentProps, useMemo, useRef, useState } from "react"
 
-import {
-  ToolRail,
-  ToolRailButton,
-  ToolRailSeparator,
-} from "@/components/sift/ToolRail"
+import { RadialMenu } from "@/components/ui/radial-menu"
+import { wholeCanvasPick } from "@/composer/picks"
 import type { TaskDefinition, TrialListItem } from "@/lib/api"
 import { useStoredText } from "@/lib/settings"
 
@@ -34,8 +23,11 @@ import {
   moveCards,
   removeCards,
   removeLinks,
+  updateLink,
 } from "./canvas/canvasDoc"
 import type { useCanvasFile } from "./canvas/canvasFile"
+import { CanvasTools, FIT_VIEW, type Tool } from "./canvas/CanvasTools"
+import { LabelInput } from "./canvas/LabelInput"
 import {
   ARROW,
   drawableLinks,
@@ -44,6 +36,12 @@ import {
   sketchNodes,
 } from "./canvas/sketchNodes"
 import { type CheckNode, NODE_TYPES, type StageNode } from "./canvas/stageNodes"
+import { useCanvasActions } from "./canvas/useCanvasActions"
+import {
+  centreOf,
+  useCanvasKeys,
+  useCanvasWheel,
+} from "./canvas/useCanvasSurface"
 import {
   type ChainCheck,
   type CheckResults,
@@ -86,14 +84,22 @@ const SETTLES_CLEARANCE = 36
 /** What a node counts as before it is measured. */
 const UNMEASURED_HEIGHT = 160
 
+export function LifecycleCanvas(props: ComponentProps<typeof Canvas>) {
+  return (
+    <ReactFlowProvider>
+      <Canvas {...props} />
+    </ReactFlowProvider>
+  )
+}
+
 /**
  * What a trial goes through, left to right: the tasks and configs it is drawn from, the
- * agent's run, the grader's checks in run order, and the verdict. Drag the canvas to pan,
- * scroll to zoom, drag a stage to move it. Where the stages are put is kept per eval; how
- * they are connected is the eval's, and cannot be changed here. The cards and links a person
- * adds are kept in the eval's canvas file, and may end on a stage.
+ * agent's run, the grader's checks in run order, and the verdict. Scroll to zoom, drag a
+ * stage to move it, and pan with the Move tool. Where the stages are put is kept per eval;
+ * how they are connected is the eval's, and cannot be changed here. The cards and links a
+ * person adds are kept in the eval's canvas file, and may end on a stage.
  */
-export function LifecycleCanvas({
+function Canvas({
   evalName,
   canvas,
   tasks,
@@ -137,6 +143,45 @@ export function LifecycleCanvas({
   const [isFull, setIsFull] = useState(false)
   const { doc } = canvas
   const canEdit = Boolean(doc) && !canvas.isReadOnly
+  const [pickedTool, setTool] = useState<Tool>("select")
+  const tool = canEdit || pickedTool !== "connect" ? pickedTool : "select"
+  const box = useRef<HTMLDivElement>(null)
+  const { screenToFlowPosition: screenToFlow } = useReactFlow()
+
+  // Only the tasks have something to open so far.
+  function open(id: string) {
+    if (id === "tasks") onOpenTasks()
+  }
+
+  const actions = useCanvasActions({
+    evalName,
+    doc: doc ?? null,
+    change: canvas.change,
+    selected,
+    select: (ids) => setSelected(new Set(ids)),
+    onOpen: open,
+    screenToFlow,
+  })
+  const { connecting, labelling } = actions
+  const isConnecting = canEdit && (connecting !== null || tool === "connect")
+  const wheel = useCanvasWheel({ actions, canEdit, screenToFlow })
+
+  function pickTool(next: Tool) {
+    setTool(next)
+    actions.setConnecting(null)
+  }
+
+  const keys = useCanvasKeys({
+    actions,
+    doc: doc ?? null,
+    canEdit,
+    selected,
+    onTool: pickTool,
+    onOpen: open,
+    onWheel: wheel.open,
+    screenToFlow,
+  })
+  const labelled = doc?.links.find((link) => link.id === labelling?.id)
 
   const stageNodes = useMemo<StageNode[]>(() => {
     const at = (column: number, y = 0) => ({ x: column * COLUMN, y })
@@ -202,7 +247,8 @@ export function LifecycleCanvas({
       ...stageNodes.map((stage) => ({ ...stage, deletable: false })),
       ...cards.map((card) => ({
         ...card,
-        draggable: canEdit,
+        // A node that cannot be dragged lets a drag over it pan the canvas.
+        draggable: canEdit && tool !== "move",
         deletable: canEdit,
       })),
     ].map((node) => ({
@@ -213,7 +259,7 @@ export function LifecycleCanvas({
       // that runs in between misplaces it.
       measured: measured[node.id],
     }))
-  }, [stageNodes, doc, selected, canEdit, measured])
+  }, [stageNodes, doc, selected, canEdit, tool, measured])
 
   // A controlled canvas has no selection unless its caller applies these.
   function followSelection(changes: { id: string; selected: boolean }[]) {
@@ -353,68 +399,127 @@ export function LifecycleCanvas({
       }
     >
       <CanvasStatus canvas={canvas} />
-      <div className="min-h-0 flex-1">
-        <ReactFlow
-          aria-label="What a trial goes through, from the tasks to the verdict"
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={NODE_TYPES}
-          // A node's y is its middle, so stages of different heights share a centre line.
-          nodeOrigin={[0, 0.5]}
-          fitView
-          fitViewOptions={FIT_VIEW}
-          minZoom={0.3}
-          maxZoom={1.5}
-          onNodesChange={followChanges}
-          onEdgesChange={(changes: EdgeChangeset) =>
-            followSelection(changes.getByType("select"))
-          }
-          nodesConnectable={canEdit}
-          // A stage takes a link only near the middle of a side.
-          connectionRadius={40}
-          onConnect={({ source, target }) =>
-            canvas.change((before) => addLink(before, source, target))
-          }
-          // The key is heard on the whole document, so a press in the drawer would reach here.
-          deleteKeyCode={canEdit && !isTasksOpen ? DELETE_KEYS : null}
-          onNodesDelete={(gone) =>
-            canvas.change((before) =>
-              removeCards(
-                before,
-                gone.map(({ id }) => id)
+      <div
+        ref={box}
+        className="min-h-0 flex-1 outline-none"
+        {...keys}
+        // Before a node's own click, so that the tasks card does not open its drawer.
+        onClickCapture={(event) => {
+          if (!isConnecting) return
+          const node = (event.target as Element).closest(".react-flow__node")
+          if (!node) return
+          event.stopPropagation()
+          actions.connect(node.getAttribute("data-id") ?? "")
+        }}
+      >
+        <RadialMenu {...wheel.menuProps}>
+          <ReactFlow
+            aria-label="What a trial goes through, from the tasks to the verdict"
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={NODE_TYPES}
+            // A node's y is its middle, so stages of different heights share a centre line.
+            nodeOrigin={[0, 0.5]}
+            fitView
+            fitViewOptions={FIT_VIEW}
+            minZoom={0.3}
+            maxZoom={1.5}
+            // Select drags a box over empty canvas, so only the middle button pans there.
+            selectionOnDrag={tool === "select"}
+            panOnDrag={tool === "select" ? MIDDLE_BUTTON : true}
+            selectionKeyCode={tool === "move" ? null : "Shift"}
+            nodesDraggable={tool !== "move"}
+            onNodesChange={followChanges}
+            onEdgesChange={(changes: EdgeChangeset) =>
+              followSelection(changes.getByType("select"))
+            }
+            nodesConnectable={canEdit}
+            onConnectEnd={wheel.onConnectEnd}
+            // The label's input is placed in the window and would not follow.
+            onMoveStart={() => actions.setLabelling(null)}
+            // A stage takes a link only near the middle of a side.
+            connectionRadius={40}
+            onConnect={({ source, target }) =>
+              canvas.change((before) => addLink(before, source, target))
+            }
+            // The key is heard on the whole document, so a press in the drawer would reach here.
+            deleteKeyCode={canEdit && !isTasksOpen ? DELETE_KEYS : null}
+            onNodesDelete={(gone) =>
+              canvas.change((before) =>
+                removeCards(
+                  before,
+                  gone.map(({ id }) => id)
+                )
               )
-            )
-          }
-          onEdgesDelete={(gone) =>
-            canvas.change((before) =>
-              removeLinks(
-                before,
-                gone.map(({ id }) => id)
+            }
+            onEdgesDelete={(gone) =>
+              canvas.change((before) =>
+                removeLinks(
+                  before,
+                  gone.map(({ id }) => id)
+                )
               )
-            )
-          }
-          ariaLabelConfig={ARIA_LABELS}
-          // Its default, Space, is cancelled for the whole window, drawer included.
-          panActivationKeyCode={null}
-          proOptions={{ hideAttribution: true }}
-        >
-          <Background gap={24} />
-          <Panel position="center-left" className="m-4">
-            <CanvasTools
-              hasMoved={hasMoved}
-              onPutBack={putBack}
-              isFull={isFull}
-              onFullChange={setIsFull}
-            />
-          </Panel>
-        </ReactFlow>
+            }
+            ariaLabelConfig={ARIA_LABELS}
+            // Its default, Space, is cancelled for the whole window, drawer included.
+            panActivationKeyCode={null}
+            proOptions={{ hideAttribution: true }}
+          >
+            <Background gap={24} />
+            <Panel position="center-left" className="m-4">
+              <CanvasTools
+                tool={connecting ? "connect" : tool}
+                onToolChange={pickTool}
+                canEdit={canEdit}
+                isReadOnly={canvas.isReadOnly}
+                onAdd={(kind) => {
+                  if (!box.current) return
+                  const centre = centreOf({ currentTarget: box.current })
+                  const { x, y } = screenToFlow(centre)
+                  actions.add(kind, { x: x - STAGE_WIDTH / 2, y })
+                }}
+                onAskCanvas={
+                  doc
+                    ? () =>
+                        actions.addPickToBar(wholeCanvasPick(doc), "canvas:*")
+                    : null
+                }
+                hasMoved={hasMoved}
+                onPutBack={putBack}
+                isFull={isFull}
+                onFullChange={setIsFull}
+                isBusy={connecting !== null || labelling !== null}
+              />
+            </Panel>
+            {canEdit && doc?.cards.length === 0 && !wheel.wasSeen && (
+              <Panel position="bottom-center">
+                <p className="text-xs text-muted">Right-click to add</p>
+              </Panel>
+            )}
+          </ReactFlow>
+        </RadialMenu>
       </div>
+      {labelling && labelled && (
+        <LabelInput
+          key={labelling.id}
+          label={labelled.label}
+          x={labelling.x}
+          y={labelling.y}
+          onSave={(label) =>
+            canvas.change((before) =>
+              updateLink(before, labelling.id, { label })
+            )
+          }
+          onClose={() => actions.setLabelling(null)}
+        />
+      )}
     </div>
   )
 }
 
 // Outside the component: React Flow listens again for each new array.
 const DELETE_KEYS = ["Delete", "Backspace"]
+const MIDDLE_BUTTON = [1]
 
 /** Inside the canvas's box, so that full screen does not cover a failed save. */
 function CanvasStatus({
@@ -451,102 +556,6 @@ const failedOf = (results: CheckResults | null) =>
   results ? `, ${results.failed} failed of ${results.ran}` : ""
 
 const NO_BOX = { x: 0, y: 0, left: 0, right: 0, top: 0 }
-
-/** The tool rail's width with its margins: the first stage starts to the right of it. */
-const TOOLS_WIDTH = 80
-
-// Below 0.7 the counts are too small to read, so in a narrow window the end of the row is
-// a drag away.
-const FIT_VIEW = {
-  padding: { top: "4%", right: "4%", bottom: "4%", left: `${TOOLS_WIDTH}px` },
-  minZoom: 0.7,
-  maxZoom: 1,
-} as const
-
-/** The canvas's buttons: zoom, fit, put the stages back, and full screen. */
-function CanvasTools({
-  hasMoved,
-  onPutBack,
-  isFull,
-  onFullChange: onChange,
-}: {
-  hasMoved: boolean
-  onPutBack: () => void
-  isFull: boolean
-  onFullChange: (isFull: boolean) => void
-}) {
-  const flow = useReactFlow()
-  const { zoomIn, zoomOut } = flow
-  const fit = useCallback(async () => {
-    await flow.fitView(FIT_VIEW)
-    // A row too wide for the window is centred, which puts its first stage under the
-    // tools. The row is read from the left, so it starts there and its end is cut instead.
-    const { x, y, zoom } = flow.getViewport()
-    const left = flow.getNodesBounds(flow.getNodes()).x * zoom + x
-    if (left < TOOLS_WIDTH) {
-      void flow.setViewport({ x: x + TOOLS_WIDTH - left, y, zoom })
-    }
-  }, [flow])
-  const areStagesMeasured = useNodesInitialized()
-  // A node that appears later, such as a sketch card, is unmeasured for a moment and
-  // flips `areStagesMeasured`. Fitting again then would drop the reader's pan and zoom.
-  const fittedAtFull = useRef<boolean>(null)
-  useEffect(() => {
-    if (!areStagesMeasured || fittedAtFull.current === isFull) return
-    // A frame later, when the canvas has its new size.
-    const frame = requestAnimationFrame(() => {
-      fittedAtFull.current = isFull
-      void fit()
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [isFull, areStagesMeasured, fit])
-
-  const onEscape = useEffectEvent((event: KeyboardEvent) => {
-    // A drawer or dialog on top takes its own Escape first. Not `defaultPrevented`: a tool's
-    // tooltip prevents it too, and the canvas would then need a second Escape.
-    const isDialogOpen = document.querySelector(
-      '[role="dialog"]:not([data-closed])'
-    )
-    if (event.key === "Escape" && !isDialogOpen) onChange(false)
-  })
-  useEffect(() => {
-    if (!isFull) return
-    // Capture, because an open tooltip stops the event before it bubbles to the window.
-    window.addEventListener("keydown", onEscape, true)
-    return () => window.removeEventListener("keydown", onEscape, true)
-  }, [isFull])
-
-  return (
-    <ToolRail label="Canvas tools">
-      <ToolRailButton label="Zoom in" onClick={() => void zoomIn()}>
-        <Plus />
-      </ToolRailButton>
-      <ToolRailButton label="Zoom out" onClick={() => void zoomOut()}>
-        <Minus />
-      </ToolRailButton>
-      <ToolRailButton label="Fit to the window" onClick={() => void fit()}>
-        <Scan />
-      </ToolRailButton>
-      <ToolRailSeparator />
-      {/* Always there: unmounting it on click would drop keyboard focus. */}
-      <ToolRailButton
-        label="Put the stages back"
-        aria-disabled={!hasMoved}
-        onClick={onPutBack}
-      >
-        <Undo2 />
-      </ToolRailButton>
-      <ToolRailSeparator />
-      <ToolRailButton
-        label={isFull ? "Leave full screen" : "Full screen"}
-        shortcut={isFull ? "Esc" : undefined}
-        onClick={() => onChange(!isFull)}
-      >
-        {isFull ? <Minimize2 /> : <Maximize2 />}
-      </ToolRailButton>
-    </ToolRail>
-  )
-}
 
 /**
  * Where a node is, with `x` and `y` its middle. Its position's x is its left edge and the y

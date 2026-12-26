@@ -1,0 +1,136 @@
+import { describe, expect, it } from "vitest"
+
+import type { CanvasDoc, SketchCard } from "./canvasDoc"
+import {
+  copyCards,
+  linkContext,
+  nodeContext,
+  pasteCards,
+  pinnedPlace,
+  stageTitle,
+  tidyCards,
+} from "./canvasEdits"
+
+const card = (id: string, changes: Partial<SketchCard> = {}): SketchCard => ({
+  id,
+  kind: "task",
+  title: id,
+  text: "",
+  x: 0,
+  y: 0,
+  pinned_to: null,
+  ...changes,
+})
+
+const doc: CanvasDoc = {
+  version: 1,
+  cards: [
+    card("c-a", { x: 100, y: 50 }),
+    card("c-note", { kind: "instruction", x: 400, pinned_to: "c-a" }),
+    card("c-b", { x: 10, y: 300 }),
+  ],
+  links: [
+    { id: "l-in", from: "c-a", to: "c-note", label: "why" },
+    { id: "l-out", from: "c-a", to: "c-b", label: "" },
+    { id: "l-stage", from: "tasks", to: "run", label: "" },
+  ],
+}
+
+describe("copy and paste", () => {
+  const clip = copyCards(doc, ["c-a", "c-note", "tasks"])
+
+  it("takes the cards and only the links between them", () => {
+    expect(clip.cards.map(({ id }) => id)).toEqual(["c-a", "c-note"])
+    expect(clip.links.map(({ id }) => id)).toEqual(["l-in"])
+  })
+
+  it("pastes under new ids, with the link and the pin on the copies", () => {
+    const { doc: next, ids } = pasteCards(doc, clip, { x: 24, y: 24 })
+    const [a, note] = ids.map((id) => next.cards.find((one) => one.id === id)!)
+    expect(ids).not.toContain("c-a")
+    expect(a).toMatchObject({ title: "c-a", x: 124, y: 74 })
+    expect(note.pinned_to).toBe(a.id)
+    expect(next.links.at(-1)).toMatchObject({
+      from: a.id,
+      to: note.id,
+      label: "why",
+    })
+    expect(next.links).toHaveLength(doc.links.length + 1)
+  })
+
+  it("keeps a pin to a stage, and drops one to a card that is gone", () => {
+    const pins = {
+      cards: [
+        card("c-1", { kind: "instruction", pinned_to: "run" }),
+        card("c-2", { kind: "instruction", pinned_to: "c-gone" }),
+      ],
+      links: [],
+    }
+    const { doc: next } = pasteCards(doc, pins, { x: 0, y: 0 })
+    expect(next.cards.slice(-2).map((one) => one.pinned_to)).toEqual([
+      "run",
+      null,
+    ])
+  })
+})
+
+describe("tidyCards", () => {
+  it("lays the cards in two rows, left to right, from their top left", () => {
+    const next = tidyCards(doc, ["c-a", "c-note", "c-b"])
+    const places = Object.fromEntries(
+      next.cards.map(({ id, x, y }) => [id, [x, y]])
+    )
+    expect(places).toEqual({
+      "c-b": [10, 0],
+      "c-a": [10, 264],
+      "c-note": [274, 0],
+    })
+  })
+
+  it("leaves the document alone with no cards to move", () => {
+    expect(tidyCards(doc, ["tasks"])).toBe(doc)
+  })
+})
+
+it("a pinned note sits 40px right of and above the thing", () => {
+  expect(pinnedPlace({ x: 232, y: 100 })).toEqual({ x: 272, y: 60 })
+})
+
+it("names a stage", () => {
+  expect(stageTitle("check guard")).toBe("guard")
+  expect(stageTitle("run")).toBe("Agent run")
+})
+
+describe("what is under the pointer", () => {
+  const none = new Set<string>()
+
+  it("tells cards, notes and stages apart", () => {
+    expect(nodeContext(doc, none, "c-a")).toEqual({
+      on: "rough card",
+      cardId: "c-a",
+    })
+    expect(nodeContext(doc, none, "c-note")).toMatchObject({ on: "sticky" })
+    expect(nodeContext(doc, none, "verdict")).toMatchObject({ isFixed: true })
+    expect(nodeContext(doc, none, "tasks")).toMatchObject({ isFixed: false })
+    expect(nodeContext(doc, none, "c-gone")).toBeNull()
+  })
+
+  it("is the selection only when the target is one of several", () => {
+    const selected = new Set(["c-a", "tasks", "l-in", "c-gone"])
+    expect(nodeContext(doc, selected, "c-a")).toEqual({
+      on: "selection",
+      ids: ["c-a", "tasks"],
+    })
+    expect(nodeContext(doc, selected, "c-b")).toMatchObject({
+      on: "rough card",
+    })
+    expect(nodeContext(doc, new Set(["c-a", "l-in"]), "c-a")).toMatchObject({
+      on: "rough card",
+    })
+  })
+
+  it("keeps the eval's own lines from being edited", () => {
+    expect(linkContext(doc, "l-in")).toMatchObject({ isEvalOrder: false })
+    expect(linkContext(doc, "tasks run")).toMatchObject({ isEvalOrder: true })
+  })
+})
