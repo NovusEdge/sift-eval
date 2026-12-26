@@ -67,23 +67,30 @@ class _Log:
         made_at: str,
         rebuilt: bool,
         in_use: frozenset[str] = frozenset(),
+        proposal_id: str | None = None,
     ) -> None:
         """A line for each version in `versions`, by task, that was not in force."""
-        changed: dict[str, list[str]] = {}
+        changed: dict[tuple[str, str], list[str]] = {}
         for task, version in versions.items():
-            if self._in_force.get((grader, task)) != version:
+            before = self._in_force.get((grader, task))
+            if before != version:
                 self._in_force[grader, task] = version
-                changed.setdefault(version, []).append(task)
+                # Nothing was logged before it, so no edit made it: the eval had it already.
+                is_first = before is None and proposal_id is None
+                changed.setdefault((version, "first version" if is_first else why), []).append(
+                    task
+                )
         self._entries += [
             {
                 "made_at": made_at,
-                "why": why,
+                "why": line_why,
                 "grader": grader,
                 "tasks": tasks,
                 "version": version,
                 "rebuilt": rebuilt and version not in in_use,
+                "proposal_id": proposal_id,
             }
-            for version, tasks in changed.items()
+            for (version, line_why), tasks in changed.items()
         ]
 
     def save(self) -> None:
@@ -93,9 +100,12 @@ class _Log:
             atomic_write_text(self._path, lines)
 
 
-def store_versions(suite: SuiteSpec, tasks: Sequence[TaskSpec], why: str) -> None:
+def store_versions(
+    suite: SuiteSpec, tasks: Sequence[TaskSpec], why: str, *, proposal_id: str | None = None
+) -> None:
     """Keep the version that each grader of the eval has now for each of `tasks`, and log it
-    where it is not the one that was in force.
+    where it is not the one that was in force. `proposal_id` names the accepted proposal
+    that made the change.
 
     The first call for an eval also brings back older versions from its accepted proposals.
     """
@@ -123,7 +133,14 @@ def store_versions(suite: SuiteSpec, tasks: Sequence[TaskSpec], why: str) -> Non
                 tasks,
                 label={"made_at": made_at, "why": why, "rebuilt": False},
             )
-            log.add(grader.name, versions, why=why, made_at=made_at, rebuilt=False)
+            log.add(
+                grader.name,
+                versions,
+                why=why,
+                made_at=made_at,
+                rebuilt=False,
+                proposal_id=proposal_id,
+            )
         log.save()
 
 
@@ -197,11 +214,12 @@ def _rebuild_from_proposals(suite: SuiteSpec, log: _Log) -> None:
             else:
                 replaced_why, replaced_at = "first version", proposal.created_at
                 seen.add(change.path)
+            why_made = latest.sentence or latest.title or latest.reason
             made = (
-                (change.base_text, replaced_why, replaced_at),
-                (change.new_text, latest.sentence or latest.title or latest.reason, accepted_at),
+                (change.base_text, replaced_why, replaced_at, None),
+                (change.new_text, why_made, accepted_at, proposal.id),
             )
-            for text, why, made_at in made:
+            for text, why, made_at, proposal_id in made:
                 versions = _store(
                     suite,
                     grader.source_path,
@@ -218,6 +236,7 @@ def _rebuild_from_proposals(suite: SuiteSpec, log: _Log) -> None:
                     made_at=made_at,
                     rebuilt=True,
                     in_use=in_use,
+                    proposal_id=proposal_id,
                 )
 
 

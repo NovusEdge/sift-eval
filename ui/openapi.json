@@ -3782,6 +3782,13 @@
             "title": "Judge Checks Not Run",
             "type": "array"
           },
+          "judges": {
+            "items": {
+              "$ref": "#/components/schemas/JudgeCheck"
+            },
+            "title": "Judges",
+            "type": "array"
+          },
           "made_at": {
             "title": "Made At",
             "type": "string"
@@ -3789,6 +3796,17 @@
           "number": {
             "title": "Number",
             "type": "integer"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
           },
           "rebuilt": {
             "title": "Rebuilt",
@@ -3810,10 +3828,12 @@
           "number",
           "made_at",
           "why",
+          "proposal_id",
           "rebuilt",
           "approximate",
           "approximate_why",
           "judge_checks_not_run",
+          "judges",
           "judge_calls",
           "trials"
         ],

@@ -1,0 +1,1 @@
+- Observations has a Rounds card: for each change to the grader, the verdicts of a batch's saved trials that turned pass to fail or fail to pass, with buttons to grade a round and to ask its judge checks.
