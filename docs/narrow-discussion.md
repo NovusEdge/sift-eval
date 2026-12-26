@@ -9,7 +9,7 @@ It follows the loop in [north-star.md](north-star.md): what changes from round t
 | Screen | What it holds | Where it comes from |
 |---|---|---|
 | Eval | The editable canvas, opened first; Table stays as a switch | The Eval screen and the canvas design |
-| Observations | How good the agent is, where it fails, what no check reads | Overview's cards, Failures' findings and By task table, Blind spots |
+| Observations | How good the agent is, where it fails, what no check reads | Overview's cards, Failures' findings and By task table, Blind spots (not drawn yet) |
 
 Threads stay reachable from the prompt bar, as now. Settings moves to the icon row at the foot of the sidebar.
 
