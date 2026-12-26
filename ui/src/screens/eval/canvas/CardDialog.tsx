@@ -76,6 +76,13 @@ export function CardDialog({
             const field = firstField.current
             return field && !field.value ? field : true
           }}
+          // Left to itself it goes to the canvas's first stage, since the canvas that
+          // held the focus is not in the tab order.
+          finalFocus={() =>
+            document.querySelector<HTMLElement>(
+              `.react-flow__node[data-id="${CSS.escape(id)}"]`
+            ) ?? true
+          }
           className="fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100%-2rem)] w-[560px] max-w-[calc(100vw-2rem)] flex-col gap-4 overflow-y-auto rounded-2xl border border-line bg-surface p-6 text-sm text-text outline-none"
         >
           <div className="flex items-center gap-2">
