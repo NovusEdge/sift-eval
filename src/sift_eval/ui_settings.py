@@ -67,7 +67,7 @@ def document_tag(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()[:16]
 
 
-def _read_unlocked(path: Path) -> bytes:
+def _read_unlocked(path: Path, missing: bytes | None) -> bytes:
     try:
         info = path.stat()
         # Opening a FIFO blocks until something writes to it, with the lock held.
@@ -77,7 +77,7 @@ def _read_unlocked(path: Path) -> bytes:
             raise SettingsUnreadableError(f"Cannot use {path}: it is over 1 MB")
         raw = path.read_bytes()
     except FileNotFoundError:
-        return encode_document({})
+        return encode_document({}) if missing is None else missing
     except OSError as exc:
         raise SettingsUnreadableError(f"Cannot read {path}: {exc}") from exc
     try:
@@ -89,16 +89,21 @@ def _read_unlocked(path: Path) -> bytes:
         raise SettingsUnreadableError(f"Cannot use {path}: {exc}") from exc
 
 
-def read_document(path: Path) -> bytes:
-    """The encoded document in `path`, or the empty one when there is no file."""
+def read_document(path: Path, missing: bytes | None = None) -> bytes:
+    """The encoded document in `path`. With no file, `missing`, or else the empty object."""
     with _FILE_LOCK:
-        return _read_unlocked(path)
+        return _read_unlocked(path, missing)
 
 
-def replace_document(path: Path, payload: bytes, expected_tag: str) -> None:
-    """Replace `path` with `payload` if its document still has `expected_tag`."""
+def replace_document(
+    path: Path, payload: bytes, expected_tag: str, missing: bytes | None = None
+) -> None:
+    """Replace `path` with `payload` if its document still has `expected_tag`.
+
+    `missing` must be what the writer's `read_document` was given.
+    """
     with _FILE_LOCK:
-        current_tag = document_tag(_read_unlocked(path))
+        current_tag = document_tag(_read_unlocked(path, missing))
         if current_tag != expected_tag:
             raise SettingsChangedError(current_tag)
         atomic_write_text(path, payload.decode("utf-8"))

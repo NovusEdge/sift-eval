@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import mimetypes
 import urllib.parse
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,7 @@ from sift_eval.batches import (
     checked_name,
     save_batch_name,
 )
+from sift_eval.canvas_file import CANVAS_FILE_NAME, EMPTY_CANVAS, CanvasError, check_canvas
 from sift_eval.eval_folders import (
     creatable_folders,
     eval_definition,
@@ -59,6 +61,7 @@ from sift_eval.saved_trials import (
 )
 from sift_eval.serve import (
     _DEFAULT_EVIDENCE_TRIALS,
+    _MAX_BODY_BYTES,
     _MAX_EVIDENCE_TRIALS,
     _REVIEW_SAVE_WAIT_SECS,
     _UI_CONTENT_TYPES,
@@ -72,8 +75,10 @@ from sift_eval.serve import (
     _ui_file,
 )
 from sift_eval.serve_http import (
+    _MAX_CANVAS_BYTES,
     ServeState,
     _Body,
+    _CanvasBody,
     _error_reply,
     _json_object,
     _json_reply,
@@ -264,10 +269,10 @@ def _preferences_path() -> Path:
         raise _ApiError(500, "no_home_folder", str(exc)) from exc
 
 
-def _get_document(path: Path) -> Response:
-    """One `ui.json`, with the ETag a write of it has to name."""
+def _get_document(path: Path, *, missing: bytes | None = None) -> Response:
+    """One stored JSON document, with the ETag a write of it has to name."""
     try:
-        payload = read_document(path)
+        payload = read_document(path, missing)
     except SettingsUnreadableError as exc:
         raise _ApiError(500, "settings_unreadable", str(exc)) from exc
     return _reply(
@@ -279,20 +284,33 @@ def _get_document(path: Path) -> Response:
     )
 
 
-def _put_document(request: Request, body: bytes, path: Path) -> Response:
-    """Replace one `ui.json`, and only the version the request's If-Match names."""
-    document = _json_object(request, body)
+def _put_document(
+    request: Request,
+    body: bytes,
+    path: Path,
+    *,
+    check: Callable[[dict[str, Any]], object] | None = None,
+    max_bytes: int = _MAX_BODY_BYTES,
+    missing: bytes | None = None,
+) -> Response:
+    """Replace one stored JSON document, and only the version the request's If-Match names."""
+    document = _json_object(request, body, max_bytes=max_bytes)
     if_match = request.headers.get("if-match")
     if if_match is None:
         raise _ApiError(
             428, "precondition_required", "A write needs If-Match with the ETag last read"
         )
+    if check is not None:
+        try:
+            check(document)
+        except CanvasError as exc:
+            raise _ApiError(400, "invalid_canvas", str(exc)) from exc
     try:
         payload = encode_document(document)
     except ValueError as exc:
         raise _ApiError(400, "invalid_request", f"Cannot store the body: {exc}") from exc
     try:
-        replace_document(path, payload, if_match.strip().strip('"'))
+        replace_document(path, payload, if_match.strip().strip('"'), missing)
     except SettingsUnreadableError as exc:
         raise _ApiError(500, "settings_unreadable", str(exc)) from exc
     except SettingsChangedError as exc:
@@ -404,6 +422,24 @@ def get_settings(request: Request) -> Response:
 @eval_router.put("/settings", response_model=models.Saved, openapi_extra=models.DOCUMENT_BODY)
 def put_settings(request: Request, body: _Body) -> Response:
     return _put_document(request, body, _load_eval(request).root_dir / SETTINGS_FILE_NAME)
+
+
+@eval_router.get("/canvas", response_model=dict[str, Any])
+def get_canvas(request: Request) -> Response:
+    path = _load_eval(request).root_dir / CANVAS_FILE_NAME
+    return _get_document(path, missing=encode_document(EMPTY_CANVAS))
+
+
+@eval_router.put("/canvas", response_model=models.Saved, openapi_extra=models.CANVAS_BODY)
+def put_canvas(request: Request, body: _CanvasBody) -> Response:
+    return _put_document(
+        request,
+        body,
+        _load_eval(request).root_dir / CANVAS_FILE_NAME,
+        check=check_canvas,
+        max_bytes=_MAX_CANVAS_BYTES,
+        missing=encode_document(EMPTY_CANVAS),
+    )
 
 
 @eval_router.get("/definition", response_model=models.EvalDefinition)

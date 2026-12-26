@@ -107,6 +107,7 @@ It is a write, so the [rules for writes](#refused-requests) apply. It decides wh
 
 | Route | Returns |
 |---|---|
+| `GET` and `PUT /api/evals/<name>/canvas` | The eval's [canvas](#canvas) |
 | `GET /api/evals/<name>/definition` | What the eval's files define: its tasks with `prompt`, `tags` and `has_hidden_tests`, its config names, and each grader's checks in the order they run, with `type`, `layer` and `required`. Each grader also has `outcomes`, in the order a graded verdict lists them: `name`, `kind`, `unobserved` and the names of the `checks` that observe it |
 | `GET /api/evals/<name>/summary` | The report for the eval, as `sift report --json` plus `suite`, `grader` and `tasks`. Filters: `config`, `config_slug`, `batch`, `experiment`, `agent`, `since`, `until` |
 | `GET /api/evals/<name>/trials` | `{"trials": [...]}`, newest first. Filters: `task`, `config`, `config_slug`, `verdict`, `status`, `batch`, `experiment`, `agent`, `since`, `until` |
@@ -174,6 +175,30 @@ curl -X PUT http://127.0.0.1:7438/api/preferences \
 | 428 `precondition_required` | No `If-Match` |
 
 The file is written with sorted keys and two-space indents, so an eval's `ui.json` reads well in a diff. A document may nest objects and lists at most 64 levels deep, the outer object included, and take at most 512 KB once indented; a `PUT` past either gets 400. A `ui.json` that is not a JSON object, is nested or indented past those limits, is over 1 MB or is not a regular file makes both `GET` and `PUT` answer `settings_unreadable`, and is left as it is. A `PUT` is a write, so the [rules for writes](#refused-requests) apply. Two `sift serve` processes that write the same file are not guarded against each other.
+
+## Canvas
+
+`canvas.sift` in the eval folder, beside `eval.toml`, holds the sketch drawn on the eval:
+
+```json
+{
+  "version": 1,
+  "cards": [
+    {"id": "c-k3f9", "kind": "task", "title": "rate limit on POST /items",
+     "text": "After 10 creates a minute from one key, answer 429.", "x": 120, "y": 480,
+     "pinned_to": null}
+  ],
+  "links": [{"id": "l-82ja", "from": "c-k3f9", "to": "check guard", "label": ""}]
+}
+```
+
+- A card has exactly these fields. Its `id` is unique and starts with `c-`. `kind` is `task`, `config`, `check`, `judge`, `branch`, `verdict_rule`, `dataset`, `files`, `workspace`, `trial`, `instruction` or `intent`.
+- `title` takes at most 200 characters, `text` 4,000, a link's `label` 100, and an id 100. `x` and `y` are finite numbers.
+- `pinned_to` is `null`, except on an `instruction` card, where it can name a card or a stage.
+- A link's `from` and `to`, like `pinned_to`, name a card or a stage (`tasks`, `configs`, `run`, `verdict`, `check <name>`). The server does not check stage names. An end that starts with `c-` must be a card of the document.
+- A canvas holds at most 1,000 cards and 2,000 links.
+
+`GET /api/evals/<name>/canvas` answers with the document and an `ETag`. With no file it answers `{"version": 1, "cards": [], "links": []}` and creates nothing. `PUT` replaces the whole document, and takes `If-Match` and answers as for [UI settings](#ui-settings), with these differences: the body is at most 512 KB, and a document that breaks the shape above gets 400 `invalid_canvas` with a message that names the field. The stored file has the limits of a `ui.json`: at most 512 KB once indented, and a file that cannot be read makes both routes answer `settings_unreadable`.
 
 ## Filters
 
@@ -305,7 +330,7 @@ A [request](reference.md#requests) asks an agent for a change before there is a 
 
 ## Single eval
 
-Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`, `/api/definition`, `/api/settings`, `/api/batches/progress`, `/api/undecided` and the two routes under it, and `/api/decisions` with `/api/decisions/coverage` and `/api/decisions/remove`. The routes of proposals exist only under the eval's name. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
+Started on exactly one eval (`sift serve my-eval`, or no path inside an eval's folder), the server also serves the built-in page at `/` and the same routes without the eval's name: `/api/summary`, `/api/trials` (a bare list, not wrapped), `/api/trial/...`, `/api/definition`, `/api/settings`, `/api/canvas`, `/api/batches/progress`, `/api/undecided` and the two routes under it, and `/api/decisions` with `/api/decisions/coverage` and `/api/decisions/remove`. The routes of proposals exist only under the eval's name. Whether these exist is fixed when the server starts. Started on a folder of evals, they answer 404.
 
 ## Web UI
 
@@ -351,12 +376,13 @@ An error is a JSON body with a message and a `code` that does not change between
 | `proposal_conflict` | 409 | The proposal, or the file it changes, is not in the state the request took it to be; read it again |
 | `proposal_unreadable` | 500 | The proposal's file cannot be read as one; the message names the file |
 | `settings_changed` | 412 | See [UI settings](#ui-settings) |
+| `invalid_canvas` | 400 | A `PUT` of a [canvas](#canvas) breaks its shape; the message names the field |
 | `precondition_required` | 428 | A `PUT` with no `If-Match` |
-| `settings_unreadable` | 500 | A `ui.json` cannot be read or is not a JSON object; the message names the file |
+| `settings_unreadable` | 500 | A `ui.json` or `canvas.sift` cannot be read or is not a JSON object; the message names the file |
 | `no_home_folder` | 500 | `/api/preferences` or `/api/folders` on a machine with no home folder to keep the file under |
 | `unknown_grader` | 400 | `?grader=` names a grader the eval does not define |
 | `invalid_request` | 400 | A malformed name, body or field |
-| `body_too_large` | 413 | A request body over 64 KB |
+| `body_too_large` | 413 | A request body over 64 KB, or over 512 KB for a canvas |
 | `foreign_host`, `foreign_origin`, `remote_writes_off` | 403 | See [Refused requests](#refused-requests) |
 | `not_found` | 404 | No such route |
 | `unsupported_method` | 501 | A method other than `GET`, `POST` and `PUT` |
@@ -367,7 +393,7 @@ An error is a JSON body with a message and a `code` that does not change between
 `sift serve` has no login, so it checks two request headers to keep other websites open in the same browser away from the saved trials.
 
 - **Host.** Bound to a loopback address (the default, `127.0.0.1`), the server answers a request only when its `Host` header is `localhost` or a loopback IP. A page on a domain that its owner points at `127.0.0.1` is refused with 403, where it could otherwise read every prompt, diff and trace.
-- **Origin.** A write (creating an eval, adding a folder, saving a review, saving or removing a decision, answering a proposal, or a `PUT` of UI settings) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header itself:
+- **Origin.** A write (creating an eval, adding a folder, saving a review, saving or removing a decision, answering a proposal, or a `PUT` of UI settings or a canvas) needs an `Origin` header whose host and port equal the `Host` header, or it gets 403. A browser sends `Origin` on every POST, so the review page works unchanged, also behind a proxy on the same machine that passes `Host` through. A script must add the header itself:
 
 ```sh
 curl -X POST http://127.0.0.1:7438/api/trial/<task>/<config>/<trial-id>/annotate \
