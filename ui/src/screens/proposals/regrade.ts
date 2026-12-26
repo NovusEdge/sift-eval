@@ -65,7 +65,7 @@ export function regradeStanding(scope: RegradeScope | null): {
 } {
   if (!scope) {
     return {
-      title: "The grader has changed again since",
+      title: "The grader or a file it uses has changed again since",
       text: "What this change alone did to your results can no longer be told.",
       offersCommand: false,
     }
@@ -133,14 +133,21 @@ export function notKnownText(
 /** "12: the agent's 2 examples, and 10 that sift picked", or the number alone. */
 export function trialsTried(
   trials: number,
-  { examples, evidence }: ProposalRevision
+  { examples, evidence, hidden_tests }: ProposalRevision
 ): string {
   const named = examples.filter((example) => !example.dropped).length
   const picked = evidence.picks.length
-  if (named === 0 || picked === 0 || named + picked !== trials) {
+  const nothingDone = hidden_tests ? 1 : 0
+  const parts = [
+    nothingDone && "one where nothing was done",
+    named && `the agent's ${counted(named, "example")}`,
+    picked && `${picked} that sift picked`,
+  ].filter(Boolean)
+  // The rest are known runs, which have a section of their own.
+  if (parts.length < 2 || nothingDone + named + picked !== trials) {
     return String(trials)
   }
-  return `${trials}: the agent's ${counted(named, "example")}, and ${picked} that sift picked`
+  return `${trials}: ${parts.slice(0, -1).join(", ")}, and ${parts.at(-1)}`
 }
 
 export function addedLines(files: ProposalRevision["files"]): string {

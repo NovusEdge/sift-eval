@@ -12,6 +12,7 @@ export const revision = (
   adds_sentence_to_intent: false,
   title: "Fail trials that copy the price rule",
   reason: "why",
+  hidden_tests: null,
   files: [],
   preview: {
     compared: 0,
@@ -46,6 +47,7 @@ export const proposal = (changes: Partial<Proposal> = {}): Proposal => ({
   revisions: [revision()],
   thread: [],
   outdated: [],
+  why_not_acceptable: null,
   tryout: null,
   regrade_scope: null,
   regrade_progress: null,

@@ -2211,6 +2211,31 @@
         "title": "HashInputs",
         "type": "object"
       },
+      "HiddenTests": {
+        "additionalProperties": false,
+        "description": "Whose hidden tests a proposal changes.",
+        "properties": {
+          "grader": {
+            "title": "Grader",
+            "type": "string"
+          },
+          "has_known_good": {
+            "default": false,
+            "title": "Has Known Good",
+            "type": "boolean"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "grader"
+        ],
+        "title": "HiddenTests",
+        "type": "object"
+      },
       "HumanAnnotation": {
         "additionalProperties": false,
         "properties": {
@@ -2870,6 +2895,36 @@
         "title": "MessageEvent",
         "type": "object"
       },
+      "NothingDone": {
+        "additionalProperties": false,
+        "description": "What the proposed tests say of a trial in which the agent did nothing.",
+        "properties": {
+          "effect": {
+            "default": "not_known",
+            "enum": [
+              "fails",
+              "passes",
+              "not_known"
+            ],
+            "title": "Effect",
+            "type": "string"
+          },
+          "says": {
+            "default": "",
+            "title": "Says",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "title": "NothingDone",
+        "type": "object"
+      },
       "OutcomeDefinition": {
         "additionalProperties": false,
         "properties": {
@@ -3303,6 +3358,18 @@
               }
             ],
             "description": "Trying the last revision before it is accepted, which runs the commands and judges in regrade_scope. Null when each of its checks was run already"
+          },
+          "why_not_acceptable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What accept would be refused for now, while the proposal is open",
+            "title": "Why Not Acceptable"
           }
         },
         "required": [
@@ -3314,6 +3381,7 @@
           "revisions",
           "thread",
           "outdated",
+          "why_not_acceptable",
           "tryout",
           "regrade_scope",
           "regrade_progress",
@@ -4202,6 +4270,17 @@
             "title": "Files",
             "type": "array"
           },
+          "hidden_tests": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HiddenTests"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The task whose hidden tests the files are, and the grader that runs them. Null when the first file is a grader"
+          },
           "known": {
             "description": "What the change does to each of the eval's known runs. Empty in a proposal from before there were known runs",
             "items": {
@@ -4271,6 +4350,7 @@
           "adds_sentence_to_intent",
           "title",
           "reason",
+          "hidden_tests",
           "files",
           "preview",
           "examples",
@@ -4296,12 +4376,23 @@
             "description": "Null until the person allows the last revision to be tried",
             "title": "Allowed At"
           },
+          "nothing_done": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NothingDone"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What proposed hidden tests say of a trial in which the agent did nothing. Null before it was tried, and for a change of a grader"
+          },
           "remaining": {
             "title": "Remaining",
             "type": "integer"
           },
           "trials": {
-            "description": "The examples, those sift picked, and the known runs with effect not_known",
+            "description": "The examples, those sift picked, the known runs with effect not_known, and for hidden tests the trial in which nothing was done",
             "title": "Trials",
             "type": "integer"
           }
@@ -4309,7 +4400,8 @@
         "required": [
           "trials",
           "remaining",
-          "allowed_at"
+          "allowed_at",
+          "nothing_done"
         ],
         "title": "ShownTryout",
         "type": "object"

@@ -5,15 +5,19 @@ from __future__ import annotations
 import errno
 import shutil
 import tempfile
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from typing import Any
 
 from sift_eval import proposals
 from sift_eval.check_answers import Answer, TrialName, answer_from
+from sift_eval.file_changes import FileChange
 from sift_eval.grader import grade_trial
+from sift_eval.hidden_tests import NothingDone, suite_with_overlay
 from sift_eval.known_effects import KnownEffect, effect_by_grading
 from sift_eval.models import GradeRecord, GraderSpec, RunRecord, SuiteSpec
+from sift_eval.runner import run_suite
 from sift_eval.saved_trials import TrialAddressError, TrialNotFoundError, find_trial_dir
 from sift_eval.store import load_json, trial_grades_lock
 
@@ -82,6 +86,57 @@ def try_checks(
     ]
 
 
+def try_nothing_done(
+    suite: SuiteSpec,
+    grader: GraderSpec,
+    names: Collection[str],
+    asked: NothingDone,
+    changes: Sequence[FileChange],
+) -> NothingDone:
+    """What the changed hidden tests say of a trial in which the agent did nothing.
+
+    The task's other hidden tests fail that trial already, so only the changed files are in
+    the overlay. With the text they had before, it has to pass: otherwise a fail says nothing
+    about what is new in them.
+    """
+
+    def not_known(why: str) -> NothingDone:
+        return asked.model_copy(update={"effect": "not_known", "says": why})
+
+    def failing(trial: Path, run: RunRecord, texts: dict[str, str | None]) -> dict[str, str]:
+        with suite_with_overlay(suite, asked.task, texts, alone=True) as changed:
+            grade, _ = grade_trial(changed, grader, trial, run, regrade=True, all_checks=True)
+        return {r.name: r.verdict for r in grade.checks if r.name in names and r.verdict != "pass"}
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="sift-try-", ignore_cleanup_errors=True) as made:
+            # The name of the default config makes the checks run in its sandbox.
+            [(trial, run)] = run_suite(
+                suite.root_dir,
+                config=suite.default_config,
+                tasks=[asked.task],
+                n=1,
+                runs_dir=made,
+                target=lambda _task, _ctx: "",
+            ).runs
+            if run.status != "ok":
+                return not_known(f"the trial ended as {run.status}: {run.error}")
+            before = failing(trial, run, {change.path: change.base_text for change in changes})
+            if before:
+                answers = ", ".join(f"{name!r} answers {said}" for name, said in before.items())
+                return not_known(f"without what is new in these files, {answers} on it too")
+            after = failing(trial, run, {change.path: change.new_text for change in changes})
+    except Exception as exc:  # noqa: BLE001
+        # Raised, it would end every later call too, since each starts with this trial.
+        return not_known(f"it could not be graded: {type(exc).__name__}: {exc}")
+    if "fail" in after.values():
+        return asked.model_copy(update={"effect": "fails", "says": ""})
+    if after:
+        answers = ", ".join(f"{name!r} answers {said}" for name, said in after.items())
+        return not_known(answers)
+    return asked.model_copy(update={"effect": "passes", "says": ""})
+
+
 def try_rest(
     suite: SuiteSpec, proposal_id: str, should_stop: Callable[[], bool] = lambda: False
 ) -> int:
@@ -98,13 +153,16 @@ def try_rest(
             break
         latest = proposal.revisions[-1]
         grader = proposals.proposed_grader(suite, proposal)
-        proposed = proposals.proposed_suite(suite, proposal)
-        asked = left[0]
-        if isinstance(asked, KnownEffect):
-            effect = effect_by_grading(suite, proposed, grader, asked)
-            proposals.save_tryout_answers(suite, proposal_id, latest.digest, known=[effect])
+        asked, names = left[0], latest.evidence.not_run
+        found: dict[str, Any]
+        if isinstance(asked, NothingDone):
+            found = {"nothing_done": try_nothing_done(suite, grader, names, asked, latest.files)}
         else:
-            answers = try_checks(proposed, grader, latest.evidence.not_run, asked)
-            proposals.save_tryout_answers(suite, proposal_id, latest.digest, answers)
+            with proposals.proposed_suite(suite, proposal) as proposed:
+                if isinstance(asked, KnownEffect):
+                    found = {"known": [effect_by_grading(suite, proposed, grader, asked)]}
+                else:
+                    found = {"answers": try_checks(proposed, grader, names, asked)}
+        proposals.save_tryout_answers(suite, proposal_id, latest.digest, **found)
         tried += 1
     return tried

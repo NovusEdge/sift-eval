@@ -1468,6 +1468,21 @@ export interface components {
       /** @description The fields of the task the checks read */
       task?: components["schemas"]["TaskSnapshot"]
     }
+    /**
+     * HiddenTests
+     * @description Whose hidden tests a proposal changes.
+     */
+    HiddenTests: {
+      /** Grader */
+      grader: string
+      /**
+       * Has Known Good
+       * @default false
+       */
+      has_known_good: boolean
+      /** Task */
+      task: string
+    }
     /** HumanAnnotation */
     HumanAnnotation: {
       /** Annotated At */
@@ -1750,6 +1765,25 @@ export interface components {
        */
       type: "message"
     }
+    /**
+     * NothingDone
+     * @description What the proposed tests say of a trial in which the agent did nothing.
+     */
+    NothingDone: {
+      /**
+       * Effect
+       * @default not_known
+       * @enum {string}
+       */
+      effect: "fails" | "passes" | "not_known"
+      /**
+       * Says
+       * @default
+       */
+      says: string
+      /** Task */
+      task: string
+    }
     /** OutcomeDefinition */
     OutcomeDefinition: {
       /** Checks */
@@ -1921,6 +1955,11 @@ export interface components {
       thread: components["schemas"]["ThreadEntry"][]
       /** @description Trying the last revision before it is accepted, which runs the commands and judges in regrade_scope. Null when each of its checks was run already */
       tryout: components["schemas"]["ShownTryout"] | null
+      /**
+       * Why Not Acceptable
+       * @description What accept would be refused for now, while the proposal is open
+       */
+      why_not_acceptable: string | null
     }
     /** ProposalEntry */
     ProposalEntry: {
@@ -2259,6 +2298,8 @@ export interface components {
       examples: components["schemas"]["ShownExample"][]
       /** Files */
       files: components["schemas"]["ShownFileChange"][]
+      /** @description The task whose hidden tests the files are, and the grader that runs them. Null when the first file is a grader */
+      hidden_tests: components["schemas"]["HiddenTests"] | null
       /**
        * Known
        * @description What the change does to each of the eval's known runs. Empty in a proposal from before there were known runs
@@ -2295,11 +2336,13 @@ export interface components {
        * @description Null until the person allows the last revision to be tried
        */
       allowed_at: string | null
+      /** @description What proposed hidden tests say of a trial in which the agent did nothing. Null before it was tried, and for a change of a grader */
+      nothing_done: components["schemas"]["NothingDone"] | null
       /** Remaining */
       remaining: number
       /**
        * Trials
-       * @description The examples, those sift picked, and the known runs with effect not_known
+       * @description The examples, those sift picked, the known runs with effect not_known, and for hidden tests the trial in which nothing was done
        */
       trials: number
     }

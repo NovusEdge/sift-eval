@@ -5,7 +5,7 @@ Written by `sift serve` and `sift mcp` like proposals, and under the same lock.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal
@@ -303,9 +303,10 @@ def propose_for(
     agent_id: str | None = None,
     sentence: str | None = None,
     proposal_id: str | None = None,
+    propose: Callable[..., Proposal] = proposals.propose_change,
     **change: Any,
 ) -> Proposal:
-    """`proposals.propose_change` as the answer to a request, which the thread then holds."""
+    """`propose` as the answer to a request, which the thread then holds."""
     # Taken before the preview, so that no other session is given it meanwhile.
     with _changing(suite, request_id) as request:
         _require_open(request)
@@ -322,7 +323,7 @@ def propose_for(
     )
     if proposal_id is None:
         sentence = sentence or request.text
-    proposal = proposals.propose_change(
+    proposal = propose(
         suite,
         agent=agent,
         agent_id=agent_id,

@@ -8,6 +8,8 @@ export type Answer = ProposalAnswer | "comment"
 type AnswerState = {
   state: Proposal["state"]
   outdated: readonly string[]
+  /** What the server would refuse to accept it for. */
+  notAcceptable: string | null
   /** The number of a revision that came after the one on the screen. */
   newer: number | null
   isSending: boolean
@@ -16,7 +18,7 @@ type AnswerState = {
 /** Why this answer cannot be sent now, in words for the person, or null. */
 export function answerBlock(
   answer: Answer,
-  { state, outdated, newer, isSending }: AnswerState
+  { state, outdated, notAcceptable, newer, isSending }: AnswerState
 ): string | null {
   if (isSending) return "Sending"
   // A comment names no revision, so it can follow one that was not read.
@@ -30,7 +32,7 @@ export function answerBlock(
   if (answer === "accept" && outdated.length > 0) {
     return `${outdated.join(" and ")} changed after this was proposed`
   }
-  return null
+  return answer === "accept" ? notAcceptable : null
 }
 
 /** The buttons of the answer bar. The last is the main one. */

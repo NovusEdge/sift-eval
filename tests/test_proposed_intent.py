@@ -10,7 +10,7 @@ from small_eval import GRADER, make_eval, save_trial
 from test_decision_model import _start_stub_server
 from test_intent import _judge
 
-from sift_eval import proposals
+from sift_eval import file_changes, proposals
 from sift_eval.check_tryout import try_rest
 from sift_eval.grader import grade_suite
 from sift_eval.proposals import Proposal, ProposalConflictError, ProposalRefusedError
@@ -102,14 +102,14 @@ def test_a_write_that_fails_leaves_neither_file_changed(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     proposal = _propose(root)
-    write = proposals.atomic_write_bytes
+    write = file_changes.atomic_write_bytes
 
     def refuses_the_intent(path: Path, payload: bytes) -> None:
         if path.name == "intent.md":
             raise OSError("Read-only file")
         write(path, payload)
 
-    monkeypatch.setattr(proposals, "atomic_write_bytes", refuses_the_intent)
+    monkeypatch.setattr(file_changes, "atomic_write_bytes", refuses_the_intent)
     with pytest.raises(OSError, match="Read-only"):
         _accept(root, proposal)
     assert _texts(root) == (GRADER, INTENT)

@@ -17,7 +17,13 @@ from sift_eval.eval_folders import LOAD_ERRORS
 from sift_eval.intent import INTENT_FILE
 from sift_eval.models import GraderSpec, SuiteSpec
 from sift_eval.picks import Pick
-from sift_eval.proposals import FileChange, Proposal, ProposalConflictError, Revision
+from sift_eval.proposals import (
+    FileChange,
+    Proposal,
+    ProposalConflictError,
+    ProposalRefusedError,
+    Revision,
+)
 from sift_eval.regrading import (
     RegradeProgress,
     RegradeScope,
@@ -35,6 +41,10 @@ _PICK_LIST = TypeAdapter(list[Pick])
 
 
 def _whole_file_diff(change: FileChange) -> str:
+    if change.base_text is None:
+        lines = change.new_text.removesuffix("\n").split("\n")
+        head = ["--- /dev/null", f"+++ {change.path}", f"@@ -0,0 +1,{len(lines)} @@"]
+        return "\n".join([*head, *(f"+{line}" for line in lines)])
     old_text, new_text = change.base_text, change.new_text
     # The end of the last line would show as an empty line after it. It stays when only one
     # of the two has it, so that the difference shows.
@@ -61,9 +71,14 @@ def _regrade(
     """What a regrade takes and how far it is, while this proposal decides the grader."""
     if grader is None or proposal.state in ("rejected", "withdrawn"):
         return None, None
-    if proposal.state == "accepted" and not proposals.decides_grader(suite, proposal):
+    if proposal.state == "accepted" and not proposals.decides_verdicts(suite, proposal):
         return None, None
-    scope = regrade_scope(proposals.proposed_suite(suite, proposal), grader)
+    try:
+        with proposals.proposed_suite(suite, proposal) as proposed:
+            scope = regrade_scope(proposed, grader)
+    except ProposalRefusedError:
+        # The task or its overlay is gone since.
+        return None, None
     # Progress is read from the same grades as the count.
     if proposal.verdicts_before is None or scope.trials is None:
         return scope, None
@@ -91,6 +106,7 @@ def _shown_tryout(proposal: Proposal) -> models.ShownTryout | None:
         trials=len(trials),
         remaining=sum(trial.key not in tried for trial in trials),
         allowed_at=tryout.allowed_at if tryout else None,
+        nothing_done=tryout.nothing_done if tryout else None,
     )
 
 
@@ -112,11 +128,12 @@ def _shown_revision(
         and any(
             change.path == INTENT_FILE
             and _in_intent(revision.sentence, change.new_text)
-            and not _in_intent(revision.sentence, change.base_text)
+            and not _in_intent(revision.sentence, change.base_text or "")
             for change in revision.files
         ),
         title=revision.title,
         reason=revision.reason,
+        hidden_tests=revision.hidden_tests,
         files=[
             models.ShownFileChange(path=change.path, diff=_whole_file_diff(change))
             for change in revision.files
@@ -145,6 +162,9 @@ def _shown(suite: SuiteSpec, proposal: Proposal) -> Response:
         ],
         thread=proposal.thread,
         outdated=proposals.outdated_files(suite, proposal),
+        why_not_acceptable=(
+            proposals.why_not_acceptable(suite, proposal) if proposal.state == "open" else None
+        ),
         tryout=_shown_tryout(proposal),
         regrade_scope=scope,
         regrade_progress=progress,

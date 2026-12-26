@@ -190,7 +190,12 @@ def test_a_person_allows_a_try_and_sees_its_answers_on_that_revision(root: Path)
     read = {"digest": proposal.revisions[0].digest}
     with _running_server(root) as addr:
         before = _get(addr, one)[1]
-        assert before["tryout"] == {"trials": 1, "remaining": 1, "allowed_at": None}
+        assert before["tryout"] == {
+        "trials": 1,
+        "remaining": 1,
+        "allowed_at": None,
+        "nothing_done": None,
+    }
         status, allowed = _post(addr, f"{one}/try", {**read, "text": "Go on"})
         _matches(models.ProposalDetail, allowed)
         assert (status, allowed["state"]) == (200, "open")
@@ -204,7 +209,7 @@ def test_a_person_allows_a_try_and_sees_its_answers_on_that_revision(root: Path)
         _propose(root, runs_a_command + "# why\n", proposal.id, examples=[example])
         after = _get(addr, one)[1]
         _matches(models.ProposalDetail, after)
-        assert after["tryout"] == {"trials": 1, "remaining": 1, "allowed_at": None}
+        assert after["tryout"] == before["tryout"]
         tried, untried = after["revisions"]
         assert tried["examples"][0]["outcome"] == "wrong"
         assert tried["evidence"]["answers"][0]["verdict"] == "pass"
