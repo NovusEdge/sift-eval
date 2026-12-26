@@ -56,6 +56,15 @@ A grade under a version never changes, because the version's files never change,
 
 The server gets the same work as a route, so the card can start it and show its progress the way a regrade after an acceptance does.
 
+As built:
+
+- Rounds are read from `.sift/versions/log.jsonl`, one line per change of the version in force for a grader and task. Going back to an earlier text is a round of its own, and it reuses that version's grades.
+- `GET /api/evals/{eval}/rounds?grader=&batch=` lists rounds newest first, each with a stable `number` (0 is the oldest), `why`, `rebuilt`, `approximate` with its reason, the judge checks not run with the number of calls they would make, and a verdict per trial. `POST` on the same path starts grading: the five newest rounds, `all`, or one `round`. The server counts no flips: the card compares neighbouring rounds.
+- When a trial's current grade was made with the version a round needs, it is copied, so a judge answer is never paid for twice.
+- A round's verdict with an unasked judge check is the verdict of its other checks. The card compares two rounds only with that in view.
+- An eval that has stored versions but no log yet lists no rounds until the next batch, acceptance or grading writes the log.
+- A module that a check script imports is not tracked, so a change to it neither makes a round nor marks one approximate.
+
 ### 3. The card
 
 One row per round, newest first. Every row is compared with the round before it:
