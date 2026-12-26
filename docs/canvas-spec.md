@@ -15,7 +15,7 @@ New kinds of proposal (configs, check order, the agent reshaping the sketch) are
 
 ## What exists today
 
-- `canvas.sift` holds cards, links and pins. The UI writes it through `PUT /api/evals/{name}/canvas` with an ETag. The agent never writes it.
+- `canvas.sift` holds cards, links and pins. The UI writes it through `PUT /api/evals/{name}/canvas` with an ETag. The agent writes `canvas.sift` only through `edit_canvas`, under the rules in [canvas-primitives-spec.md](canvas-primitives-spec.md); part 2 itself adds no agent write.
 - `read_eval` returns the canvas. A canvas pick in the prompt bar is never sent as trial text.
 - Three MCP tools make proposals: `propose_change` (a grader, optionally with `intent.md`), `propose_hidden_tests` and `propose_task`. None of them names a card.
 - `propose_task` refuses a workspace that no task of the eval uses (`_require_known_workspace` in `new_tasks.py`). An eval with no tasks therefore never gets its first task.
