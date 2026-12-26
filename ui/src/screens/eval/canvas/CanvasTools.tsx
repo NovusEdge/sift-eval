@@ -43,10 +43,6 @@ export const ON_TOP =
 /** Disabled, but still under the pointer, so that its tooltip says why. */
 const DISABLED_WITH_REASON = "aria-disabled:pointer-events-auto"
 
-/**
- * The canvas's buttons: the pointer's tools, add a card, zoom, fit, put the stages back,
- * full screen, and put the sketch in the prompt bar.
- */
 export function CanvasTools({
   tool,
   onToolChange,

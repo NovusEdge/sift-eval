@@ -15,7 +15,6 @@ import {
 import { KIND_OF } from "./cardKinds"
 import type { WheelContext } from "./wheels"
 
-/** The key that adds a card of a kind. */
 export const KIND_KEY: Partial<Record<CardKind, string>> = {
   task: "T",
   check: "C",
@@ -66,7 +65,6 @@ export function pasteCards(
   return { doc: next, ids: [...newIds.values()] }
 }
 
-/** Where the top left card of a clip or selection is. */
 export const topLeft = (cards: readonly { x: number; y: number }[]) => ({
   x: Math.min(...cards.map(({ x }) => x)),
   y: Math.min(...cards.map(({ y }) => y)),

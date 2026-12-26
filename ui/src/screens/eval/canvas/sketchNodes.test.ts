@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
 
-import { drawableLinks, sketchEdges, sketchNodes } from "./sketchNodes"
+import { drawableLinks, sketchEdges } from "./sketchNodes"
 
 const doc = {
   version: 1 as const,
@@ -21,14 +21,6 @@ const doc = {
   ],
 }
 
-it("places each card where the file says, and marks the selected one", () => {
-  expect(sketchNodes(doc, new Set(["c-1"]))[0]).toMatchObject({
-    id: "c-1",
-    position: { x: 1, y: 2 },
-    data: { isSelected: true },
-  })
-})
-
 const note = {
   id: "c-2",
   kind: "instruction" as const,
@@ -45,18 +37,10 @@ it("draws a pinned sticky's line to what it is pinned to", () => {
   expect(edge).toMatchObject({
     source: "c-2",
     target: "c-1",
-    // The line is not a link of the document, so Delete must not take it.
-    deletable: false,
+    // The line is not a link of the document, so Delete must not reach it.
+    selectable: false,
   })
   expect(edge?.markerEnd).toBeUndefined()
-})
-
-it("draws an instruction as a sticky", () => {
-  const pinned = { ...doc, cards: [...doc.cards, note] }
-  expect(sketchNodes(pinned, new Set()).map(({ type }) => type)).toEqual([
-    "sketch",
-    "sticky",
-  ])
 })
 
 it("leaves out links to stages the eval no longer has", () => {

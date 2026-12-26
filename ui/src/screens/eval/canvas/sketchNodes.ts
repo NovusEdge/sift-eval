@@ -26,7 +26,7 @@ export function sketchNodes(
   }))
 }
 
-/** Ids of stages a link may end at, so links to stages that no longer exist are not drawn. */
+/** The links whose ends all exist. */
 export function drawableLinks(
   doc: CanvasDoc,
   stageIds: ReadonlySet<string>
@@ -44,7 +44,6 @@ function pinEdge({ id, pinned_to }: SketchCard & { pinned_to: string }): Edge {
     style: { stroke: "var(--color-undecided)", strokeWidth: 1 },
     focusable: false,
     selectable: false,
-    deletable: false,
   }
 }
 

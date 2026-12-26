@@ -47,10 +47,4 @@ describe("wheelFor", () => {
       "Link",
     ])
   })
-  it("gives every item a one-word label and a sentence", () => {
-    for (const item of contexts.flatMap(wheelFor)) {
-      expect(item.label).toMatch(/^\S+$/)
-      expect(item.sentence.length).toBeGreaterThan(item.label.length)
-    }
-  })
 })

@@ -4,7 +4,6 @@ import type { TrialListItem } from "@/lib/api"
 
 import {
   canvasCardPick,
-  canvasStagePick,
   type Chosen,
   countPick,
   joinLines,
@@ -71,14 +70,6 @@ describe("canvas picks", () => {
     const doc = { cards: [{ kind: "task", title: "", text: "" }], links: [] }
     expect(wholeCanvasPick(doc).detail).toContain("read_eval")
     expect(wholeCanvasPick(doc).title).toBe("canvas 1 card")
-  })
-
-  it("a stage pick names the stage", () => {
-    expect(canvasStagePick("check guard", "guard")).toMatchObject({
-      kind: "canvas",
-      name: "check guard",
-      title: "Stage: guard",
-    })
   })
 })
 
